@@ -28,6 +28,8 @@ Invite your team and share the work between people and agents.
 
 ---
 
+![The Kanban board groups cards by status and shows dates, priorities, labels, and both human and agent assignees.](docs/readme/kanban-en.png)
+
 ## What it is
 
 **fazer.ai projects** is a work management system for teams where people and AI agents collaborate on everyday tasks. Break a project into subprojects, track progress in a board, list, or Gantt view, and save the views your team uses often.
@@ -56,11 +58,15 @@ This repository contains the open source code for the Free edition. fazer.ai pro
 - Link related tasks to track work that goes together, and restore deleted tasks from the trash.
 - Quick capture works in Portuguese and English. As you type, the app recognizes dates, times, recurrence, projects, and people.
 
+![The task panel shows status, priority, start and due dates, an assigned agent, a label, review, and recurrence.](docs/readme/tarefa-en.png)
+
 ### Projects and views
 
 - Use subprojects to divide work and set a status workflow for each project. You can also move, archive, and merge projects.
 - Use the board to track work by stage, the list to scan tasks in order, and Gantt to see deadlines on a timeline. Save views with the filters you use often.
 - Organize your work with the personal views Today, Next 7 days, My tasks, and Reviews. Each person's page lists their tasks.
+
+![The Gantt chart plots tasks from start to due date across December, with a line marking today.](docs/readme/gantt-en.png)
 
 ### Agents, API, and MCP
 
@@ -68,6 +74,8 @@ This repository contains the open source code for the Free edition. fazer.ai pro
 - Owners create API keys for each agent to use the REST v1 API, which is documented in OpenAPI. The MCP server accepts OAuth or an API key.
 - The instance itself serves a plugin that connects Claude Code and Codex.
 - WebSocket updates show changes in real time.
+
+![The Agents tab in Settings lists the default agent and two active API keys for Claude Code and Codex.](docs/site/en/guides/agentes-en.png)
 
 ### Notifications
 

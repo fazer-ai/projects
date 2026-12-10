@@ -28,6 +28,8 @@ Convide seu time e distribua o trabalho entre pessoas e agentes.
 
 ---
 
+![O quadro Kanban agrupa cartões por status e mostra datas, prioridades, etiquetas e responsáveis entre pessoas e agentes.](docs/readme/kanban-pt.png)
+
 ## O que é
 
 O **fazer.ai projects** é um sistema de gestão de trabalho para times em que pessoas e agentes de IA colaboram nas tarefas do dia a dia. Você pode dividir um projeto em subprojetos, acompanhar o andamento em quadro, lista ou Gantt e salvar as visões que o time usa com frequência.
@@ -56,11 +58,15 @@ Este repositório contém o código aberto da edição Free. O fazer.ai projects
 - Relações entre tarefas para acompanhar trabalhos ligados entre si e lixeira para restaurar tarefas excluídas.
 - Captura rápida em português e em inglês. Enquanto você digita, o app identifica datas, horários, repetição, projeto e pessoas.
 
+![O painel da tarefa mostra status, prioridade, início, vencimento, agente responsável, etiqueta e opções de revisão e recorrência.](docs/readme/tarefa-pt.png)
+
 ### Projetos e visões
 
 - Subprojetos e fluxos de status por projeto para dividir o trabalho e definir suas etapas. Você também pode mover, arquivar e mesclar projetos.
 - Quadro, lista e Gantt para acompanhar o trabalho por etapa, consultar as tarefas em sequência ou visualizar os prazos. Salve visões com os filtros que você usa com frequência.
 - Visões pessoais Hoje, Próximos 7 dias, Minhas tarefas e Revisões para organizar seu trabalho. A página de cada pessoa reúne as tarefas dela.
+
+![O gráfico de Gantt mostra barras do início ao vencimento das tarefas em dezembro e marca o dia atual.](docs/readme/gantt-pt.png)
 
 ### Agentes, API e MCP
 
@@ -68,6 +74,8 @@ Este repositório contém o código aberto da edição Free. O fazer.ai projects
 - Chaves de API que o dono cria para cada agente, para acessar a API REST v1, descrita em OpenAPI. O servidor MCP aceita login com OAuth ou chave.
 - A própria instância serve um plugin para conectar Claude Code e Codex.
 - Atualizações em tempo real via WebSocket para acompanhar as mudanças na tela.
+
+![A seção Agentes das configurações mostra o agente padrão com duas chaves de API para Claude Code e Codex.](docs/site/pt-BR/guides/agentes-pt.png)
 
 ### Notificações
 
