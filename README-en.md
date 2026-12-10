@@ -28,7 +28,10 @@ Invite your team and share the work between people and agents.
 
 ---
 
-![The Kanban board groups cards by status and shows dates, priorities, labels, and both human and agent assignees.](docs/readme/kanban-en.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/kanban-en-dark.png">
+  <img alt="The Kanban board groups cards by status and shows dates, priorities, labels, and both human and agent assignees." src="docs/readme/kanban-en-light.png">
+</picture>
 
 ## What it is
 
@@ -58,7 +61,10 @@ This repository contains the open source code for the Free edition. fazer.ai pro
 - Link related tasks to track work that goes together, and restore deleted tasks from the trash.
 - Quick capture works in Portuguese and English. As you type, the app recognizes dates, times, recurrence, projects, and people.
 
-![The task panel shows status, priority, start and due dates, an assigned agent, a label, review, and recurrence.](docs/readme/tarefa-en.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/tarefa-en-dark.png">
+  <img alt="The task panel shows status, priority, start and due dates, an assigned agent, a label, and review options." src="docs/readme/tarefa-en-light.png">
+</picture>
 
 ### Projects and views
 
@@ -66,7 +72,10 @@ This repository contains the open source code for the Free edition. fazer.ai pro
 - Use the board to track work by stage, the list to scan tasks in order, and Gantt to see deadlines on a timeline. Save views with the filters you use often.
 - Organize your work with the personal views Today, Next 7 days, My tasks, and Reviews. Each person's page lists their tasks.
 
-![The Gantt chart plots tasks from start to due date across December, with a line marking today.](docs/readme/gantt-en.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/gantt-en-dark.png">
+  <img alt="The Gantt chart plots tasks from start to due date across December, with a line marking today." src="docs/readme/gantt-en-light.png">
+</picture>
 
 ### Agents, API, and MCP
 
@@ -75,7 +84,10 @@ This repository contains the open source code for the Free edition. fazer.ai pro
 - The instance itself serves a plugin that connects Claude Code and Codex.
 - WebSocket updates show changes in real time.
 
-![The Agents tab in Settings lists the default agent and two active API keys for Claude Code and Codex.](docs/site/en/guides/agentes-en.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/agentes-en-dark.png">
+  <img alt="The Agents tab in Settings lists the default agent and two active API keys for Claude Code and Codex." src="docs/readme/agentes-en-light.png">
+</picture>
 
 ### Notifications
 

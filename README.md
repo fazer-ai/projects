@@ -28,7 +28,10 @@ Convide seu time e distribua o trabalho entre pessoas e agentes.
 
 ---
 
-![O quadro Kanban agrupa cartões por status e mostra datas, prioridades, etiquetas e responsáveis entre pessoas e agentes.](docs/readme/kanban-pt.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/kanban-pt-dark.png">
+  <img alt="O quadro Kanban agrupa cartões por status e mostra datas, prioridades, etiquetas e responsáveis entre pessoas e agentes." src="docs/readme/kanban-pt-light.png">
+</picture>
 
 ## O que é
 
@@ -58,7 +61,10 @@ Este repositório contém o código aberto da edição Free. O fazer.ai projects
 - Relações entre tarefas para acompanhar trabalhos ligados entre si e lixeira para restaurar tarefas excluídas.
 - Captura rápida em português e em inglês. Enquanto você digita, o app identifica datas, horários, repetição, projeto e pessoas.
 
-![O painel da tarefa mostra status, prioridade, início, vencimento, agente responsável, etiqueta e opções de revisão e recorrência.](docs/readme/tarefa-pt.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/tarefa-pt-dark.png">
+  <img alt="O painel da tarefa mostra status, prioridade, início, vencimento, agente responsável, etiqueta e opções de revisão." src="docs/readme/tarefa-pt-light.png">
+</picture>
 
 ### Projetos e visões
 
@@ -66,7 +72,10 @@ Este repositório contém o código aberto da edição Free. O fazer.ai projects
 - Quadro, lista e Gantt para acompanhar o trabalho por etapa, consultar as tarefas em sequência ou visualizar os prazos. Salve visões com os filtros que você usa com frequência.
 - Visões pessoais Hoje, Próximos 7 dias, Minhas tarefas e Revisões para organizar seu trabalho. A página de cada pessoa reúne as tarefas dela.
 
-![O gráfico de Gantt mostra barras do início ao vencimento das tarefas em dezembro e marca o dia atual.](docs/readme/gantt-pt.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/gantt-pt-dark.png">
+  <img alt="O gráfico de Gantt mostra barras do início ao vencimento das tarefas em dezembro e marca o dia atual." src="docs/readme/gantt-pt-light.png">
+</picture>
 
 ### Agentes, API e MCP
 
@@ -75,7 +84,10 @@ Este repositório contém o código aberto da edição Free. O fazer.ai projects
 - A própria instância serve um plugin para conectar Claude Code e Codex.
 - Atualizações em tempo real via WebSocket para acompanhar as mudanças na tela.
 
-![A seção Agentes das configurações mostra o agente padrão com duas chaves de API para Claude Code e Codex.](docs/site/pt-BR/guides/agentes-pt.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/agentes-pt-dark.png">
+  <img alt="A seção Agentes das configurações mostra o agente padrão com duas chaves de API para Claude Code e Codex." src="docs/readme/agentes-pt-light.png">
+</picture>
 
 ### Notificações
 
