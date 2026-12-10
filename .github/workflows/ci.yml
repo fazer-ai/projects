@@ -1,0 +1,432 @@
+name: CI
+
+# Lint, type-check and the test suites on GitHub Actions. This is the GitHub flavor of a CI that runs
+# on Forgejo Actions where the project is developed (docs/editions.md, section 7.1): the same jobs and
+# the same steps, with what GitHub does differently (docs/testing.md, "CI"): no `already-tested`
+# lookup, drafts by GitHub's own `draft` flag and `ready_for_review`, and the job running on the
+# runner itself, so a service answers on localhost through a published port.
+# NOTE: no `paths`/`paths-ignore`. A filter stops the workflow from starting at all, and a required
+# check that never appears blocks the merge exactly like a red one. The workflow always starts;
+# `changes` decides whether code changed, the real jobs run only when it did, and `ci-required` is
+# the one name the branch protection requires.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# A newer push on the same ref supersedes the run in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: changes
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.classify.outputs.code }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # NOTE: every doubt counts as code, and nothing here may end red: a failed `changes` skips the
+      # real jobs, which `ci-required` then reports as a failure with no suite run. A rename lists
+      # both names (`--no-renames`), so moving code into .claude/ still runs everything. Prose is
+      # what no test reads: `.claude/` (but its Stop hook and settings, which a test runs) and the
+      # Markdown at the root of the repository, but AGENTS.md and CLAUDE.md, which
+      # tests/scripts/agents-md.test.ts reads. docs/ is code
+      # here, unlike in the template, because tests read it (the docs fences), and so are the
+      # Markdown fixtures under tests/ and LICENSE. tests/scripts/ci-required-contexts.test.ts fails
+      # on a prose file a test reads. Anything the `case` does not name is code.
+      - name: Classify the changed files
+        id: classify
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          is_prose() {
+            case "$1" in
+              .claude/hooks/*|.claude/settings.json) return 1 ;;
+              .claude/*) return 0 ;;
+              AGENTS.md|CLAUDE.md) return 1 ;;
+              */*) return 1 ;;
+              *.md) return 0 ;;
+              *) return 1 ;;
+            esac
+          }
+          code=true
+          if [ "$EVENT" = pull_request ]; then
+            range="$BASE...$HEAD"
+          else
+            range="$BASE..$HEAD"
+          fi
+          if [ "$EVENT" = workflow_dispatch ]; then
+            echo "manual run: everything runs"
+          elif ! printf '%s' "$BASE" | grep -q '[^0]'; then
+            echo "no base commit: everything runs"
+          elif [ "$EVENT" != pull_request ] && ! git merge-base --is-ancestor "$BASE" "$HEAD" 2>/dev/null; then
+            echo "not a fast-forward of $BASE: everything runs"
+          elif ! files=$(git diff --name-only --no-renames "$range"); then
+            echo "could not list $range: everything runs"
+          elif [ -z "$files" ]; then
+            echo "no changed files listed: everything runs"
+          else
+            code=false
+            set -f
+            old_ifs=$IFS
+            IFS='
+          '
+            for file in $files; do
+              if is_prose "$file"; then
+                echo "prose: $file"
+              else
+                echo "code:  $file"
+                code=true
+              fi
+            done
+            IFS=$old_ifs
+            set +f
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+  # NOTE: the unit process, split by file across `matrix.shard` (#273, CI3). Raising the count is the
+  # one line below (`shard: ["1/2", "2/2"]`). Its prerequisite is order independence, so every run
+  # draws its own order (`--randomize`) and prints the seed with the command that replays it
+  # (fazer-ai/projects#548). Under the memory guard, as `bun run test:unit` is
+  # (fazer-ai/projects#118). Each entry carries the total.
+  # Never `--parallel` on a small runner (docs/testing.md, "CI").
+  unit:
+    name: unit (shard ${{ matrix.shard }})
+    needs: [changes]
+    if: >-
+      !cancelled()
+      && needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/4", "2/4", "3/4", "4/4"]
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Cache Bun Installation
+        uses: actions/cache@v6
+        with:
+          path: ~/.bun
+          key: ${{ runner.os }}-bun
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Cache Dependencies
+        uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-deps-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-deps-
+
+      - name: Install All Dependencies
+        run: bun install
+
+      - name: Generate Prisma Client
+        run: bunx prisma generate
+        env:
+          DATABASE_URL: 'postgresql://dummy:dummy@localhost:5432/dummy'
+
+      - name: Run the unit suite
+        env:
+          TEST_DATABASE_URL: ''
+          SHARD: ${{ matrix.shard }}
+        run: |
+          seed=$(( $(od -An -N4 -tu4 /dev/urandom) % 2147483647 ))
+          echo "unit seed: $seed (replay: TEST_DATABASE_URL= bun scripts/test-memory-guard.ts bun test --randomize --seed=$seed --shard=$SHARD --timings=test-timings/unit.json)"
+          bun scripts/test-memory-guard.ts bun test --randomize --seed="$seed" --shard="$SHARD" --timings=test-timings/unit.json
+
+  # NOTE: the integration process, split by whole file across `matrix.shard` like `unit`
+  # (fazer-ai/projects#999, from the template's fazer-ai/fullstack-master#716): Bun's `--shard` with
+  # `--timings` balances the shards by the per-file durations in
+  # test-timings/integration.json, the same split on every run, and a file the timings do
+  # not know still lands in exactly one shard. Each shard has its own Postgres and its own MinIO, in
+  # random order with the seed printed as before. Each entry carries the total.
+  integration:
+    name: integration (shard ${{ matrix.shard }})
+    needs: [changes]
+    if: >-
+      !cancelled()
+      && needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/5", "2/5", "3/5", "4/5", "5/5"]
+
+    services:
+      postgres:
+        image: postgres:19-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        # NOTE: the data directory on tmpfs (#273, CI4): the data dies with the job, so every fsync of
+        # the integration suite was paid on the cores the tests run on for nothing. Since 18 the
+        # image keeps PGDATA under /var/lib/postgresql/18/docker, so the mount is the parent
+        # (docs/postgres-18-upgrade.md); /var/lib/postgresql/data would leave the data on disk.
+        ports:
+          - 5432:5432
+        options: >-
+          --tmpfs /var/lib/postgresql:rw
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    # NOTE: Only the integration process receives this (see `scripts/test.ts`); the unit process runs
+    # with it blanked out so its deliberately dead DATABASE_URL keeps catching any file that forgets
+    # to mock Prisma. The credentials are throwaway. On GitHub the job runs on the runner itself, so
+    # the service answers on localhost through its published port.
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/projects_test
+      # NOTE: The attachments bucket (docs/attachments.md): a MinIO started by the step below, on a
+      # published port of the runner, with throwaway credentials. With these set, a bucket that does not answer fails the
+      # suite instead of skipping it.
+      TEST_ATTACHMENTS_S3_ENDPOINT: http://localhost:9000
+      TEST_ATTACHMENTS_S3_BUCKET: projects-test
+      TEST_ATTACHMENTS_S3_ACCESS_KEY_ID: ci-minio
+      TEST_ATTACHMENTS_S3_SECRET_ACCESS_KEY: ci-minio-secret
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Cache Bun Installation
+        uses: actions/cache@v6
+        with:
+          path: ~/.bun
+          key: ${{ runner.os }}-bun
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Cache Dependencies
+        uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-deps-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-deps-
+
+      - name: Install All Dependencies
+        run: bun install
+
+      - name: Generate Prisma Client
+        run: bunx prisma generate
+        env:
+          DATABASE_URL: 'postgresql://dummy:dummy@localhost:5432/dummy'
+
+      # CREATE DATABASE, then `prisma migrate deploy`. Same command a developer
+      # runs locally, so a migration that does not apply from scratch fails here.
+      - name: Provision Test Database
+        run: bun run db:test:setup
+
+      # NOTE: a service container cannot pass MinIO its `server /data` arguments, so it runs here,
+      # with its port published on the runner. The minio/minio image is no longer published;
+      # Chainguard's is.
+      - name: Start MinIO for the attachment tests
+        run: |
+          set -euo pipefail
+          echo "MINIO=projects-minio-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_ENV"
+          docker run -d --name "projects-minio-${{ github.run_id }}-${{ github.run_attempt }}" -p 9000:9000 \
+            -e MINIO_ROOT_USER="$TEST_ATTACHMENTS_S3_ACCESS_KEY_ID" \
+            -e MINIO_ROOT_PASSWORD="$TEST_ATTACHMENTS_S3_SECRET_ACCESS_KEY" \
+            cgr.dev/chainguard/minio:latest server /data
+          for _ in $(seq 1 30); do
+            curl -sf http://localhost:9000/minio/health/live && break
+            sleep 1
+          done
+          curl -sf --aws-sigv4 "aws:amz:us-east-1:s3" \
+            --user "$TEST_ATTACHMENTS_S3_ACCESS_KEY_ID:$TEST_ATTACHMENTS_S3_SECRET_ACCESS_KEY" \
+            -X PUT "$TEST_ATTACHMENTS_S3_ENDPOINT/$TEST_ATTACHMENTS_S3_BUCKET"
+
+      # NOTE: in a random order on every run, the seed printed with the command that replays it, as
+      # the unit shards do (fazer-ai/projects#539).
+      - name: Run the integration suite
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          seed=$(( $(od -An -N4 -tu4 /dev/urandom) % 2147483647 ))
+          echo "integration seed: $seed (replay: bun scripts/test-memory-guard.ts bun test --timeout 30000 --randomize --seed=$seed --shard=$SHARD --timings=test-timings/integration.json ./integration-tests)"
+          bun scripts/test-memory-guard.ts bun test --timeout 30000 --randomize --seed="$seed" --shard="$SHARD" --timings=test-timings/integration.json ./integration-tests
+
+      - name: Remove the MinIO container
+        if: always() && env.MINIO != ''
+        run: docker rm -f "$MINIO" || true
+
+  ci:
+    name: lint + type-check + test
+    needs: [changes]
+    if: >-
+      !cancelled()
+      && needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Cache Bun Installation
+        uses: actions/cache@v6
+        with:
+          path: ~/.bun
+          key: ${{ runner.os }}-bun
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Cache Dependencies
+        uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-deps-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-deps-
+
+      - name: Install All Dependencies
+        run: bun install
+
+      - name: Run Biome Linter
+        run: bun run lint
+
+      - name: Generate Prisma Client
+        run: bunx prisma generate
+        env:
+          DATABASE_URL: 'postgresql://dummy:dummy@localhost:5432/dummy'
+
+      # NOTE: `i18n:check`, never `i18n:extract`, and this job is exactly why. The
+      # parser writes BOTH catalogs (`EXTRACT_GROUPS` in scripts/i18n-extract.ts)
+      # while the old diff watched only the client one, so a stale
+      # `src/api/locales/` passed a guard that had just rewritten it, and nothing
+      # else in this repo looks at that catalog at all. Consolidated here, with the
+      # suite in this same checkout, the repair would land before the tests that
+      # would have caught the stale COMMITTED file -- and the commit is what the
+      # Docker image ships. `i18n:check` runs the same parser through the same
+      # comparison and writes nothing, which is also why no `git diff` guard sits
+      # beside it: there would be nothing left to compare. `bun check` keeps the
+      # repairing spelling on purpose; locally the repair is the point.
+      - name: Check i18n locale files are up-to-date
+        run: bun run i18n:check
+
+      - name: Run TypeScript type check
+        run: bun run build-check
+
+      - name: Check openapi.json is up-to-date
+        run: bun run openapi:check
+        env:
+          DATABASE_URL: 'postgresql://dummy:dummy@localhost:5432/dummy'
+
+      # NOTE: after openapi:check, which proves openapi.json is the code's: a guide citing a route is
+      # checked against that spec (docs/docs-site.md).
+      - name: Check the guides in docs/site
+        run: bun run docs:check
+
+      # NOTE: a rolling update runs the old version against the new schema (docs/self-hosting.md). A
+      # migration that drops, renames or tightens what the old code uses fails here unless it marks
+      # itself as the contract step of a two-release change.
+      - name: Check migrations keep the running version working
+        run: bun run migrations:check
+
+      # NOTE: The export format's JSON Schema is rendered from its TypeBox declaration
+      # (src/shared/portability/format.ts); this fails when the committed copy drifted from it.
+      - name: Check the export format schema is up-to-date
+        run: bun run portability:schema:check
+
+      # NOTE: docker-smoke boots only the production image, and dev routes the document differently
+      # (the HTMLBundle goes straight onto Bun's routes table, see docs/routing.md).
+      # Elysia 1.4.30 broke exactly that path while every other gate stayed green (#226): every SPA
+      # route answered `{}` as JSON. This boots `bun src/index.ts` in development and probes the
+      # document, a deep route, the favicon, an /assets/ file and the API's JSON answers.
+      - name: Dev server smoke (SPA, assets and API routing)
+        run: bun run dev:smoke
+        env:
+          DATABASE_URL: 'postgresql://dummy:dummy@localhost:5432/dummy'
+
+      # NOTE: the production document and asset cache policy (#253). docker-smoke runs the same
+      # probes against the image, but only when an image input changed; the rules live in
+      # src/app.ts, so this is the run that sees a PR touching them.
+      - name: Production server smoke (document, missing assets and cache policy)
+        run: bun run build && bun run smoke:prod
+        env:
+          DATABASE_URL: 'postgresql://dummy:dummy@localhost:5432/dummy'
+
+      # NOTE: the service worker kill switch (docs/pwa.md). /sw.js exists twice in production, as
+      # dist/sw.js and as the route that picks between it and the passthrough worker; this is the
+      # run that fails if the file ever wins over the route and the switch stops reaching users.
+      - name: Production server smoke with the service worker switched off
+        run: bun run smoke:prod
+        env:
+          DATABASE_URL: 'postgresql://dummy:dummy@localhost:5432/dummy'
+          PWA_SERVICE_WORKER: 'false'
+
+      # NOTE: the unit process runs in the `unit` job; these are the next three of `bun run test:ci`. The
+      # last process of `bun run test`, the Chromium layout sweep, runs every night on main, never on a
+      # pull request nor in the release (layout-nightly.yml, docs/testing.md).
+      - name: Run the real-module and real-i18n suites
+        run: bun run test:real-modules && bun run test:real-i18n
+
+  # NOTE: the one name the branch protection of main requires. `always()` so it reports even when a
+  # job it needs failed or was skipped. It fails on a red or cancelled job, on a failed `changes`, on
+  # a suite that did not run although code changed, and on a draft, whose suites run once it is
+  # marked ready.
+  ci-required:
+    name: ci-required
+    if: always()
+    needs:
+      - changes
+      - unit
+      - integration
+      - ci
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check every job it needs
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          CODE: ${{ needs.changes.outputs.code }}
+          UNIT: ${{ needs.unit.result }}
+          INTEGRATION: ${{ needs.integration.result }}
+          CI: ${{ needs.ci.result }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+        run: |
+          if [ "$DRAFT" = true ]; then
+            echo "a draft: the suites run once the PR is marked ready"
+            exit 1
+          fi
+          if [ "$CHANGES" != success ]; then
+            echo "changes ended $CHANGES"
+            exit 1
+          fi
+          failed=0
+          jobs=("unit=$UNIT" "integration=$INTEGRATION" "ci=$CI")
+          for job in "${jobs[@]}"; do
+            result=${job#*=}
+            case "$result" in
+              success) ;;
+              skipped)
+                if [ "$CODE" != false ]; then
+                  echo "${job%%=*} was skipped although code changed"
+                  failed=1
+                fi
+                ;;
+              *)
+                echo "${job%%=*} ended $result"
+                failed=1
+                ;;
+            esac
+          done
+          exit $failed

@@ -1,0 +1,78 @@
+---
+title: Recorrência, lembretes e revisões
+editions: [Free, Pro, Cloud]
+---
+
+Se você trabalha com um agente, ele também pode configurar recorrências, gerenciar lembretes e encaminhar revisões pelo MCP ou pela API.
+
+## Tarefas que se repetem
+
+A tarefa precisa ter prazo ou data de início para repetir.
+
+Para configurar a repetição:
+
+1. Abra o painel da tarefa.
+2. Vá à seção **Recorrência** e clique em **Repetir**.
+3. Digite a frequência no campo **Regra**.
+4. Confira se as próximas datas caem nos dias esperados antes de salvar.
+
+![A seção Recorrência de uma tarefa, com a regra every:30d!, os atalhos de regra e as próximas 5 datas](./recorrencia-pt.png)
+
+O campo aceita regras em maiúsculas ou minúsculas. Para remover a regra, clique em **Parar de repetir**.
+
+| Regra | O que faz |
+| --- | --- |
+| `daily` | Repete a tarefa todos os dias. |
+| `weekly` | Repete a tarefa toda semana, no dia da semana em que cai a data da tarefa. |
+| `weekly:sex` | Repete a tarefa toda sexta-feira. Você pode escrever o dia em português ou inglês, com ou sem acento. Para sexta-feira, use `sex`, `sexta`, `fri` ou `friday`. |
+| `monthly` | Repete a tarefa todo mês, no dia do mês em que cai a data da tarefa. Se um mês não tiver esse dia, a repetição pula para o próximo mês que tiver. |
+| `monthly:10` | Repete a tarefa no dia 10 de cada mês. Se você usar um número negativo, a contagem começa no fim do mês. |
+| `monthly-last` | Repete a tarefa no último dia de cada mês, seja dia 28, 29, 30 ou 31. |
+| `yearly` | Repete a tarefa todo ano. |
+| `every:3d`, `every:2w` | Repete a tarefa a cada 3 dias ou a cada 2 semanas, respectivamente. |
+| RRULE do iCalendar | Define calendários como a última sexta-feira de cada mês. Para esse caso, use `FREQ=MONTHLY;BYDAY=-1FR`. |
+
+Acrescente `!` ao fim da regra para contar o próximo intervalo a partir do dia em que você concluir a tarefa. Use `every:30d!`, por exemplo, para marcar a próxima troca de filtro 30 dias depois da troca que você acabou de registrar. Se você concluir antes do prazo, a próxima ocorrência fica depois do prazo atual, nunca nele.
+
+O sufixo funciona apenas em intervalos simples, como `daily!` e `every:30d!`. Regras que fixam um dia, como `weekly:sex!` ou `monthly:10!`, não aceitam o sufixo.
+
+## Concluir uma tarefa recorrente
+
+Ao concluir uma ocorrência, a tarefa avança para a próxima data e continua aberta. No histórico da tarefa, você pode consultar cada ocorrência concluída e ver quem concluiu e quando. Se você definiu um número de ocorrências ou uma data final na RRULE, a tarefa fecha quando você conclui a última ocorrência.
+
+Se você precisar adiar ou antecipar a tarefa uma vez, mude a data da ocorrência. A mudança vale só para aquela vez. A regra continua igual e a ocorrência seguinte volta ao calendário definido por ela.
+
+Se você concluiu a tarefa por engano, clique em **Desfazer** no aviso que aparece logo após a conclusão para recuperar a data anterior. **Reabrir** só aparece numa tarefa que foi de fato encerrada.
+
+## Lembretes
+
+Na seção **Lembretes** do painel da tarefa, clique em **Adicionar lembrete**. Você pode configurar o aviso para si ou para outra pessoa que tenha acesso à tarefa.
+
+![A seção Lembretes de uma tarefa, com o aviso relativo ao prazo, as antecedências e quem recebe](./lembretes-pt.png)
+
+Por padrão, o lembrete chega como notificação no app. Em **Configurações**, na seção **Notificações**, cada pessoa escolhe por qual canal recebe os lembretes. Quem ativou o push no navegador e o manteve ligado para lembretes também recebe o aviso no navegador.
+
+- **Em uma data e hora.** Escolha quando o aviso deve chegar. Esse lembrete dispara uma vez, no momento escolhido.
+- **Relativo ao prazo ou à data de início.** Escolha a data de referência e o intervalo, como uma hora antes do prazo. O lembrete dispara a cada ocorrência. Em uma tarefa recorrente, ele acompanha a próxima data quando a tarefa avança.
+
+Você pode configurar até 20 lembretes por tarefa. Um lembrete relativo pode ficar até um ano antes ou depois da data de referência. O painel mostra quando cada lembrete dispara e avisa se ele não puder disparar, por exemplo, quando a tarefa está fechada, está sem prazo ou o horário previsto já passou.
+
+## Pedir uma revisão
+
+Quando terminar o trabalho e precisar da aprovação de alguém:
+
+1. Clique em **Pedir revisão** no painel da tarefa.
+2. Selecione a pessoa em **Quem revisa**.
+3. Em **Ao aprovar**, escolha **Concluir a tarefa** ou **Devolver para mim**.
+
+![O botão Pedir revisão aberto, com a lista de pessoas e agentes, e a opção Ao aprovar logo abaixo](./pedir-revisao-pt.png)
+
+Enquanto espera, a tarefa continua aberta, sai das listas e da contagem do seu **Hoje** e aparece para quem revisa. No **Hoje**, ela fica na seção dos pedidos que esperam pelos outros, abaixo das listas. Na página **Revisões**, você encontra os pedidos em **Esperando por mim** e **Esperando pelos outros**.
+
+Se a pessoa aprovar, a tarefa é concluída ou volta para você, conforme a opção escolhida. Se clicar em **Pedir ajustes**, o pedido vira um comentário na tarefa e ela volta para você. Em uma tarefa recorrente, a revisão vale para aquela ocorrência.
+
+Enquanto a revisão está pendente, quem revisa recebe um lembrete a cada 2 dias úteis. Quem pediu a revisão recebe um aviso depois de 5 dias úteis. Para esses avisos, os dias úteis vão de segunda a sexta, a partir das 9h no fuso horário de cada pessoa.
+
+Se você fez o pedido, pode clicar em **Cobrar** para enviar outro aviso a quem revisa.
+
+Quem revisa recebe no máximo um aviso por dia sobre o pedido, no próprio calendário, então **Cobrar** fica indisponível no dia do pedido e no dia de um lembrete automático. Uma cobrança recomeça a contagem dos 2 dias úteis até o próximo lembrete.

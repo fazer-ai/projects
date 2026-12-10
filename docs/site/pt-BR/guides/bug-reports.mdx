@@ -1,0 +1,82 @@
+---
+title: Relatar um problema
+description: Saiba como enviar um relato no fazer.ai projects e acompanhar a resposta.
+editions: [Free, Pro, Cloud]
+---
+
+Para falar com a equipe que opera a instância:
+
+1. No fazer.ai projects, abra o menu do seu avatar.
+2. Clique em **Relatar um problema**.
+
+O painel flutuante abre sobre a tela que você está relatando. O relato fica na organização indicada no endereço da página.
+
+Numa instância própria, Free ou Pro, os relatos ficam no banco de dados da instância e nenhum dado é enviado à fazer.ai. No Cloud, a equipe da fazer.ai opera a instância.
+
+O recurso vem desligado no Free, no Pro e no Cloud. Quem opera a instância pode ligá-lo com `BUG_REPORTS_ENABLED=true`. Enquanto estiver desligado, o item do menu, a aba **Relatos** e as seções de relatos do Admin ficam ocultos.
+
+## O que vai junto
+
+1. Descreva o problema e, se quiser, anexe imagens em PNG, JPEG, WebP ou GIF.
+2. Se quiser incluir uma captura da página, clique em **Capturar tela** e desenhe caixas sobre o que quiser ocultar antes de enviar.
+3. Desmarque as caixas dos itens opcionais que quiser deixar de fora.
+
+![O painel Relatar um problema, com a descrição, os botões Capturar tela e Anexar imagem e a lista do que vai junto](./relatar-problema-pt.png)
+
+O painel lista o contexto que pode acompanhar o relato. A página aparece como o padrão da rota, sem IDs do endereço.
+
+O contexto também inclui a versão do app, o idioma, o tema, a densidade, o tamanho da janela, se você está no app instalado ou no navegador, qual navegador está usando, o fuso horário e os erros recentes. Entre os erros estão as requisições que falharam, identificadas pelo padrão da rota, e as exceções.
+
+1. Clique em **Ver exatamente o que será enviado** para conferir, campo por campo, o registro que o servidor grava.
+2. Se quiser recolher o painel a uma pílula no canto da tela, clique em **Minimizar (o rascunho fica guardado)**.
+
+O servidor acrescenta a conta de quem relatou, a organização da página, a origem (o app ou um cliente MCP), o status e o horário. O registro fica sem o IP e o user agent da requisição.
+
+O rascunho fica guardado por conta naquele navegador.
+
+## Depois de enviar
+
+Clique em **Ver meus relatos** na confirmação de envio ou siga estes passos:
+
+1. Abra **Configurações**.
+2. Abra a aba **Relatos**.
+
+![Em Configurações, na seção Relatos, a lista dos seus relatos com o status de cada um](./relatos-pt.png)
+
+A aba mostra só os seus relatos feitos naquela organização. Ali você acompanha o status, conversa com a equipe por texto e imagens ou apaga de vez o relato, as imagens e a conversa. Um ponto aparece no menu do usuário e na aba quando a equipe responde ou muda o status.
+
+Os status são **Novo**, **Triado**, **Aceito**, **Corrigido, aguardando versão**, **Resolvido**, **Duplicado** e **Não é bug**. Quando o relato passa a **Resolvido**, você recebe um e-mail com a versão que trouxe a correção.
+
+Se estiver em **Corrigido, aguardando versão**, o relato passa a **Resolvido** quando a próxima versão entra no ar, e o e-mail é enviado nesse momento. O limite é de 10 relatos por hora por pessoa em cada organização e de 30 respostas por hora.
+
+## Para quem opera a instância
+
+1. Com uma conta que tem o papel de operador da instância, abra **Admin**.
+2. Abra **Problemas relatados**.
+
+![Em Admin, na seção Problemas relatados, os filtros por status e a lista de relatos com a organização de cada um](./admin-relatos-pt.png)
+
+A lista é paginada, reúne relatos de todas as organizações e mostra a organização em cada linha. Você pode filtrar por status ou por **Respostas novas**.
+
+Para filtrar a lista pela organização de um relato:
+
+1. Abra o detalhe do relato.
+2. Clique em **Mostrar só os relatos dela**.
+
+No detalhe, você também pode conversar com quem relatou, escrever uma nota interna que só o operador vê e definir o status, o link da issue e a versão da correção.
+
+Para configurar os destinos:
+
+1. Abra **Admin**.
+2. Abra **Destinos dos relatos**.
+3. Configure os destinos que quiser usar. Você pode configurar uma lista de até 20 endereços de e-mail, um webhook assinado e um tracker no Forgejo ou no GitHub.
+
+O segredo de assinatura do webhook aparece na criação e pode ser trocado. O e-mail e o webhook recebem cada relato novo. Cada destino tem um botão de teste.
+
+O tracker recebe apenas a issue que você escreve a partir de um relato e confirma. Se o texto ainda contiver o e-mail de quem relatou, a criação da issue é recusada.
+
+## Pelo MCP
+
+Um agente conectado pode usar `bug_report_create` para relatar um problema. A ferramenta mostra a prévia e só grava o relato depois da confirmação. O relato fica na organização da chave do agente.
+
+A pessoa dona do agente aparece como quem relatou, e o agente aparece como o cliente MCP. O agente também pode listar, ler, responder e apagar os relatos dessa pessoa. As ferramentas de operação ficam disponíveis só para o operador da instância.

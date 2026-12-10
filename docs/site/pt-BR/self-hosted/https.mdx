@@ -1,0 +1,87 @@
+---
+title: HTTPS
+description: Confira o HTTPS do Caddy ou ligue o seu próprio proxy.
+editions: [Free, Pro]
+---
+
+Com `--caddy` na instalação, o Caddy solicita e renova o certificado. Confira o HTTPS pelo endereço público ou configure seu próprio proxy.
+
+## Com o Caddy
+
+1. Troque `projects.example.com` pelo seu domínio e teste o endereço público.
+
+   ```bash
+   curl -fsS https://projects.example.com/api/health/ready
+   ```
+
+   Deu certo se responde sem erro, com HTTP 200. Se falhar, confira o DNS e as portas 80 e 443, e rode `docker compose logs caddy` em `~/projects`. Veja [Solução de problemas](./troubleshooting.mdx).
+
+## Ligar o Caddy depois
+
+Se instalou sem `--caddy` e quer ativá-lo, rode este comando.
+
+```bash
+~/fazer-ai-projects-pro/deploy/projects.sh https
+```
+
+Deu certo se termina com `https://projects.example.com answers`, com o seu domínio. O app reinicia. Se ainda não criou a conta, pegue outro token em [Primeiro acesso](./first-access.mdx).
+
+## Com o seu proxy
+
+Instale sem `--caddy`. Encaminhe para `127.0.0.1:3000` se o proxy estiver no host, ou para `app:3000` se estiver em um contêiner na rede do Compose. Troque o domínio abaixo e teste o WebSocket.
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' --http1.1 --max-time 5 \
+  -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
+  -H "Sec-WebSocket-Key: $(openssl rand -base64 16)" \
+  https://projects.example.com/api/realtime/echo
+```
+
+Deu certo se imprime `401`. Com `404`, o proxy não encaminhou o upgrade. Se não houver resposta ou aparecer outro código, confira o HTTPS do domínio.
+
+<details>
+<summary>O que todo proxy precisa fazer</summary>
+
+- Encaminhe o upgrade de WebSocket em `/api/realtime/echo` para as alterações aparecerem sem recarregar.
+- Acrescente o IP do cliente ao `X-Forwarded-For` para os limites de requisição.
+- Use `TRUSTED_PROXY_HOPS=1` para um proxy. Use `2` só com a Cloudflare na frente, quando o proxy recusa tráfego direto e preserva o cabeçalho da Cloudflare.
+- Aceite corpos de requisição grandes o bastante para fotos de até 5 MB, anexos MCP que passam de 6 MB em base64 e importações de até 128 MB sem bucket. No nginx, use `client_max_body_size 130m`.
+
+</details>
+
+<details>
+<summary>nginx</summary>
+
+Troque o domínio e informe os caminhos do seu certificado.
+
+```nginx title="/etc/nginx/sites-available/projects"
+server {
+  listen 443 ssl;
+  listen [::]:443 ssl;
+  server_name projects.example.com;
+  # ssl_certificate e ssl_certificate_key do seu certificado
+
+  client_max_body_size 130m;
+
+  location / {
+    proxy_pass http://127.0.0.1:3000;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+  }
+}
+```
+
+</details>
+
+<details>
+<summary>Traefik e Coolify</summary>
+
+O Traefik encaminha o WebSocket e acrescenta o IP do cliente por padrão. Também deixa o tamanho do corpo da requisição sem limite por padrão.
+
+No Coolify, crie um recurso Docker Compose com o `compose.yaml` da instalação, cadastre as variáveis do `.env` e configure o domínio no serviço `app`, porta `3000`. O `docker-compose.coolify.yml` do repositório é a alternativa de um clique: ele baixa a imagem do Free ou do Pro, conforme o repositório, na tag de versão que você define em `PROJECTS_VERSION`.
+
+</details>

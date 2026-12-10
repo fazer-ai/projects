@@ -1,0 +1,24 @@
+set -e
+
+# Local gate (fazer-ai/projects#280), kept lean (#718): Biome on the staged files only, the three
+# checks that cost seconds, and the tests the staged change can reach, plus the fences and sweeps
+# (scripts/test-staged.ts). The whole-tree lint and `build-check` (`tsc` over the whole tree) are
+# CI's: the `ci` job runs both and the merge gate needs it green. `i18n:check` reports instead of
+# rewriting the catalogs, which would leave the repair unstaged. The whole suite is CI's too: a
+# change that reaches a whole test root (a migration, package.json, a preload) does not run that root
+# here, the hook says so and runs only the staged tests, the direct ones and the fences (#750).
+# `PRECOMMIT_LIGHT=1` (set by the agents that commit many times a day) also leaves out the three checks
+# that only CONFIRM, `openapi:check`, `docs:check`, `migrations:check` and `i18n:check`: the `ci` job runs all of them
+# on every pull request and the merge gate needs it green. The staged lint and the tests of the change
+# stay. Empty or unset runs everything, as before.
+# `bun check` runs everything by hand.
+bun biome check --error-on-warnings --staged --no-errors-on-unmatched
+if [ "${PRECOMMIT_LIGHT:-}" = "1" ]; then
+  echo "[pre-commit] PRECOMMIT_LIGHT=1: type-check e lint da árvore inteira ficam para o CI"
+else
+  bun run openapi:check
+  bun run docs:check
+  bun run migrations:check
+  bun run i18n:check
+fi
+bun scripts/test-staged.ts

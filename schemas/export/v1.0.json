@@ -1,0 +1,2341 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://projects.fazer.ai/schemas/export/v1.0.json",
+  "title": "fazer.ai projects export, format 1.0",
+  "description": "manifest.json validates against the root; each line of data/<entity>.jsonl against $defs/<entity>. See docs/portability.md.",
+  "additionalProperties": false,
+  "type": "object",
+  "required": [
+    "formatVersion",
+    "$schema",
+    "exportedAt",
+    "scope",
+    "source",
+    "requestedBy",
+    "counts",
+    "files",
+    "missing"
+  ],
+  "properties": {
+    "formatVersion": {
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$",
+      "type": "string"
+    },
+    "$schema": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "exportedAt": {
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+      "type": "string"
+    },
+    "scope": {
+      "anyOf": [
+        {
+          "const": "organization",
+          "type": "string"
+        },
+        {
+          "const": "personal",
+          "type": "string"
+        }
+      ]
+    },
+    "source": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "instanceUrl",
+        "appVersion",
+        "edition",
+        "organization"
+      ],
+      "properties": {
+        "instanceUrl": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "appVersion": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "edition": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "organization": {
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "uuid",
+            "slug",
+            "oldSlugs",
+            "ownsLegacyUrls",
+            "name"
+          ],
+          "properties": {
+            "uuid": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "slug": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "oldSlugs": {
+              "type": "array",
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "ownsLegacyUrls": {
+              "type": "boolean"
+            },
+            "name": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "requestedBy": {
+      "pattern": "^[0-9]+$",
+      "type": "string"
+    },
+    "counts": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "people",
+        "workflows",
+        "labels",
+        "projects",
+        "tasks",
+        "completions",
+        "comments",
+        "attachments",
+        "reminders",
+        "reviews",
+        "links",
+        "saved-views"
+      ],
+      "properties": {
+        "people": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "workflows": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "labels": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "projects": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tasks": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "completions": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "comments": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "attachments": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reminders": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reviews": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "links": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "saved-views": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      }
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "path",
+          "size",
+          "sha256"
+        ],
+        "properties": {
+          "path": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "size": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          }
+        }
+      }
+    },
+    "missing": {
+      "type": "array",
+      "items": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "attachmentId",
+          "reason"
+        ],
+        "properties": {
+          "attachmentId": {
+            "pattern": "^[0-9]+$",
+            "type": "string"
+          },
+          "reason": {
+            "minLength": 1,
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "people": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "handle",
+        "name",
+        "email",
+        "timezone",
+        "ownerId",
+        "isDefaultAgent",
+        "orgRole",
+        "deactivatedAt"
+      ],
+      "properties": {
+        "id": {
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "const": "HUMAN",
+              "type": "string"
+            },
+            {
+              "const": "AGENT",
+              "type": "string"
+            }
+          ]
+        },
+        "handle": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "email": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "timezone": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "ownerId": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "isDefaultAgent": {
+          "type": "boolean"
+        },
+        "orgRole": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "const": "owner",
+                  "type": "string"
+                },
+                {
+                  "const": "admin",
+                  "type": "string"
+                },
+                {
+                  "const": "member",
+                  "type": "string"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "deactivatedAt": {
+          "anyOf": [
+            {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "workflows": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "isDefault",
+        "statuses",
+        "external",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "id": {
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "isDefault": {
+          "type": "boolean"
+        },
+        "statuses": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "category",
+              "color",
+              "sortOrder",
+              "isDefault",
+              "external",
+              "createdAt",
+              "updatedAt"
+            ],
+            "properties": {
+              "id": {
+                "pattern": "^[0-9]+$",
+                "type": "string"
+              },
+              "name": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "category": {
+                "anyOf": [
+                  {
+                    "const": "BACKLOG",
+                    "type": "string"
+                  },
+                  {
+                    "const": "TODO",
+                    "type": "string"
+                  },
+                  {
+                    "const": "IN_PROGRESS",
+                    "type": "string"
+                  },
+                  {
+                    "const": "DONE",
+                    "type": "string"
+                  },
+                  {
+                    "const": "CANCELED",
+                    "type": "string"
+                  }
+                ]
+              },
+              "color": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "sortOrder": {
+                "type": "integer"
+              },
+              "isDefault": {
+                "type": "boolean"
+              },
+              "external": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "source",
+                      "id"
+                    ],
+                    "properties": {
+                      "source": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "id": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "createdAt": {
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+                "type": "string"
+              },
+              "updatedAt": {
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+                "type": "string"
+              }
+            }
+          }
+        },
+        "external": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "source",
+                "id"
+              ],
+              "properties": {
+                "source": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "id": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "createdAt": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+          "type": "string"
+        },
+        "updatedAt": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+          "type": "string"
+        }
+      }
+    },
+    "labels": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "color",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "id": {
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        },
+        "title": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "color": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "createdAt": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+          "type": "string"
+        },
+        "updatedAt": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+          "type": "string"
+        }
+      }
+    },
+    "projects": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "id",
+        "parentId",
+        "kind",
+        "title",
+        "description",
+        "color",
+        "iconEmoji",
+        "icon",
+        "sortOrder",
+        "isPrivate",
+        "ownerId",
+        "memberIds",
+        "subscriberIds",
+        "workflowId",
+        "archivedAt",
+        "mergedIntoId",
+        "deletedAt",
+        "external",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "id": {
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        },
+        "parentId": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "const": "STANDARD",
+              "type": "string"
+            },
+            {
+              "const": "PERSONAL",
+              "type": "string"
+            }
+          ]
+        },
+        "title": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "color": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "iconEmoji": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "icon": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sortOrder": {
+          "type": "integer"
+        },
+        "isPrivate": {
+          "type": "boolean"
+        },
+        "ownerId": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "memberIds": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "personId",
+              "createdAt"
+            ],
+            "properties": {
+              "personId": {
+                "pattern": "^[0-9]+$",
+                "type": "string"
+              },
+              "createdAt": {
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+                "type": "string"
+              }
+            }
+          }
+        },
+        "subscriberIds": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "personId",
+              "reasons",
+              "createdAt",
+              "updatedAt"
+            ],
+            "properties": {
+              "personId": {
+                "pattern": "^[0-9]+$",
+                "type": "string"
+              },
+              "reasons": {
+                "minItems": 1,
+                "uniqueItems": true,
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "const": "AUTHOR",
+                      "type": "string"
+                    },
+                    {
+                      "const": "ASSIGNEE",
+                      "type": "string"
+                    },
+                    {
+                      "const": "COMMENTER",
+                      "type": "string"
+                    },
+                    {
+                      "const": "MENTIONED",
+                      "type": "string"
+                    },
+                    {
+                      "const": "MANUAL",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "createdAt": {
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+                "type": "string"
+              },
+              "updatedAt": {
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+                "type": "string"
+              }
+            }
+          }
+        },
+        "workflowId": {
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        },
+        "archivedAt": {
+          "anyOf": [
+            {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mergedIntoId": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "deletedAt": {
+          "anyOf": [
+            {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "external": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "source",
+                "id"
+              ],
+              "properties": {
+                "source": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "id": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "createdAt": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+          "type": "string"
+        },
+        "updatedAt": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+          "type": "string"
+        }
+      }
+    },
+    "tasks": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "id",
+        "projectId",
+        "statusId",
+        "title",
+        "description",
+        "descriptionFormat",
+        "priority",
+        "startAt",
+        "dueAt",
+        "allDay",
+        "timezone",
+        "doneAt",
+        "doneById",
+        "sortOrder",
+        "createdById",
+        "createdVia",
+        "assigneeIds",
+        "labelIds",
+        "subscriberIds",
+        "recurrence",
+        "deletedAt",
+        "deletedById",
+        "external",
+        "importedAuthor",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "id": {
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        },
+        "projectId": {
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        },
+        "statusId": {
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        },
+        "title": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "descriptionFormat": {
+          "const": "MARKDOWN",
+          "type": "string"
+        },
+        "priority": {
+          "minimum": 0,
+          "maximum": 5,
+          "type": "integer"
+        },
+        "startAt": {
+          "anyOf": [
+            {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "dueAt": {
+          "anyOf": [
+            {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "allDay": {
+          "type": "boolean"
+        },
+        "timezone": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "doneAt": {
+          "anyOf": [
+            {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "doneById": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sortOrder": {
+          "type": "integer"
+        },
+        "createdById": {
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        },
+        "createdVia": {
+          "anyOf": [
+            {
+              "const": "WEB",
+              "type": "string"
+            },
+            {
+              "const": "API_KEY",
+              "type": "string"
+            },
+            {
+              "const": "MCP",
+              "type": "string"
+            },
+            {
+              "const": "TELEGRAM",
+              "type": "string"
+            },
+            {
+              "const": "SYSTEM",
+              "type": "string"
+            },
+            {
+              "const": "IMPORT",
+              "type": "string"
+            }
+          ]
+        },
+        "assigneeIds": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "personId",
+              "assignedById",
+              "createdAt"
+            ],
+            "properties": {
+              "personId": {
+                "pattern": "^[0-9]+$",
+                "type": "string"
+              },
+              "assignedById": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9]+$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "createdAt": {
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+                "type": "string"
+              }
+            }
+          }
+        },
+        "labelIds": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "labelId",
+              "createdAt"
+            ],
+            "properties": {
+              "labelId": {
+                "pattern": "^[0-9]+$",
+                "type": "string"
+              },
+              "createdAt": {
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+                "type": "string"
+              }
+            }
+          }
+        },
+        "subscriberIds": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "personId",
+              "reasons",
+              "createdAt",
+              "updatedAt"
+            ],
+            "properties": {
+              "personId": {
+                "pattern": "^[0-9]+$",
+                "type": "string"
+              },
+              "reasons": {
+                "minItems": 1,
+                "uniqueItems": true,
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "const": "AUTHOR",
+                      "type": "string"
+                    },
+                    {
+                      "const": "ASSIGNEE",
+                      "type": "string"
+                    },
+                    {
+                      "const": "COMMENTER",
+                      "type": "string"
+                    },
+                    {
+                      "const": "MENTIONED",
+                      "type": "string"
+                    },
+                    {
+                      "const": "MANUAL",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "createdAt": {
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+                "type": "string"
+              },
+              "updatedAt": {
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+                "type": "string"
+              }
+            }
+          }
+        },
+        "recurrence": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "rrule",
+                "dtstart",
+                "timezone",
+                "mode",
+                "offsetDays",
+                "shorthand",
+                "rollSeq",
+                "ical"
+              ],
+              "properties": {
+                "id": {
+                  "pattern": "^[0-9]+$",
+                  "type": "string"
+                },
+                "rrule": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "dtstart": {
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                  "type": "string"
+                },
+                "timezone": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "mode": {
+                  "anyOf": [
+                    {
+                      "const": "CALENDAR",
+                      "type": "string"
+                    },
+                    {
+                      "const": "FROM_COMPLETION",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "offsetDays": {
+                  "type": "integer"
+                },
+                "shorthand": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "rollSeq": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "lastRolledAt": {
+                  "anyOf": [
+                    {
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "ical": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "createdAt": {
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "deletedAt": {
+          "anyOf": [
+            {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "deletedById": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "external": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "source",
+                "id"
+              ],
+              "properties": {
+                "source": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "id": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "importedAuthor": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "name",
+                "email",
+                "source"
+              ],
+              "properties": {
+                "name": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "email": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "source": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "createdAt": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+          "type": "string"
+        },
+        "updatedAt": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+          "type": "string"
+        }
+      }
+    },
+    "completions": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "id",
+        "taskId",
+        "recurrenceId",
+        "occurrenceDueAt",
+        "precedingDueAt",
+        "seq",
+        "hadDueAt",
+        "timezone",
+        "allDay",
+        "completedAt",
+        "completedById",
+        "via",
+        "nextDueAt",
+        "previousStartAt",
+        "nextStartAt",
+        "note",
+        "previousDtstart",
+        "createdAt"
+      ],
+      "properties": {
+        "id": {
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        },
+        "taskId": {
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        },
+        "recurrenceId": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "occurrenceDueAt": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+          "type": "string"
+        },
+        "precedingDueAt": {
+          "anyOf": [
+            {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "seq": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hadDueAt": {
+          "type": "boolean"
+        },
+        "timezone": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "allDay": {
+          "type": "boolean"
+        },
+        "completedAt": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+          "type": "string"
+        },
+        "completedById": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "via": {
+          "anyOf": [
+            {
+              "const": "WEB",
+              "type": "string"
+            },
+            {
+              "const": "API_KEY",
+              "type": "string"
+            },
+            {
+              "const": "MCP",
+              "type": "string"
+            },
+            {
+              "const": "TELEGRAM",
+              "type": "string"
+            },
+            {
+              "const": "SYSTEM",
+              "type": "string"
+            },
+            {
+              "const": "IMPORT",
+              "type": "string"
+            }
+          ]
+        },
+        "nextDueAt": {
+          "anyOf": [
+            {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "previousStartAt": {
+          "anyOf": [
+            {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "nextStartAt": {
+          "anyOf": [
+            {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "previousDtstart": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "type": "string"
+        },
+        "createdAt": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+          "type": "string"
+        }
+      }
+    },
+    "comments": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "id",
+        "entityType",
+        "entityId",
+        "parentId",
+        "authorId",
+        "authorVia",
+        "body",
+        "reactions",
+        "editedAt",
+        "editedById",
+        "deletedAt",
+        "external",
+        "importedAuthor",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "id": {
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        },
+        "entityType": {
+          "anyOf": [
+            {
+              "const": "TASK",
+              "type": "string"
+            },
+            {
+              "const": "PROJECT",
+              "type": "string"
+            }
+          ]
+        },
+        "entityId": {
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        },
+        "parentId": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "authorId": {
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        },
+        "authorVia": {
+          "anyOf": [
+            {
+              "const": "WEB",
+              "type": "string"
+            },
+            {
+              "const": "API_KEY",
+              "type": "string"
+            },
+            {
+              "const": "MCP",
+              "type": "string"
+            },
+            {
+              "const": "TELEGRAM",
+              "type": "string"
+            },
+            {
+              "const": "SYSTEM",
+              "type": "string"
+            },
+            {
+              "const": "IMPORT",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reactions": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "personId",
+              "emoji",
+              "createdAt"
+            ],
+            "properties": {
+              "personId": {
+                "pattern": "^[0-9]+$",
+                "type": "string"
+              },
+              "emoji": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "createdAt": {
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+                "type": "string"
+              }
+            }
+          }
+        },
+        "editedAt": {
+          "anyOf": [
+            {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "editedById": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "deletedAt": {
+          "anyOf": [
+            {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "external": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "source",
+                "id"
+              ],
+              "properties": {
+                "source": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "id": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "importedAuthor": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "name",
+                "email",
+                "source"
+              ],
+              "properties": {
+                "name": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "email": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "source": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "createdAt": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+          "type": "string"
+        },
+        "updatedAt": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+          "type": "string"
+        }
+      }
+    },
+    "attachments": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "id",
+        "taskId",
+        "commentId",
+        "fileName",
+        "contentType",
+        "size",
+        "sha256",
+        "uploadedById",
+        "uploadedVia",
+        "path",
+        "completedAt",
+        "deletedAt",
+        "external",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "id": {
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        },
+        "taskId": {
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        },
+        "commentId": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fileName": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "contentType": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "size": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "uploadedById": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "uploadedVia": {
+          "anyOf": [
+            {
+              "const": "WEB",
+              "type": "string"
+            },
+            {
+              "const": "API_KEY",
+              "type": "string"
+            },
+            {
+              "const": "MCP",
+              "type": "string"
+            },
+            {
+              "const": "TELEGRAM",
+              "type": "string"
+            },
+            {
+              "const": "SYSTEM",
+              "type": "string"
+            },
+            {
+              "const": "IMPORT",
+              "type": "string"
+            }
+          ]
+        },
+        "path": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "completedAt": {
+          "anyOf": [
+            {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "deletedAt": {
+          "anyOf": [
+            {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "external": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "source",
+                "id"
+              ],
+              "properties": {
+                "source": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "id": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "createdAt": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+          "type": "string"
+        },
+        "updatedAt": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+          "type": "string"
+        }
+      }
+    },
+    "reminders": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "id",
+        "taskId",
+        "userId",
+        "kind",
+        "remindAt",
+        "relativeTo",
+        "relativeSeconds",
+        "createdById",
+        "external",
+        "createdAt"
+      ],
+      "properties": {
+        "id": {
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        },
+        "taskId": {
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        },
+        "userId": {
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "const": "ABSOLUTE",
+              "type": "string"
+            },
+            {
+              "const": "RELATIVE",
+              "type": "string"
+            }
+          ]
+        },
+        "remindAt": {
+          "anyOf": [
+            {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "relativeTo": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "const": "DUE",
+                  "type": "string"
+                },
+                {
+                  "const": "START",
+                  "type": "string"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "relativeSeconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "createdById": {
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        },
+        "external": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "source",
+                "id"
+              ],
+              "properties": {
+                "source": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "id": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "createdAt": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+          "type": "string"
+        }
+      }
+    },
+    "reviews": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "id",
+        "taskId",
+        "kind",
+        "approverId",
+        "requestedById",
+        "requestedVia",
+        "note",
+        "onApprove",
+        "resolvedAt",
+        "resolvedById",
+        "outcome",
+        "completionId",
+        "afterCompletionId",
+        "external",
+        "createdAt"
+      ],
+      "properties": {
+        "id": {
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        },
+        "taskId": {
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        },
+        "kind": {
+          "const": "REVIEW",
+          "type": "string"
+        },
+        "approverId": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "requestedById": {
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        },
+        "requestedVia": {
+          "anyOf": [
+            {
+              "const": "WEB",
+              "type": "string"
+            },
+            {
+              "const": "API_KEY",
+              "type": "string"
+            },
+            {
+              "const": "MCP",
+              "type": "string"
+            },
+            {
+              "const": "TELEGRAM",
+              "type": "string"
+            },
+            {
+              "const": "SYSTEM",
+              "type": "string"
+            },
+            {
+              "const": "IMPORT",
+              "type": "string"
+            }
+          ]
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "onApprove": {
+          "anyOf": [
+            {
+              "const": "complete",
+              "type": "string"
+            },
+            {
+              "const": "return",
+              "type": "string"
+            }
+          ]
+        },
+        "resolvedAt": {
+          "anyOf": [
+            {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resolvedById": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "outcome": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "const": "APPROVED",
+                  "type": "string"
+                },
+                {
+                  "const": "CHANGES_REQUESTED",
+                  "type": "string"
+                },
+                {
+                  "const": "CANCELED",
+                  "type": "string"
+                },
+                {
+                  "const": "COMPLETED",
+                  "type": "string"
+                },
+                {
+                  "const": "CLOSED",
+                  "type": "string"
+                },
+                {
+                  "const": "DELETED",
+                  "type": "string"
+                },
+                {
+                  "const": "ACCESS_LOST",
+                  "type": "string"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "completionId": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "afterCompletionId": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "external": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "source",
+                "id"
+              ],
+              "properties": {
+                "source": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "id": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "createdAt": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+          "type": "string"
+        }
+      }
+    },
+    "links": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "id",
+        "fromType",
+        "fromId",
+        "toType",
+        "toId",
+        "kind",
+        "createdById",
+        "createdAt"
+      ],
+      "properties": {
+        "id": {
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        },
+        "fromType": {
+          "anyOf": [
+            {
+              "const": "TASK",
+              "type": "string"
+            },
+            {
+              "const": "PROJECT",
+              "type": "string"
+            }
+          ]
+        },
+        "fromId": {
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        },
+        "toType": {
+          "anyOf": [
+            {
+              "const": "TASK",
+              "type": "string"
+            },
+            {
+              "const": "PROJECT",
+              "type": "string"
+            }
+          ]
+        },
+        "toId": {
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "const": "RELATED",
+              "type": "string"
+            },
+            {
+              "const": "SUBTASK_OF",
+              "type": "string"
+            },
+            {
+              "const": "BLOCKS",
+              "type": "string"
+            },
+            {
+              "const": "PRECEDES",
+              "type": "string"
+            },
+            {
+              "const": "DUPLICATE_OF",
+              "type": "string"
+            },
+            {
+              "const": "COPIED_FROM",
+              "type": "string"
+            },
+            {
+              "const": "REFERENCES",
+              "type": "string"
+            }
+          ]
+        },
+        "createdById": {
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        },
+        "createdAt": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+          "type": "string"
+        }
+      }
+    },
+    "saved-views": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "id",
+        "ownerId",
+        "name",
+        "slug",
+        "filter",
+        "sort",
+        "groupBy",
+        "layout",
+        "external",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "id": {
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        },
+        "ownerId": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "slug": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "filter": {},
+        "sort": {},
+        "groupBy": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "const": "status",
+                  "type": "string"
+                },
+                {
+                  "const": "assignee",
+                  "type": "string"
+                },
+                {
+                  "const": "priority",
+                  "type": "string"
+                },
+                {
+                  "const": "label",
+                  "type": "string"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "layout": {
+          "anyOf": [
+            {
+              "const": "list",
+              "type": "string"
+            },
+            {
+              "const": "kanban",
+              "type": "string"
+            },
+            {
+              "const": "gantt",
+              "type": "string"
+            }
+          ]
+        },
+        "external": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "source",
+                "id"
+              ],
+              "properties": {
+                "source": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "id": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "createdAt": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+          "type": "string"
+        },
+        "updatedAt": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
+          "type": "string"
+        }
+      }
+    }
+  }
+}

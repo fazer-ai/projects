@@ -1,0 +1,12 @@
+{
+  "recommendations": [
+    // Formatter and linter for this repo (see .vscode/settings.json).
+    "biomejs.biome",
+    // TypeScript 7's language server. The compiler in node_modules is 7.x, which
+    // speaks LSP instead of the old tsserver protocol, so VS Code's bundled
+    // TypeScript cannot load it as a "workspace version". Install this and run
+    // "TypeScript Native Preview: Enable (Experimental)" to get editor features
+    // from the same compiler CI type-checks with. See docs/typescript-7.md.
+    "TypeScriptTeam.native-preview"
+  ]
+}

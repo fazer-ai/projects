@@ -1,0 +1,96 @@
+---
+title: Source code and your own image
+description: Build your own image from a release and install with it.
+editions: [Free, Pro]
+---
+
+You'll have your own image built from a release and running on your server. For Pro, use the clone from [Access Pro](./pro-access.mdx) and keep the Pro code and image private for your use as a member. For Free, clone the public repository with `git clone https://github.com/fazer-ai/projects.git ~/fazer-ai-projects` and use `~/fazer-ai-projects` in place of `~/fazer-ai-projects-pro` in the commands below.
+
+1. Replace `vX.Y.Z` with the release tag you want to use and create a branch.
+
+   ```bash
+   cd ~/fazer-ai-projects-pro && git fetch -q --tags && git switch -c minha-versao vX.Y.Z
+   ```
+
+   It worked if Git reports that you're on the `minha-versao` branch.
+
+2. Make your changes and commit them on your branch.
+
+3. In the clone, set the first line to the base version without `v` and adjust the image name on the second line. Run the block to set the version and build the image.
+
+   ```bash
+   VERSAO=X.Y.Z
+   IMAGEM="registry.example.com/minha-empresa/projects:v$VERSAO-minha.1"
+   VERSAO="$VERSAO" perl -pi -e 's/^  "version": "[^"]*"/  "version": "$ENV{VERSAO}"/' package.json \
+     && grep -q "^  \"version\": \"$VERSAO\",\$" package.json \
+     && docker build --load -t "$IMAGEM" .
+   ```
+
+   It worked if the build finishes without an error and `docker image ls` shows your image.
+
+4. Adjust the base tag, image name, build tag, and domain. Run the install on your server.
+
+   ```bash
+   ~/fazer-ai-projects-pro/deploy/projects.sh install --version vX.Y.Z --image registry.example.com/minha-empresa/projects --tag vX.Y.Z-minha.1 --domain projects.example.com --caddy
+   ```
+
+   It worked if you see `==> installed` and the link to create the account, as in [Install](./docker-compose.mdx).
+
+If the script stops, see [Troubleshooting](./troubleshooting.mdx).
+
+<details>
+<summary>On an installation that already runs</summary>
+
+Run the update with the base release tag, your image name, and the build tag. The closing `updated from` line shows the previous image, so you can go back by hand if needed.
+
+```bash
+~/fazer-ai-projects-pro/deploy/projects.sh update --version vX.Y.Z --image registry.example.com/minha-empresa/projects --tag vX.Y.Z-minha.1
+```
+
+The update backs up the database. When the app starts, it applies pending migrations.
+
+</details>
+
+<details>
+<summary>Build: version, architecture, and registry</summary>
+
+Use Docker with buildx, Git, and `perl`. Check buildx with `docker buildx version`.
+
+Increase `N` in `vX.Y.Z-minha.N` with every build and avoid `latest`. If you leave `package.json` unchanged, the About page and `/api/health` show `0.0.0`, and the version check treats the installation as outdated.
+
+On an Apple Silicon Mac, add `--platform linux/amd64` to the build for an x86 server. That build uses emulation. On Linux ARM without emulation, build on the server itself.
+
+The image is about 1.4 GB.
+
+To install on another server, push the image to your own private registry. If you build on the installation server, the script uses the local image.
+
+```bash
+docker login registry.example.com && docker push "$IMAGEM"
+```
+
+</details>
+
+<details>
+<summary>A new base version</summary>
+
+Commit your changes on your branch, run `git fetch --tags`, and rebase onto the new release with `git rebase --autostash vX.Y.Z`. Build with a fresh custom tag, then update with `--version` for the new base and `--tag` for the new image.
+
+</details>
+
+<details>
+<summary>With an AI agent</summary>
+
+Fill in the tags and addresses in this prompt before giving it to the agent.
+
+```text title="prompt"
+I want to build a custom Docker image for fazer.ai projects.
+1. If the current folder is already a clone of the repository, use that folder. Otherwise, clone <repository-url>. Then create a new branch from tag vX.Y.Z.
+2. In package.json, set the "version" field at the top of the file to the tag version without the v. Leave every other field as it is.
+3. Run docker build --load with the tag <my-registry>/projects:vX.Y.Z-minha.N, without reusing an existing tag, for the architecture of my server (linux/amd64 if it's x86).
+4. Test with the Compose configuration from https://docs.fazer.ai/docs/projects/self-hosted/docker-compose.md. Put compose.yaml and the test .env in a new temporary folder that has never contained those files. Set PROJECTS_IMAGE and PROJECTS_VERSION in .env to the new image and set PUBLIC_URL to the local test address. Use a different Compose project name and an available local port, and leave running installations alone. Verify that GET /api/health on that port returns "status":"ok" with the version from the tag. Use -p with a unique project name for both startup and teardown. At the end, even if the test fails, run docker compose -p <project-name> down -v.
+5. Never use the latest tag or publish the image in a public registry.
+```
+
+For Pro, open the agent in `~/fazer-ai-projects-pro` and keep the credential out of the conversation.
+
+</details>

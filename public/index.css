@@ -1,0 +1,373 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/* NOTE: `static` makes Tailwind emit every variable below even when no class
+   uses it. Without it the dark palette (here) lost every unused token while the
+   light block, plain CSS, kept them all, so a token read by a computed name
+   resolved in one theme only. tests/client/theme-emission.test.ts pins it. */
+@theme static {
+  /* Typography */
+  /* NOTE: The @font-face rules for these two families are declared in
+     public/index.html, not here. See the comment there. */
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+
+  /* NOTE: the palette follows Linear's 2026 refresh: warm, low-chroma neutrals,
+     a recessed app frame (bg-primary) around a raised content panel
+     (bg-secondary), hairline borders instead of shadows. */
+
+  /* Background colors */
+  --color-bg-primary: #0f0f0e;
+  --color-bg-secondary: #151514;
+  --color-bg-tertiary: #1c1c1b;
+  --color-bg-hover: #252524;
+
+  /* Text colors. Every value here must clear WCAG AA (4.5:1) against the
+     background tokens above; tests/client/theme-contrast.test.ts enforces it. */
+  --color-text-primary: #f7f7f5;
+  --color-text-secondary: #c9c8c4;
+  --color-text-muted: #979690;
+  --color-text-placeholder: #8a8984;
+
+  /* Accent. `accent` is the TEXT color (links, active labels); `accent-solid`
+     is the FILL (primary button, switch, count pills) and
+     `accent-foreground` is the text on that fill. They are separate because a
+     fill dark enough to carry white text is too dark to read as text on the
+     dark surfaces, and vice versa. */
+  --color-accent: #828fff;
+  --color-accent-hover: #9ea8ff;
+  --color-accent-soft: #5e6ad233;
+  --color-accent-solid: #5e6ad2;
+  --color-accent-solid-hover: #505cc4;
+  --color-accent-foreground: #ffffff;
+
+  /* Purple alternative */
+  --color-purple: #b18cff;
+  --color-purple-soft: #b18cff26;
+
+  /* Border colors. Alpha on purpose: a hairline that tints whatever surface it
+     sits on reads the same on bg-primary and on bg-secondary. */
+  --color-border: #ffffff12;
+  --color-border-hover: #ffffff1f;
+  --color-border-focus: #7170ff;
+
+  /* Status colors */
+  --color-error: #f27a7a;
+  --color-error-soft: #eb575724;
+  --color-success: #4cb782;
+  --color-success-soft: #4cb78224;
+  /* Glyph on a solid success fill (the done check on a task). The dark fill
+     is too light to carry white. */
+  --color-success-foreground: #0f0f0e;
+  --color-warning: #f2c94c;
+  --color-warning-soft: #f2c94c24;
+  /* A warning drawn as a filled shape, not as text: the bar of an organization
+     past its storage ceiling (fazer-ai/projects#694). The same amber as the
+     text here; in the light theme the text token is darkened for 4.5:1 and
+     reads as brown on a bar, so the fill has its own. */
+  --color-warning-solid: #f2c94c;
+  --color-info: #828fff;
+  --color-info-soft: #5e6ad233;
+  /* A task waiting on review (fazer-ai/projects#327): the chip's text over its
+     own tint, a hue no other state uses. */
+  --color-review: #c4a8ff;
+  --color-review-soft: #b18cff26;
+
+  /* Backdrop behind modals and the mobile drawer */
+  --color-overlay: #00000099;
+
+  /* The tile behind a project's uploaded icon (fazer-ai/projects#441): light in both themes, so a
+     dark logo on a transparent background still reads on the dark surfaces */
+  --color-icon-tile: #ecebe8;
+
+  /* The two surfaces the icon dialog previews a project's glyph on, the same in either theme: the
+     sidebar of the dark theme and of the light one, with their text */
+  --color-preview-dark: #0f0f0e;
+  --color-preview-dark-text: #f7f7f5;
+  --color-preview-light: #f5f5f4;
+  --color-preview-light-text: #1c1c1a;
+
+  /* Radius scale (overrides Tailwind's, so rounded-* follows it) */
+  --radius-sm: 0.25rem;
+  --radius-md: 0.375rem;
+  --radius-lg: 0.5rem;
+  --radius-xl: 0.75rem;
+  --radius-2xl: 1rem;
+
+  /* Density. Every spacing utility (p-*, gap-*, h-*) is `--spacing` times a
+     step, and every text-* utility reads its own variable, so the two sets
+     below are the whole compact/comfortable switch: the comfortable values
+     live in html[data-density="comfortable"] further down. Compact is the
+     default: 32px controls and 13px body text. */
+  --spacing: 0.25rem;
+  /* NOTE: below text-xs, for keyboard hints and the initials in small
+     avatars. Tailwind has no step here; a literal would not follow density. */
+  --text-2xs: 0.625rem;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.875rem;
+  --text-lg: 1rem;
+  --text-xl: 1.125rem;
+  --text-2xl: 1.375rem;
+
+  /* Z-index scale (stacking order, from lowest to highest). Use via Tailwind
+     arbitrary values: z-[var(--z-modal)] or style={{ zIndex: "var(--z-modal)" }}.
+     Rule of thumb: an overlay sits just below the content it obscures, with one
+     deliberate exception. Modals put their overlay AND their content on --z-modal
+     and let DOM order stack them, because several modals can be open at once and
+     a lower overlay layer cannot dim a sibling modal's content. See docs/modals.md.
+     The drawer keeps the two-token form: only one drawer is ever open. */
+  --z-sidebar: 10;
+  --z-sidebar-toggle: 20;
+  /* NOTE: a card that floats over the page with no backdrop (the passkey offer,
+     fazer-ai/projects#633): above the content and the sidebar, under the mobile
+     drawer, any modal and the toasts. */
+  --z-floating-card: 30;
+  --z-drawer-overlay: 40;
+  --z-drawer: 50;
+  --z-dropdown: 60;
+  --z-modal: 80;
+  /* Menus and pickers that open from INSIDE a modal (the task panel's selects, a row menu in a
+     dialog). They portal to <body>, so --z-dropdown would put them under the modal they belong to. */
+  --z-popover: 85;
+  --z-toast: 90;
+  --z-tooltip: 100;
+  --z-skip-link: 110;
+}
+
+body {
+  background-color: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  font-family: var(--font-sans);
+  color-scheme: dark;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  scrollbar-gutter: stable;
+}
+
+/* Light mode overrides */
+html[data-theme="light"] {
+  --color-bg-primary: #f5f5f4;
+  --color-bg-secondary: #ffffff;
+  /* NOTE: distinct from BOTH surfaces it is drawn on: skeletons and wells sit
+     on the white panel (`bg-secondary`), hover fills on the sidebar
+     (`bg-primary`). White here made every skeleton inside a card vanish. */
+  --color-bg-tertiary: #efefed;
+  --color-bg-hover: #e8e8e6;
+
+  --color-text-primary: #1c1c1a;
+  --color-text-secondary: #45443f;
+  --color-text-muted: #66655f;
+  --color-text-placeholder: #6b6a64;
+
+  --color-accent: #4b55c8;
+  --color-accent-hover: #3d46b0;
+  --color-accent-soft: #5e6ad21f;
+  --color-accent-solid: #5e6ad2;
+  --color-accent-solid-hover: #505cc4;
+  --color-accent-foreground: #ffffff;
+
+  --color-purple: #7c4ddb;
+  --color-purple-soft: #7c4ddb1f;
+
+  --color-border: #e8e8e6;
+  --color-border-hover: #d6d6d3;
+  --color-border-focus: #5e6ad2;
+
+  --color-error: #b52424;
+  --color-error-soft: #c42b2b1a;
+  --color-success: #176a3b;
+  --color-success-soft: #1f7a451a;
+  --color-success-foreground: #ffffff;
+  --color-warning: #7a5200;
+  --color-warning-soft: #9a67001a;
+  --color-warning-solid: #b07a00;
+  --color-info: #4b55c8;
+  --color-info-soft: #5e6ad21f;
+  --color-review: #5e30c2;
+  --color-review-soft: #7c4ddb1f;
+
+  --color-overlay: #1c1c1a40;
+
+  --color-icon-tile: #f4f3f1;
+
+  & body {
+    color-scheme: light;
+  }
+}
+
+/* Comfortable density: bigger controls, text and gaps for audiences that are
+   not used to dense tools. Set on <html> by the inline script in
+   public/index.html (before paint) and by DensityProvider afterwards. */
+html[data-density="comfortable"] {
+  --spacing: 0.3rem;
+  --text-2xs: 0.6875rem;
+  --text-xs: 0.8125rem;
+  --text-sm: 0.9375rem;
+  --text-base: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.25rem;
+  --text-2xl: 1.625rem;
+}
+
+/* NOTE: the room above a sticky section header (#97), one value for the three places that must
+   agree: the page scroller's top padding (Layout.tsx `main`), the strip each stuck header paints
+   above itself to cover that padding (`stickyHeadingCls` in TaskSection.tsx), and the gap between
+   the grouped sections that carry those headers (TaskBoard.tsx). The strip reaches up by this much
+   even when the header is not stuck, so a gap any smaller hides the bottom of the list above it,
+   which is what the literal `gap-3` against a `md:before:h-4` strip did. It is a multiple of
+   `--spacing`, so it follows density like every other gap. */
+:root {
+  --sticky-inset: calc(var(--spacing) * 3);
+
+  @variant md {
+    --sticky-inset: calc(var(--spacing) * 4);
+  }
+}
+
+/* Scrollbar styling */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--color-bg-secondary);
+  border-radius: 5px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-border-hover);
+  border-radius: 5px;
+  border: 2px solid var(--color-bg-secondary);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-text-muted);
+}
+
+::-webkit-scrollbar-corner {
+  background: var(--color-bg-secondary);
+}
+
+/* Firefox scrollbar */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-hover) var(--color-bg-secondary);
+}
+
+/* Sidebar nav: hide the scrollbar so it never eats width from icon-only items
+   in collapsed mode or crops labels in expanded mode. Scrolling still works. */
+.sidebar-nav {
+  scrollbar-width: none;
+}
+
+.sidebar-nav::-webkit-scrollbar {
+  display: none;
+}
+
+/* Sidebar resize drag: locks the cursor and prevents text selection across the
+   whole document while the user drags, even if the pointer leaves the handle. */
+body[data-resizing-sidebar] {
+  cursor: col-resize;
+  user-select: none;
+}
+
+body[data-resizing-sidebar] * {
+  cursor: col-resize !important;
+}
+
+/* While dragging the resizer, the sidebar width is driven by rAF; a CSS
+   transition on width would fight the drag and feel laggy. The exception is
+   the snap into or out of the collapsed state, which the pointer cannot follow:
+   SidebarResizer sets data-sidebar-snapping for the length of the transition
+   so that jump animates instead of cutting. */
+body[data-resizing-sidebar]:not([data-sidebar-snapping]) #app-sidebar {
+  transition: none !important;
+}
+
+/* NOTE: iOS Safari zooms the page when a field whose text is under 16px takes
+   focus, and the density scale puts form text at 13-15px. This keeps fields at
+   16px on iOS WebKit only (the only engine that matches this @supports), so
+   every other browser keeps the density sizing. Deliberately unlayered: an
+   unlayered rule outranks Tailwind's `@layer utilities`, so the `text-sm` on
+   the controls cannot win it back. */
+@supports (-webkit-touch-callout: none) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+/* Respect OS-level reduced-motion preference. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Logo glow effect */
+.hover\:drop-shadow-accent:hover {
+  filter: drop-shadow(0 0 2em color-mix(in srgb, var(--color-accent) 67%, transparent));
+}
+
+/* NOTE: a floating layer that is mounted but not shown yet (the picker waiting for its first
+   options, fazer-ai/projects#237) must let every click through to what is under it. Radix puts the
+   box in a popper wrapper of the same size, and inside a modal its DismissableLayer writes an
+   inline `pointer-events: auto` on the box, so both are switched off here, `!important` to win
+   over that inline style. */
+[data-floating-hidden],
+[data-radix-popper-content-wrapper]:has(> [data-floating-hidden]) {
+  pointer-events: none !important;
+}
+
+/* NOTE: a <fieldset> is the one box whose UA style refuses to shrink: `min-inline-size:
+   min-content`, so it is as wide as its widest row and a `truncate` inside never gets the chance to
+   cut anything. The consent screen's "Act as" group measured 874px in a 308-448px card and ran past
+   it (fazer-ai/projects#270). Reset like any other block; in `base` so a `min-w-*` utility still
+   wins. */
+@layer base {
+  fieldset {
+    min-inline-size: 0;
+  }
+}
+
+/* Interactive elements get pointer cursor by default */
+button,
+select,
+[role="button"],
+/* NOTE: a <label htmlFor> that actually toggles a control (see <SwitchField>).
+   Opt in with data-clickable so a plain field label does not get a pointer. */
+label[data-clickable="true"],
+/* NOTE: a task list box the reader may tick (fazer-ai/projects#454); a read-only one keeps the
+   default cursor. */
+input[data-checklist-box]:enabled {
+  cursor: pointer;
+}
+
+/* Hide browser-native password reveal/clear buttons */
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear {
+  display: none;
+}
+
+/* NOTE: the place an address points at, just brought into view (fazer-ai/projects#340,
+   `revealElement` in src/client/lib/deepLink.ts): a tint for about two seconds, faded over the
+   last 600ms. The ring spreads the tint past the element's box without moving anything around it.
+   With reduced motion the fade is cut by the rule above and the tint goes at once. */
+[data-deeplink-target] {
+  border-radius: var(--radius-md);
+  transition:
+    background-color 600ms ease-out,
+    box-shadow 600ms ease-out;
+}
+[data-deeplink-target="on"] {
+  background-color: var(--color-accent-soft);
+  box-shadow: 0 0 0 0.375rem var(--color-accent-soft);
+}

@@ -1,0 +1,169 @@
+name: Docker Image Smoke Test on PR
+
+# NOTE: this exists because nothing else boots the production image. A backend
+# that fails at startup only in the built image (which is exactly what
+# `bun build --compile` used to do here, see docs/bun-compile-segfault.md) passes
+# lint, type-check and the whole test suite. Building the image is not enough
+# either: the crash happened ~300ms AFTER the server logged "running on", so this
+# job boots the container, waits for a healthy /api/health, and only then checks
+# that the process is still alive.
+
+# The GitHub flavor of the Forgejo workflow of the same name (docs/editions.md, section 7.1): the job
+# runs on the runner itself, so the container and the database meet on the host's network.
+# On a PR this runs only when something the IMAGE is built from changed (the Dockerfile, the build
+# script, the toolchain) and only once the PR is out of draft (see ci.yml). Server code is left out
+# on purpose: it is what the test suite covers, and the crash class this job guards against comes
+# from how the binary is compiled, not from what it contains. Every push to main still runs it.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'build.ts'
+      - 'bunfig.toml'
+      - 'package.json'
+      - 'bun.lock'
+      - 'tsconfig.json'
+      - '.github/workflows/docker-smoke.yml'
+      - 'scripts/dev-smoke.ts'
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# A newer push on the same ref supersedes the run in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:19-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: projects_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d projects_db"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      # NOTE: the `docker` driver builds straight into the runner's daemon, so `load` needs no export.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+        with:
+          driver: docker
+
+      - name: Name the image and the container after this run
+        run: |
+          echo "SMOKE=projects-smoke-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_ENV"
+
+      - name: Build image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile
+          load: true
+          tags: ${{ env.SMOKE }}:smoke
+
+      # NOTE: on the host's network, where the service's published port answers on localhost.
+      - name: Boot the container
+        run: |
+          set -euo pipefail
+          docker run -d --name "$SMOKE" --network host \
+            -e NODE_ENV=production \
+            -e PORT=3000 \
+            -e JWT_SECRET=ci-smoke-jwt-secret-not-a-real-secret \
+            -e ENCRYPTION_KEY=ci-smoke-encryption-key-not-a-real-key \
+            -e ACCOUNT_VERIFICATION=admin \
+            -e DATABASE_URL=postgres://postgres:postgres@localhost:5432/projects_db \
+            "$SMOKE:smoke"
+
+      - name: Wait for /api/health to report ok
+        run: |
+          set -euo pipefail
+          for _ in $(seq 1 60); do
+            body=$(curl -fsS -m 2 http://localhost:3000/api/health || true)
+            if [ -n "$body" ]; then
+              echo "$body"
+              echo "$body" | grep -q '"status":"ok"' && echo "$body" | grep -q '"ok":true' && exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::/api/health never reported status ok with a reachable database"
+          exit 1
+
+      # The crash class this job guards against surfaces shortly AFTER the first
+      # successful response, so re-check liveness instead of stopping at the 200.
+      - name: Assert the process survived
+        run: |
+          set -euo pipefail
+          sleep 10
+          status=$(docker inspect -f '{{.State.Status}}' "$SMOKE")
+          code=$(docker inspect -f '{{.State.ExitCode}}' "$SMOKE")
+          echo "status=$status exit=$code"
+          [ "$status" = "running" ] || { echo "::error::container died (exit $code)"; exit 1; }
+          curl -fsS -m 5 -o /dev/null http://localhost:3000/api/health
+
+      # NOTE: guards the `bun <script>` path INSIDE the image. The `bun` npm
+      # package arrives as a peer of bun-plugin-tailwind even under --production,
+      # and with --ignore-scripts its binary is a stub; left in node_modules/.bin
+      # it shadowed the real runtime in every `bun run`, so `bun set-admin`, the
+      # documented way to promote an admin, failed on every deployed image while
+      # the server (whose CMD calls the real binary) kept passing this job.
+      - name: Run a package script inside the image
+        run: |
+          set -euo pipefail
+          out=$(docker exec "$SMOKE" bun set-admin smoke-admin@example.com 2>&1) \
+            || { echo "$out"; echo "::error::bun set-admin failed inside the image"; exit 1; }
+          echo "$out"
+          echo "$out" | grep -q "set as admin" || { echo "::error::unexpected set-admin output"; exit 1; }
+
+      # Guards the BrowserRouter + serve.routes carve-out documented in
+      # docs/routing.md, which only ever breaks in a production build.
+      - name: Check SPA routes and the API 404 guard
+        run: |
+          set -euo pipefail
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/)
+          [ "$code" = "200" ] || { echo "::error::GET / returned $code"; exit 1; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/settings/profile)
+          [ "$code" = "200" ] || { echo "::error::deep SPA route returned $code"; exit 1; }
+          body=$(curl -s http://localhost:3000/api/does-not-exist)
+          echo "$body" | grep -q '"error"' || { echo "::error::missing API path did not return a JSON 404: $body"; exit 1; }
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+
+      # NOTE: the production probes of scripts/dev-smoke.ts, pointed at the container instead of a
+      # server it boots: no-cache on the document and on a deep route, immutable on the real
+      # hashed bundle, and a 404 with no-store for a hashed bundle a deploy removed and for a
+      # missing file under /assets/, which used to get the shell with the asset's cache policy
+      # (#253). The script imports nothing outside Bun, so it needs no install.
+      - name: Check the document and asset cache policy
+        run: bun scripts/dev-smoke.ts
+        env:
+          SMOKE_ENV: production
+          SMOKE_URL: http://localhost:3000
+
+      - name: Dump container logs
+        if: always()
+        run: docker logs "$SMOKE" 2>&1 | tail -100
+
+      - name: Remove the container and the image
+        if: always()
+        run: |
+          docker rm -f "$SMOKE" || true
+          docker image rm "$SMOKE:smoke" || true

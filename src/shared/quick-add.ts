@@ -1,0 +1,1229 @@
+// The quick add grammar (fazer-ai/projects#1075): one line of text read, while it is typed, into a
+// title plus a date, a time, a recurrence, a project and assignees. It runs in the browser on every
+// keystroke and imports nothing from the app.
+//
+// NOTE: the shape follows the mature parsers of this domain (chrono, Duckling, SUTime, HeidelTime)
+// by way of the nudge parser it was ported from: independent extractors each return HITS with the
+// span of text they consumed, a refine pass keeps the longest of any overlapping hits, and only
+// what survived the refine contributes its value. Three rules hold it together:
+// - Conservative: without a clear mark of time the whole line is the title and the task has no
+//   date. A bare number is never a time ("comprar 2 pilhas"), and a weekday that is also an
+//   ordinal ("segunda via", "quarta parcela") needs a sign that it is a day.
+// - Nothing vanishes silently: every hit is returned with its span, which the form highlights in
+//   the field, and a hit the person rejects (`ignored`) goes back to being plain title text.
+// - Positions are the ones of the text as typed: `fold` keeps one folded character per original
+//   character, so an index found in the folded text points at the same place in the original.
+
+import { parseShorthand } from "@/shared/recurrence/shorthand";
+import { TASK_TITLE_MAX_LENGTH } from "@/shared/text-limits";
+
+export type QuickAddLocale = "pt" | "en";
+
+export type QuickAddKind =
+  | "date"
+  | "time"
+  | "recurrence"
+  | "project"
+  | "assignee";
+
+export interface QuickAddMatch {
+  kind: QuickAddKind;
+  // Index of the first character in the text as typed.
+  start: number;
+  // Index just past the last character.
+  end: number;
+  // The span as typed, accents and case kept.
+  text: string;
+  // The project or person a `project` or `assignee` span names.
+  id?: string;
+}
+
+export interface QuickAddProject {
+  id: string;
+  title: string;
+  // NOTE: the personal project is only reached by `#`: its title ("Pessoal") is also a word people
+  // write ("avisar o pessoal").
+  personal?: boolean;
+}
+
+export interface QuickAddPerson {
+  id: string;
+  handle: string;
+  name: string;
+  // NOTE: an agent is only reached by `@handle`: agent names ("Claude", "Codex") are product names
+  // that turn up in task titles.
+  agent?: boolean;
+}
+
+export interface QuickAddRange {
+  start: number;
+  end: number;
+}
+
+// NOTE: moves the rejected ranges through one edit of the line. A range the edit only moves
+// (typed or deleted before it) shifts; one whose own letters changed is dropped, so its words are
+// read again once retyped; typing right against it leaves it as it is.
+export function shiftRejections(
+  before: string,
+  after: string,
+  ranges: readonly QuickAddRange[],
+): QuickAddRange[] {
+  if (before === after) return [...ranges];
+  let head = 0;
+  const shortest = Math.min(before.length, after.length);
+  while (head < shortest && before[head] === after[head]) head++;
+  let tail = 0;
+  while (
+    tail < shortest - head &&
+    before[before.length - 1 - tail] === after[after.length - 1 - tail]
+  )
+    tail++;
+  const removedEnd = before.length - tail;
+  const delta = after.length - before.length;
+  const out: QuickAddRange[] = [];
+  for (const range of ranges) {
+    if (removedEnd <= range.start) {
+      out.push({ start: range.start + delta, end: range.end + delta });
+    } else if (head >= range.end) {
+      out.push(range);
+    }
+  }
+  return out;
+}
+
+export interface QuickAddContext {
+  // The person's calendar date, `YYYY-MM-DD`, in their own zone.
+  today: string;
+  // Their wall clock, `HH:MM`: a time alone that already passed today means tomorrow.
+  now: string;
+  locale: QuickAddLocale;
+  projects?: readonly QuickAddProject[];
+  people?: readonly QuickAddPerson[];
+  // Ranges of the text the person rejected, as in a link removed in a document editor: nothing
+  // that touches the range is read while it stands, a shorter reading inside it included. The
+  // caller moves them with each edit and drops one whose words were edited (`shiftRejections`),
+  // so typing the words again reads them again.
+  ignored?: readonly QuickAddRange[];
+  // Kinds not read at all, because the person set that field by hand: the picker wins.
+  skip?: ReadonlySet<QuickAddKind>;
+  // The `#Title` texts chosen from the completion list, each tied to the project picked: two
+  // projects can share a title, and a title the `#` reader cannot read ("2027 Planning") still
+  // resolves to the row the person chose.
+  pinnedProjects?: readonly { text: string; id: string }[];
+  // Whoever is writing the line: `@eu` and `@me` assign them, unless someone has that handle.
+  selfId?: string;
+}
+
+export interface QuickAddDraft {
+  title: string;
+  // `YYYY-MM-DD`, on the person's calendar.
+  date: string | null;
+  // `HH:MM`, on the person's wall clock; with no time the date is a whole day.
+  time: string | null;
+  // An RRULE the API's recurrence grammar accepts (`src/shared/recurrence/shorthand.ts`).
+  recurrence: string | null;
+  projectId: string | null;
+  assigneeIds: string[];
+  // The hits that survived, in the order they appear.
+  matches: QuickAddMatch[];
+  // The first `#Word` no visible project answers to alone. `shared` when two projects share the
+  // title it names: the caller asks which instead of guessing. An unknown one is ordinary text
+  // (a project the person cannot see stays a word), unless the caller could not load the list.
+  unresolvedTag: { text: string; shared: boolean } | null;
+}
+
+interface Hit extends QuickAddMatch {
+  // NOTE: read from the plain words of the line (a project or person by name), not marked with `#`,
+  // `@` or a pick. Every hit leaves the title, as a highlight the person can keep as text; a plain
+  // one only yields to a marked one where the two overlap.
+  plain: boolean;
+  date?: string;
+  time?: string;
+  recurrence?: string;
+  id?: string;
+}
+
+// NOTE: one folded character per original code point, and a code point whose folded form has a
+// different length (a ligature, the dotted capital I) is kept as it is, so positions survive.
+export function fold(text: string): string {
+  let out = "";
+  for (const char of text) {
+    const folded = char.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+    out += folded.length === char.length ? folded : char;
+  }
+  return out;
+}
+
+const B = "(?<![\\p{L}\\p{N}_])";
+const E = "(?![\\p{L}\\p{N}_])";
+
+function re(source: string): RegExp {
+  return new RegExp(source, "gu");
+}
+
+function hitOf(
+  kind: QuickAddKind,
+  text: string,
+  start: number,
+  end: number,
+  value: Omit<Hit, "kind" | "start" | "end" | "text" | "plain">,
+  plain = false,
+): Hit {
+  return { kind, start, end, text: text.slice(start, end), plain, ...value };
+}
+
+function pad(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+function utc(date: string): Date {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1));
+}
+
+function iso(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+function plusDays(date: string, days: number): string {
+  const d = utc(date);
+  d.setUTCDate(d.getUTCDate() + days);
+  return iso(d);
+}
+
+// NOTE: the same day N months later, or the month's last day when it has no such day (31/01 plus
+// one month is 28/02, never 03/03).
+function plusMonths(date: string, months: number): string {
+  const d = utc(date);
+  const day = d.getUTCDate();
+  const first = new Date(
+    Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + months, 1),
+  );
+  const last = new Date(
+    Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0),
+  ).getUTCDate();
+  first.setUTCDate(Math.min(day, last));
+  return iso(first);
+}
+
+function weekdayOf(date: string): number {
+  return utc(date).getUTCDay();
+}
+
+// The next `weekday` (0 = Sunday) strictly after `today`: "sexta" said on a Friday is next week's,
+// since today has its own word.
+function nextWeekday(today: string, weekday: number): string {
+  const delta = (weekday - weekdayOf(today) + 7) % 7 || 7;
+  return plusDays(today, delta);
+}
+
+// The next day `day` of a month, on or after `today`, skipping months without it.
+function nextMonthDay(today: string, day: number): string | null {
+  const base = utc(today);
+  for (let i = 0; i < 14; i += 1) {
+    const candidate = new Date(
+      Date.UTC(base.getUTCFullYear(), base.getUTCMonth() + i, day),
+    );
+    if (candidate.getUTCDate() !== day) continue;
+    if (iso(candidate) >= today) return iso(candidate);
+  }
+  return null;
+}
+
+function realDate(year: number, month: number, day: number): string | null {
+  const d = new Date(Date.UTC(year, month - 1, day));
+  if (
+    d.getUTCFullYear() !== year ||
+    d.getUTCMonth() !== month - 1 ||
+    d.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return iso(d);
+}
+
+// NOTE: a day and month with no year is the next one: "15/03" written in August is next March.
+function dayMonth(
+  today: string,
+  day: number,
+  month: number,
+  rawYear: string | undefined,
+): string | null {
+  if (rawYear !== undefined) {
+    const year = Number(rawYear.length === 2 ? `20${rawYear}` : rawYear);
+    return realDate(year, month, day);
+  }
+  const year = Number(today.slice(0, 4));
+  const thisYear = realDate(year, month, day);
+  if (thisYear !== null && thisYear >= today) return thisYear;
+  return realDate(year + 1, month, day);
+}
+
+const BYDAY = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"] as const;
+
+interface Lexicon {
+  weekdays: Record<string, number>;
+  // Weekday names that are also something else and need a sign that they are a day.
+  ambiguousWeekdays: ReadonlySet<number>;
+  weekdayAlternation: string;
+  months: Record<string, number>;
+  monthAlternation: string;
+  numbers: Record<string, number>;
+  numberAlternation: string;
+}
+
+const PT_WEEKDAYS: Record<string, number> = {
+  domingo: 0,
+  segunda: 1,
+  terca: 2,
+  quarta: 3,
+  quinta: 4,
+  sexta: 5,
+  sabado: 6,
+  dom: 0,
+  seg: 1,
+  ter: 2,
+  qua: 3,
+  qui: 4,
+  sex: 5,
+  sab: 6,
+};
+
+const EN_WEEKDAYS: Record<string, number> = {
+  sunday: 0,
+  monday: 1,
+  tuesday: 2,
+  wednesday: 3,
+  thursday: 4,
+  friday: 5,
+  saturday: 6,
+};
+
+const PT_MONTHS: Record<string, number> = {
+  janeiro: 1,
+  fevereiro: 2,
+  marco: 3,
+  abril: 4,
+  maio: 5,
+  junho: 6,
+  julho: 7,
+  agosto: 8,
+  setembro: 9,
+  outubro: 10,
+  novembro: 11,
+  dezembro: 12,
+  jan: 1,
+  fev: 2,
+  mar: 3,
+  abr: 4,
+  jun: 6,
+  jul: 7,
+  ago: 8,
+  set: 9,
+  out: 10,
+  nov: 11,
+  dez: 12,
+};
+
+const EN_MONTHS: Record<string, number> = {
+  january: 1,
+  february: 2,
+  march: 3,
+  april: 4,
+  may: 5,
+  june: 6,
+  july: 7,
+  august: 8,
+  september: 9,
+  october: 10,
+  november: 11,
+  december: 12,
+  jan: 1,
+  feb: 2,
+  mar: 3,
+  apr: 4,
+  jun: 6,
+  jul: 7,
+  aug: 8,
+  sep: 9,
+  sept: 9,
+  oct: 10,
+  nov: 11,
+  dec: 12,
+};
+
+function alternation(words: string[]): string {
+  return [...words].sort((a, b) => b.length - a.length).join("|");
+}
+
+const LEXICONS: Record<QuickAddLocale, Lexicon> = {
+  pt: {
+    weekdays: PT_WEEKDAYS,
+    ambiguousWeekdays: new Set([1, 2, 3, 4, 5]),
+    // NOTE: the long names only, with an optional plural and "-feira"; the three-letter forms are
+    // read by `weekday`'s own rule, where a prefix is required.
+    weekdayAlternation:
+      "(?:domingos?|segundas?(?:[- ]feiras?)?|tercas?(?:[- ]feiras?)?|quartas?(?:[- ]feiras?)?|quintas?(?:[- ]feiras?)?|sextas?(?:[- ]feiras?)?|sabados?)",
+    months: PT_MONTHS,
+    monthAlternation: alternation(Object.keys(PT_MONTHS)),
+    numbers: { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5 },
+    numberAlternation: "\\d{1,3}|um|uma|dois|duas|tres|quatro|cinco",
+  },
+  en: {
+    weekdays: EN_WEEKDAYS,
+    ambiguousWeekdays: new Set(),
+    weekdayAlternation:
+      "(?:sundays?|mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?)",
+    months: EN_MONTHS,
+    monthAlternation: alternation(Object.keys(EN_MONTHS)),
+    numbers: { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5 },
+    numberAlternation: "\\d{1,3}|an?|one|two|three|four|five",
+  },
+};
+
+function weekdayIndex(lexicon: Lexicon, token: string): number | null {
+  const base = token
+    .replace(/[- ]feiras?$/, "")
+    .replace(/s$/, "")
+    .trim();
+  return lexicon.weekdays[base] ?? null;
+}
+
+function countOf(lexicon: Lexicon, token: string): number {
+  return lexicon.numbers[token] ?? Number(token);
+}
+
+// What may follow a bare ambiguous weekday for it to read as a day: the end of the line, a pause,
+// or a time ("sexta às 15h", "sexta 9h"). "segunda via" and "quarta parcela" fail it.
+const AFTER_BARE_WEEKDAY = /^\s*(?:$|[,.;:!?)\]]|as\s|a\s+partir|\d)/u;
+
+function extractDates(
+  text: string,
+  folded: string,
+  today: string,
+  locale: QuickAddLocale,
+): Hit[] {
+  const lexicon = LEXICONS[locale];
+  const hits: Hit[] = [];
+  const add = (match: RegExpMatchArray, date: string | null) => {
+    if (date === null || match.index === undefined) return;
+    hits.push(
+      hitOf("date", text, match.index, match.index + match[0].length, {
+        date,
+      }),
+    );
+  };
+  const words: [RegExp, string][] =
+    locale === "pt"
+      ? [
+          [re(`${B}depois\\s+de\\s+amanha${E}`), plusDays(today, 2)],
+          [re(`${B}(?:ate\\s+)?amanha${E}`), plusDays(today, 1)],
+          [re(`${B}(?:ate\\s+)?hoje${E}`), today],
+          [
+            re(
+              `${B}(?:(?:na\\s+)?semana\\s+que\\s+vem|(?:na\\s+)?proxima\\s+semana)${E}`,
+            ),
+            nextWeekday(today, 1),
+          ],
+        ]
+      : [
+          [
+            re(`${B}(?:the\\s+)?day\\s+after\\s+tomorrow${E}`),
+            plusDays(today, 2),
+          ],
+          [re(`${B}(?:by\\s+)?tomorrow${E}`), plusDays(today, 1)],
+          [re(`${B}(?:by\\s+)?(?:today|tonight)${E}`), today],
+          [re(`${B}next\\s+week${E}`), nextWeekday(today, 1)],
+        ];
+  for (const [pattern, date] of words) {
+    for (const match of folded.matchAll(pattern)) add(match, date);
+  }
+
+  // "15/12", "15/12/2027" (pt) or "12/15", "12/15/2027" (en).
+  for (const match of folded.matchAll(
+    re(
+      `${B}(?:(?:ate|by|on)\\s+)?(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}|\\d{2}))?${E}`,
+    ),
+  )) {
+    const a = Number(match[1]);
+    const b = Number(match[2]);
+    const [day, month] = locale === "pt" ? [a, b] : [b, a];
+    add(match, dayMonth(today, day, month, match[3]));
+  }
+
+  // "15 de dezembro", "dia 15 de dez de 2027" / "December 15", "Dec 15th, 2027", "15 Dec".
+  const months = lexicon.monthAlternation;
+  const monthPatterns =
+    locale === "pt"
+      ? [
+          re(
+            `${B}(?:(?:ate\\s+)?(?:o\\s+)?dia\\s+)?(\\d{1,2})\\s+de\\s+(${months})(?:\\s+de\\s+(\\d{4}))?${E}`,
+          ),
+        ]
+      : [
+          re(
+            `${B}(?:(?:on|by)\\s+)?(${months})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?${E}`,
+          ),
+          re(
+            `${B}(?:(?:on|by)\\s+)?(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${months})(?:,?\\s+(\\d{4}))?${E}`,
+          ),
+        ];
+  monthPatterns.forEach((pattern, index) => {
+    for (const match of folded.matchAll(pattern)) {
+      const monthFirst = locale === "en" && index === 0;
+      const day = Number(monthFirst ? match[2] : match[1]);
+      const month =
+        lexicon.months[(monthFirst ? match[1] : match[2]) ?? ""] ?? 0;
+      add(match, dayMonth(today, day, month, match[3]));
+    }
+  });
+
+  // "dia 15": the next 15th that has not passed.
+  if (locale === "pt") {
+    for (const match of folded.matchAll(
+      re(`${B}(?:(?:ate\\s+)?(?:o\\s+)?)?dia\\s+(\\d{1,2})${E}`),
+    )) {
+      const day = Number(match[1]);
+      if (day >= 1 && day <= 31) add(match, nextMonthDay(today, day));
+    }
+  }
+
+  // "daqui a 3 dias", "em 2 semanas" / "in 3 days", "in a week".
+  const units =
+    locale === "pt" ? "(dias?|semanas?|mes|meses)" : "(days?|weeks?|months?)";
+  const relative =
+    locale === "pt"
+      ? re(
+          `${B}(?:daqui\\s+a|em|dentro\\s+de)\\s+(${lexicon.numberAlternation})\\s+${units}${E}`,
+        )
+      : re(`${B}in\\s+(${lexicon.numberAlternation})\\s+${units}${E}`);
+  for (const match of folded.matchAll(relative)) {
+    const n = countOf(lexicon, match[1] ?? "");
+    const unit = match[2] ?? "";
+    if (!Number.isFinite(n) || n < 1 || n > 999) continue;
+    const date = /^(?:dia|day)/.test(unit)
+      ? plusDays(today, n)
+      : /^(?:semana|week)/.test(unit)
+        ? plusDays(today, n * 7)
+        : plusMonths(today, n);
+    add(match, date);
+  }
+
+  // Weekdays: "na sexta", "sexta que vem", "próxima terça", "sábado", "sexta às 15h" / "friday",
+  // "on fri", "next tuesday".
+  const prefix =
+    locale === "pt"
+      ? "(?:(?:na|no|nesta|neste|nessa|nesse|esta|este|essa|esse|ate|proxima|proximo)\\s+(?:(?:a|o)\\s+)?)"
+      : "(?:(?:on|this|next|by|until)\\s+)";
+  const suffix = locale === "pt" ? "(?:\\s+que\\s+vem)" : "";
+  const short = Object.keys(lexicon.weekdays).filter((w) => w.length <= 3);
+  const shortAlternation =
+    locale === "pt"
+      ? alternation(short)
+      : "sun|mon|tues?|wed|thu(?:rs?)?|fri|sat";
+  for (const match of folded.matchAll(
+    re(
+      `${B}(${prefix})?(${lexicon.weekdayAlternation}|${shortAlternation})${suffix ? `(${suffix})?` : "()"}${E}`,
+    ),
+  )) {
+    if (match.index === undefined) continue;
+    const hasPrefix = match[1] !== undefined;
+    const hasSuffix = match[3] !== undefined && match[3] !== "";
+    const word = match[2] ?? "";
+    const longForm = new RegExp(`^${lexicon.weekdayAlternation}$`, "u").test(
+      word,
+    );
+    let index: number | null;
+    if (longForm) index = weekdayIndex(lexicon, word);
+    else if (locale === "en")
+      index =
+        {
+          sun: 0,
+          mon: 1,
+          tue: 2,
+          tues: 2,
+          wed: 3,
+          thu: 4,
+          thur: 4,
+          thurs: 4,
+          fri: 5,
+          sat: 6,
+        }[word] ?? null;
+    else index = lexicon.weekdays[word] ?? null;
+    if (index === null) continue;
+    // NOTE: a three-letter form ("sex", "sat") is a word of its own far too often; only a prefix
+    // ("na sex", "on sat") makes it a day.
+    if (!longForm && !hasPrefix) continue;
+    if (
+      !hasPrefix &&
+      !hasSuffix &&
+      !/feira/.test(word) &&
+      lexicon.ambiguousWeekdays.has(index) &&
+      !AFTER_BARE_WEEKDAY.test(folded.slice(match.index + match[0].length))
+    ) {
+      continue;
+    }
+    add(match, nextWeekday(today, index));
+  }
+  return hits;
+}
+
+function extractTimes(
+  text: string,
+  folded: string,
+  locale: QuickAddLocale,
+): Hit[] {
+  const hits: Hit[] = [];
+  const add = (start: number, end: number, hour: number, minute: number) => {
+    if (hour > 23 || minute > 59) return;
+    hits.push(
+      hitOf("time", text, start, end, { time: `${pad(hour)}:${pad(minute)}` }),
+    );
+  };
+  const named: [RegExp, number][] =
+    locale === "pt"
+      ? [
+          [re(`${B}(?:ao\\s+)?meio[- ]dia${E}`), 12],
+          [re(`${B}(?:a\\s+)?meia[- ]noite${E}`), 0],
+        ]
+      : [
+          [re(`${B}(?:at\\s+)?noon${E}`), 12],
+          [re(`${B}(?:at\\s+)?midnight${E}`), 0],
+        ];
+  for (const [pattern, hour] of named) {
+    for (const match of folded.matchAll(pattern)) {
+      if (match.index === undefined) continue;
+      add(match.index, match.index + match[0].length, hour, 0);
+    }
+  }
+  if (locale === "pt") {
+    // "9h", "9h30", "19:45", "às 15h", "as 7 horas". The "h" or the colon is what tells a time from
+    // any number in the sentence.
+    for (const match of folded.matchAll(
+      re(
+        `${B}(?:(?:as|a\\s+partir\\s+das|ate\\s+as)\\s+)?(\\d{1,2})(?:hs?(\\d{2})?|:(\\d{2}))(?:\\s*horas?)?${E}`,
+      ),
+    )) {
+      if (match.index === undefined) continue;
+      add(
+        match.index,
+        match.index + match[0].length,
+        Number(match[1]),
+        Number(match[2] ?? match[3] ?? 0),
+      );
+    }
+    // "às 10", "às 10 horas": with the crase only, as typed. "as 3 caixas" is an article.
+    for (const match of folded.matchAll(
+      re(`${B}as\\s+(\\d{1,2})(?:\\s*horas?)?${E}(?![:/h])`),
+    )) {
+      if (match.index === undefined) continue;
+      if (!/^[àÀ]/u.test(text.slice(match.index))) continue;
+      add(match.index, match.index + match[0].length, Number(match[1]), 0);
+    }
+  } else {
+    // "3pm", "3:30 pm", "at 9am", "at 15:00".
+    for (const match of folded.matchAll(
+      re(
+        `${B}(?:at\\s+)?(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm|a\\.m\\.|p\\.m\\.)(?![\\p{L}\\p{N}_])`,
+      ),
+    )) {
+      if (match.index === undefined) continue;
+      const raw = Number(match[1]);
+      if (raw < 1 || raw > 12) continue;
+      const pm = (match[3] ?? "").startsWith("p");
+      const hour = (raw % 12) + (pm ? 12 : 0);
+      add(
+        match.index,
+        match.index + match[0].length,
+        hour,
+        Number(match[2] ?? 0),
+      );
+    }
+    for (const match of folded.matchAll(
+      re(
+        `${B}(?:at\\s+)?(\\d{1,2}):(\\d{2})${E}(?!\\s*(?:am|pm|a\\.m\\.|p\\.m\\.))`,
+      ),
+    )) {
+      if (match.index === undefined) continue;
+      add(
+        match.index,
+        match.index + match[0].length,
+        Number(match[1]),
+        Number(match[2]),
+      );
+    }
+  }
+  return hits;
+}
+
+const WORKDAYS = "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR";
+
+function extractRecurrences(
+  text: string,
+  folded: string,
+  locale: QuickAddLocale,
+): Hit[] {
+  const lexicon = LEXICONS[locale];
+  const hits: Hit[] = [];
+  const add = (match: RegExpMatchArray, recurrence: string | null) => {
+    if (recurrence === null || match.index === undefined) return;
+    hits.push(
+      hitOf("recurrence", text, match.index, match.index + match[0].length, {
+        recurrence,
+      }),
+    );
+  };
+  const weekdays = lexicon.weekdayAlternation;
+  const list = (sep: string) =>
+    `(${weekdays}(?:\\s*(?:${sep}|,)\\s*${weekdays})*)`;
+  const byday = (listed: string, sep: string) => {
+    const days = listed
+      .split(new RegExp(`\\s*(?:${B}${sep}${E}|,)\\s*`, "u"))
+      .map((token) => weekdayIndex(lexicon, token))
+      .filter((d): d is number => d !== null);
+    if (days.length === 0) return null;
+    const unique = [...new Set(days)].sort(
+      (a, b) => ((a + 6) % 7) - ((b + 6) % 7),
+    );
+    return `FREQ=WEEKLY;BYDAY=${unique.map((d) => BYDAY[d]).join(",")}`;
+  };
+  const monthDays = (raw: string) => {
+    const days = raw
+      .split(/\D+/)
+      .filter(Boolean)
+      .map(Number)
+      .filter((d) => d >= 1 && d <= 31);
+    if (days.length === 0) return null;
+    return `FREQ=MONTHLY;BYMONTHDAY=${[...new Set(days)].sort((a, b) => a - b).join(",")}`;
+  };
+  const interval = (n: number, unit: string) => {
+    if (!Number.isFinite(n) || n < 1 || n > 999) return null;
+    if (/^(?:dia|day)/.test(unit))
+      return n === 1 ? "FREQ=DAILY" : `FREQ=DAILY;INTERVAL=${n}`;
+    if (/^(?:semana|week)/.test(unit))
+      return n === 1 ? "FREQ=WEEKLY" : `FREQ=WEEKLY;INTERVAL=${n}`;
+    if (/^(?:mes|month)/.test(unit))
+      return n === 1 ? "FREQ=MONTHLY" : `FREQ=MONTHLY;INTERVAL=${n}`;
+    return n === 1 ? "FREQ=YEARLY" : `FREQ=YEARLY;INTERVAL=${n}`;
+  };
+
+  if (locale === "pt") {
+    for (const match of folded.matchAll(
+      re(
+        `${B}(?:todo\\s+dia|todos\\s+os\\s+dias)\\s+(\\d{1,2}(?:\\s*(?:e|,)\\s*\\d{1,2})*)${E}(?!\\s*(?:/|de\\s))`,
+      ),
+    )) {
+      add(match, monthDays(match[1] ?? ""));
+    }
+    for (const match of folded.matchAll(
+      re(`${B}todo\\s+(?:o\\s+)?ultimo\\s+dia\\s+do\\s+mes${E}`),
+    )) {
+      add(match, "FREQ=MONTHLY;BYMONTHDAY=-1");
+    }
+    for (const match of folded.matchAll(
+      re(`${B}tod[oa]s?\\s+(?:os\\s+|as\\s+)?${list("e")}${E}`),
+    )) {
+      add(match, byday(match[1] ?? "", "e"));
+    }
+    for (const match of folded.matchAll(
+      re(
+        `${B}(?:(?:todo\\s+)?dia\\s+util|(?:todos\\s+os\\s+|em\\s+|nos\\s+)?dias\\s+uteis|de\\s+segunda\\s+a\\s+sexta)${E}`,
+      ),
+    )) {
+      add(match, WORKDAYS);
+    }
+    for (const match of folded.matchAll(
+      re(`${B}dia\\s+sim,?\\s+dia\\s+nao${E}`),
+    )) {
+      add(match, "FREQ=DAILY;INTERVAL=2");
+    }
+    for (const match of folded.matchAll(
+      re(
+        `${B}a\\s+cada\\s+(${lexicon.numberAlternation})\\s+(dias?|semanas?|mes|meses|anos?)${E}`,
+      ),
+    )) {
+      add(match, interval(countOf(lexicon, match[1] ?? ""), match[2] ?? ""));
+    }
+    const plain: [RegExp, string][] = [
+      [
+        re(
+          `${B}(?:todo\\s+dia|todos\\s+os\\s+dias|diariamente)${E}(?!\\s+\\d)`,
+        ),
+        "FREQ=DAILY",
+      ],
+      [
+        re(`${B}(?:toda\\s+semana|todas\\s+as\\s+semanas|semanalmente)${E}`),
+        "FREQ=WEEKLY",
+      ],
+      [
+        re(`${B}(?:todo\\s+mes|todos\\s+os\\s+meses|mensalmente)${E}`),
+        "FREQ=MONTHLY",
+      ],
+      [
+        re(`${B}(?:todo\\s+ano|todos\\s+os\\s+anos|anualmente)${E}`),
+        "FREQ=YEARLY",
+      ],
+    ];
+    for (const [pattern, rule] of plain) {
+      for (const match of folded.matchAll(pattern)) add(match, rule);
+    }
+  } else {
+    for (const match of folded.matchAll(
+      re(`${B}every\\s+${list("and")}${E}`),
+    )) {
+      add(match, byday(match[1] ?? "", "and"));
+    }
+    for (const match of folded.matchAll(
+      re(
+        `${B}every\\s+(?:month\\s+on\\s+the\\s+)?(\\d{1,2})(?:st|nd|rd|th)(?:\\s*(?:and|,)\\s*\\d{1,2}(?:st|nd|rd|th))*${E}`,
+      ),
+    )) {
+      add(
+        match,
+        monthDays(
+          match[0]
+            .replace(/^every\s+(?:month\s+on\s+the\s+)?/u, "")
+            .replace(/(?:st|nd|rd|th)/g, " "),
+        ),
+      );
+    }
+    for (const match of folded.matchAll(
+      re(
+        `${B}(?:every\\s+(?:last\\s+day\\s+of\\s+the\\s+month|month\\s+on\\s+the\\s+last\\s+day))${E}`,
+      ),
+    )) {
+      add(match, "FREQ=MONTHLY;BYMONTHDAY=-1");
+    }
+    for (const match of folded.matchAll(
+      re(`${B}(?:every\\s+(?:weekday|workday)|on\\s+weekdays)${E}`),
+    )) {
+      add(match, WORKDAYS);
+    }
+    for (const match of folded.matchAll(
+      re(`${B}every\\s+other\\s+(day|week|month|year)${E}`),
+    )) {
+      add(match, interval(2, match[1] ?? ""));
+    }
+    for (const match of folded.matchAll(
+      re(
+        `${B}every\\s+(${lexicon.numberAlternation})\\s+(days?|weeks?|months?|years?)${E}`,
+      ),
+    )) {
+      add(match, interval(countOf(lexicon, match[1] ?? ""), match[2] ?? ""));
+    }
+    const plain: [RegExp, string][] = [
+      [re(`${B}(?:every\\s+day|everyday)${E}`), "FREQ=DAILY"],
+      [re(`${B}every\\s+week${E}`), "FREQ=WEEKLY"],
+      [re(`${B}every\\s+month${E}`), "FREQ=MONTHLY"],
+      [re(`${B}every\\s+year${E}`), "FREQ=YEARLY"],
+      // NOTE: the bare adverbs only at the end of the line: "daily standup" and "monthly report"
+      // are names; "standup daily" is a schedule.
+      [re(`${B}daily\\s*$`), "FREQ=DAILY"],
+      [re(`${B}weekly\\s*$`), "FREQ=WEEKLY"],
+      [re(`${B}monthly\\s*$`), "FREQ=MONTHLY"],
+      [re(`${B}(?:yearly|annually)\\s*$`), "FREQ=YEARLY"],
+    ];
+    for (const [pattern, rule] of plain) {
+      for (const match of folded.matchAll(pattern)) add(match, rule);
+    }
+  }
+  return hits.filter((hit) => {
+    // NOTE: only a rule the API's grammar accepts is offered; anything else stays title text.
+    try {
+      parseShorthand(hit.recurrence ?? "");
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
+const MIN_NAME_LENGTH = 3;
+
+// Every place `name` (already folded) appears as whole words in `folded`.
+function occurrences(folded: string, name: string): number[] {
+  if (name.length === 0) return [];
+  const found: number[] = [];
+  const pattern = re(
+    `${B}${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+")}${E}`,
+  );
+  for (const match of folded.matchAll(pattern)) {
+    if (match.index !== undefined) found.push(match.index);
+  }
+  return found;
+}
+
+function uniqueBy<T>(items: readonly T[], key: (item: T) => string) {
+  const counts = new Map<string, number>();
+  for (const item of items) {
+    const k = key(item);
+    counts.set(k, (counts.get(k) ?? 0) + 1);
+  }
+  return (item: T) => counts.get(key(item)) === 1;
+}
+
+function extractProjects(
+  text: string,
+  folded: string,
+  projects: readonly QuickAddProject[],
+  pinned: readonly { text: string; id: string }[],
+  sharedAt: Set<number>,
+): Hit[] {
+  const hits: Hit[] = [];
+  const visible = new Set(projects.map((project) => project.id));
+  for (const pin of pinned) {
+    const name = fold(pin.text).trim();
+    if (name.length < 2 || !visible.has(pin.id)) continue;
+    for (const start of occurrences(folded, name)) {
+      const end = start + matchedLength(folded, start, name);
+      hits.push(hitOf("project", text, start, end, { id: pin.id }));
+    }
+  }
+  const titled = projects
+    .map((project) => ({ project, name: fold(project.title).trim() }))
+    .filter(({ name }) => name.length > 0);
+  // `#Título do projeto`: the longest title that follows the `#`. `#123` stays a task reference.
+  // NOTE: a title two projects share is not read from typed text: choosing one of them would be a
+  // guess, and the completion list (which pins the row) is how the person says which.
+  for (const match of folded.matchAll(/(?<![\p{L}\p{N}_#&])#(?=\p{L})/gu)) {
+    if (match.index === undefined) continue;
+    const at = match.index + 1;
+    let best: { project: QuickAddProject; length: number } | null = null;
+    let shared = false;
+    for (const { project, name } of titled) {
+      const candidate = folded.slice(at, at + name.length);
+      if (candidate !== name) continue;
+      // NOTE: "#Finance-Private" is not "#Finance": a tag goes on through `-` and `.` between
+      // letters, and a title that stops short of its end is not the project it names.
+      if (
+        /^(?:[\p{L}\p{N}_]|[.-][\p{L}\p{N}_])/u.test(
+          folded.slice(at + name.length),
+        )
+      )
+        continue;
+      if (best && name.length === best.length) shared = true;
+      else if (!best || name.length > best.length) {
+        best = { project, length: name.length };
+        shared = false;
+      }
+    }
+    // NOTE: a picked row holds its tag while what follows the `#` still reads as that title; a tag
+    // edited into a longer title ("#Finance" grown into "#Finance Ops") is that other project now.
+    const pin = hits.find((hit) => hit.start === match.index);
+    if (pin) {
+      if (!best || best.length <= pin.end - at) continue;
+      hits.splice(hits.indexOf(pin), 1);
+    }
+    if (best && shared) sharedAt.add(match.index);
+    if (best && !shared) {
+      hits.push(
+        hitOf("project", text, match.index, at + best.length, {
+          id: best.project.id,
+        }),
+      );
+    }
+  }
+  // The project named in plain words: the whole title, and only one project by that title.
+  const unique = uniqueBy(titled, ({ name }) => name);
+  for (const entry of titled) {
+    if (entry.project.personal) continue;
+    if (entry.name.length < MIN_NAME_LENGTH || !unique(entry)) continue;
+    for (const start of occurrences(folded, entry.name)) {
+      if (folded[start - 1] === "#") continue;
+      const end = start + matchedLength(folded, start, entry.name);
+      hits.push(
+        hitOf("project", text, start, end, { id: entry.project.id }, true),
+      );
+    }
+  }
+  return hits;
+}
+
+// NOTE: the folded name is matched with any run of spaces between its words, so the span's real
+// length is measured on the text.
+function matchedLength(folded: string, start: number, name: string): number {
+  const pattern = new RegExp(
+    `^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+")}`,
+    "u",
+  );
+  return pattern.exec(folded.slice(start))?.[0].length ?? name.length;
+}
+
+export const SELF_ALIASES = ["eu", "me"] as const;
+
+function extractPeople(
+  text: string,
+  folded: string,
+  people: readonly QuickAddPerson[],
+  selfId?: string,
+): Hit[] {
+  const hits: Hit[] = [];
+  const byHandle = new Map<string, { id: string }>(
+    people.map((p) => [fold(p.handle), p]),
+  );
+  // NOTE: the aliases of whoever is writing, in both languages; a real handle keeps its owner.
+  if (selfId) {
+    for (const alias of SELF_ALIASES) {
+      if (!byHandle.has(alias)) byHandle.set(alias, { id: selfId });
+    }
+  }
+  // `@handle`, read like a mention (`src/client/lib/mentions.ts`).
+  for (const match of folded.matchAll(
+    /(?<![\p{L}\p{N}_.@-])@([a-z0-9][a-z0-9._-]{0,63})/gu,
+  )) {
+    if (match.index === undefined) continue;
+    // NOTE: the exact handle first (`ana.` is a handle of its own), then without the period that
+    // ends a sentence.
+    const exact = match[1] ?? "";
+    const handle = byHandle.has(exact) ? exact : exact.replace(/\.+$/, "");
+    const person = byHandle.get(handle);
+    if (!person) continue;
+    hits.push(
+      hitOf("assignee", text, match.index, match.index + 1 + handle.length, {
+        id: person.id,
+      }),
+    );
+  }
+  // A person named in plain words: their full name, their first name or their handle, when no one
+  // else answers to it. An agent only by a name of two words or more, or a handle that joins
+  // words ("nuno-reis"): one word of an agent's is often an ordinary one ("Claude" in "testar
+  // claude code", "Agente"), and a single-word agent stays reached by `@`.
+  const names = people.flatMap((person) => {
+    const full = fold(person.name).trim().replace(/\s+/g, " ");
+    const handle = fold(person.handle);
+    if (person.agent) {
+      return [
+        full.includes(" ") ? full : "",
+        /[._-]/.test(handle) ? handle : "",
+      ]
+        .filter((name, i, all) => name.length > 0 && all.indexOf(name) === i)
+        .map((name) => ({ person, name }));
+    }
+    const first = full.split(" ")[0] ?? "";
+    return [full, first, handle]
+      .filter((name, i, all) => name.length > 0 && all.indexOf(name) === i)
+      .map((name) => ({ person, name }));
+  });
+  const owners = new Map<string, Set<string>>();
+  for (const { person, name } of names) {
+    const set = owners.get(name) ?? new Set();
+    set.add(person.id);
+    owners.set(name, set);
+  }
+  for (const { person, name } of names) {
+    if (name.length < MIN_NAME_LENGTH || owners.get(name)?.size !== 1) continue;
+    for (const start of occurrences(folded, name)) {
+      if (folded[start - 1] === "@") continue;
+      const end = start + matchedLength(folded, start, name);
+      hits.push(hitOf("assignee", text, start, end, { id: person.id }, true));
+    }
+  }
+  return hits;
+}
+
+// The refine pass: of hits sharing any character, the longest stays (it used more context to
+// decide); on a tie the one that starts first.
+function refine(hits: Hit[]): Hit[] {
+  const byWeight = [...hits].sort(
+    (a, b) => b.end - b.start - (a.end - a.start) || a.start - b.start,
+  );
+  const kept: Hit[] = [];
+  for (const hit of byWeight) {
+    if (!kept.some((k) => hit.start < k.end && k.start < hit.end))
+      kept.push(hit);
+  }
+  return kept.sort((a, b) => a.start - b.start);
+}
+
+const PT_CONNECTORS = "as|a|e|de|do|da|em|no|na|pra|para|pro|ate|com";
+const EN_CONNECTORS = "at|on|in|by|and|for|until|with";
+
+function stripSpans(text: string, spans: Hit[], locale: QuickAddLocale) {
+  const connectors = locale === "pt" ? PT_CONNECTORS : EN_CONNECTORS;
+  let out = "";
+  let cursor = 0;
+  for (const span of spans) {
+    // NOTE: a connector left hanging where the span came out of the sentence ("reunião às", "pay
+    // rent on") goes with it; a connector in the middle of the title is the person's.
+    out = (out + text.slice(cursor, span.start)).replace(
+      new RegExp(`(?:^|\\s+)(?:${connectors})\\s*$`, "iu"),
+      " ",
+    );
+    cursor = span.end;
+  }
+  out += text.slice(cursor);
+  return out
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s+([,;:.!?])/g, "$1")
+    .replace(/^[\s,;:-]+|[\s,;:-]+$/g, "")
+    .trim();
+}
+
+// The first occurrence of a rule on or after `from`, for anchoring a recurrence written without a
+// date ("toda segunda" said on a Wednesday starts next Monday).
+function firstOccurrence(rrule: string, from: string): string {
+  const parts = Object.fromEntries(
+    rrule.split(";").map((part) => part.split("=") as [string, string]),
+  );
+  if (parts.BYDAY) {
+    const days = parts.BYDAY.split(",")
+      .map((d) => BYDAY.indexOf(d as (typeof BYDAY)[number]))
+      .filter((d) => d >= 0);
+    for (let i = 0; i < 7; i += 1) {
+      const date = plusDays(from, i);
+      if (days.includes(weekdayOf(date))) return date;
+    }
+  }
+  if (parts.BYMONTHDAY) {
+    const days = parts.BYMONTHDAY.split(",").map(Number);
+    const candidates = days
+      .map((day) => {
+        if (day > 0) return nextMonthDay(from, day);
+        const d = utc(from);
+        const last = iso(
+          new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)),
+        );
+        return last >= from
+          ? last
+          : iso(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 2, 0)));
+      })
+      .filter((d): d is string => d !== null)
+      .sort();
+    if (candidates[0]) return candidates[0];
+  }
+  return from;
+}
+
+// A `#` that starts a word and is followed by a letter: a project tag. `#123` is a task reference.
+const TAG = /(?<![\p{L}\p{N}_#&])#\p{L}[\p{L}\p{N}_]*(?:[.-][\p{L}\p{N}_]+)*/gu;
+
+// NOTE: an e-mail address names nobody here: "ana@finance.example" is neither the person Ana nor the
+// project Finance.
+const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
+
+export function parseQuickAdd(
+  raw: string,
+  context: QuickAddContext,
+): QuickAddDraft {
+  const { today, now, locale } = context;
+  const skip = context.skip ?? new Set<QuickAddKind>();
+  const folded = fold(raw);
+  const sharedAt = new Set<number>();
+  const all: Hit[] = [
+    ...(skip.has("recurrence") ? [] : extractRecurrences(raw, folded, locale)),
+    ...(skip.has("date") ? [] : extractDates(raw, folded, today, locale)),
+    ...(skip.has("time") ? [] : extractTimes(raw, folded, locale)),
+    ...(skip.has("project")
+      ? []
+      : extractProjects(
+          raw,
+          folded,
+          context.projects ?? [],
+          context.pinnedProjects ?? [],
+          sharedAt,
+        )),
+    ...(skip.has("assignee")
+      ? []
+      : extractPeople(raw, folded, context.people ?? [], context.selfId)),
+  ];
+  const rejected = context.ignored ?? [];
+  const emails = [...raw.matchAll(EMAIL)].map((match) => ({
+    start: match.index ?? 0,
+    end: (match.index ?? 0) + match[0].length,
+  }));
+  const named = all.filter(
+    (hit) =>
+      (hit.kind !== "project" && hit.kind !== "assignee") ||
+      !emails.some((e) => hit.start < e.end && e.start < hit.end),
+  );
+  const touches = (hit: Hit) =>
+    rejected.some((r) => hit.start < r.end && r.start < hit.end);
+  const vetoed = named.filter(touches);
+  const candidates = named.filter((hit) => !touches(hit));
+  // NOTE: what the person marked (`#`, `@`, a picked row) is read before what the plain words
+  // suggest: a longer plain-name hit never shadows an explicit tag ("#Legal Ops receipts" with a
+  // project "Ops Receipts" goes to Legal Ops).
+  const explicit = candidates.filter(
+    (hit) => !hit.plain && (hit.kind === "project" || hit.kind === "assignee"),
+  );
+  const refined = refine(
+    candidates.filter(
+      (hit) =>
+        !hit.plain ||
+        !explicit.some((e) => hit.start < e.end && e.start < hit.end),
+    ),
+  );
+  // NOTE: one date, one time, one recurrence and one project: the first of each kind wins, and a
+  // second one ("amanhã ... sexta") stays in the title, unhighlighted, where the person sees it.
+  // NOTE: a project named with `#` (or picked from the list) beats one inferred from the plain words
+  // of the title: "Send Finance receipts #Legal" goes to Legal.
+  const project =
+    refined.find((hit) => hit.kind === "project" && !hit.plain) ??
+    refined.find((hit) => hit.kind === "project");
+  const seen = new Set<QuickAddKind>();
+  const kept = refined.filter((hit) => {
+    if (hit.kind === "assignee") return true;
+    if (hit.kind === "project") return hit === project;
+    if (seen.has(hit.kind)) return false;
+    seen.add(hit.kind);
+    return true;
+  });
+  const first = (kind: QuickAddKind) => kept.find((hit) => hit.kind === kind);
+  const recurrence = first("recurrence")?.recurrence ?? null;
+  const time = first("time")?.time ?? null;
+  let date = first("date")?.date ?? null;
+  if (date === null && recurrence !== null) {
+    // NOTE: a rule with a time that already passed today starts at its next day, not overdue.
+    const from = time !== null && time <= now ? plusDays(today, 1) : today;
+    date = firstOccurrence(recurrence, from);
+  } else if (date === null && time !== null) {
+    // NOTE: a time alone is today, unless it already passed: at 20:00 nobody means 15:00 today.
+    date = time <= now ? plusDays(today, 1) : today;
+  }
+  const assigneeIds = [
+    ...new Set(
+      kept.filter((hit) => hit.kind === "assignee").map((hit) => hit.id ?? ""),
+    ),
+  ].filter(Boolean);
+  const title = stripSpans(raw, kept, locale);
+  // NOTE: a tag counts as read only when one project hit spans all of it.
+  const covered = (start: number, end: number) =>
+    [...kept, ...vetoed].some(
+      (hit) => hit.kind === "project" && hit.start <= start && end <= hit.end,
+    );
+  let unresolvedTag: QuickAddDraft["unresolvedTag"] = null;
+  if (!skip.has("project")) {
+    for (const match of raw.matchAll(TAG)) {
+      if (match.index === undefined) continue;
+      if (covered(match.index, match.index + match[0].length)) continue;
+      unresolvedTag = { text: match[0], shared: sharedAt.has(match.index) };
+      break;
+    }
+  }
+  return {
+    title,
+    date,
+    time,
+    recurrence,
+    projectId: first("project")?.id ?? null,
+    unresolvedTag,
+    assigneeIds,
+    matches: kept.map(({ kind, start, end, text, id }) => ({
+      kind,
+      start,
+      end,
+      text,
+      ...(id !== undefined && { id }),
+    })),
+  };
+}
+
+export type QuickAddProblem = "empty" | "tooLong";
+
+export function quickAddProblem(draft: {
+  title: string;
+}): QuickAddProblem | null {
+  if (draft.title === "") return "empty";
+  if (draft.title.length > TASK_TITLE_MAX_LENGTH) return "tooLong";
+  return null;
+}

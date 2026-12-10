@@ -1,0 +1,17 @@
+{
+  "title": "Self-hosted",
+  "pages": [
+    "index",
+    "agent",
+    "pro-access",
+    "docker-compose",
+    "https",
+    "first-access",
+    "configuration",
+    "updates",
+    "backup",
+    "source-code",
+    "vps",
+    "troubleshooting"
+  ]
+}

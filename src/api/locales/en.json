@@ -1,0 +1,2234 @@
+{
+  "email": {
+    "accountDeletionCanceled": {
+      "action": "Open profile settings",
+      "body": "The deletion of your account on {{appName}}, which was scheduled for {{date}}, was cancelled. Your account stays as it is.",
+      "footer": "You received this e-mail because the deletion of your account on {{appName}} was cancelled.",
+      "heading": "Deletion of your account cancelled",
+      "preheader": "Your account stays as it is.",
+      "subject": "The deletion of your account was cancelled"
+    },
+    "accountDeletionScheduled": {
+      "action": "Open profile settings",
+      "body": "You asked to delete your account on {{appName}}. On {{date}} your name, e-mail, sign-in methods, photo and preferences will be erased for good. What you wrote in organizations other people use stays there, signed as a deleted account.",
+      "cancel": "Until then your account works as usual. Signing in does not cancel the deletion: to keep your account, cancel it in your profile settings.",
+      "footer": "You received this e-mail because the deletion of your account on {{appName}} was scheduled.",
+      "goesWith": "These organizations, where you are the only person, are deleted on the same date with everything in them: {{organizations}}.",
+      "heading": "Deletion of your account scheduled",
+      "preheader": "You can cancel until {{date}}.",
+      "subject": "Your account will be deleted on {{date}}"
+    },
+    "accountDeletionWarning": {
+      "action": "Open profile settings",
+      "body": "On {{date}} your name, e-mail, sign-in methods, photo and preferences on {{appName}} will be erased for good. What you wrote in organizations other people use stays there, signed as a deleted account.",
+      "cancel": "To keep your account, cancel the deletion in your profile settings before then.",
+      "footer": "You received this e-mail because the deletion of your account on {{appName}} is scheduled.",
+      "goesWith": "These organizations, where you are the only person, are deleted on the same date with everything in them: {{organizations}}.",
+      "heading": "Your account will be deleted on {{date}}",
+      "preheader": "You can still cancel until {{date}}.",
+      "subject": "Your account will be deleted on {{date}}"
+    },
+    "bugReportDestinationTest": {
+      "body": "This is a test. New problem reports of {{appName}} will be sent to this address through the destination {{name}}.",
+      "preheader": "Problem reports of {{appName}} will reach this address.",
+      "subject": "Test of the destination {{name}} in {{appName}}"
+    },
+    "bugReportNew": {
+      "body": "{{reporter}} reported a problem in {{appName}}:",
+      "cta": "Open in the Admin",
+      "footer": "You received this email because this address is a destination of the problem reports of {{appName}}.",
+      "heading": "Report #{{id}}",
+      "preheader": "{{reporter}} reported a problem.",
+      "subject": "New problem report #{{id}} in {{appName}}"
+    },
+    "bugReportReply": {
+      "cta": "See and answer",
+      "heading": "New reply to your report",
+      "images": "The reply came with images. Open the report to see them.",
+      "preheader": "The team of {{appName}} answered your report #{{id}}.",
+      "reportLead": "Your report:",
+      "subject": "Reply to the problem you reported in {{appName}}"
+    },
+    "bugReportResolved": {
+      "body": "The problem you reported in {{appName}} was fixed in version {{version}}. Thank you for letting us know.",
+      "cta": "See your reports",
+      "footer": "You received this email because you reported a problem in {{appName}}.",
+      "heading": "Fixed in version {{version}}",
+      "noteLead": "The team wrote:",
+      "preheader": "The problem you reported in {{appName}} was fixed in version {{version}}.",
+      "reportLead": "Your report:",
+      "subject": "Fixed in version {{version}}: the problem you reported"
+    },
+    "buttonFallback": "If the button doesn't work, copy this link into your browser:",
+    "exportReady": {
+      "action": "View in app",
+      "body": "Your organization export is a {{size}} zip file. Go to the export page in {{appName}} to download it.",
+      "bodyPersonal": "The zip file for your Pessoal in {{organization}} is {{size}}. Go to the export page in {{appName}} to download it.",
+      "expiry": "You have {{days}} days from when the zip is ready to download it before you need to request another export.",
+      "footer": "We sent this email to let you know the export you requested is ready.",
+      "heading": "{{organization}} export is ready",
+      "headingPersonal": "Pessoal export ready",
+      "preheader": "You have {{days}} days to get the zip from the app.",
+      "subject": "You can now download the {{organization}} export",
+      "subjectPersonal": "You can now download your Pessoal from {{organization}}"
+    },
+    "organizationDeletion": {
+      "formerOwner": "An owner who has since left the organization",
+      "support": "The support team"
+    },
+    "organizationDeletionCanceled": {
+      "action": "Open the organization",
+      "body": "{{canceledBy}} cancelled the deletion of the organization {{organization}} that was scheduled for {{date}}. Nothing will be deleted, and the organization stays as it is.",
+      "footer": "You received this email because you are an owner of {{organization}}.",
+      "heading": "Deletion of {{organization}} cancelled",
+      "preheader": "Nothing will be deleted.",
+      "subject": "The deletion of {{organization}} was cancelled"
+    },
+    "organizationDeletionScheduled": {
+      "action": "Open the organization's settings",
+      "body": "{{requestedBy}} asked to delete the organization {{organization}} on {{appName}}. On {{date}} its projects, tasks, comments and files will be deleted for good, and nobody will be able to bring them back.",
+      "cancel": "Until then the organization keeps working as usual, and any owner can cancel the deletion in the organization's settings.",
+      "footer": "You received this email because you are an owner of {{organization}}.",
+      "heading": "Deletion of {{organization}} scheduled",
+      "preheader": "Any owner can cancel until {{date}}.",
+      "subject": "{{organization}} will be deleted on {{date}}"
+    },
+    "organizationDeletionWarning": {
+      "action": "Open the organization's settings",
+      "body": "The deletion of the organization {{organization}} on {{appName}} is scheduled for {{date}}. From then on its projects, tasks, comments and files are gone for good.",
+      "cancel": "To keep the organization, any owner can cancel the deletion in its settings until then.",
+      "footer": "You received this email because you are an owner of {{organization}}.",
+      "heading": "{{organization}} will be deleted on {{date}}",
+      "preheader": "On {{date}}. Any owner can still cancel.",
+      "subject": "{{organization}} will be deleted on {{date}}"
+    },
+    "organizationInvite": {
+      "action": "Accept invite",
+      "body": "{{invitedBy}} invited {{email}} to the organization {{organization}} on {{appName}}. Sign in or create your account with this address to accept.",
+      "expiry": "The invite expires in {{days}} days and can only be used once, by {{email}}.",
+      "footer": "You received this email because someone in {{organization}} invited this address.",
+      "heading": "Join {{organization}}",
+      "ignore": "If you weren't expecting this invite, ignore this email.",
+      "preheader": "Accept the invite to join {{organization}}. It expires in {{days}} days.",
+      "subject": "{{invitedBy}} invited you to {{organization}} on {{appName}}"
+    },
+    "passwordChanged": {
+      "action": "Reset password",
+      "body": "The password for {{email}} was just changed, and every other session was signed out. If you made this change, you don't need to do anything else.",
+      "footer": "You received this email because the password for your {{appName}} account changed.",
+      "heading": "Your password has changed",
+      "notYou": "If you didn't make this change, reset your password now:",
+      "preheader": "If this wasn't you, reset your password now.",
+      "subject": "Your {{appName}} password has changed"
+    },
+    "passwordReset": {
+      "body": "Enter this code on the password reset screen to choose a new password for {{email}}:",
+      "expiry": "This code expires in {{minutes}} minutes and can only be used once. Never share it with anyone.",
+      "footer": "You received this email because someone requested a password reset for your {{appName}} account.",
+      "heading": "Reset your password",
+      "ignore": "If you didn't request this code, ignore this email. Your password stays the same.",
+      "preheader": "Enter this code to choose a new password. It expires in {{minutes}} minutes.",
+      "subject": "{{code}} is your password reset code"
+    },
+    "personalExportRequest": {
+      "action": "Open export page",
+      "body": "{{requestedBy}} asked you to export your Pessoal from {{organization}}. The organization export leaves out your Pessoal, which only you can export. Open the export page with “My Pessoal” already selected and click “Request export.”",
+      "bodyAnonymous": "You’ve been asked to export your Pessoal from {{organization}}. The organization export leaves out your Pessoal, which only you can export. Open the export page with “My Pessoal” already selected and click “Request export.”",
+      "bodyDeletion": "The deletion of {{organization}} is scheduled for {{date}}. Your Pessoal will be deleted along with the organization on that date. Only you can export your Pessoal, so request the export and download the zip before then.",
+      "footer": "You received this email because you’re a member of {{organization}} on {{appName}}.",
+      "heading": "Export your Pessoal",
+      "preheader": "Only you can export your Pessoal.",
+      "subject": "Request to export your Pessoal from {{organization}}",
+      "subjectDeletion": "Export your Pessoal before {{organization}} is deleted on {{date}}"
+    },
+    "signInCode": {
+      "body": "Enter this code on the sign-in screen to sign in to {{appName}} as {{email}}:",
+      "expiry": "This code expires in {{minutes}} minutes and can only be used once. Never share it with anyone.",
+      "footer": "You received this email because someone asked for a sign-in code for {{email}} on {{appName}}.",
+      "heading": "Your sign-in code",
+      "ignore": "If you didn't try to sign in, ignore this email. Nobody gets in without this code.",
+      "preheader": "Enter this code to sign in. It expires in {{minutes}} minutes.",
+      "subject": "{{code}} is your {{appName}} sign-in code"
+    },
+    "signupCode": {
+      "body": "Enter this code on the sign-up screen to create your {{appName}} account for {{email}}:",
+      "expiry": "This code expires in {{minutes}} minutes and can only be used once. Never share it with anyone.",
+      "footer": "You received this email because someone started a sign-up for {{email}} on {{appName}}.",
+      "heading": "Confirm your email",
+      "ignore": "If you didn't try to sign up, ignore this email. No account is created without this code.",
+      "preheader": "Enter this code to finish creating your account. It expires in {{minutes}} minutes.",
+      "subject": "{{code}} is your {{appName}} sign-up code"
+    },
+    "signupExists": {
+      "action": "Go to login",
+      "body": "Someone tried to sign up with {{email}}, but this address already has an account. Log in instead. If you forgot your password, you can reset it.",
+      "heading": "You already have an account",
+      "ignore": "If this wasn't you, ignore this email. Nothing changed on your account.",
+      "preheader": "Log in instead, or reset your password if you forgot it.",
+      "reset": "Forgot your password? Reset it at {{resetUrl}}",
+      "subject": "You already have a {{appName}} account"
+    }
+  },
+  "errors": {
+    "accountDeletionAlreadyScheduled": "The deletion of your account is already scheduled",
+    "accountDeletionAlreadyScheduledOperator": "The deletion of this account is already scheduled",
+    "accountDeletionConfirmation": "Type your username exactly as it is to confirm",
+    "accountDeletionLastOperator": "You are the instance's only administrator. Name another administrator before deleting your account",
+    "accountDeletionLastOperatorOperator": "This account is the instance's last administrator. Name another administrator before deleting it",
+    "accountDeletionMailRequired": "This instance sends no e-mail, so the deletion of an account is scheduled only in the web app, by the person",
+    "accountDeletionNotScheduled": "No deletion of your account is scheduled",
+    "accountDeletionNotScheduledOperator": "No deletion of this account is scheduled",
+    "accountDeletionReason": "Say why the deletion is being scheduled",
+    "accountDeletionSoleOwner": "You are the only owner of an organization that has other people in it. Make someone else an owner there, or schedule the organization's deletion, before deleting your account",
+    "accountDeletionSoleOwnerOperator": "The person is the only owner of an organization that has other people in it. Someone else must be an owner there, or the organization's deletion scheduled, before the account's deletion",
+    "accountNotFound": "Account not found",
+    "accountNotPending": "This account is no longer waiting for verification.",
+    "adminKeyNeedsExpiry": "An admin key must have an expiresAt",
+    "adminKeyTooLong": "An admin key expires in 7 days at most",
+    "adminPendingAccount": "This account is waiting for verification. Verify it first.",
+    "adminUnprovenPassword": "This account's password was set through an invite's link and its owner has not proven the address yet. They sign in with Google or reset the password first, or an operator who knows who holds the account runs bun set-admin <email> --keep-password.",
+    "agentHandleFixed": "An agent's handle is set when the agent is created and cannot be changed",
+    "agentLimit": "You already have {{limit}} active agents, the limit per person. Deactivate one to make room.",
+    "agentNotFound": "Agent not found",
+    "agentSessionClient": "client is lowercase letters, digits, dots, dashes or underscores, up to 64 (claude-code, codex)",
+    "agentSessionId": "session is the client's session id: letters and digits first, then letters, digits, dots, dashes, colons or underscores, up to 200",
+    "agentSessionNotFound": "Agent session not found",
+    "agentSessionUrl": "url is an http(s) address of up to 2048 characters",
+    "alreadyMember": "This person is already a member of the organization",
+    "apiKeyNotFound": "API key not found",
+    "attachmentEmpty": "A file needs at least one byte",
+    "attachmentInlineTooLarge": "Over the {{limit}} limit of attachment_upload, which carries the bytes inside the call. Use attachment_upload_begin, run the curl line it returns, then attachment_upload_complete",
+    "attachmentInvalidBase64": "contentBase64 is not valid base64",
+    "attachmentInvalidSha256": "sha256 must be 64 hexadecimal digits",
+    "attachmentInvalidType": "contentType must be a media type such as application/pdf",
+    "attachmentMismatch": "The stored file does not match what was declared (size, type or hash)",
+    "attachmentNoPreview": "This file has no preview of this kind; open it through its content route",
+    "attachmentNotFound": "Attachment not found",
+    "attachmentNotText": "This file is not UTF-8 text, so it has no text preview; download it to open it",
+    "attachmentNotUploaded": "The file has not reached the storage yet: send it to the upload URL first",
+    "attachmentsNotConfigured": "File attachments are not configured on this server",
+    "attachmentStaleAttempt": "This completion took too long and was discarded; complete the upload again",
+    "attachmentStaleWrite": "This upload took too long to start and was discarded; send the file again",
+    "attachmentTooLarge": "The file is over the {{limit}} limit per attachment",
+    "bodyInvalid": "The request body is invalid",
+    "bugReport": {
+      "accountChanged": "This browser is now signed in as another account. Reload the page to report as that account.",
+      "alreadyAwaiting": "This report is already waiting for the next version. Answer the reporter instead",
+      "descriptionRequired": "Describe the problem",
+      "descriptionTooLong": "The description must be at most {{max}} characters",
+      "fieldTooLong": "{{field}} must be at most {{max}} characters",
+      "imageEmpty": "An image is empty",
+      "imageEncoding": "An image is not valid base64",
+      "imageMismatch": "An image's content does not match its type",
+      "imageTooLarge": "Each image must be at most {{max}} MB",
+      "imageType": "Unsupported image type. Use PNG, JPEG, WebP or GIF",
+      "issueUrl": "The issue link must be an http(s) URL",
+      "messageLimit": "At most {{max}} replies per hour. Try again later",
+      "messageRequired": "Write the reply",
+      "messageTooLong": "The reply must be at most {{max}} characters",
+      "notFound": "Report not found",
+      "perClientLimit": "At most {{max}} reports per hour through this MCP client. Try again later",
+      "perPersonLimit": "At most {{max}} reports per hour. Try again later",
+      "releaseNoteStatus": "A reply for the next version goes only with the status awaiting_release",
+      "tooManyImages": "At most {{max}} images per report"
+    },
+    "bugReportDestination": {
+      "addresses": "List between 1 and 20 valid email addresses",
+      "apiUrl": "The Forgejo API URL is required (for example https://git.example.com/api/v1)",
+      "attemptElsewhere": "An earlier attempt whose outcome is unknown went to another repository than this destination points at now. Point it back to look that attempt up, or paste the link of the issue if it was created",
+      "body": "The issue body is too long",
+      "changed": "The tracker destination changed since you checked it. Check where the issue goes and review the text again",
+      "confirm": "Confirm that you reviewed the issue text before creating it",
+      "issueExists": "This report already has an issue: {{url}}",
+      "issueInFlight": "An issue is being created for this report right now. Wait a few seconds and look again",
+      "kind": "Choose email, webhook or tracker",
+      "name": "Give the destination a name of up to 100 characters",
+      "notFound": "Destination not found",
+      "provider": "Choose Forgejo or GitHub",
+      "repo": "The repository must be owner/name",
+      "reporterEmail": "The issue still carries the reporter's email. Remove it first",
+      "title": "The issue needs a title of up to 200 characters",
+      "token": "The tracker token is required",
+      "tokenForNewUrl": "Type the token again to point the destination at another API URL",
+      "trackerFailed": "The tracker refused the issue: {{detail}}",
+      "trackerLookup": "Could not check the tracker for the earlier attempt ({{detail}}). Nothing was sent, try again",
+      "trackerNotFound": "Tracker destination not found",
+      "trackerUnknown": "The tracker did not say whether it created the issue ({{detail}}). Create it again to look it up there before anything is sent twice",
+      "trackerUnreachable": "Could not read the tracker repository: {{detail}}",
+      "url": "The webhook URL must be an http(s) URL"
+    },
+    "cannotDemoteSelf": "Cannot demote yourself",
+    "checklistChanged": "That checklist item changed since you saw it; nothing was saved",
+    "codeSignInUnavailable": "Signing in with a code by email is turned off on this server.",
+    "commentBodyBlank": "A comment cannot be blank",
+    "commentForbidden": "Only the comment's author, the person who owns the agent that wrote it, the author's own agent or an admin can change it",
+    "commentNotFound": "Comment not found",
+    "commentReactionEmoji": "A reaction is one emoji",
+    "crossOrganization": "Something this request names does not exist",
+    "currentPasswordIncorrect": "The current password is incorrect",
+    "cursorOutOfRange": "since must be a cursor between 0 and 9223372036854775807",
+    "emailNotAllowed": "This email is not allowed to sign up",
+    "expiresAtInPast": "expiresAt must be in the future",
+    "exportFinished": "You can only cancel an export while it's queued or preparing",
+    "exportNotFound": "We couldn't find that export",
+    "exportOrganizationForbidden": "To export the organization, you need to be an owner or admin and use a credential with the admin scope",
+    "exportPersonalForbidden": "To export your own data, use a credential with the write scope",
+    "fieldInvalid": "The field \"{{field}}\" is invalid",
+    "fieldRequired": "The field \"{{field}}\" is required",
+    "forbidden": "Forbidden",
+    "googleSignInFailed": "Google sign-in failed",
+    "handleTaken": "Handle is already taken",
+    "idempotencyKeyInFlight": "A request with this Idempotency-Key is still in progress",
+    "idempotencyKeyInvalid": "Idempotency-Key must be 1 to 128 characters",
+    "idempotencyKeyReused": "This Idempotency-Key was already used for a different request",
+    "importAlreadyApplying": "Another import of this organization is being applied",
+    "importAlreadyUndoing": "This import is already being undone",
+    "importArchiveTooLarge": "The archive is over the import limit ({{size}} bytes, the limit is {{limit}}): archive_too_large",
+    "importExportNotFound": "We couldn't find a ready export with that id that you can download",
+    "importMappingChanged": "The mapping changed while you were editing it. Read the import again and send your change",
+    "importMappingNotMember": "Map each person to an active member of the organization",
+    "importMappingStale": "Someone the import maps a person to is no longer a member. Map {{sourceId}} again before applying",
+    "importMappingUnknownPerson": "{{sourceId}} is not a person of this archive",
+    "importNotCancelable": "Only an import nothing was written by can be cancelled",
+    "importNotFound": "We couldn't find that import",
+    "importNotInReview": "The people can only be mapped while the import is in review",
+    "importNotMember": "Only an active member of the organization can import",
+    "importNotResumable": "This import can only be applied in review, or again after its apply failed",
+    "importNotUndoable": "Only an import that wrote something (done, or failed during its apply) can be undone",
+    "importNotUploading": "This import is no longer waiting for its archive",
+    "importOpen": "You already have an import waiting in this organization (#{{importId}}). Apply or cancel it first",
+    "importOpenElsewhere": "You already have an import waiting in this organization, started with another credential. Apply or cancel it there first",
+    "importOrganizationClosing": "This organization has a deletion scheduled and takes no import",
+    "importOrganizationForbidden": "To import an organization's archive, you need to be an owner or admin and use a credential with the admin scope",
+    "importOtherOrganizationSessionOnly": "An export of another organization is imported only from a signed-in session, never with a key",
+    "importParentFixed": "This import already wrote under the parent chosen at its first apply, which a resume keeps",
+    "importParentGone": "The parent project chosen for this import went to the trash or was merged. Choose another and apply again",
+    "importParentInvalid": "The parent project must be a shared project of this organization, not in the trash and not merged",
+    "importPersonalForbidden": "To import into your own Pessoal, use a credential with the write scope",
+    "importRefused": "The import was refused: {{code}}",
+    "importUndoExpired": "An import can only be undone within 2 days of its end, and this one could be undone until {{until}}",
+    "importUndoPreviewStale": "This import changed since its undo was previewed: read the preview again",
+    "importUploadIncomplete": "The archive did not arrive whole: send it again, with the size you declared",
+    "instanceOperatorKeyForbidden": "Only the instance operator can create a key for the operator's tools",
+    "instanceOperatorKeyNeedsAdmin": "A key for the operator's tools needs the admin scope",
+    "invalidClientId": "Each clientId has 1 to {{max}} characters, none of them a NUL",
+    "invalidCredentials": "Invalid email or password",
+    "invalidCredentialsOrPending": "Invalid email or password. An account you asked for can sign in only after an administrator approves it.",
+    "invalidFilter": "Invalid filter",
+    "invalidFilterJson": "The filter is not valid JSON",
+    "invalidHandle": "Invalid handle",
+    "invalidSetupToken": "Invalid or missing setup token",
+    "invalidSort": "Invalid sort",
+    "invalidTimezone": "Invalid timezone",
+    "inviteExpired": "This invite has expired",
+    "inviteNotFound": "Invite not found",
+    "inviteOtherEmail": "This invite is for {{email}}. Sign in with that address to accept it.",
+    "inviteRevoked": "This invite was revoked",
+    "inviteUsed": "This invite was already used",
+    "jobNotFound": "Job not found",
+    "jobNotRetryable": "Only DEAD or FAILED jobs can be retried",
+    "jsonRequired": "This request must be sent as JSON.",
+    "labelNotFound": "Label not found",
+    "labelTitleBlank": "Title cannot be blank",
+    "labelTitleTaken": "A label with this title already exists (titles are compared without case)",
+    "lastOwner": "The organization would be left with no active owner",
+    "linkCycle": "This SUBTASK_OF would make a task a subtask of itself",
+    "linkNotFound": "Link not found",
+    "linkSelf": "A task cannot be linked to itself",
+    "mcpAliasTwice": "Two spellings of the same argument were given; send one",
+    "mcpBatchNotSupported": "Batched JSON-RPC calls are not supported; send one call per request",
+    "mcpClientNameRequired": "The client needs a name",
+    "mcpClientNotFound": "MCP client not found",
+    "mcpConfirmationRequired": "This tool runs only with confirm: true: call it again with confirm: true to proceed",
+    "mcpConsentAgentInvalid": "Choose one of your active agents for this connection",
+    "mcpConsentNotFound": "This authorization request expired or was already answered. Start the connection again from the app.",
+    "mcpConsentOrganizationInvalid": "Choose one of your organizations for this connection",
+    "mcpInvalidArguments": "Invalid arguments",
+    "mcpInvalidRedirectUri": "Invalid redirect URI ({{reason}})",
+    "mcpMethodNotAllowed": "Method not allowed: this MCP endpoint only accepts POST",
+    "mcpNoScope": "This API key holds no scope it can use, so it cannot link a session",
+    "mcpOperatorKeyRequired": "Only an admin API key minted with the instance operator tools switch, by the instance operator for their own agent, can use this tool",
+    "mcpPreviewTaskAndRule": "taskId previews the task's own rule; send either taskId or a rule, not both",
+    "mcpReviewApprover": "Name the approver with approverId or approverHandle, one of them",
+    "mcpScopeRequired": "This API key does not hold the scope this tool needs",
+    "mcpTokenNotFound": "MCP token not found",
+    "mcpToolFailed": "The tool failed on the server. This is not a bad argument; retrying the same call will likely fail the same way",
+    "mcpUnavailable": "The database is temporarily unavailable; retry shortly",
+    "mcpUnknownTool": "Unknown tool",
+    "memberNotFound": "Member not found",
+    "noOrganization": "You are not a member of any organization",
+    "notAMember": "Everyone named must be a member of the organization, or an agent of one",
+    "notificationCursorUnreadFirst": "before and through follow the newest-first order, so they do not combine with unreadFirst",
+    "notificationIdsInvalid": "ids must be a comma-separated list of at most {{max}} ids",
+    "notificationKindUnknown": "kind must be a comma-separated list of mention, assignment, agent_created, comment, reminder, review, export_request",
+    "notificationReadTarget": "Send either ids or all: true",
+    "onlyAgentHasOwner": "Only an agent's key has an owner to change",
+    "organizationAdminOnly": "Only an owner or admin of the organization can do this",
+    "organizationAlreadySuspended": "This organization is already suspended",
+    "organizationCreationOff": "This instance does not create organizations",
+    "organizationDeletionAlreadyScheduled": "The deletion of this organization is already scheduled",
+    "organizationDeletionConfirmation": "Type the organization's address exactly as it is to confirm",
+    "organizationDeletionNotScheduled": "No deletion of this organization is scheduled",
+    "organizationDeletionReason": "Say why the deletion is being scheduled",
+    "organizationDeletionUnavailable": "This organization cannot be deleted here",
+    "organizationMismatch": "The request names two different organizations",
+    "organizationMoved": "This address now belongs to another organization. Open the app again.",
+    "organizationNameRequired": "The organization needs a name",
+    "organizationNotFound": "Organization not found",
+    "organizationNotSuspended": "This organization is not suspended",
+    "organizationOwnerOnly": "Only an owner of the organization can do this",
+    "organizationRequired": "Open the app again to choose an organization",
+    "organizationSuspended": "This organization is suspended. Contact support for help.",
+    "ownerHandleFixed": "An agent cannot change its owner's handle: mentions resolve by it",
+    "pageOutdated": "This page is from an older version of the app. Reload it to keep working.",
+    "pageSizeTooLarge": "pageSize can be at most {{max}}",
+    "passkeyChallenge": "The time to confirm ran out. Try again.",
+    "passkeyCounterRegressed": "This passkey could not be verified. Try again, or sign in another way.",
+    "passkeyLastSignInMethod": "This passkey is the only way into your account right now. Add another passkey before removing it.",
+    "passkeyNotFound": "Passkey not found",
+    "passkeyReauthFailed": "Could not confirm it is you. Check your password, or sign in with the Google account linked to this one.",
+    "passkeyRegistrationRejected": "The device did not confirm the passkey. Try again.",
+    "passkeyUnknown": "This passkey is not linked to any account here. It may have been removed; sign in another way.",
+    "passwordLoginDisabled": "Password sign-in is turned off. Sign in with Google or a passkey.",
+    "passwordResetCodeInvalid": "Invalid or expired code. Check the latest email or request a new code.",
+    "passwordResetDisabled": "Password reset by email is unavailable.",
+    "passwordResetInvalid": "Your time to set a new password has expired. Request a new code.",
+    "personalExportRequestCooldown": "A request was sent less than 24 hours ago. You can send another starting {{at}}",
+    "personalExportRequestForbidden": "Only an organization owner or admin can send the request using a credential with admin scope",
+    "personalExportRequestNobody": "There is no one else in the organization to ask",
+    "personNotFound": "Person not found",
+    "photoNotFound": "Photo not found",
+    "photoPixels": "The photo is too large in pixels; send a smaller image",
+    "photoTooLarge": "The photo is larger than 5 MB",
+    "photoType": "The photo must be a JPEG, PNG or WebP image",
+    "proEdition": "Available in the Pro edition",
+    "projectAccessAtRoot": "A project at the root is PUBLIC or PRIVATE; INHERIT and RESTRICTED need a parent",
+    "projectAccessConflict": "access and isPrivate ask for different things; send one of them",
+    "projectAccessForbidden": "Only the project owner or an admin can change its privacy or members",
+    "projectAccessPublicBelowPrivate": "A project under a parent that is not public cannot be PUBLIC; add members to widen it instead",
+    "projectBeforeNotSibling": "beforeId must be a sibling under the target parent",
+    "projectCycle": "A project cannot be placed under itself or one of its descendants",
+    "projectDeleteForbidden": "Only the project owner or an admin can delete a project",
+    "projectHasChildren": "A project with sub-projects cannot be deleted",
+    "projectIconEmoji": "The icon must be a single emoji",
+    "projectIconImageAlone": "An image icon is sent on its own, with no other field to change",
+    "projectInboxLocked": "The personal project cannot be moved, merged, archived, deleted or shared",
+    "projectIntoInbox": "A personal project cannot contain projects or be a merge target",
+    "projectMembersConflict": "memberIds cannot be combined with addMemberIds or removeMemberIds, and a user cannot be both added and removed",
+    "projectMerged": "A merged project is a redirect: it cannot be merged, unarchived or receive projects",
+    "projectMergeSelf": "A project cannot be merged into itself",
+    "projectMergeTargetNotFound": "Target project not found",
+    "projectNotEmpty": "A task was added to this project since it was last read; refresh and try again",
+    "projectNotFound": "Project not found",
+    "projectParentNotFound": "Parent project not found",
+    "projectTitleBlank": "Title cannot be blank",
+    "projectTreeTooDeep": "The tree is too deep here to verify safely; move a project closer to the root first",
+    "projectUnknownMember": "Every member must be an existing, active user",
+    "pushEndpointRefused": "This push service is not one this server delivers to.",
+    "pushOff": "Web Push is not configured on this server.",
+    "rateLimitExceeded": "Rate limit exceeded. Please try again later.",
+    "recurrenceInvalidDtstart": "dtstart must be a calendar date, YYYY-MM-DD",
+    "recurrenceModeConflict": "The spec ends in ! (counted from the completion), which contradicts mode CALENDAR",
+    "recurrenceNeverOccurs": "This rule has no date ahead: it never occurs, or its series is already over",
+    "recurrenceNoDate": "A recurring task needs a date: set dueAt or startAt first",
+    "recurrenceNotFound": "This task has no recurrence",
+    "recurrenceSpecEmpty": "The recurrence is empty",
+    "recurrenceSpecFromCompletion": "Only a plain interval (daily, weekly, monthly, yearly, every:<N>d, every:<N>w) can count from the completion",
+    "recurrenceSpecInterval": "The interval must be <N>d or <N>w, with N at least 1",
+    "recurrenceSpecMonthDay": "The day of the month must be 1 to 31, or -1 to -31 counted from the end",
+    "recurrenceSpecOrRrule": "Send exactly one of spec (a shorthand or a raw RRULE) and rrule (a raw RRULE)",
+    "recurrenceSpecRrule": "Invalid RRULE",
+    "recurrenceSpecUnknown": "Unrecognized recurrence: use daily, weekly, weekly:<day>, monthly, monthly:<DD>, monthly-last, yearly, every:<N>d, every:<N>w or a raw RRULE",
+    "recurrenceSpecWeekday": "Unrecognized day of the week: use mo, tu, we, th, fr, sa, su, the English or Portuguese name, or its first three letters (sex, sexta, sexta-feira, fri, friday)",
+    "recurrenceTimezoneConflict": "tz and timezone name the same thing: send one, or the same value in both",
+    "reminderInPast": "remindAt must be in the future",
+    "reminderLimit": "A task can have at most 20 reminders",
+    "reminderNotFound": "Reminder not found",
+    "reminderOffset": "relativeSeconds must be a whole number within a year of the date",
+    "reminderRecipient": "The person reminded must be an active person who can see the task",
+    "reminderShape": "Send either remindAt (an instant with its offset) or relativeTo with relativeSeconds",
+    "requestBudgetExceeded": "Your agents used your budget of {{limit}} API requests per minute in this organization. Retry in {{seconds}} s.",
+    "requestBudgetHint": "Read changes with GET /api/v1/changes?since=... (or the changes_since tool) instead of polling lists.",
+    "requestInvalid": "The request is invalid",
+    "resumeTemplateClient": "A client name is lowercase letters, digits, dots, dashes or underscores, up to 64, or * for every other client",
+    "resumeTemplateId": "A command template must contain {id}, where the session id goes",
+    "resumeTemplateLength": "A command template has 1 to {{max}} characters",
+    "resumeTemplateLimit": "A person keeps at most {{max}} command templates",
+    "resumeTemplatePosition": "A command template is one line: one command whose first word is your own program (not a shell or shell keyword, env, sudo, exec and the like, an assignment or a placeholder), followed by plain words, {id} and {cwd}, optionally after cd {cwd} && or inside if (Set-Location -LiteralPath {cwd} -PassThru -ErrorAction SilentlyContinue) { ... }",
+    "reviewAlreadyOpen": "This task already has an open review request; cancel it before asking someone else",
+    "reviewApproverCannotSee": "The approver cannot see this task; share its project with them first",
+    "reviewChanged": "This is not the review request this task has now; read the task again before answering",
+    "reviewCommentBlank": "Asking for changes needs a comment saying what to change",
+    "reviewNotApprover": "Only the approver named in the review request can approve it or ask for changes",
+    "reviewNotCompleted": "This occurrence was already completed, so there is nothing to approve",
+    "reviewNotOpen": "This task has no open review request",
+    "reviewNotRequester": "Only whoever asked for the review can cancel it",
+    "reviewOnApproveInvalid": "onApprove is \"complete\" (approving completes the task) or \"return\" (approving gives it back to whoever asked)",
+    "reviewSelf": "A review cannot be requested from yourself or from one of your own agents",
+    "reviewTaskClosed": "A review can only be requested on an open task",
+    "reviewToldToday": "The approver was already told about this request today; try again tomorrow",
+    "reviewUnknownApprover": "The approver must be an existing, active user",
+    "savedViewExternalIdTaken": "Another view already has this externalId",
+    "savedViewNameBlank": "Name cannot be blank",
+    "savedViewNotFound": "Saved view not found",
+    "savedViewShared": "A shared view is created, changed and deleted only with the admin scope",
+    "savedViewSlugInvalid": "The slug must be lowercase letters and digits joined by hyphens; give one when the name has none",
+    "savedViewSlugTaken": "You already have a view with this slug",
+    "scopeNotHeld": "Cannot grant a scope you do not hold",
+    "seatLimit": "The organization's plan has no seat left for another member. An owner can see the plan in Settings → Organization.",
+    "sessionRequired": "This is managed from the web app, not with an API key",
+    "setupAlreadyComplete": "Setup is already complete",
+    "signInCodeInvalid": "Invalid or expired code. Check the latest email or request a new code.",
+    "signupAccountExists": "This email already has an account. Log in instead.",
+    "signupCodeInvalid": "Invalid or expired code. Check the latest email or request a new code.",
+    "signupCodeNotUsed": "This server does not confirm addresses by code: sign up with your email and a password.",
+    "signupDisabled": "Sign-ups are disabled",
+    "slugFormat": "Use 2 to 32 lowercase letters, digits and hyphens, with no hyphen at the start, at the end or next to another",
+    "slugReserved": "This address is reserved by the app",
+    "slugTaken": "This address is already in use",
+    "statusCategoryInUse": "A status that tasks use cannot move into or out of DONE",
+    "statusDefaultClosed": "The default status cannot be a DONE or CANCELED one",
+    "statusDuplicateExternalId": "Two statuses cannot share the same external id",
+    "statusDuplicateId": "A status cannot appear twice in the list",
+    "statusInUse": "A status that tasks use cannot be removed",
+    "statusNameBlank": "A status name cannot be blank",
+    "statusNoDone": "The list needs at least one DONE status",
+    "statusOneDefault": "Exactly one status must be the default",
+    "statusUnknown": "Every id in the list must be an existing status",
+    "storageQuota": "This organization's files already take {{used}} of the {{allowed}} it may use, and this one does not fit. Nothing was removed; free up space to upload again.",
+    "suspendDefaultOrganization": "The default organization for this instance cannot be suspended",
+    "suspensionReasonRequired": "Enter a reason for suspending the organization",
+    "taskAgentNeedsProject": "This caller has no personal project: projectId is required",
+    "taskAllDayMismatch": "startAt and dueAt must both be whole days or both exact times",
+    "taskAssigneesConflict": "assigneeIds replaces the assignees and cannot be combined with addAssigneeIds or removeAssigneeIds, and a person cannot be both added and removed",
+    "taskChangedSince": "The task changed since ifUpdatedAt; nothing was saved",
+    "taskForeignInbox": "A task cannot be put in someone else's personal project",
+    "taskInvalidDate": "startAt and dueAt take an ISO timestamp with an offset, a YYYY-MM-DD date, or one of hoje, amanhã, today, tomorrow",
+    "taskInvalidTimezone": "timezone must be an IANA timezone, such as America/Sao_Paulo",
+    "taskLabelsConflict": "labelIds replaces the labels and cannot be combined with addLabelIds or removeLabelIds, and a label cannot be both added and removed",
+    "taskNotFound": "Task not found",
+    "taskProjectMerged": "A merged project is a redirect and cannot receive tasks",
+    "taskReopenNotUndoable": "This recurring task is open: reopening undoes its last roll, and there is none to undo (no completion yet, or its date changed since the roll)",
+    "taskReorderDuplicate": "ids cannot list a task twice",
+    "taskReorderProjects": "Every task in ids must belong to the same project",
+    "taskStatusOutsideWorkflow": "statusId must be a status of the project's workflow (GET /statuses?projectId=)",
+    "taskTitleBlank": "Title cannot be blank",
+    "taskUnknownAssignee": "Every assignee must be an existing, active user",
+    "taskUnknownLabel": "Every label must be an existing label",
+    "taskUnknownStatus": "statusId must be an existing status",
+    "tooManyClientIds": "At most {{max}} clients at a time",
+    "twoFactorAlreadyEnabled": "Two-step verification is already on.",
+    "twoFactorCodeInvalid": "That code did not work. Use the current code from your app, or an unused recovery code.",
+    "twoFactorExpired": "Your sign-in timed out. Start it again.",
+    "twoFactorLocked": "Too many wrong codes in the last day. Wait and try again later, or sign in with a passkey or Google if you have one.",
+    "twoFactorNeedsPassword": "Two-step verification protects the password sign-in, and this account has no password.",
+    "twoFactorNoEnrollment": "Start the setup again to get a new QR code.",
+    "twoFactorNotEnabled": "Two-step verification is not on.",
+    "unauthorized": "Unauthorized",
+    "userNotFound": "User not found",
+    "workflowDefault": "The default workflow cannot be deleted",
+    "workflowForbidden": "Only an admin, or the owner of every project using this workflow, can change it; putting a project on a workflow is for its owner or an admin",
+    "workflowInUse": "A workflow that projects use cannot be deleted",
+    "workflowNameBlank": "A workflow name cannot be blank",
+    "workflowNotFound": "Workflow not found"
+  },
+  "openapi": {
+    "about": {
+      "listTheLicenceNoticesOfThe": {
+        "description": "Each direct production dependency with its installed version and declared licence, read from the build output in production and from node_modules elsewhere.",
+        "summary": "List the licence notices of the app's dependencies"
+      }
+    },
+    "activity": {
+      "aPageOfActivities": "A page of activities.",
+      "changesData": "The activities after `since` the caller can see, oldest first.",
+      "changesNextCursor": "The `since` of the next poll, sent even on an empty page. It is the last activity ID of a nonempty page. On an empty page it moves past the activities examined, or repeats `since` when nothing is new.",
+      "whatChangedSinceACursor": {
+        "description": "Lists visible activity in ID order, oldest first. New activity is withheld for {{delayMs}} ms after it is written.",
+        "response422": "Unprocessable. `since` is above {{max}}, the largest 64-bit integer, or a query field is invalid.",
+        "since": "The cursor to read from: the `nextCursor` of the previous answer, or `0`, the default, for the start of the feed. Activities with a larger ID are listed.",
+        "summary": "What changed since a cursor"
+      }
+    },
+    "admin": {
+      "aBlankReasonReasonRequired": "A blank reason (`reason_required`).",
+      "aggregateUserCounters": "Aggregate user counters.",
+      "aPageOfOrganizations": "Returns `{ organizations, total, page, pageSize, totalPages }`. A page beyond the last returns the last page. When there are no results, the list is empty and `total` is 0. The `suspension` field gives the date, internal reason and operator, or is null for an active organization.",
+      "aPageOfUsers": "Returns `{ users, total, page, pageSize, totalPages }`. A page beyond the last returns the last page. When there are no results, the list is empty and `total` is 0. With `pending=true`, the page contains only accounts awaiting verification, identified by the `pending` field.",
+      "changeAUserSRole": {
+        "description": "Changes a user's instance role. When there is a single organization, the change also makes the user an organization admin for `ADMIN` or a member for `USER`.",
+        "summary": "Change a user's role"
+      },
+      "changeUserRoleConflict": "Conflict when demoting the organization's last active owner or assigning `ADMIN` to a pending account. Verify the pending account before assigning `ADMIN`.",
+      "countPendingUsers": {
+        "description": "`{ pending }`: the accounts a password sign-up created with ACCOUNT_VERIFICATION=admin that no administrator verified yet.",
+        "summary": "Count the pending accounts"
+      },
+      "listTheInstancesOrganizations": {
+        "description": "Lists existing organizations by page number, newest first. Organizations created or deleted while paging can shift rows on later pages. Requires the instance operator's session.",
+        "summary": "List the instance's organizations"
+      },
+      "listUsers": {
+        "description": "Lists user accounts by page number, newest first. Accounts created or deleted while paging can shift rows on later pages.",
+        "summary": "List users"
+      },
+      "noSuchOrganizationOrganizationNotFound": "No such organization (`organization_not_found`).",
+      "notSuspendedNotSuspended": "Not suspended (`not_suspended`).",
+      "organization1DefaultOrganizationOrOne": "Organization 1 (`default_organization`), or one already suspended (`already_suspended`).",
+      "organizationsSearch": "Matches the organization name or slug without regard to case.",
+      "reactivateASuspendedOrganization": {
+        "description": "Lifts an organization's suspension so its existing credentials work again on the next request. Requires the instance operator's session.",
+        "summary": "Reactivate a suspended organization"
+      },
+      "readTheAdminDashboardCounters": {
+        "summary": "Read the admin dashboard counters"
+      },
+      "readTheInstanceSLimits": {
+        "description": "Reads the instance's attachment storage, agent and request limits, along with its terms of use and privacy policy links. Requires the instance operator's session.",
+        "summary": "Read the instance's limits"
+      },
+      "rejectPendingUser": {
+        "description": "Deletes a pending account, which held nothing but its row: the address may sign up again. 404 for no such person, 409 when the account is not pending (a verified account is never deleted here).",
+        "summary": "Refuse a pending account"
+      },
+      "suspendAnOrganization": {
+        "description": "Suspends access through all of the organization's credentials until reactivation. Credentials stay in place and no data is deleted. Requires the instance operator's session.",
+        "summary": "Suspend an organization"
+      },
+      "suspensionReason": "Required internal reason for the suspension, visible only to the operator.",
+      "theInstanceSLimits": "Each `variable` names the setting for its value. `storage.allowedBytes` is the limit for one organization, and `storage.storedBytes` is the total across the instance. A null `allowedBytes` or `requestBudget.perMinute` indicates no limit. The request budget applies per person per organization, and a legal link’s `url` is null when unset.",
+      "usersSearch": "Matches the email address without regard to case.",
+      "verifiedUser": "Returns `{ user }` with the verified account.",
+      "verifyPendingConflict": "Conflict when the account is no longer pending or the organization's plan has no seats left (`seat_limit`).",
+      "verifyPendingUser": {
+        "description": "Lets an administrator verify a pending account, creating it with its default agent and organization membership. The person can then sign in with the password chosen at sign-up.",
+        "summary": "Verify a pending account"
+      }
+    },
+    "agentSessions": {
+      "anySessionRecorded": "Whether the person has a recorded session on any task in the organization.",
+      "aTemplateRuleRefusedThe": "A template rule refused the body (`code` names it), or the body failed the schema.",
+      "changeMyResumeTemplates": {
+        "description": "Updates resume command templates for the signed-in person. This operation requires the person's own session.",
+        "summary": "Change my resume command templates"
+      },
+      "listATaskSAgentSessions": {
+        "description": "Lists the caller's agent sessions that touched the task, most recently seen first. When an agent calls, it sees its owner's sessions.",
+        "summary": "List a task's agent sessions"
+      },
+      "readMyResumeTemplates": {
+        "description": "Returns your custom command templates for reopening agent sessions. If a client has no custom template, use its platform default when available. If neither exists, copy the session ID as-is.",
+        "summary": "Read my resume command templates"
+      },
+      "removeAnAgentSession": {
+        "description": "Removes one of the caller’s session links. An agent removes a link belonging to its owner. The session stays in the agent’s client and is linked again the next time it calls on the task.",
+        "summary": "Remove an agent session from its task"
+      },
+      "resumeTemplateUpdates": "Map of clients to templates, with at most 40 entries. Omit a client to keep its template or send `null` to restore its default. Each template must have 1 to 1000 characters and include `{id}`. Use `{id}` and `{cwd}` only as standalone arguments, unquoted or alone inside quotes, and never as the first word.",
+      "sessionPageLimit": "Maximum number of sessions to return. Defaults to 20.",
+      "sessionWorkingDirectory": "The working directory on the machine where the session ran, if recorded.",
+      "sessionWrote": "Whether the session wrote to the task. `false` means it only read the task.",
+      "theRemovedSession": "The removed link.",
+      "theTaskSAgentSessions": "A page of the person’s agent sessions for the task. `data` is empty when the person has no sessions on this task.",
+      "theTemplateRuleTheBody": "The template rule the body breaks.",
+      "theTemplates": "The templates the person changed, keyed by agent client. `*` is the template for all other clients. When filling in `{id}` with the session ID and `{cwd}` with the session directory, quote each value for the shell.",
+      "theTemplatesAfterTheChange": "The templates after the change."
+    },
+    "api": {
+      "anAgentSApiKey": "An agent's API key (`fzp_...`), minted by the agent's owner in the web app (POST /api/v1/agents/:id/api-keys). A Bearer header takes precedence over the cookie. Failures answer 401 with `WWW-Authenticate: Bearer realm=\"projects\"`.",
+      "aPersonSOwnAgents": "A person's own agents and their API keys, managed from the web session only.",
+      "aTaskSRecurrenceRule": "A task's recurrence rule (RRULE, shorthands, offset), its preview and the history of its completed occurrences.",
+      "authenticationAccountLinkingFirstRun": "Authentication, account linking & first-run setup.",
+      "commentsOnTasksAndProjects": "Comments on tasks and projects, with @mentions parsed by the server.",
+      "healthI18nRealtime": "Health, i18n & realtime.",
+      "reportAProblemToTheOperator": "Report a problem to the operator of this instance, follow its conversation, and the operator's list of reports and destinations. Off unless BUG_REPORTS_ENABLED is true.",
+      "restApiDocumentationAutoGenerated": "REST API documentation, auto-generated from the route schemas. Dev-only.",
+      "sessionJwtSetByThe": "Session JWT set by the sign-in routes in an HttpOnly cookie. The same token is written to `projects_auth_token` and to `__Host-projects_session` in production or `projects_session` elsewhere. `bun setup` renames both cookies for each project.",
+      "signingMcpClientsInWith": "Signing MCP clients in with OAuth 2.1 (each grant acts as one of the person's agents), and managing the connected clients.",
+      "taskFilesInAPrivate": "Task files in a private bucket: a presigned upload straight to it, a short-lived download through the app, visible exactly when the task is.",
+      "taskSearchWithTheFilter": "Task search with the filter DSL, the My tasks/Today/Upcoming views, their counters and saved views.",
+      "tasksWithAPartialPatch": "Tasks with a partial PATCH, complete and reopen, move and reorder; links between tasks and subscriptions; the global statuses and labels.",
+      "theAuditTrailAsA": "The audit trail as a feed: what changed since a cursor, for an agent that polls.",
+      "theCurrentOrganizationItsName": "The current organization: its name and address, its members and their roles, and the organizations the signed-in person is in.",
+      "theExportOfThe": "Exports of the organization and each person’s Pessoal are generated by a background job as ZIP archives. They are available for download through the app for seven days.",
+      "theImportOfOurOwnFormat": "Imports from a fazer.ai projects export include an import run, a plan, manual mapping of people, application of the plan and a report.",
+      "theNotificationInboxAndThe": "The notification Inbox and the preferences that route each event to the web.",
+      "theOrganizationSUsageAgainst": "The organization's usage against its limits: seats, storage, agents and the API requests of each day.",
+      "theProjectTreeCreateMove": "The project tree: create, move, merge, archive, per-project privacy and the personal project.",
+      "userAdministrationOversightOfEvery": "User administration, oversight of every agent and key, job queue.",
+      "whoIsCallingTheCurrent": "Who is calling: the current principal, people search, the calling key itself."
+    },
+    "apiKeys": {
+      "createBody": {
+        "expiresAt": "Expiration time. Required for an `admin` key and must be at most seven days away for that scope. Keys with `read` or `write` may omit it when they do not include `admin`.",
+        "instanceOperator": "`instanceOperator: true` grants access to the instance operator’s MCP tools. Only the instance operator may use it, and the key must include `admin`.",
+        "scopes": "API key scopes. Only an organization owner or admin can create a key with `admin`."
+      },
+      "shownOnceNotStoredOnly": "Shown once. Not stored; only its sha256 is."
+    },
+    "attachments": {
+      "aRedirectToTheShort": "The `Location` header contains a presigned GET URL valid for the attachment limit `urlTtlSeconds`.",
+      "beginAnUpload": {
+        "description": "Starts an attachment upload. Send the file with PUT to the returned URL using the supplied `headers`, then call `POST /attachments/:id/complete`. An idempotent replay gives you a fresh URL for the same attachment while its upload is pending.",
+        "summary": "Begin an upload"
+      },
+      "completeAnUpload": {
+        "description": "Finalizes an attachment after the file has been uploaded. The uploader calls this route to verify that the file matches its declaration and make it available on the task.",
+        "summary": "Complete an upload"
+      },
+      "downloadAnAttachment": {
+        "description": "Redirects callers who can see the task to a short-lived download URL. PNG, JPEG, GIF and WebP files can open `inline`. Other files download as `attachment` with the original filename.",
+        "download": "Use `?download=1` to download an image as `attachment`.",
+        "summary": "Download an attachment"
+      },
+      "listATaskSAttachments": {
+        "description": "Lists completed attachments still on the task, oldest first. The list includes links to access their contents.",
+        "summary": "List a task's attachments"
+      },
+      "payloadTooLargeTheFile": "Payload too large: the file is over the per-file limit, or would take the organization past its storage (`code: storage_quota`, `usedBytes`, `allowedBytes`).",
+      "previewLinkOfAPdfAn": {
+        "description": "Returns a short-lived URL for displaying a supported PDF, audio or video attachment `inline`. Open the returned URL to load the preview.",
+        "summary": "Preview link of a PDF, an audio or a video"
+      },
+      "removeAnAttachment": {
+        "description": "Removes an attachment from a task the caller can see. Use `POST /attachments/:id/restore` within seven days to undo the removal.",
+        "summary": "Remove an attachment"
+      },
+      "restoreARemovedAttachment": {
+        "description": "Restores an attachment within seven days of removal and records `task.attachment_restored`.",
+        "summary": "Restore a removed attachment"
+      },
+      "textOfATextCodeMarkdown": {
+        "description": "Returns a plain-text preview of a supported UTF-8 attachment, up to the first 1 MiB without splitting a character. Check for `X-Attachment-Truncated` set to `1` before treating the preview as the complete file.",
+        "summary": "Text of a text, code, markdown, CSV or JSON file"
+      },
+      "theAttachmentIsRemoved": "The attachment is removed.",
+      "theAttachmentLimits": "The attachment limits.",
+      "theCompleteAttachment": "Returns the READY attachment in `attachment`, with the stored file’s SHA-256 in `sha256`. Completing a READY attachment again returns it unchanged.",
+      "theFileSTextOr": "Returns UTF-8 `text/plain` with `nosniff` and `no-store`. The `X-Attachment-Size` header gives the full file size in bytes, and `X-Attachment-Shown` gives the number of bytes returned.",
+      "thePendingAttachmentAndIts": "Returns the pending `attachment` and an `upload` with a presigned PUT URL, required `headers` and `expiresAt`. The upload is bound to the declared size, content type and checksum when supplied. Complete it within an hour: a pending upload left longer is swept, and then a new upload starts over. If the upload has already been completed, an idempotent replay returns `upload: null`.",
+      "theRestoredAttachment": "Returns the restored `attachment`. An attachment that was never removed is returned unchanged.",
+      "theShortLivedInlineLink": "Returns `{ url, expiresAt }`. The presigned URL serves a supported attachment from the storage origin. The attachment’s `previewKind` identifies its preview type.",
+      "theTaskSAttachments": "Returns `{ data }`. Each attachment has a `url` for its content and `preview` is true for PNG, JPEG, GIF and WebP images.",
+      "whetherAttachmentsAreOnAndTheir": {
+        "description": "`configured` is false without the `ATTACHMENTS_S3_*` variables. `maxBytes` bounds the presigned upload, `inlineMaxBytes` the MCP tool that carries the bytes in the call, and `urlTtlSeconds` how long a presigned URL lives. Never 503 for the feature being off, so a client can say so before anything else.",
+        "summary": "Whether attachments are on, and their limits"
+      }
+    },
+    "auth": {
+      "askForAPasswordResetCode": {
+        "description": "Emails a password reset code for an existing account. An account without a password can use this flow to set its first password.",
+        "resetCodeRequested": "Returns the same response whether or not the address has an account. Wait `resendAfterSeconds` seconds before offering to send another code.",
+        "summary": "Ask for a password reset code"
+      },
+      "askForASignInCode": {
+        "description": "Emails a code for `POST /auth/code/verify` to sign in to an existing account or create an account if the address is eligible for signup.",
+        "summary": "Ask for a sign-in code by email"
+      },
+      "checkAPasswordResetCode": {
+        "description": "Verifies and consumes a valid password reset code. Use the short-lived `resetToken` with `POST /auth/password/reset`.",
+        "summary": "Check a password reset code"
+      },
+      "confirmTwoStepVerificationWithA": {
+        "description": "Activates two-step verification after you confirm enrollment with a code from the authenticator app. Save the 10 recovery codes returned by this call, since they are shown only once. Change your password if you also need to sign out other sessions.",
+        "summary": "Confirm two-step verification with a code"
+      },
+      "createTheFirstAdministratorWithA": {
+        "description": "Creates the first administrator with a password during initial setup and signs them in. When password sign-in is disabled, use `POST /auth/google` with the same setup token.",
+        "setupToken": "One-time setup token printed in the server log. Required unless `SETUP_TOKEN_REQUIRED=false`.",
+        "summary": "Create the first administrator with a password"
+      },
+      "finishAPasswordSignUp": {
+        "code": "Verification code from `POST /auth/signup/start`. Required with `ACCOUNT_VERIFICATION=email`.",
+        "description": "Creates an account with a password. With email verification the code is required, invitation or not, and signs in at once. With admin verification a valid invitation signs in at once, and without one the account stays pending until an administrator approves it or the user proves ownership of the email address.",
+        "signupResult": "Immediate sign-in returns `{ user }` and sets the authentication cookie. With admin verification and no invitation, returns `{ pending: true }` without a cookie, including when the address already has an account.",
+        "summary": "Finish a password sign-up"
+      },
+      "finishASignInWithThe": {
+        "description": "Completes a pending sign-in with an authenticator app code or an unused recovery code.",
+        "response401": "Unauthorized due to missing or invalid credentials. Start again with the first factor used (the password or the email code) if the pending sign-in has expired after 5 minutes, reached 5 incorrect codes, already been used, or the password has changed.",
+        "signedIn": "Returns `{ user }` and sets the authentication cookie.",
+        "summary": "Finish a sign-in with the second factor",
+        "token": "The `twoFactorToken` returned for the pending sign-in by `POST /auth/login` or `POST /auth/code/verify`."
+      },
+      "generateNewRecoveryCodes": {
+        "code": "A current authenticator code or an unused recovery code.",
+        "description": "Replaces the current set of recovery codes for two-step verification and invalidates the previous set. Save the 10 new codes returned by this call, since they are shown only once.",
+        "password": "Your current password.",
+        "summary": "Generate new recovery codes"
+      },
+      "logInWithEmailAndPassword": {
+        "description": "Signs in with an email address and password. For accounts with two-step verification, continue with `POST /auth/login/2fa`.",
+        "signedIn": "Returns `{ user }` and sets the authentication cookie. With two-step verification, returns `{ twoFactorRequired: true, twoFactorToken }` without a cookie. The token expires after 5 minutes.",
+        "summary": "Log in with email and password"
+      },
+      "logOut": {
+        "description": "Clears the auth cookie. Succeeds even with no session.",
+        "summary": "Log out"
+      },
+      "readMyTwoStepVerificationStatus": {
+        "description": "Whether it is on, since when, and how many recovery codes are still unused.",
+        "summary": "Read my two-step verification status"
+      },
+      "readTheCurrentSessionAndThe": {
+        "description": "Reads the current session and the instance's authentication configuration. The route is available without authentication.",
+        "summary": "Read the current session and the app's auth configuration"
+      },
+      "setANewPassword": {
+        "description": "Sets a new password and ends all sessions for the account. The caller must sign in again with the new password.",
+        "response400": "Bad request due to malformed input, failed validation, or an unusable reset token. Start the reset again if the token has expired after 15 minutes, has already been used, or the password has changed since it was issued.",
+        "summary": "Set a new password",
+        "token": "The `resetToken` returned by `POST /auth/password/verify`."
+      },
+      "signInWithAGoogleAuthorization": {
+        "description": "Signs in with an authorization code from the Google Identity Services popup and applies the account rules of `POST /auth/google`. Send the `X-Requested-With: XmlHttpRequest` header.",
+        "signedIn": "Returns `{ user }` with the authentication cookie set. If Google’s profile picture cannot be fetched, the stored picture is preserved.",
+        "summary": "Sign in with a Google authorization code"
+      },
+      "signInWithAGoogleId": {
+        "description": "Signs in with a Google ID token, linking it to an existing account or creating an account when signup is allowed. It also supports creating the first administrator during initial setup.",
+        "summary": "Sign in with a Google ID token"
+      },
+      "signInWithAnEmailCode": {
+        "code": "Sign-in code sent by `POST /auth/code`.",
+        "description": "Verifies an email code to sign in. It can also create an account without a password or activate a pending account, clearing the password chosen at signup.",
+        "summary": "Sign in with a code from your email"
+      },
+      "startAPasswordSignUp": {
+        "codeRequested": "Returns the same response if the email address already has an account. In that case, the email contains an account notice in place of a code.",
+        "description": "Starts password signup by emailing a verification code to use with `POST /auth/signup`. When `ACCOUNT_VERIFICATION=admin`, start directly with `POST /auth/signup`.",
+        "summary": "Start a password sign-up"
+      },
+      "startTurningOnTwoStepVerification": {
+        "description": "Starts two-step verification setup for an authenticator app. To activate it, finish with `POST /auth/2fa/enroll/confirm`.",
+        "enrollment": "Returns a new `secret` and its `otpauthUri` for the authenticator app’s QR code.",
+        "summary": "Start turning on two-step verification"
+      },
+      "theCodeCheckedOut": "Signed in, `{ user }` with the auth cookie set, or `{ twoFactorRequired, twoFactorToken }` for POST /auth/login/2fa.",
+      "theCodeIsOnItsWay": "Answered the same for every address: `resendAfterSeconds` is how long to wait before asking again.",
+      "theCookieWasCleared": "The cookie was cleared.",
+      "theFirstAdministratorSignedIn": "The first administrator, signed in: `{ user }`, with the auth cookie set.",
+      "theSessionPlusTheAuth": "An unauthenticated request returns `user: null`. The response includes enabled `providers`, `setupRequired`, `signupEnabled`, the canonical `publicUrl` and the instance `edition`. The `errorReporting` settings are null when reporting is disabled, and each `legal` URL and `supportEmail` is null when unset. `organizationSuspended` and each `organizations` entry’s `suspended` flag indicate suspension by the instance operator.",
+      "turnOffTwoStepVerification": {
+        "description": "Turns off two-step verification after you verify your identity with your current password and an authenticator code or unused recovery code. This invalidates all recovery codes.",
+        "summary": "Turn off two-step verification"
+      },
+      "updateTheCurrentUserSDisplay": {
+        "description": "Updates the current user's display name. Clearing it makes the app show the account email.",
+        "summary": "Update the current user's display name"
+      }
+    },
+    "bugReports": {
+      "addAReportDestinationAdmin": {
+        "description": "`email`: `addresses` (1 to 20). `webhook`: `url`, and the signing secret is generated. `tracker`: `provider` (forgejo or github), `apiUrl` (required for Forgejo, defaults to GitHub's), `repo` (owner/name) and `token`.",
+        "summary": "Add a report destination (operator)"
+      },
+      "answerTheAdminsOnOneOf": {
+        "description": "Adds the reply to the report's conversation, and the operator sees the report marked with a new reply. The reply is text, images (`attachments`, the same types and limits as a report's) or both. It answers 429 past 30 replies per hour per person, and 404 for a report that is not the caller's.",
+        "summary": "Answer the team on one of my reports"
+      },
+      "answerTheReporterAdmin": {
+        "description": "Posts a reply to the report's conversation and marks it as new for the reporter. The reply is saved even if email delivery fails or is disabled. For replies with images, the email directs the reporter to the report to view them.",
+        "response": "Returns the saved `message` and the email delivery result in `notice`: `sent`, `skipped` or `failed`.",
+        "summary": "Answer the reporter (operator)"
+      },
+      "aPageOfReports": "A page of reports. When the requested page exceeds the last page, the response returns the last page. Within the organization filter, `counts` gives totals by status and `newReplies` counts reports with a new reply. Each report includes its organization in `server.organization` and its message count, last activity and new-reply flag in `activity`.",
+      "changeAReportDestinationAdmin": {
+        "description": "Fields left out keep their value, and a tracker token left out or empty keeps the stored one. `rotateSecret: true` generates a new webhook secret.",
+        "summary": "Change a report destination (operator)"
+      },
+      "contextTheReporterChoseTo": "Context the reporter chose to send. Only these keys are accepted, and an item the reporter unchecked is left out.",
+      "countWhatNeedsAnAdminAdmin": {
+        "description": "`new`: reports still in New, across every organization, the number the Admin's Reports link and the sidebar show. `newReplies`: reports whose reporter wrote since the operator last opened them.",
+        "summary": "Count what needs the operator"
+      },
+      "createATrackerIssueFromA": {
+        "confirmReviewed": "Send `confirmReviewed: true` after reviewing the title and body. Remove the reporter's email address from the text before submitting.",
+        "description": "Creates a tracker issue using only the title and body supplied by the operator and records its link on the report. After an uncertain tracker response, a retry checks for the issue before posting again.",
+        "revision": "Use the revision returned when reading the tracker destination. It must still match the destination when the issue is created.",
+        "summary": "Create a tracker issue from a report (operator)"
+      },
+      "deleteAReportDestinationAdmin": {
+        "summary": "Delete a report destination (operator)"
+      },
+      "deleteOneOfMyReports": {
+        "description": "Erases the report, its images and its conversation for good. 404 for a report that is not the caller's.",
+        "summary": "Delete one of my reports"
+      },
+      "listMyReports": {
+        "description": "The caller's own reports filed in the organization the page is in, newest first, 20 at a time, each with everything that was sent. Triage notes are not included. `hasMore` says there are older ones: pass the id of the last report shown as `before` to get them.",
+        "summary": "List my reports"
+      },
+      "listTheReportDestinationsAdmin": {
+        "description": "Email and webhook destinations get every new report. A tracker destination acts only through POST /admin/bug-reports/:id/issue. Neither the webhook secret (null here, answered by the create, a rotation and GET /:id/secret) nor a tracker token (`tokenSet`) is included.",
+        "summary": "List the report destinations (operator)"
+      },
+      "listTheReportsAdminInbox": {
+        "description": "Lists reports across organizations by page number, newest first. The list can focus on reports with new replies from the reporter. Requires the instance operator's session.",
+        "newReply": "Use `newReply=true` to include only reports whose reporter wrote since the operator last opened them.",
+        "summary": "List the reports (operator)"
+      },
+      "markAReportAsReadAdmin": {
+        "description": "Clears its new-reply marker up to `upTo`, the time of the newest message the Admin's report loaded (now when left out). The Admin calls it when the report is opened.",
+        "summary": "Mark a report as read (operator)"
+      },
+      "markOneOfMyReportsAs": {
+        "description": "Clears its new-reply marker (`activity.newReply`) up to `upTo`, the time of the newest message the page loaded (now when left out), so a reply that lands meanwhile stays new. The settings page calls it when the report is opened.",
+        "summary": "Mark one of my reports as read"
+      },
+      "readAnImageOfAReport": {
+        "description": "The image bytes, for the reporter. 404 for anyone else.",
+        "summary": "Read an image of a report"
+      },
+      "readAnImageOfAReportAdmin": {
+        "description": "The image bytes of a report or of one of its messages, whatever organization it was filed in.",
+        "summary": "Read an image of a report (operator)"
+      },
+      "readAReportAdmin": {
+        "description": "The report with its triage fields, `deliveries`, the conversation with the reporter (`messages`, oldest first) and `runningVersion`, the version an empty `resolvedVersion` resolves to.",
+        "summary": "Read a report (operator)"
+      },
+      "readATrackerDestinationSRepository": {
+        "description": "Which repository an issue would go to and whether it is public, read from the tracker, before anything is created.",
+        "summary": "Read a tracker destination's repository (operator)"
+      },
+      "readAWebhookDestinationSSigning": {
+        "description": "The list and every save other than the create and a rotation answer the secret as null, and the Admin screen reads it here when the operator asks for it. Not exposed over MCP.",
+        "summary": "Read a webhook destination's signing secret (operator)"
+      },
+      "readOneOfMyReports": {
+        "description": "The report and its conversation with the team (`messages`, oldest first). The internal note is never included. 404 for a report that is not the caller's, or not of this organization.",
+        "summary": "Read one of my reports"
+      },
+      "reportAProblem": {
+        "accountConflict": "Conflict. The browser session belongs to a different account from the one specified by `?account=<id>`.",
+        "description": "Submits a problem report using a browser session. Preview mode shows exactly what would be stored without submitting it. Agents submit reports through the `bug_report_create` MCP tool.",
+        "preview": "Set `?preview=true` to return the draft record without storing it. A preview accepts an empty `description`, which is required when submitting a report.",
+        "response200": "In preview mode, returns `{ preview: true, report }` with the draft record. Resending the same report within 10 minutes returns the stored `report` and `deduplicated: true`.",
+        "response201": "Returns the stored `report` and `deduplicated: false`. The record includes the description, supplied context and images, and server metadata in `server`.",
+        "summary": "Report a problem"
+      },
+      "testAReportDestinationAdmin": {
+        "description": "Sends a test email or a signed `bug_report.test` webhook call. For a tracker, reads the repository and says whether it is public. Answers `{ ok, detail }`.",
+        "summary": "Test a report destination (operator)"
+      },
+      "theImageBase64AData": "The image, base64 (a data: URL prefix is accepted).",
+      "theReplyMayBeEmpty": "The reply. May be empty when it carries images.",
+      "triageAReportAdmin": {
+        "description": "Updates a report's triage details. Moving it to `resolved` emails the reporter. Moving it to `awaiting_release` defers resolution and email until a later version starts.",
+        "releaseNote": "Use only when moving the report to `awaiting_release`. The reporter sees this reply immediately, and the resolution email quotes it.",
+        "response": "Returns the updated report. When the report moves to `resolved`, `notice` indicates whether the resolution email was `sent`, `skipped` or `failed`. The update is saved in all three cases.",
+        "summary": "Triage a report (operator)"
+      },
+      "whetherAnyOfMyReportsHas": {
+        "description": "`updates` is true while one of the caller's reports in this organization has a reply of the team or a status move they have not opened on screen since (`POST .../:id/read`). It drives the dot on the user menu and on Settings → Reports.",
+        "summary": "Whether any of my reports has an update I have not seen"
+      }
+    },
+    "comments": {
+      "aPageOfComments": "A page of top-level comments in `{ data, total, limit, offset }`, with pagination counting only top-level comments. Each item has `parentId: null`, up to its three newest `replies` in oldest-first order, and `repliesCount` for all its visible replies. Items with `deleted: true` have an empty body and empty mention and reaction arrays.",
+      "aPageOfReplies": "A page of replies in `{ data, total, limit, offset }`.",
+      "body": "Nonblank Markdown text. An `@handle` for an active user outside a code span or block is recognized as a mention. Handles are matched without regard to case and counted once. Unknown handles remain plain text.",
+      "commentOnAProject": {
+        "description": "Posts a comment on the project and subscribes the author to project comments. Mentioning an active user with `@handle` outside code also subscribes that user.",
+        "summary": "Comment on a project"
+      },
+      "commentOnATask": {
+        "description": "Posts a root comment on the task and subscribes its author and the active users mentioned in it. To reply to a comment, use `POST /comments/:id/replies`.",
+        "summary": "Comment on a task"
+      },
+      "conflictTheItemIsNo": "Conflict: the item is no longer there as the caller saw it (then with `current`), or the idempotency key is still running.",
+      "deleteAComment": {
+        "description": "Deletes a comment from the visible list and updates the notifications it caused. Anyone allowed to edit the comment may delete it.",
+        "summary": "Delete a comment"
+      },
+      "editAComment": {
+        "description": "Rewrites a comment and updates notifications for mentions removed by the edit. Only newly added mentions subscribe users, and submitting the same body leaves the comment unchanged.",
+        "summary": "Edit a comment"
+      },
+      "editForbidden": "Forbidden. A comment is changed by its author, by the person who owns the agent that wrote it, by the agent of the person who wrote it (not a sibling agent of the same owner), or by a credential with the `admin` scope. Write access to the task alone is not enough.",
+      "listACommentSReplies": {
+        "description": "Lists the replies to a root comment from oldest to newest, excluding deleted replies.",
+        "summary": "List a comment's replies"
+      },
+      "listAProjectSComments": {
+        "summary": "List a project's comments"
+      },
+      "listATaskSComments": {
+        "summary": "List a task's comments"
+      },
+      "notificationWriteUnavailable": "Service unavailable. Retry if a dependency is down. If the write timed out waiting for notification processing, retry with the same `Idempotency-Key`.",
+      "reactionEmoji": "One fully qualified emoji as supplied by an emoji picker, such as `❤️`.",
+      "reactionEmojiQuery": "Send one fully qualified emoji as `?emoji=` if the client sends no body with `DELETE`.",
+      "reactToAComment": {
+        "description": "Adds an emoji reaction as the caller, including when the caller is an agent. Adding the same reaction again leaves the comment unchanged. Reactions generate no notifications.",
+        "summary": "React to a comment"
+      },
+      "removeAReactionFromAComment": {
+        "description": "Removes the caller's own emoji reaction from a comment. If the reaction is already absent, the comment is unchanged. Removing a reaction generates no notifications.",
+        "summary": "Remove a reaction from a comment"
+      },
+      "replyPage": {
+        "limit": "Maximum number of replies per page. Defaults to 50 and is capped at 200.",
+        "offset": "Number of replies to skip."
+      },
+      "replyToAComment": {
+        "description": "Replies to a comment in its root thread, even when replying to another reply. A deleted root can still receive replies while it has at least one reply that has not been deleted.",
+        "summary": "Reply to a comment"
+      },
+      "rootPage": {
+        "limit": "Maximum number of top-level comments per page. Defaults to 50 and is capped at 200.",
+        "offset": "Number of top-level comments to skip."
+      },
+      "theCommentIsDeletedNotifications": "Returns `{ success: true, notifications }`. The `notifications` array is empty if the comment caused no notifications. Entries contain `handle`, `channel` (`WEB`, `PUSH` or null for `not_sent`) and `outcome`. The outcomes are `removed` (unread and removed from the inbox), `kept_read` (already read and kept without the excerpt), `kept_as_comment` (kept as a comment notification), `not_sent` (no notification was sent) and `pushed` (already delivered to the device).",
+      "theCommentWithItsReactions": "The comment with `reactions`, an array of `{ emoji, count, users }` ordered by the oldest remaining reaction for each emoji.",
+      "theEditedComment": "The edited comment, with its updated `editedAt`.",
+      "theEditedCommentWithNotifications": "The edited comment, with `editedAt` and `editedBy`. The `notifications` array reports what happened to notifications for removed mentions and is empty when no mentions were removed. Entries contain `handle`, `channel` (`WEB`, `PUSH` or null for `not_sent`) and `outcome`. The outcomes are `removed` (unread and removed from the inbox), `kept_read` (already read and kept without the excerpt), `kept_as_comment` (kept as a comment notification), `not_sent` (no notification was sent) and `pushed` (already delivered to the device).",
+      "theNewComment": "The new comment, with recognized mentions in `mentionUserIds` and `mentionedHandles`.",
+      "theNewReply": "The new reply, with the root comment ID in `parentId` and recognized mentions in `mentionUserIds` and `mentionedHandles`.",
+      "theRootCommentsOldestFirst": "Lists top-level comments from oldest to newest, with a preview of the latest replies to each. Use `GET /comments/:id/replies` to retrieve the remaining replies. Deleted top-level comments appear without content only if they have replies, and deleted replies are omitted.",
+      "tickABoxOfAComment": {
+        "description": "Toggles a Markdown checkbox in a comment the caller can edit. The comment changes only if the item is still in the state the caller saw.",
+        "summary": "Tick a box of a comment"
+      },
+      "whenTheItemChangedSince": "When the item changed since: the comment as it is now, in the shape this route answers."
+    },
+    "common": {
+      "cancelled": "Cancelled.",
+      "errorMessage": "Human-readable error message.",
+      "errorResponse": "Error response.",
+      "idempotencyKey": "Optional, 1 to {{max}} characters. Makes a retry safe: the same key with the same request answers the recorded response with `Idempotent-Replayed: true` instead of writing again. The same key with a different request answers 422, and one sent while the first call still runs answers 409. A key belongs to the caller: for {{hours}} hours it never runs the write twice, though the answer may be read again fresh. Past that, neither a replay nor a new write is guaranteed, so reconcile an older uncertain result instead of retrying it.",
+      "injected": {
+        "malformedBody": "Bad request: the body could not be parsed as JSON. Answered before the route runs.",
+        "rateLimited": "Too many requests: a budget is exhausted. Every /api path is under RATE_LIMIT_PER_MIN per client IP, or USER_RATE_LIMIT_PER_MIN per person for a verified session, or API_KEY_RATE_LIMIT_PER_MIN per key for a valid API key; the credential endpoint (POST /auth/google) carries a second, tighter STRICT_RATE_LIMIT_PER_MIN budget per IP on top of it. Answered by the rate limiter before the route runs.",
+        "validation": "Unprocessable: the request failed the route's schema (a required field missing, or a field of the wrong type). Answered before the route runs, with an error naming the field."
+      },
+      "kept": "Kept.",
+      "limit": "Rows per page, {{default}} by default and at most {{max}}.",
+      "oauthErrorCode": "OAuth error code, e.g. `invalid_grant`.",
+      "oauthErrorDetail": "Human-readable detail, when there is one.",
+      "oauthErrorResponse": "OAuth error response (RFC 6749 §5.2).",
+      "page": "The page, from 1. A page past the last one answers the last page.",
+      "pageRefusal": "Unprocessable: a query field failed its schema (only `error`), or the request was refused for the reason named in `code` ({{codes}}), with the limit in `max`.",
+      "pageSize": "Rows per page, {{default}} by default and at most {{max}}. A larger size answers 422, with `code` and `max` naming the ceiling.",
+      "removed": "Removed.",
+      "revoked": "Revoked.",
+      "status": {
+        "400": "Bad request: validation failed or the input was malformed.",
+        "401": "Unauthorized: missing or invalid credentials.",
+        "403": "Forbidden: authenticated but not allowed, or the action is disabled.",
+        "404": "Not found.",
+        "409": "Conflict: a duplicate, or the resource is in the wrong state.",
+        "410": "Gone: it existed and no longer applies (an invite expired, revoked or used).",
+        "422": "Unprocessable: syntactically valid but semantically rejected.",
+        "429": "Too many requests: rate limited.",
+        "503": "Service unavailable: a dependency is down, retry.",
+        "other": "Error."
+      }
+    },
+    "deletion": {
+      "accountCancel": {
+        "description": "Cancels the pending deletion of the account at any time before it runs and emails a confirmation. A key or OAuth grant cancels its owner's request.",
+        "id": "Optional ID of the deletion request you saw. Supply it to cancel only that request if it is still pending.",
+        "summary": "Cancel the scheduled deletion of my account"
+      },
+      "accountGet": {
+        "description": "Checks whether the account has a pending deletion request and which organizations block deletion or would be deleted with it. A key or OAuth grant reads its owner's account, with names only for its own organization and counts for the others.",
+        "summary": "Read the scheduled deletion of my account"
+      },
+      "accountLookup": {
+        "description": "Looks up an active human account before an operator schedules its deletion. The lookup shows any open deletion request, which organizations block deletion, and which would be deleted with the account.",
+        "q": "Email address or case-insensitive handle, with or without a leading `@`.",
+        "summary": "Look up the account a handle or e-mail names"
+      },
+      "accountNotice": {
+        "description": "The signed-in person's open account deletion (`{ deletion }`, null when none), with no organization needed. The full state, with what blocks a new request, is `GET /v1/me/deletion`.",
+        "summary": "Read the open deletion of my account (the web app's notice)"
+      },
+      "accountNoticeCancel": {
+        "description": "Cancels the signed-in person's open account deletion with no organization needed; `id` is the request on screen, and a 404 answers when it was settled meanwhile. The person gets an e-mail. A key cancels through `DELETE /v1/me/deletion`.",
+        "summary": "Cancel the deletion of my account (the web app's notice)"
+      },
+      "accountSchedule": {
+        "confirm": "The handle of the account being deleted, typed again to confirm. For a key or OAuth grant that is its owner's handle, not the agent's.",
+        "description": "Schedules the deletion of the account in 30 days and emails a confirmation. A key or OAuth grant schedules its owner's account, never the agent's. The request can be cancelled until deletion runs, and signing in does not cancel it.",
+        "result": "Returns the scheduled request in `deletion`, the organizations to be deleted with the account in `goesWith`, and the count of omitted organizations in `hiddenGoesWith`.",
+        "summary": "Schedule the deletion of my account"
+      },
+      "cancel": {
+        "description": "Lets any organization owner cancel a scheduled deletion before it takes place. The owners receive an email when the request is canceled.",
+        "id": "Optional ID of the deletion request to cancel. Supply it to avoid canceling a newer request if the one you saw has already been canceled or executed.",
+        "summary": "Cancel the organization's scheduled deletion"
+      },
+      "conflictCodes": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_mail_required`, and `account_deletion_sole_owner` with the `organizations` that hold the account back).",
+      "forbiddenNotOwner": "Forbidden (`code: not_owner` for an admin; a member's session, which has no `admin` scope, gets the generic scope refusal).",
+      "list": {
+        "description": "Lists open deletion requests by due date, followed by requests canceled or carried out in the last 90 days, most recently settled first.",
+        "subject": "Filter by request subject. The totals and pages reflect this filter.",
+        "summary": "List the scheduled deletions"
+      },
+      "lookup": {
+        "description": "Finds the active organization at the supplied address so the operator can confirm it before scheduling deletion on an owner's behalf.",
+        "summary": "Look up the organization an address names"
+      },
+      "notFoundCodes": "Not found (`organization_deletion_not_scheduled`, `account_deletion_not_scheduled`, `organization_not_found`, `account_not_found`).",
+      "operatorCancel": {
+        "description": "Lets the operator cancel a pending organization or account deletion. The organization owners or the account holder receive an email.",
+        "summary": "Cancel a scheduled deletion"
+      },
+      "read": {
+        "description": "Lets any organization member check whether deletion is available and whether a request is pending. Any owner can cancel a pending request before the scheduled deletion.",
+        "summary": "Read the organization's scheduled deletion"
+      },
+      "schedule": {
+        "confirm": "Re-enter the organization's address to confirm the deletion request.",
+        "description": "Lets an owner schedule permanent deletion of the organization and its data in 30 days. Any owner can cancel before then. All members can see the scheduled date, and owners receive email when deletion is scheduled and again one week before it is due.",
+        "summary": "Schedule the organization's deletion"
+      },
+      "scheduleForOwner": {
+        "description": "Schedules an organization's deletion on behalf of its owner after a request by email. The same 30-day waiting period and email notifications apply as when the owner schedules it directly.",
+        "orgId": "Use the organization ID returned by `GET /admin/deletions/organizations/:slug` with the current address returned by the same lookup.",
+        "summary": "Schedule an organization's deletion on its owner's behalf"
+      },
+      "scheduleForPerson": {
+        "description": "Schedules account deletion on a person's behalf after a request by email. The same eligibility rules, 30-day waiting period, and email notifications apply as when the person schedules it directly.",
+        "summary": "Schedule an account's deletion on the person's behalf",
+        "userId": "Use the account ID returned by `GET /admin/deletions/accounts` with the current handle returned by the same lookup."
+      },
+      "theAccount": "Returns `{ id, handle, name, email, role, deletion, blockers, goesWith }`. `deletion` is null if no request is pending. `blockers` lists organizations where this person is the only owner and there are other members.",
+      "theDeletionState": "`deletion` is null or contains `id`, `requestedAt`, `dueAt`, and `via`. `blockers` lists organizations where you are the only owner and there are other members. `goesWith` lists organizations where you are the only member. Both lists use `{ id, slug, name }`, and `hiddenBlockers` and `hiddenGoesWith` count organizations omitted from them.",
+      "theOpenRequest": "The open request.",
+      "theOrganization": "The organization.",
+      "theRequests": "Returns `{ data, total, page, pageSize, totalPages, mailEnabled }`. Each request identifies its `subject`, who requested it and how, when it is due, and when it was settled if applicable. `objectsPending` indicates pending file deletion, and `objectsBucketChanged` gives the `stored` and `current` buckets if a configuration change is blocking that work. `mailEnabled` indicates whether changes can trigger email notifications.",
+      "theScheduled": "The scheduled deletion.",
+      "theState": "`deletion` contains the pending request or is null. Its `requestedBy` is null when an operator scheduled it. `available` indicates whether deletion is allowed, `canManage` whether the caller is an owner, and `communityGrant` whether the organization uses the community Pro grant.",
+      "unprocessableCodes": "Unprocessable (`confirmation_mismatch`, `reason_required`, `page_size_too_large` with the ceiling in `max`)."
+    },
+    "emoji": {
+      "theEmoji": "Returns `{ data: [{ emoji, label, tags, group }] }` with localized `label` and `tags`.",
+      "theEmojiThePickerOffers": {
+        "description": "Lists the emoji offered for project icons and comment reactions, in Unicode order, with localized names and keywords. The picker includes emoji through Emoji 15.0.",
+        "locale": "Language for names and keywords. Defaults to `en`.",
+        "summary": "The emoji the picker offers"
+      }
+    },
+    "exports": {
+      "cancel": {
+        "description": "Cancels an export still PENDING or RUNNING (409 once it finished); what it staged is deleted by the sweep.",
+        "summary": "Cancel an export"
+      },
+      "canceled": "The export, CANCELED.",
+      "download": {
+        "description": "Downloads an unexpired READY export. If redirected, follow the download URL within five minutes.",
+        "summary": "Download an export"
+      },
+      "get": {
+        "description": "Checks the state of an export so the caller can find out when it is ready to download.",
+        "response404": "Not found. Also returned for another person’s personal export or when the caller lacks the admin view for an organization export.",
+        "summary": "Read an export"
+      },
+      "list": {
+        "description": "Lists exports the caller can open, newest first. The list includes their own personal exports and, with the admin view, the organization’s exports. New export requests can shift results between pages.",
+        "expired": "Use `expired=false` to exclude EXPIRED exports and READY exports past `expiresAt`. Both are included by default.",
+        "summary": "List the exports"
+      },
+      "personalRequests": {
+        "cooldown": "Conflict: a request went out less than 24 hours ago (`code` `export_request_cooldown`, with `nextRequestAt`), or there is no one else in the organization to ask (`export_request_nobody`).",
+        "forbidden": "Forbidden: only an owner or admin with the admin view sends or reads the request (`code` `not_admin`).",
+        "get": {
+          "description": "Shows whether the organization can send a new request for members to export their Pessoal projects and tracks progress on the latest request. Export completion is reported only as a count.",
+          "summary": "Read the request for the members to export their Pessoal"
+        },
+        "nextRequestAt": "When the 24 hours since the last request end and another one can go.",
+        "send": {
+          "description": "Asks every active person in the organization, including the caller, to export their own Pessoal project via an Inbox notification and an email. Scheduling the organization’s deletion sends the same request automatically, regardless of the cooldown.",
+          "summary": "Ask the members to export their Pessoal"
+        },
+        "sent": "Returns the updated state in the same format as `GET /v1/exports/personal-requests`.",
+        "state": "`nextRequestAt` is null when a request can be sent now, and `recipients` counts the active people the request would reach, including the caller. `last` is null if there is no previous request. Otherwise it records the reason, requester, and counts in `asked` and `exported`."
+      },
+      "start": {
+        "description": "Requests an export. Repeating the request while an export of the same scope is in progress returns the existing export. When the export is ready, the requester receives an email linking to the app’s export page.",
+        "includeAttachments": "Include the original attachment files. Defaults to true.",
+        "scope": "`organization` exports all shared projects, including private ones, along with the organization’s workflows, labels and shared saved views. It excludes members’ Pessoal projects and requires an owner or admin session, or a key with the `admin` scope owned by an owner or admin. `personal` exports the caller’s Pessoal project and their own saved views.",
+        "summary": "Ask for an export"
+      },
+      "started": "The export, PENDING or the one already running.",
+      "theExport": "The export starts in PENDING, moves to RUNNING, and reaches READY, FAILED with `error`, or CANCELED. A READY export has a `downloadUrl` until `expiresAt`, seven days after completion, when it becomes EXPIRED. The ZIP contains `manifest.json`, `schema.json`, `data/<entity>.jsonl`, `csv/<entity>.csv`, and any included attachments and project icons.",
+      "theExports": "Returns `{ data, total, page, pageSize, totalPages, storage, mail }`. A READY export has a `downloadUrl` until its `expiresAt`, seven days after completion, when it becomes EXPIRED.",
+      "theRedirect": "A redirect to the short-lived download URL.",
+      "theZip": "The zip, on an instance with no bucket."
+    },
+    "filters": {
+      "aRelativeDateNowToday": "A relative date (`now`, `today`/`hoje`, `tomorrow`/`amanhã`, `yesterday`/`ontem`, `startOfWeek`, `endOfWeek`, `startOfMonth`, `endOfMonth`, optionally followed by `+N` or `-N` and `d`, `w` or `m`), a calendar date `YYYY-MM-DD` (the start of that day in the caller's time zone), or an ISO 8601 instant with an offset.",
+      "aTaskFilterAndOr": "A task filter: `{ and: [...] }`, `{ or: [...] }`, `{ not: node }` or a condition `{ field, op, value }`. At most {{maxDepth}} levels deep and {{maxNodes}} nodes. `between` is inclusive at both ends.",
+      "atLeastOneChildMatches": "At least one child matches.",
+      "aUserMentionedInThe": "A user mentioned in the description. `\"me\"` is the caller.",
+      "categoryOfTheTaskS": "Category of the task's status.",
+      "dueDate": "Due date.",
+      "eqMeansAmongTheAssignees": "`eq` means \"among the assignees\", `neq` \"not among them\"; `empty` means no assignee. `\"me\"` is the caller.",
+      "eqMeansHasTheLabel": "`eq` means \"has the label\"; `empty` means no label at all.",
+      "everyChildMatches": "Every child matches.",
+      "fullTextSearchOverThe": "Full-text search over the title and the description.",
+      "idOfTheTaskIn": "Id of the task in the system it was imported from.",
+      "priority0NoneTo5": "Priority, 0 (none) to 5.",
+      "projectIdIncludechildrenTrueAlso": "Project id. `includeChildren: true` also matches every descendant of the project(s).",
+      "startDate": "Start date.",
+      "taskStatusId": "Task status id.",
+      "theChildDoesNotMatch": "The child does not match.",
+      "theOrderOfTheResults": "The order of the results, most significant first. Tasks without a value for a field come last in both directions; the id breaks ties. Default: `sortOrder`, the manual order, or `relevance` when the filter has a `text` condition. `relevance` is a whole order of its own and stands alone (ascending, best match first): a task whose id is the text, then titles that start with the text (accents and case ignored), then the full text rank (title above description), open before closed, most recently updated first. Only a search with a `text` condition takes it.",
+      "whenTheTaskLastChanged": "When the task last changed.",
+      "whenTheTaskWasCompleted": "When the task was completed.",
+      "whenTheTaskWasCreated": "When the task was created.",
+      "whetherTheCreatorIsA": "Whether the creator is a human or an agent.",
+      "whetherTheTaskHasA": "Whether the task has a recurrence.",
+      "whetherTheTaskIsClosed": "Whether the task is closed.",
+      "whetherTheTaskSOwn": "Whether the task's own project is archived (not its parent's). The personal views take `false`.",
+      "whoAskedForTheTask": "Who asked for the task's open review. `\"me\"` is the caller and their agents.",
+      "whoCreatedTheTaskMe": "Who created the task. `\"me\"` is the caller and their agents: a task one of your agents created counts as yours (for an agent, `\"me\"` is its owner and the owner's agents).",
+      "whoTheTaskSOpen": "Who the task's open review request is with. `empty` means no open request. `\"me\"` is the caller and their agents: a request made to one of your agents waits on you."
+    },
+    "health": {
+      "livenessAndDatabaseProbe": {
+        "description": "Always 200, within about 2 s: `status` is `ok` or `degraded`, and `db.ok` says whether the database answered in time. `edition` is `saas` (the Cloud edition), `pro` or `free`. The Docker healthcheck polls this.",
+        "summary": "Liveness and database probe"
+      },
+      "readinessProbe": {
+        "description": "200 once the database answers, 503 while it does not, takes longer than 2 s, or the process is shutting down. This is the probe a rolling deployment should poll; `/health` is liveness and never fails.",
+        "summary": "Readiness probe"
+      },
+      "serviceNameVersionEditionStatus": "Service name, version, edition, status and database probe."
+    },
+    "i18n": {
+      "listTheLocalesTheServerCan": {
+        "summary": "List the locales the server can answer in"
+      },
+      "theAvailableLanguageCodes": "The available language codes."
+    },
+    "imports": {
+      "apply": {
+        "description": "Starts applying an import in REVIEW or resumes one that failed during application. If the run returns to REVIEW with `mapping_stale`, update the mapping for the affected person and apply again.",
+        "parentId": "An organization's run only: the shared project the archive's root projects go under, by id. Absent or null is the organization's root. It is frozen at the run's first write: a resume keeps it, and one that names another parent is refused with `parent_fixed`. A parent that is not a shared project here, or is in the trash or merged, is refused with `parent_invalid`, and one that goes to the trash before the apply starts sends the run back to review with the error `parent_gone`.",
+        "summary": "Apply an import"
+      },
+      "applying": "The run in APPLYING. Poll it for DONE with `report`, FAILED with `error`, or a return to REVIEW.",
+      "cancel": {
+        "description": "Cancels a run nothing was written by (still parsing, in review, or refused before its apply); 409 otherwise.",
+        "summary": "Cancel an import"
+      },
+      "canceled": "The run, CANCELED.",
+      "error": "The refusal: `error` to show and `code` to tell it apart (`not_found`, `forbidden`, `not_in_review`, `not_resumable`, `already_applying`, `mapping_changed`, `mapping_stale`, `import_open`, `archive_too_large`, `not_a_member`, `mapping_unknown_person`...).",
+      "get": {
+        "description": "Retrieves a personal or organization import for plan review, progress monitoring, or access to its report. Organization imports require admin access.",
+        "summary": "Read an import"
+      },
+      "list": {
+        "description": "Lists your recent personal imports and, with admin access, the organization's recent imports, newest first.",
+        "summary": "List the imports"
+      },
+      "mapping": {
+        "description": "Updates the people mapping for an import in REVIEW. The changes extend the existing mapping and can override email matches. Applying the import uses the updated plan.",
+        "people": "Map each person in the archive by `plan.people[].sourceId` to the user ID of an active human member of the organization, or use null to leave the person unmapped. Agents follow their owners' mapping.",
+        "summary": "Map the people by hand"
+      },
+      "remapped": "The run, with its new plan.",
+      "start": {
+        "description": "Starts an import from a fazer.ai export or an archive you upload. Organization exports require admin access. Personal exports are imported into your own Personal project and require `write`.",
+        "input": "Use `input.upload: true` to start a run in UPLOADING. Call `/imports/{id}/upload/begin`, send the archive using the returned PUT instructions, and call `/upload/complete`. To import directly from an export, choose one that is READY and that you can download. In a signed-in session, `input.organization` can specify the address of another organization you belong to. API keys and OAuth grants operate within their own organization.",
+        "options": "Use `options.withoutFiles` to import the records and skip the files in the archive.",
+        "result": "The run starts in UPLOADING if you chose to upload an archive. For a direct import, the run is returned in REVIEW with its plan or FAILED with an error.",
+        "summary": "Start an import"
+      },
+      "started": "The run in REVIEW with its import plan or FAILED with an error.",
+      "theRun": "The run can move through UPLOADING, PARSING, REVIEW, and APPLYING, then reach DONE with `report`, FAILED with `error`, CANCELED, or UNDONE after undo. While applying, `progress.written` counts rows written, excluding skipped rows. `plan.people` gives each person's `userId` mapping and how it was matched in `matchedBy`. `plan.losses` and `report.losses` identify excluded items by `sourceRef`.",
+      "theRuns": "`data` contains up to the 50 most recent runs the caller can open.",
+      "undo": {
+        "description": "Starts undoing an import that completed or failed during application, within two days after application ends. Read the undo preview first: tasks go to the trash and can be restored, while the projects, comments, saved views, links and reminders it removes cannot. Poll the run until it reaches UNDONE.",
+        "seenFinishedAt": "The run's `finishedAt` as the undo preview read it. When sent, a run that finished again since is refused with `undo_preview_stale`.",
+        "summary": "Undo an import"
+      },
+      "undoing": "The run accepted for undo. Calling again resumes an undo requested in time. `undoUntil` gives the deadline to request undo, and `report.undo` records what was removed and what was left in place once the run reaches UNDONE.",
+      "undoPreview": {
+        "description": "What undoing the run would remove (`items`, per kind of row) and what was added here on top of it that goes to the trash with it (`added`: the tasks created in an imported project and the comments on an imported task). Only a run DONE, or FAILED during its apply (409 otherwise).",
+        "summary": "Preview the undo"
+      },
+      "undoPreviewed": "What the undo removes.",
+      "upload": {
+        "description": "Only on a server with no bucket, where `upload/begin` points here: the body is the archive, exactly the `size` begin declared (422 otherwise).",
+        "summary": "Send the archive (no bucket)"
+      },
+      "uploadBegin": {
+        "description": "Prepares the archive upload for a run in UPLOADING. Calling again issues a new URL for the same archive. If the returned URL points to `PUT /imports/{id}/upload`, authenticate that PUT with your credential.",
+        "summary": "Begin the upload"
+      },
+      "uploadComplete": {
+        "description": "Call this after uploading the archive to validate it and prepare the import plan. Completing an organization upload requires admin access.",
+        "summary": "Complete the upload"
+      },
+      "uploaded": "The archive was received.",
+      "uploadTarget": "Returns the run and upload instructions. Send the archive to `upload.url` using `upload.method` and `upload.headers` before `upload.expiresAt`."
+    },
+    "jobs": {
+      "aPageOfJobs": "A page of jobs.",
+      "listJobs": {
+        "description": "Lists jobs from newest to oldest. Requires the instance operator's admin web session.",
+        "summary": "List jobs"
+      },
+      "retryAJob": {
+        "description": "Reschedules a DEAD or FAILED job to run as soon as possible and resets its attempt count. The activity feed records `job.retried`.",
+        "summary": "Retry a job"
+      },
+      "theJobBackInPending": "The job, back in PENDING."
+    },
+    "labels": {
+      "createALabel": {
+        "description": "Creates a label in the organization. Label titles are unique regardless of case.",
+        "summary": "Create a label"
+      },
+      "deleteALabel": {
+        "description": "Deletes the label and removes it from every task that uses it. Each affected task records a `task.updated` event for the change to `labelIds`.",
+        "summary": "Delete a label"
+      },
+      "listLabels": {
+        "description": "Every label of the organization, ordered by title without regard to case: `{ data: [{ id, title, color }] }`.",
+        "summary": "List labels"
+      },
+      "theLabelIsDeleted": "The label is deleted.",
+      "theLabels": "The labels.",
+      "theNewLabel": "The new label.",
+      "theUpdatedLabel": "The updated label.",
+      "updateALabel": {
+        "description": "Updates a label without changing omitted fields. Label titles are unique regardless of case.",
+        "summary": "Update a label"
+      }
+    },
+    "links": {
+      "linkTwoTasks": {
+        "description": "Links two tasks and returns the relationship from the perspective of the task in the URL. If the same relationship already exists, either spelling returns the existing link.",
+        "summary": "Link two tasks"
+      },
+      "listATaskSLinks": {
+        "description": "Lists links from the perspective of the task in the URL, oldest first. Only links to other tasks the caller can see are included.",
+        "summary": "List a task's links"
+      },
+      "removeALink": {
+        "description": "Removes the link between two tasks. Either of the linked tasks can be used in the request URL.",
+        "summary": "Remove a link"
+      },
+      "theLinkAlreadyExisted": "Returns the existing link. Each link is `{ id, kind, direction, task: { id, title, projectId, doneAt }, createdAt }`. For task `B` in `A BLOCKS B`, `kind` is `BLOCKED_BY` and `direction` is `in`.",
+      "theLinkIsRemoved": "The link is removed.",
+      "theNewLink": "Returns the new link. Each link is `{ id, kind, direction, task: { id, title, projectId, doneAt }, createdAt }`. For task `B` in `A BLOCKS B`, `kind` is `BLOCKED_BY` and `direction` is `in`.",
+      "theTaskSLinks": "Returns the links in `{ data }`. Each link is `{ id, kind, direction, task: { id, title, projectId, doneAt }, createdAt }`. For task `B` in `A BLOCKS B`, `kind` is `BLOCKED_BY` and `direction` is `in`."
+    },
+    "mcp": {
+      "answerAPendingAuthorization": {
+        "description": "Approves or denies a pending authorization request once. Approval authorizes the client to act as the selected agent in the request's organization until disconnected. Send the browser to the returned `redirect` URL.",
+        "summary": "Answer a pending authorization"
+      },
+      "aPageOfLiveMcpTokens": "A page of live MCP tokens.",
+      "aPageOfMcpClients": "A page of MCP clients.",
+      "authorizationDecisionRedirect": "Returns `{ redirect }` with the client URL for the authorization result.",
+      "authorizationEndpoint": {
+        "description": "Starts OAuth 2.1 authorization in the user's browser so they can sign in and choose which agent the MCP client will act as. A trusted client can skip consent if exactly one of the user's agents has already approved the requested scopes and the client omits `prompt=consent`.",
+        "summary": "Authorization endpoint"
+      },
+      "consentAlwaysShowsTheConsent": "\"consent\" always shows the consent screen, even for a trusted client already approved.",
+      "consentCsrfToken": "Echo the CSRF token returned when reading the pending authorization request. The token stays the same across reads of that request.",
+      "deleteAnMcpClient": {
+        "description": "Removes the client with every approval and token issued under it, for every agent. A self-registered client can register again; its people then approve it again.",
+        "summary": "Delete an MCP client"
+      },
+      "disconnectAnMcpAppFromOne": {
+        "description": "Forgets the agent's approval for the client and revokes every code, access and refresh token the pair holds, at once. Idempotent; the same client connected to another agent is untouched. 404 when the agent is not one of the caller's.",
+        "summary": "Disconnect an MCP app from one of my agents"
+      },
+      "exactRedirectUrisHttpsOr": "Exact redirect URIs: https, or http on a loopback host. No wildcard, no fragment.",
+      "howToConnectAnMcpClient": {
+        "description": "The MCP server URL, the scopes this person can grant their agents, and whether clients can register themselves.",
+        "summary": "How to connect an MCP client"
+      },
+      "ignoredTheScopesAreDecided": "Ignored: the scopes are decided per connection, by consent and the person's role.",
+      "listLiveMcpTokens": {
+        "clientId": "Only the tokens of these clients (repeat it for each, or separate them with commas, at most {{max}}, more is a 422 `too_many_client_ids` that names the ceiling in `max`; each id has 1 to {{idMax}} characters, a longer one is a 422 `invalid_client_id`), as the Admin page asks for the clients it shows.",
+        "description": "Lists active MCP access tokens by page, newest first, with the agent and its owner for each token.",
+        "summary": "List live MCP tokens"
+      },
+      "listMcpClients": {
+        "description": "Lists registered MCP clients by page, newest first. To look up active access tokens for a listed client, pass its `clientId` to `GET /tokens`.",
+        "summary": "List MCP clients"
+      },
+      "listMyConnectedMcpApps": {
+        "description": "Every client one of the caller's agents is connected to (an approval or a live grant), with the agent, the scopes and how many live access tokens the pair holds, most recent first.",
+        "summary": "List my connected MCP apps"
+      },
+      "moveAPendingAuthorizationToAnother": {
+        "description": "Replaces a pending authorization request with one in the selected organization, limiting the requested scopes to what the caller's role there allows. Continue the consent flow using the new `requestId`.",
+        "summary": "Move a pending authorization to another organization"
+      },
+      "movedPendingAuthorization": "Returns `{ requestId, organization }` with the ID of the replacement request and the selected organization's slug.",
+      "mustBeCode": "Must be \"code\".",
+      "mustBeS256": "Must be \"S256\".",
+      "mustExactlyMatchOneOf": "Must exactly match one of the client's redirect URIs.",
+      "pendingAuthorizationDetails": "Returns the client, the redirect host, the account email and the target `resource` (`MCP` or `REST`). `optInScopes` lists scopes left unchecked by default. `organization` identifies where the grant applies, `organizations` lists the account's choices, and `agents` lists its active agents. `preselectedAgentId` prefers an already connected agent, then the default agent, and `csrfToken` stays the same across reads of the request.",
+      "pkceChallengeRequired": "PKCE challenge (required).",
+      "readAPendingAuthorization": {
+        "description": "Loads the information needed to show a pending authorization request and let the user choose an organization and an agent.",
+        "summary": "Read a pending authorization"
+      },
+      "registerAnMcpClient": {
+        "description": "Dynamically registers a public PKCE client under RFC 7591. On the consent screen, the client appears as unverified and the person approves each connection and selects the agent the client will act as.",
+        "summary": "Register an MCP client"
+      },
+      "registerAnMcpClientByHand": {
+        "description": "For a client that cannot register itself, or when MCP_DCR_ENABLED=false. Redirect URIs are matched exactly at sign-in.",
+        "summary": "Register an MCP client"
+      },
+      "requiredToApproveOneOf": "Required to approve: one of the caller's own active agents, which the client will act as.",
+      "revokeAnMcpToken": {
+        "description": "Revokes the token and every other code, access and refresh token the same agent holds for the same client, since revoking one alone would be undone by the next refresh.",
+        "summary": "Revoke an MCP token"
+      },
+      "rfc8707ResourceIndicator": "RFC 8707 resource indicator.",
+      "spaceSeparatedScopesReadWrite": "Space-separated scopes (read, write, admin). Capped by the person's role; empty asks for everything the role allows.",
+      "theOpaquePendingAuthorizationId": "The opaque pending-authorization id from /authorize.",
+      "theOptInScopesOptinscopes": "The opt-in scopes (`optInScopes` from the GET) the person ticked. Absent or empty grants none of them; anything the request did not include is ignored.",
+      "theOrganizationTheRequestWas": "The organization the request was parked in, as /authorize put it in the consent screen's address.",
+      "theSlugOfOneOf": "The slug of one of the caller's organizations.",
+      "tokenEndpoint": {
+        "description": "Exchanges an authorization code with its PKCE verifier or rotates a refresh token. Accepts form-encoded or JSON requests. A grant with `admin` expires seven days after its first exchange.",
+        "summary": "Token endpoint"
+      },
+      "toTheSignInScreen": "To the sign-in screen, the consent screen, or the client's redirect_uri (with code, state and iss). Destination in `Location`.",
+      "updateAnMcpClient": {
+        "description": "`firstParty: true` marks it trusted: a person with exactly one agent approved for it connects again without the consent screen, for the scopes already approved.",
+        "summary": "Update an MCP client"
+      }
+    },
+    "notifications": {
+      "aPageOfNotifications": "Returns `{ data, total, unread, kindUnread, limit, offset, nextCursor }`. `total` counts all matches before pagination, `unread` counts all unread inbox notifications, and `kindUnread` counts unread notifications for the requested kinds or all kinds if none are specified. `nextCursor` is null at the end of the list or with `unreadFirst=true`. Each notification’s `path` opens its destination in the app, and `task`, `project`, `excerpt` and `dueAt` reflect the values at creation time. `actor` identifies who triggered the notification and includes `owner` for an agent. An `export_request` opens `/settings/export-import?scope=personal` and carries `exportRequest: { reason, deletionDueAt, organization }`, with reason `manual` or `deletion`. Review notifications carry `review.event`, the request ID and parties if recorded, and the current nudge state for a stalled request. If `review.nudge` is `told_today`, wait until `review.nudgeAvailableAt` to nudge again.",
+      "archiveNotifications": {
+        "description": "Archives notifications and marks them as read. Use `archived=true` when listing notifications to see archived items.",
+        "summary": "Archive notifications"
+      },
+      "changeMyNotificationPreferences": {
+        "description": "Updates the caller's notification preferences and preserves the settings for any event or channel omitted from the request.",
+        "summary": "Change my notification preferences"
+      },
+      "countMyUnreadNotifications": {
+        "description": "`{ unread }`: what the header bell shows. Unread means not read and not archived.",
+        "summary": "Count my unread notifications"
+      },
+      "howManyChangedAndThe": "How many changed, and the unread count.",
+      "listMyNotifications": {
+        "archived": "`true` lists only the archived notifications, which are left out otherwise.",
+        "before": "Pass the previous page’s `nextCursor` as `before` to continue below that page without skipping or repeating notifications as new ones arrive. Use `offset` instead with `unreadFirst=true`, which disallows `before` and `through`.",
+        "description": "Lists the caller’s web notifications, newest first by default. An agent sees its owner’s notifications. Notifications about tasks or projects the caller cannot open are excluded from the list and counts.",
+        "ids": "A comma-separated list of at most {{max}} notification IDs, to read just those. A longer list answers 422.",
+        "kind": "A comma-separated list of kinds, such as `mention,assignment`. An unknown kind answers 422.",
+        "summary": "List my notifications",
+        "through": "Refresh the list from the newest notification through this ID, inclusive.",
+        "unread": "`true` lists only the unread notifications.",
+        "unreadFirst": "`true` puts the unread notifications before the read ones, each group newest first."
+      },
+      "markNotificationsRead": {
+        "description": "Marks selected notifications or all matching unread notifications as read and updates the caller’s other tabs. Repeating the operation preserves the original read time.",
+        "kinds": "With `{ all: true }`, mark only unread notifications of these kinds. Ignored when `ids` is supplied.",
+        "result": "Returns `{ updated, unread }` with the number changed and the unread count after the update.",
+        "summary": "Mark notifications read"
+      },
+      "readMyNotificationPreferences": {
+        "description": "Reads notification preferences for each event. By default, all events generate web notifications. Web Push is off by default and requires both server configuration and activation in the receiving browser (`GET /me/push`).",
+        "summary": "Read my notification preferences"
+      },
+      "thePreferences": "Returns `{ channels: { <kind>: { web, push } } }`, with a flag for each delivery channel for each event kind.",
+      "thePreferencesAfterTheChange": "The preferences after the change.",
+      "theUnreadCount": "The unread count."
+    },
+    "organizations": {
+      "acceptAnInvite": {
+        "description": "Accepts an organization invitation and consumes its token. Sign in with the verified email address the invitation was sent to. If you already belong to the organization, you keep whichever role grants more access.",
+        "summary": "Accept an invite"
+      },
+      "changeAMemberSRole": {
+        "description": "An owner or admin changes roles below owner; making or unmaking an owner is an owner's. 409 when it would leave the organization with no active owner.",
+        "summary": "Change a member's role"
+      },
+      "createAnOrganization": {
+        "description": "Creates an organization with a default workflow and makes the signed-in person its owner. Available with `ORGANIZATIONS_MODE=multi`.",
+        "summary": "Create an organization"
+      },
+      "createdOrganization": "The created organization in `{ id, slug, name, role }`. Its app address is `/<slug>`.",
+      "currentOrganization": "The selected organization in `{ id, slug, name, role }`. The `role` is the caller’s role or, for an agent, its owner’s role.",
+      "getTheCurrentOrganization": {
+        "summary": "Get the current organization"
+      },
+      "inviteSomeoneByEMail": {
+        "description": "Lets an owner or admin send a single-use invitation valid for seven days. Reinviting an address with an open invitation replaces the link and restarts the seven-day period. Open invitations for owners, admins and members reserve a seat.",
+        "summary": "Invite someone by e-mail"
+      },
+      "listMyOrganizations": {
+        "description": "Every organization the signed-in person is in, with their role, and the one they switched to last (`lastOrganizationId`).",
+        "summary": "List my organizations"
+      },
+      "listTheOrganizationSMembers": {
+        "description": "Every member with their role (`owner`, `admin`, `member`) and their agents, owners first. The e-mail only for an owner or admin.",
+        "summary": "List the organization's members"
+      },
+      "listTheOrganizationSOpenInvites": {
+        "description": "An owner or admin. Every invite neither accepted nor revoked, the last sent first, an expired one marked `expired` (it holds no seat and admits nobody until it is sent again).",
+        "summary": "List the organization's open invites"
+      },
+      "readAnInvite": {
+        "description": "What the invite's page shows to whoever holds the link, signed in or not: the organization, who invited, the role, the address it is for (masked) and its `state` (`open`, `expired`, `revoked`, `accepted`). 404 for a token no invite has.",
+        "summary": "Read an invite"
+      },
+      "rememberTheOrganizationISwitchedTo": {
+        "description": "Remembers the selected organization so the app opens it the next time you visit an address that doesn't specify an organization.",
+        "summary": "Remember the organization I switched to"
+      },
+      "removeAMemberOrLeave": {
+        "description": "Lets members leave and owners or admins remove others. Only an owner can remove another owner. Removing a membership revokes the member's agents' API keys and OAuth grants for the organization and ends review requests involving that member.",
+        "summary": "Remove a member, or leave"
+      },
+      "renameTheOrganizationOrChangeIts": {
+        "description": "Lets an owner or admin rename the organization or change its address. Changing the address immediately invalidates links that use the old slug and makes that slug available for any organization to claim.",
+        "summary": "Rename the organization or change its address"
+      },
+      "revokeAnInvite": {
+        "description": "An owner or admin. The link stops admitting anyone and the invite's seat is free again. 404 for an invite already accepted or revoked.",
+        "summary": "Revoke an invite"
+      },
+      "spendTheSuggestionToNameThe": {
+        "description": "Consumes the one-time prompt for the organization owner to choose a name and address after Cloud signup. Only the owner's first call returns `offer: true`, across all devices. Use `PATCH /organization` to apply the changes.",
+        "summary": "Spend the suggestion to name the organization"
+      },
+      "theInvite": "The invite.",
+      "theInviteAdmitsNobodyAny": "The invite admits nobody any more: `invite_expired`, `invite_revoked` or `invite_accepted`.",
+      "theInviteIsForAnother": "The invite is for another address (`invite_other_email`, with `email` masked), or its organization is suspended (`organization_suspended`).",
+      "theInvites": "The invites.",
+      "theInviteWithDelivery": "The invitation with `delivery` set to `sent`, `failed` if the provider refused the message, or `disabled` if email is not configured. When delivery is `failed` or `disabled`, this response includes the invitation URL in `link`.",
+      "theMember": "The member.",
+      "theMembers": "The members.",
+      "theOrganization": "The organization.",
+      "theOrganizationJoined": "Returns `{ organization: { id, slug, name }, role }` for the membership.",
+      "theOrganizations": "The organizations.",
+      "theOrganizationTheRequestActs": "Returns the organization selected for the request. With a session, select it using `X-Organization` or `org`. An API key or OAuth token selects its own organization.",
+      "whetherToShowTheSuggestion": "Returns `{ offer: boolean }`. Calls by anyone other than the owner and calls after the offer was consumed return `offer: false`."
+    },
+    "passkeys": {
+      "declineThePasskeyOffer": {
+        "description": "Records \"not now\" on the account: the offer stays away for 30 days, and after the third time for good. Settings → Security still adds a passkey.",
+        "summary": "Decline the passkey offer"
+      },
+      "listMyPasskeys": {
+        "description": "Name, provider (from the authenticator's AAGUID, or the browser and OS it was created from), created and last used.",
+        "summary": "List my passkeys"
+      },
+      "loginOptionsResponse": "Returns `{ challengeId, options }`. The signed token in `challengeId` expires after five minutes.",
+      "registerAPasskey": {
+        "description": "Spends the challenge whether or not the passkey is accepted. 400 when the challenge is unknown, spent, expired or someone else's, or the device's answer does not verify.",
+        "summary": "Register a passkey"
+      },
+      "registration": {
+        "code": "A current authenticator code or an unused recovery code. Required when you supply your password and two-step verification is enabled.",
+        "conditional": "Set `conditional: true` to request options for the browser's silent upgrade with `mediation: \"conditional\"`. The response may omit both user presence and user verification."
+      },
+      "registrationOptionsResponse": "Returns `{ challengeId, options }` with a challenge that expires after five minutes. The options request a discoverable credential and exclude your existing passkeys. User verification is required by default and preferred when `conditional: true`.",
+      "removeLastPasskeyConflict": "Conflict. The account's last passkey can only be removed while another enabled sign-in method remains: a password with password login on, a linked Google account with Google sign-in on, or an email code with that login and mail on.",
+      "removeOneOfMyPasskeys": {
+        "description": "Removes one of your passkeys. Sessions opened with that passkey stay active until you change your password or otherwise end them.",
+        "summary": "Remove one of my passkeys"
+      },
+      "renameOneOfMyPasskeys": {
+        "description": "An empty or null name clears it, and the list falls back to the provider and date. 404 for a passkey that is not the caller's.",
+        "summary": "Rename one of my passkeys"
+      },
+      "shouldTheAppOfferAPasskey": {
+        "description": "True within 5 minutes of a password sign-in, for an account with no passkey that has not declined the offer in the last 30 days nor 3 times in all. `expiresAt` is when that window closes, after which registering asks for the password again.",
+        "summary": "Should the app offer a passkey now"
+      },
+      "signInWithAPasskey": {
+        "description": "Signs in with a passkey and sets the authentication cookie on success. Use a new challenge for each attempt, since a failed attempt also consumes it.",
+        "summary": "Sign in with a passkey"
+      },
+      "startAPasskeySignIn": {
+        "description": "Starts passkey sign-in with a single-use challenge for `navigator.credentials.get`. The browser can offer passkeys for this domain without asking for an email address.",
+        "summary": "Start a passkey sign-in"
+      },
+      "startRegisteringAPasskey": {
+        "description": "Starts passkey registration with a single-use challenge for `navigator.credentials.create`. A password or Google sign-in in the last five minutes is enough to verify your identity. Otherwise, verify with your current password or a Google ID token for the Google identity linked to your account.",
+        "summary": "Start registering a passkey"
+      }
+    },
+    "principals": {
+      "alwaysAnEmptyList": "Always an empty list.",
+      "aPageOfPeople": "A page of people and agents. Each agent has a `PrincipalOwner` in `owner`, with the owner’s profile picture. For people, `owner` is null.",
+      "aPersonByHandle": {
+        "description": "Retrieves the profile of an active organization member or one of their agents. To list their tasks, use `GET /people/{handle}/tasks`.",
+        "summary": "A person by handle"
+      },
+      "aProfilePhoto": {
+        "description": "Serves the WebP profile photo referenced by `avatarUrl` to any authenticated caller. The response contains the image or redirects to a short-lived URL.",
+        "summary": "A profile photo"
+      },
+      "conflictTheHandleIsTaken": "Conflict: the handle is taken, or one more live agent would pass the limit per person (`code: agent_limit`, with the `limit`).",
+      "createAnAgent": {
+        "description": "Creates an agent owned by the caller that can see the same resources as the caller.",
+        "handle": "Converted to lowercase and must be unique regardless of case.",
+        "summary": "Create an agent",
+        "timezone": "IANA time zone name. Defaults to `America/Sao_Paulo`."
+      },
+      "createAnApiKeyForOne": {
+        "description": "Creates an API key that authenticates as the agent. Save the token from the creation response.",
+        "summary": "Create an API key for one of my agents"
+      },
+      "everyAgentWithOwnerAnd": "A page of agents, each with its owner and keys in the organization. Use `liveAt` as the cutoff when checking expiry against the returned count of active `admin` keys. `nextAdminExpiry` is the earliest expiry among those keys, or null if there is none.",
+      "listMyAgents": {
+        "description": "The caller's agents, the default one first and then by handle, deactivated ones included. `activeKeyCount` counts the keys that would authenticate now (not revoked, not expired); `lastUsedAt` is the latest use across all of the agent's keys, revoked ones included. Web session only: an API key gets 403.",
+        "summary": "List my agents"
+      },
+      "listMyApiKeys": {
+        "description": "Requires a web session and always returns an empty list because people have no personal API keys. List an agent's keys with `GET /agents/:id/api-keys`.",
+        "summary": "List my API keys"
+      },
+      "listTheApiKeysOfOne": {
+        "description": "Never carries tokens. Revoked keys are included, with `revokedAt`. Someone else's agent is a 404.",
+        "summary": "List the API keys of one of my agents"
+      },
+      "mintAPersonalApiKeyGone": {
+        "description": "Personal API keys are unavailable. Use `POST /agents/:id/api-keys` to create a key for an agent.",
+        "summary": "Mint a personal API key (gone)"
+      },
+      "overseeTheOrganizationSAgentsAnd": {
+        "description": "Lists agents owned by organization members, including deactivated agents and revoked keys, ordered by owner, then default agent first, then handle. The count of active `admin` keys covers the whole organization. Requires a web session for an organization owner or admin.",
+        "summary": "Oversee the organization's agents and keys"
+      },
+      "personByHandleResponse": "The profile in `{ id, handle, name, kind, timezone, avatarUrl, owner }`. For an agent, `owner` contains `{ id, handle, name, avatarUrl }` for the person who owns it. For a person, `owner` is null.",
+      "personHandle": "The member's or agent's handle. A leading `@` is accepted.",
+      "profile": {
+        "handle": "The handle must be unique regardless of case and is converted to lowercase. Agents cannot change their own `handle` through this route.",
+        "name": "The profile name. Send `name: null` or a blank name to clear it.",
+        "timezone": "An IANA time zone name. The new time zone is used for `today` and `todayWeekday`."
+      },
+      "profilePhotoBytes": "The WebP image is 256 pixels square by default or 64 pixels square with `?size=64`.",
+      "profilePhotoRedirect": "Redirects to a temporary URL for the WebP image in the requested size.",
+      "removeMyOwnerSProfilePhoto": {
+        "description": "For an agent's key: the person it works for goes back to their Google picture, or initials. A browser session has no owner (403). Answers `{ avatarUrl }`.",
+        "summary": "Remove my owner's profile photo"
+      },
+      "removeMyProfilePhoto": {
+        "description": "Removes the profile photo and restores the Google profile picture when available. Otherwise, the app shows initials for a person or a bot icon for an agent.",
+        "summary": "Remove my profile photo"
+      },
+      "removeThePhotoOfOneOf": {
+        "description": "Back to the bot glyph. Someone else's agent is a 404. Answers `{ avatarUrl }`.",
+        "summary": "Remove the photo of one of my agents"
+      },
+      "revokeAnApiKeyOfOne": {
+        "description": "Revokes an API key belonging to one of the caller's agents. A key that has already been revoked stays revoked.",
+        "summary": "Revoke an API key of one of my agents"
+      },
+      "revokeAnyApiKeyOfThe": {
+        "description": "Revokes an API key for any member's agent in the organization. Requires a web session of an organization owner or admin. The activity is recorded on the agent with the caller as actor.",
+        "summary": "Revoke any API key of the organization"
+      },
+      "revokeOneOfMyApiKeys": {
+        "description": "A Bearer key or MCP gets 403, its own id included: keys, a leaked one too, are revoked from the web app (`DELETE /agents/:id/api-keys/:keyId`). The browser session has no key of its own and gets 404.",
+        "summary": "Revoke one of my API keys (web session only)"
+      },
+      "searchPeople": {
+        "description": "Lists active members of the organization and their active agents, with search by name, email, or handle.",
+        "q": "Matches part of a name, email, or handle without regard to case. Omit to list all results for the selected kind.",
+        "summary": "Search people"
+      },
+      "theAgentSAvatarurlNow": "The agent's avatarUrl now.",
+      "theAgentSKeys": "The agent's keys.",
+      "theAgentSNewAvatarurl": "Returns `{ avatarUrl }` with the new profile photo URL served by `GET /photos/:id`.",
+      "theAvatarurlNow": "The avatarUrl now.",
+      "theCallerSAgents": "The caller's agents.",
+      "theKeyIsRevoked": "The key is revoked.",
+      "theNewAgent": "The newly created agent with `kind: AGENT`.",
+      "theNewAvatarurl": "Returns `{ avatarUrl }` with the new profile photo URL served by `GET /photos/:id`.",
+      "theNewKeyWithIts": "The new key, with its token.",
+      "theOwnerSAvatarurlNow": "The owner's avatarUrl now.",
+      "theOwnerSNewAvatarurl": "Returns `{ avatarUrl }` with the new profile photo URL served by `GET /photos/:id`.",
+      "theOwnerSPictureDrawn": "The owner's picture, drawn in a badge on the agent's avatar; null without one.",
+      "thePersonAfterThePatch": "The person, after the patch.",
+      "thePersonAnAgentWorks": "The person an agent works for. Every response that carries a principal has it as `owner`, null for a human.",
+      "thePrincipal": "The user, effective scopes and authentication mode (`WEB` for a session cookie or `API_KEY` for an API key), with the organization’s `slug`, `name` and `role`. The user’s local date is in `today`, and `todayWeekday` is its lowercase English weekday from `monday` to `sunday`. For agents, `user.owner` is a `PrincipalOwner` with the owner’s profile picture. For people, it is null.",
+      "thePrincipalAfterThePatch": "The principal, after the patch.",
+      "theUpdatedAgent": "The updated agent.",
+      "updateMyOwnerSProfile": {
+        "description": "Lets an agent use its API key to update its owner's name and time zone. The change is attributed to the agent, and the response uses the same representation as `GET /people/:handle`.",
+        "summary": "Update my owner's profile"
+      },
+      "updateMyProfile": {
+        "description": "Updates the authenticated person's or agent's profile and returns the same representation as `GET /me`. Omitted fields keep their values. A patch that changes no values records no activity.",
+        "summary": "Update my profile"
+      },
+      "updateOneOfMyAgents": {
+        "description": "Partial: omitted fields are untouched. `deactivated: true` makes every key of the agent answer 401 without revoking or deleting them; `false` restores them, held to the same limit per person as a creation (409 `agent_limit`). Someone else's agent is a 404.",
+        "summary": "Update one of my agents"
+      },
+      "uploadAPhotoForOneOf": {
+        "body": "Send the image itself as JPEG, PNG or WebP, up to 5 MB. The image must decode as one of these formats regardless of `Content-Type`.",
+        "description": "Uploads or replaces a photo for an agent the caller owns. The client should crop the image to a square before uploading.",
+        "summary": "Upload a photo for one of my agents"
+      },
+      "uploadMyOwnerSProfilePhoto": {
+        "body": "Send the image itself as the request body, in JPEG, PNG or WebP, up to 5 MB. Crop it to a square before sending.",
+        "description": "Lets an agent use its API key to upload a profile photo for its owner. The change is attributed to the agent.",
+        "summary": "Upload my owner's profile photo"
+      },
+      "uploadMyProfilePhoto": {
+        "body": "Send the image itself as the request body, in JPEG, PNG or WebP, up to 5 MB. Crop it to a square before sending.",
+        "description": "Uploads a photo for the authenticated person or agent. It takes precedence over the person's Google photo or the agent's bot icon.",
+        "summary": "Upload my profile photo"
+      },
+      "whoAmI": {
+        "description": "Returns the identity and effective scopes of the authenticated person or agent in the organization where the credential acts. For an agent, the organization role is its owner's role.",
+        "summary": "Who am I"
+      }
+    },
+    "projects": {
+      "aProjectSIcon": {
+        "description": "The image behind a project's `icon.url`: 256 px, or 64 with `?size=64`, WebP. Served by the app itself, from the bucket or the database, and only to whoever sees the project: anyone else, and an icon that was replaced or removed, gets a 404.",
+        "summary": "A project's icon"
+      },
+      "archiveAProject": {
+        "description": "Archives the selected project and leaves its subprojects in their current state.",
+        "summary": "Archive a project"
+      },
+      "createAProject": {
+        "access": "At the root, use `PUBLIC` (default) or `PRIVATE`. Under a parent, use `INHERIT` (default), which grants access to everyone who can see the parent and the project's own members, or `RESTRICTED`, which limits access to the project's own people. Under a parent, `PRIVATE` means `RESTRICTED`, and `PUBLIC` is accepted as `INHERIT` only if every ancestor is public. If you also send `isPrivate`, both values must agree.",
+        "description": "Creates a root project or a subproject owned by the caller and places it after its siblings. A private project always includes its creator as a member.",
+        "summary": "Create a project"
+      },
+      "deleteAProject": {
+        "description": "Soft-deletes a project and sends its tasks to the trash. Only the owner or an admin can delete a project.",
+        "ifEmpty": "Send `ifEmpty: true` to delete the project only if it contains no tasks, including tasks added since your last read.",
+        "summary": "Delete a project"
+      },
+      "getAProject": {
+        "description": "The node plus `description` (markdown), `ownerId` and `path`: the ancestors the caller can see, from the root down to the parent. A merged project still answers, with `mergedIntoId` naming where it went.",
+        "summary": "Get a project"
+      },
+      "mergeAProjectIntoAnother": {
+        "description": "Moves the source project's tasks and subprojects into the target project and archives the source. The source still responds to GET so clients can follow `mergedIntoId`. Only the source owner or an admin can merge when the move changes inherited access or who can see a moved subproject.",
+        "response422": "Unprocessable: syntactically valid but semantically rejected. The source and target must be distinct, neither can be a personal or already merged project, and the target cannot be a descendant of the source.",
+        "summary": "Merge a project into another"
+      },
+      "moveAProject": {
+        "beforeId": "Sibling to place the project before. Omit this field to place the project last among its siblings.",
+        "description": "Moves or reorders a project in the tree. A project with `INHERIT` takes the access rules of its destination branch. Only the owner or an admin can make a move that changes who can see the project or any project that inherits from it.",
+        "parentId": "Destination parent. Send `null` to move the project to the root.",
+        "summary": "Move a project"
+      },
+      "theArchivedProject": "The archived project.",
+      "theImage": "The image.",
+      "theMergedSource": "The merged source.",
+      "theMovedProject": "Returns the moved project with `audienceChanged`, which is true if the move changes who can see it.",
+      "theNewProject": "The new project.",
+      "theProject": "The project.",
+      "theProjectBackInThe": "The project, back in the tree.",
+      "theProjectIsDeleted": "The project is deleted.",
+      "theProjectSAudience": "Returns `{ everyone, admins, people }`. `everyone` indicates public access for every active user, and `admins` is true except for personal projects. Each active person is listed as `{ id, handle, name, kind, sources }`, with sources of `owner`, `member`, `ancestorOwner` or `ancestorMember`. An inaccessible ancestor has null `projectId` and `title`.",
+      "theProjectTree": {
+        "description": "Lists the projects visible to the caller as a flat tree. Display a project at the root if its `parentId` points to a project missing from the response. The first read creates the caller's personal project.",
+        "summary": "The project tree"
+      },
+      "theUpdatedProject": "The updated project.",
+      "theVisibleProjects": "Returns `{ data }`, ordered by `parentId` (roots first), `sortOrder` and `title`. Root `access` is `PUBLIC` or `PRIVATE`, and subproject `access` is `INHERIT` or `RESTRICTED`. Effective `visibility` is `public` or `members`, and for inherited access `accessFromId` identifies the nearest private ancestor or the root of a public branch, if visible. `openCount` counts visible open tasks in the project, `subtreeOpenCount` includes only descendants in this response, `hasClosedTasks` flags completed or canceled tasks, and `canManage` indicates permission to delete the project or change its access or members.",
+      "unarchiveAProject": {
+        "description": "Restores an archived project to the project tree.",
+        "summary": "Unarchive a project"
+      },
+      "updateAProject": {
+        "description": "Partially updates a project, preserving omitted fields. Changes to access or membership require the owner or an admin and apply to all subprojects that inherit access from it. Making a project private adds its creator as a member.",
+        "memberIds": "Replaces the project's membership list. To edit the list incrementally, use `addMemberIds` or `removeMemberIds` without sending `memberIds`.",
+        "summary": "Update a project"
+      },
+      "uploadAProjectSIcon": {
+        "description": "Replaces the project icon with an uploaded image while preserving the project color. Crop the image to a square before uploading it. To restore the colored circle, send a `PATCH` with `icon: { kind: \"color\" }`.",
+        "imageBody": "Send the image itself as JPEG, PNG or WebP, up to 5 MB.",
+        "summary": "Upload a project's icon",
+        "updatedProject": "Returns the updated project. Its `icon.url` serves the image to callers who can see the project."
+      },
+      "whoCanSeeAProject": {
+        "description": "Shows who can see a project and where that access comes from, including inherited access. Agents see what their owners see, and only people appear in the audience list.",
+        "summary": "Who can see a project"
+      }
+    },
+    "push": {
+      "notSubscribed": "Not subscribed.",
+      "readWhetherWebPushIsOn": {
+        "description": "Checks whether the server offers Web Push and can check the current browser's subscription. Subscribe again to reactivate a subscription disabled after five consecutive delivery failures.",
+        "endpoint": "Endpoint of the browser's own push subscription. Provide it to check whether the subscription belongs to the signed-in account and whether it was disabled.",
+        "summary": "Read whether Web Push is on, and for this browser"
+      },
+      "subscribedWithThePreferencesAfter": "Returns `subscribed: true` and the account's updated `preferences`.",
+      "subscribeThisBrowserToWebPush": {
+        "description": "Subscribes the browser to Web Push, transferring its subscription to the signed-in account if needed and reactivating it after delivery failures. Notifications use `Accept-Language`. If no events are enabled for push, subscribing turns on reminders and mentions.",
+        "endpoint": "Endpoint from the browser's `PushSubscription` serialized with `toJSON()`. Use an endpoint from a push service this server delivers to.",
+        "summary": "Subscribe this browser to Web Push"
+      },
+      "unsubscribeThisBrowserFromWebPush": {
+        "description": "Removes the subscription with this `endpoint` when it is mine; someone else's, or one that does not exist, changes nothing. Answers `{ subscribed: false }`.",
+        "summary": "Unsubscribe this browser from Web Push"
+      },
+      "webPushHereAndFor": "`enabled` indicates whether Web Push is configured. `publicKey` is the VAPID key used to subscribe, or null when Web Push is off. `subscribed` indicates whether the endpoint belongs to the signed-in account, and `disabled` whether that subscription has been disabled. Both subscription flags are false when no endpoint is supplied."
+    },
+    "realtime": {
+      "pushATestEventToThe": {
+        "description": "Sends a test WebSocket event to every tab the caller has open.",
+        "summary": "Push a test event to the caller's own sockets"
+      },
+      "whetherTheEventWasPublished": "Whether the event was published."
+    },
+    "recurrence": {
+      "aPageOfCompletions": "Returns `{ data, total, limit, offset }`. Each entry includes `occurrenceDueAt`, the due date when the occurrence was completed, and `nextDueAt`, the rolled due date or `null` if the series ended. It also includes `completedAt`, `completedBy`, `via` and `note`.",
+      "listATaskSCompletions": {
+        "description": "Lists completed occurrences of the task, newest first. The history remains available after the recurrence rule is removed.",
+        "summary": "List a task's completions"
+      },
+      "offsetDays": "Moves every date of the series by this many days, in the rule's own calendar: `FREQ=MONTHLY;BYDAY=-1TH` with `-2` is the Tuesday before the last Thursday.",
+      "previewARecurrenceSpec": {
+        "description": "Previews how a recurrence rule would be stored and which dates it would produce, without saving it or changing a task.",
+        "dtstart": "The first day of the preview, `YYYY-MM-DD`, included. Defaults to today in the rule's zone.",
+        "spec": "Send exactly one of `spec` and `rrule`. `spec` accepts shorthand or a raw RRULE. For a plain interval, a trailing `!` calculates the next date from completion, as in `every:30d!`.",
+        "summary": "Preview a recurrence spec",
+        "tz": "The rule's IANA zone, under either name. Defaults to the caller's, and `tz` and `timezone` sent together must agree."
+      },
+      "previewATaskSRecurrence": {
+        "description": "The task's rule and `next`: the dates of its next `count` rolls (5 by default, {{previewMaxCount}} at most) if each occurrence is completed on its own date, in the task's zone. An overdue task starts from the future, like the roll does. A task without a rule is a 404.",
+        "summary": "Preview a task's recurrence"
+      },
+      "removeATaskSRecurrence": {
+        "description": "Removes the task's recurrence so it stops rolling forward. Its completion history is preserved.",
+        "summary": "Remove a task's recurrence"
+      },
+      "setATaskSRecurrence": {
+        "description": "Replaces the recurrence rule for a dated task and leaves its current dates in place. Completing the task advances it to the next date in the series. Editing the task dates later leaves the rule in place.",
+        "dtstart": "Anchors the series in `YYYY-MM-DD` format. Defaults to the local date of the task's due date, or its start date if it has no due date.",
+        "response": "Returns the recurrence rule and `next`, up to five future dates calculated as if each occurrence were completed on its scheduled date.",
+        "spec": "Send exactly one of `spec` and `rrule`. `spec` accepts a raw RRULE or shorthand such as `daily`, `weekly:sex`, `monthly-last` or `every:30d`. A trailing `!` on a plain interval, as in `every:30d!`, counts the next date from completion.",
+        "summary": "Set a task's recurrence",
+        "timezone": "The rule's IANA zone. Defaults to the task's."
+      },
+      "theRuleAndItsDates": "Returns the normalized rule, including `rrule`, `shorthand` and `mode`, plus `next` with up to `count` dates at 12:00 in the rule’s timezone, starting at `dtstart` inclusive. The default count is 5 and the maximum is 366.",
+      "theRuleAndItsNext": "The rule and its next dates.",
+      "theRuleIsRemoved": "The rule is removed."
+    },
+    "references": {
+      "resolveTaskAndProjectReferences": {
+        "description": "Resolves task references such as `#<number>` and pasted task or project links in Markdown. Missing, trashed and inaccessible items are omitted.",
+        "summary": "Resolve task and project references"
+      },
+      "theReferencesTheCallerCan": "Returns `{ data: { tasks: [{ id, title, projectId, closed }], projects: [{ id, title, kind }] } }`. A task’s `closed` is `DONE`, `CANCELED` or `null` for an open task."
+    },
+    "reminders": {
+      "addAReminderToATask": {
+        "description": "Schedules a one-time reminder or a reminder tied to the task's start or due date. A relative reminder can fire once per occurrence of a recurring task.",
+        "summary": "Add a reminder to a task"
+      },
+      "aReminderRuleRefusedThe": "A reminder rule refused the body (`code` names it), or the body failed the schema.",
+      "changeAReminder": {
+        "description": "Updates or reschedules an existing reminder. Rescheduling replaces its previous schedule and skips occurrences that already fired. Anyone who can remove the reminder can update it.",
+        "summary": "Change a reminder"
+      },
+      "createReminderAt": "For a one-time reminder, send a future ISO instant with its offset. For a relative reminder, send `relativeTo` and `relativeSeconds` instead.",
+      "createReminderRecipient": "Active person who receives the reminder and can view the task. Defaults to the caller, or the caller's owner if the caller is an agent.",
+      "listATaskSReminders": {
+        "description": "Lists the task's reminders, oldest first, including the next scheduled time for reminders that will fire.",
+        "summary": "List a task's reminders"
+      },
+      "removeAReminder": {
+        "description": "Removes the reminder and cancels any delivery still scheduled for it.",
+        "summary": "Remove a reminder"
+      },
+      "theReminder": "Returns the created reminder. `nextFireAt` is the next scheduled instant or `null` if the reminder will not fire for the current occurrence.",
+      "theReminderAfterTheChange": "Returns the updated reminder with the same `id`. `nextFireAt` is the next scheduled instant or `null` if the reminder will not fire for the current occurrence.",
+      "theReminderIsGone": "The reminder is gone.",
+      "theReminderRuleTheBody": "The reminder rule the body breaks.",
+      "theTaskSReminders": "Returns `{ data }` with the task's reminders, each with `{ id, taskId, user, kind, remindAt, relativeTo, relativeSeconds, nextFireAt, createdById, createdAt }`. `ABSOLUTE` fires once at `remindAt`. `RELATIVE` uses the due (`DUE`) or start (`START`) date plus `relativeSeconds`, with negative offsets firing before that date. `nextFireAt` is the next scheduled instant or `null` when there is no scheduled firing, such as for a closed task, a missing date or a time already past.",
+      "updateReminderAt": "A future instant that switches the reminder to a one-time schedule and clears its relative settings.",
+      "updateReminderRelativeTo": "The date used as the reference for a relative reminder. To switch a one-time reminder to a relative schedule, supply both `relativeTo` and `relativeSeconds`. For an existing relative reminder, either can be changed independently."
+    },
+    "reviews": {
+      "aPageOfPeople": "A page of people.",
+      "approveATaskUnderReview": {
+        "description": "Approves the review as the designated approver or one of their agents. With `return`, the task stays open on the same occurrence and the requester is notified. With `complete`, approval completes the task and advances a recurring task to its next occurrence when one exists.",
+        "summary": "Approve a task under review"
+      },
+      "approveReviewId": "Use the `review.id` read from the task. If a different request is now open, the call returns 409 without approving it. Read the task again before answering.",
+      "approverId": "An active person or agent with access to the task. You cannot designate yourself or one of your own agents, but an agent can designate its owner.",
+      "askForChangesOnATask": {
+        "description": "Lets the designated approver or one of their agents request changes by posting a comment on the task. This closes the review request, keeps the task open in its current status, and notifies the requester and assignees.",
+        "summary": "Ask for changes on a task under review"
+      },
+      "cancelATaskSReviewRequest": {
+        "description": "Cancels an open review request and notifies the approver. The requester or one of their agents can cancel it. With no open request and no request ID supplied, cancellation has no effect.",
+        "summary": "Cancel a task's review request"
+      },
+      "cancelReviewId": "Optional ID of the review request to cancel. Supply it to ensure that cancellation applies only to that request. A mismatch returns 409 and leaves the other request open.",
+      "completeOrReturnWhatApproving": "`complete` or `return`: what approving will do. Omitted or null: `return` when you are (as a person, an agent counting as its owner) one of the task's assignees, `complete` otherwise.",
+      "conflictNoOpenRequestOr": "Conflict. The task has no open review request, the open request differs from `reviewId`, or the approver was already notified today. In the last case, `nudgeAvailableAt` gives the next time a nudge can be sent.",
+      "nudgeReviewId": "Send the `review.id` read from the task. If the open request has changed, read the task again before retrying.",
+      "onARefusalForThe": "On a refusal for the day: when a nudge can go again, the start of the approver's next day on their calendar.",
+      "requestAReviewOfATask": {
+        "description": "Requests a review and notifies the approver. Anyone who can edit the task can request a review. While under review the task stays open: the approver finds it in Today's `awaitingReview`, which counts toward `todayTotal`, and the requester in `waiting`, which does not.",
+        "summary": "Request a review of a task"
+      },
+      "requestChangesReviewId": "Use the `review.id` read from the task. If a different request is now open, the call returns 409 without changing it. Read the task again before answering.",
+      "tellTheApproverAgainAboutA": {
+        "description": "Lets the requester or one of their agents notify the approver again about an open review request. Sending a nudge restarts the reminder schedule.",
+        "summary": "Tell the approver again about a review request"
+      },
+      "theApprovedTask": "Returns `{ task, rolled, effect }`, with `effect` matching the request's `onApprove`. For `return`, `rolled` is `null` and the assignees stay the same. For `complete`, the response also includes `completionId` when a recurring occurrence is recorded.",
+      "theTaskAndTheComment": "Returns `{ task, comment }` with `task.review` set to `null` and the same assignees.",
+      "theTaskNowUnderReview": "Returns `{ task }` with the open request in `task.review`. The task keeps its status and assignees. If an agent requested the review, `review.requestedBy.owner` identifies its owner. `review.approverToldToday` indicates whether the approver has already been notified today, and `review.nudgeAvailableAt` gives the next time a nudge can be sent or is `null` when it is available now.",
+      "theTaskStillUnderReview": "Returns `{ task }` with the open review request and `review.approverToldToday` set to `true`. `review.nudgeAvailableAt` gives the start of the approver’s next day.",
+      "theTaskWithNoReview": "Returns `{ task }` with `task.review` set to `null`.",
+      "whoCanReviewATask": {
+        "description": "Lists the active people and agents eligible to approve the task, using the same search and pagination as `GET /people`. Eligibility requires access to the task, through the owner for agents, and excludes the caller and the caller's agents.",
+        "summary": "Who can review a task"
+      }
+    },
+    "statuses": {
+      "listTaskStatuses": {
+        "all": "Use `all=true` to list statuses from every workflow, starting with the default workflow.",
+        "description": "Lists task statuses in workflow order. A task can use statuses with the same `workflowId` as its current status.",
+        "summary": "List task statuses"
+      },
+      "replaceTheTaskStatuses": {
+        "description": "Replaces the default workflow’s entire status list. Send the list directly or wrap it in `{ statuses }` or `{ data }`. Entries with `id` update existing statuses, entries without `id` create statuses, and omitted statuses are deleted.",
+        "response422": "Unprocessable request. Supply exactly one default status outside DONE and CANCELED, at least one DONE status, and only existing `id` values, each at most once. A status used by tasks cannot be removed or moved into or out of DONE. The list stays unchanged.",
+        "sortOrder": "Uses this order when every entry provides `sortOrder`. Otherwise the order of the entries is used.",
+        "summary": "Replace the task statuses"
+      },
+      "theStatusesInOrder": "Returns `{ data, defaultWorkflowId }`. Each status has `id`, `workflowId`, `name`, `category`, `color`, `sortOrder`, `isDefault`, and `externalId`. The category is one of BACKLOG, TODO, IN_PROGRESS, DONE, or CANCELED.",
+      "theStatusesInTheirNew": "The statuses, in their new order."
+    },
+    "subscriptions": {
+      "listAProjectSSubscribers": {
+        "description": "Lists the active users who receive notifications about new project comments, ordered from the oldest subscription to the newest.",
+        "summary": "List a project's subscribers"
+      },
+      "listATaskSSubscribers": {
+        "description": "Lists active subscribers to the task, oldest subscription first. These subscribers are notified when a new comment is posted.",
+        "summary": "List a task's subscribers"
+      },
+      "subscribeToAProject": {
+        "description": "Subscribes the caller to project comments by adding the `MANUAL` reason alongside any existing reasons. Repeating the request is idempotent.",
+        "response": "Returns the caller’s subscription. Each subscription has `{ user: { id, handle, name, kind }, reason, reasons, createdAt }`. The `reasons` array lists the reasons in the order they were acquired (`COMMENTER`, `MENTIONED` or `MANUAL`), and `reason` is the most recent one.",
+        "summary": "Subscribe to a project"
+      },
+      "subscribeToATask": {
+        "description": "Adds `MANUAL` as a reason for the caller to follow the task, preserving any existing reasons. Repeating the request has no additional effect.",
+        "response": "Returns the caller’s subscription. Each subscription has `{ user: { id, handle, name, kind }, reason, reasons, createdAt }`. The `reasons` array lists the reasons in the order they were acquired (`AUTHOR`, `ASSIGNEE`, `COMMENTER`, `MENTIONED` or `MANUAL`), and `reason` is the most recent one.",
+        "summary": "Subscribe to a task"
+      },
+      "theCallerIsNoLonger": "The caller is no longer subscribed.",
+      "theProjectSSubscribers": "Returns subscribers in `data`. Each subscription has `{ user: { id, handle, name, kind }, reason, reasons, createdAt }`. The `reasons` array lists the reasons in the order they were acquired (`COMMENTER`, `MENTIONED` or `MANUAL`), and `reason` is the most recent one.",
+      "theTaskSSubscribers": "Returns subscribers in `data`. Each subscription has `{ user: { id, handle, name, kind }, reason, reasons, createdAt }`. The `reasons` array lists the reasons in the order they were acquired (`AUTHOR`, `ASSIGNEE`, `COMMENTER`, `MENTIONED` or `MANUAL`), and `reason` is the most recent one.",
+      "unsubscribeFromAProject": {
+        "description": "Unsubscribes the caller from project comments regardless of the subscription reason. A later comment or mention subscribes the caller again.",
+        "summary": "Unsubscribe from a project"
+      },
+      "unsubscribeFromATask": {
+        "description": "Unsubscribes the caller from the task regardless of why they were subscribed. A later assignment, mention or comment can subscribe them again.",
+        "summary": "Unsubscribe from a task"
+      }
+    },
+    "tasks": {
+      "activityLimit": "Maximum number of results in the page. Defaults to 50 and accepts up to 200.",
+      "aPageOfTasks": "A page of tasks.",
+      "aPageOfTheTask": "Returns `{ data, total, limit, offset }`. Each activity uses the shape of `GET /changes` with `id`, `at`, `actor`, `via`, `action`, `before`, `after` and `meta`.",
+      "aPageOfTheTrash": "Returns `{ data, total, limit, offset }`. Each item includes `id`, `title`, `project`, `deletedAt`, `deletedBy` and `purgeAt`. The project includes `id`, `title`, `kind`, `deleted` and `archived`. `purgeAt` is the scheduled permanent deletion date, 30 days after deletion.",
+      "checklistToggle": {
+        "checked": "The checkbox state the caller saw before toggling it.",
+        "index": "Position among Markdown checklist items in document order. Count items in block quotes and nested lists, and skip `[ ]` inside code.",
+        "text": "The item's displayed text as the caller saw it, without Markdown markup."
+      },
+      "completeATask": {
+        "description": "Completes a task. If the task recurs and has a next occurrence, it records the current occurrence as complete and advances the task while keeping it open. If the task is already done, it returns the task as it is.",
+        "summary": "Complete a task"
+      },
+      "completeOccurrence": "Send the displayed dueAt, or startAt if there is no due date, to bind the request to that occurrence. Reuse that value when retrying so that, if the task has advanced, the request returns its current state without completing the next occurrence.",
+      "conflictTheItemIsNo": "Conflict. If the checklist item no longer matches what the caller saw, the response includes `current` and the description stays as it is. A request with the same idempotency key still in progress can also return 409.",
+      "conflictTheTaskChangedSince": "Conflict: the task changed since `ifUpdatedAt` (then with `current`), or the idempotency key is still running.",
+      "createATask": {
+        "description": "Creates a task in the selected project or defaults to the caller's personal project. For an agent, the default is its owner's personal project and the agent remains the author.",
+        "recurrence": "A recurrence spec, as in `PUT /tasks/{id}/recurrence`: `daily`, `weekly:sex`, `monthly:10`, `monthly-last`, `every:30d` or a raw RRULE. The task needs a date to anchor it.",
+        "summary": "Create a task"
+      },
+      "dateInput": "Accepts an ISO timestamp with an offset, a `YYYY-MM-DD` date, or `hoje`, `amanhã`, `today`, `tomorrow`, which pick the day on the caller's calendar. A whole day is stored at noon in the task's timezone, so read it as a date in that zone. Use whole dates or exact times consistently across `startAt` and `dueAt`, since both share `allDay`.",
+      "dateInputClear": "{{dateInput}} `null` clears the date.",
+      "deleteATask": {
+        "description": "Moves the task to the trash and removes it from all task lists.",
+        "summary": "Delete a task"
+      },
+      "deleteATaskInTheTrash": {
+        "description": "Permanently deletes a task in the trash and its related data without waiting for the scheduled purge.",
+        "summary": "Delete a task in the trash for good"
+      },
+      "flipsOneBoxOfA": "Flips one box of a task list (`- [ ] item`, `- [x] item`): `index` is the box's position among the task list items of the markdown in document order, as the markdown parser reads them (a `[ ]` inside code is not an item; one in a quote or a nested list is), `checked` the state the caller saw it in, `text` the item's text as the caller saw it (what `MarkdownView` shows, without the markup). The current markdown is read again under the lock, and only the character between that item's brackets changes. When that item is no longer there as the caller saw it (someone edited in between), nothing is written and the answer is a 409 with `current`.",
+      "getATask": {
+        "description": "Retrieves a task by its number in the organization, such as `#<number>`. The same number continues to work after the task moves to another project.",
+        "summary": "Get a task"
+      },
+      "ifupdatedatTheTaskSUpdatedat": "`ifUpdatedAt` (the task's `updatedAt` as the caller saw it, an ISO instant compared to the millisecond) makes the PATCH conditional: when the task changed since, nothing is written, not even for a patch that would change nothing, and the answer is a 409 with `current`, the task as it is now.",
+      "listAProjectSTasks": {
+        "description": "Lists one project's tasks in manual order (`sortOrder`, then id), as `{ data, total, limit, offset }`. Deleted tasks never appear.",
+        "done": "`false` lists the open tasks, `true` the closed ones (completed, or in a CANCELED status). Without it, both.",
+        "summary": "List a project's tasks"
+      },
+      "listATaskSActivity": {
+        "description": "Lists the task's activity newest first, including comments. Subscription changes and reactions to comments are excluded.",
+        "summary": "List a task's activity"
+      },
+      "listTheTrash": {
+        "description": "Lists deleted tasks the caller can see under each project's privacy rules, including tasks from deleted projects. The most recently deleted tasks appear first.",
+        "summary": "List the trash"
+      },
+      "moveATaskToAnotherProject": {
+        "description": "Moves the task to the last position in the destination project. Existing references such as `#<number>` continue to work.",
+        "summary": "Move a task to another project"
+      },
+      "reopenATask": {
+        "description": "Returns a completed or canceled task to its default status. For an open recurring task, it reverses the last advance if the task still has the date set by that advance, restoring the previous dates and removing that completion.",
+        "summary": "Reopen a task"
+      },
+      "reopenUndoCompletionId": "Pass the `completionId` returned by completion to undo that specific completion. If a later completion superseded it, the request returns 422.",
+      "reorderOccurrences": "For each listed task moving to DONE, use its task ID as the key and its displayed dueAt, or startAt if it has no due date, as the value. If the supplied occurrence no longer matches, the task is returned in its current state without advancing it again.",
+      "reorderTasks": {
+        "description": "Reorders tasks within one project as a block, starting where the first listed task currently sits. The same request can move the tasks to another status, completing or reopening them as a PATCH would.",
+        "summary": "Reorder tasks"
+      },
+      "restoreATaskFromTheTrash": {
+        "description": "Restores the task and its related content. If its project is deleted or archived, the task goes to the project it was merged into if visible, or to the caller's personal project. A restored subtask rejoins its parent when the parent is restored.",
+        "summary": "Restore a task from the trash"
+      },
+      "sendIdempotencyKey1To": "Send `Idempotency-Key` (1 to {{idempotencyKeyMaxLength}} characters) to make a retry safe: the same key with the same body replays the recorded response with `Idempotent-Replayed: true`.",
+      "theCompletedTask": "Returns `{ task, rolled }`. `rolled` contains `{ previousDueAt, nextDueAt }` when the task advances and is null otherwise. For a recurring task, `completionId` identifies the completion recorded or found by this call and can be sent as `undoCompletionId` to `/reopen`.",
+      "theMovedTask": "The moved task.",
+      "theNewTask": "The new task. Dates use ISO timestamps with the task's offset. `mentionUserIds` identifies existing users mentioned by `@handle` in the Markdown description, and `descriptionText` contains the description without markup.",
+      "thePatchedTask": "Dates use ISO timestamps with the task's offset. Completing a recurring task can include `completionId`. If the task advanced, `rolled` contains `{ previousDueAt, nextDueAt }`.",
+      "theReopenedTask": "Returns the reopened task. An already open task without a recurrence rule is returned unchanged.",
+      "theReorderedTasks": "Returns `{ data }` with the tasks in the requested order. A task that was advanced or closed by the requested status change may include `completionId`.",
+      "theRestoredTask": "Returns the task after restoration or as it is if it is already outside the trash. Review requests ended by deletion stay ended.",
+      "theTaskDetails": "Includes the project, status, assignees, labels, author and `createdVia`. A personal project has `kind: PERSONAL`, and `createdBy.owner` identifies an agent’s owner and is null for a person. `recurrence` is null without a rule. The link, comment and attachment counts reflect what the caller can see, and `completionsCount` includes recorded occurrences even after the rule is removed.",
+      "theTaskIsDeleted": "The task is deleted.",
+      "theTaskIsGone": "The task is gone.",
+      "theUpdatedTask": "The updated task.",
+      "tickABoxOfTheDescription": {
+        "description": "Toggles a checkbox in the task's Markdown description. Anyone who can edit the task can toggle its checkboxes, and the edit does not notify existing mentions again.",
+        "summary": "Tick a box of the description"
+      },
+      "trashLimit": "Maximum number of results in the page. Defaults to 50 and accepts up to 200.",
+      "updateAssigneeIds": "Replaces all assignees. To change individual assignees, use `addAssigneeIds`, `removeAssigneeIds`, or both, and omit `assigneeIds`.",
+      "updateATask": {
+        "description": "Updates only the supplied fields. Moving a task into or out of DONE completes or reopens it, including recurrence behavior. Changing `timezone` preserves the calendar date of a whole-day task.",
+        "summary": "Update a task"
+      },
+      "updateIfUpdatedAt": "Send the task's last observed `updatedAt` as an ISO instant to update it only if that timestamp still matches to the millisecond. If it differs, the request returns 409 with `current` and writes nothing, even if the patch would leave the task unchanged.",
+      "updateLabelIds": "Replaces all labels. To change individual labels, use `addLabelIds`, `removeLabelIds`, or both, and omit `labelIds`.",
+      "updateOccurrence": "When moving a recurring task to DONE, send the occurrence's dueAt, or its startAt if it has no due date. If the occurrence has changed, the request returns the current task without advancing it again.",
+      "whenTheItemChangedSince": "When the item changed since: the task as it is now, in the shape this route answers.",
+      "withIfupdatedatWhenTheTask": "With `ifUpdatedAt`, when the task changed since: the task as it is now, in the shape this route answers."
+    },
+    "updates": {
+      "checkWhetherANewerServerVersion": {
+        "description": "Reads the latest version from UPDATE_CHECK_URL (cached, fail-open) and compares it with the running version. `enabled` is false when UPDATE_CHECK_URL is empty, and then nothing is requested. The instance operator only, from the web app.",
+        "summary": "Check whether a newer server version is available"
+      }
+    },
+    "usage": {
+      "readTheOrganizationSUsage": {
+        "description": "Compares organization usage with limits for seats, attachment storage, agents and API requests. API usage covers the last 30 days in UTC and excludes browser sessions. Owners and admins can see usage for everyone who made API requests during that period.",
+        "summary": "Read the organization's usage"
+      },
+      "theOrganizationSUsage": "Seat counts include owners, admins and members in `occupied`, and their open invitations in `reserved`. A null `seats.allowed` or `storage.allowedBytes` indicates no limit, and `agents.highestPerPerson` is the largest active agent count owned by one member. `requests.days` counts requests and quota refusals for all agent credentials of the person the caller is or represents. The per-person budget `perMinutePerPerson` is null if unlimited, and `people` is null for callers without organization owner or admin access."
+    },
+    "views": {
+      "aPersonSTaskCounters": {
+        "description": "Counts tasks assigned to a person or agent using the same filters as the corresponding lists. The counts include only tasks the caller can see, and completed deliveries include individual completions of recurring tasks.",
+        "summary": "A person's task counters"
+      },
+      "aPersonSTasks": {
+        "description": "Lists open tasks assigned to a person or agent, grouped as in `GET /views/mine`. Lists and counts include only tasks visible to the caller in projects that are not archived.",
+        "summary": "A person's tasks"
+      },
+      "aPersonSTasksCompletedLately": {
+        "description": "Lists a person's deliveries over the last {{completedDays}} days, newest first, limited to tasks the caller can see. Each recurring completion appears separately, with the task itself representing the final completion. Completed tasks remain listed if their project is later archived.",
+        "summary": "A person's tasks: completed lately"
+      },
+      "aPersonSTasksNext7": {
+        "description": "Shows upcoming tasks assigned to a person or agent over the next {{upcomingDefaultDays}} days, limited to tasks the caller can see. Each task appears once, on its earliest date in the window, and overdue tasks and tasks in Today are excluded.",
+        "summary": "A person's tasks: Next 7 days"
+      },
+      "aPersonSTasksToday": {
+        "description": "Shows Today for tasks assigned to a person or agent, following `GET /views/mine/today`. Lists and counts include only tasks the caller can see and exclude open tasks in archived projects.",
+        "summary": "A person's tasks: Today"
+      },
+      "aViewIsItsOwner": "Returns a saved view. Personal views are visible only to their owners. Shared views are visible to everyone and use the reader’s `me` and time zone.",
+      "createSavedViewSlug": "Defaults to the name in lowercase words joined by hyphens. Personal views require a unique `slug` per owner. Shared views require a unique `slug` across all shared views.",
+      "deleteASavedView": {
+        "description": "Deletes a saved view. Only its owner can delete a personal view, and deleting a shared view requires the admin scope.",
+        "summary": "Delete a saved view"
+      },
+      "filterTimezone": "Timezone used to resolve relative dates and `YYYY-MM-DD` values in the filter. Defaults to the caller's timezone. In task search, the resolved values are returned in `meta.resolved`.",
+      "getASavedView": {
+        "summary": "Get a saved view"
+      },
+      "listSavedViews": {
+        "description": "Lists the caller’s own saved views first, followed by shared views. Each group is sorted by name.",
+        "summary": "List saved views"
+      },
+      "myTasks": {
+        "description": "Lists open tasks assigned to the caller, plus unassigned tasks created by the caller or their agents, across visible projects. Tasks are grouped by their dates, including tasks without dates, and group counts use the same filter as the list.",
+        "response": "Returns `{ data, total, limit, offset, groups, meta: { resolved, tz } }`. Each task has a `due` group: `today` for tasks due or starting by today, `next7` for tasks due or starting in the next seven days, then `later` (due after that window) or `noDate` (no due date), neither with a start before the end of that window, so a task with no due date that starts after the window is in `noDate`. The `overdue` flag marks tasks due before today, and `reason` is `due`, `start` or `null` for `noDate`.",
+        "summary": "My tasks"
+      },
+      "myTasksNext7Days": {
+        "description": "Lists my upcoming tasks for the same {{upcomingDefaultDays}} days as `GET /views/upcoming`, with optional filtering, sorting and pagination. Each task appears under its earliest date in the window. When merging pages without `sort`, reorder each day by the date that placed the task there, then by ID.",
+        "response": "Returns the date groups and the filtered `total`. With `flat=true` or pagination, `order` lists the IDs returned across all days in the requested sort order or, by default, by due date, start date and priority. Without pagination, up to 500 tasks are returned.",
+        "summary": "My tasks: Next 7 days"
+      },
+      "myTasksToday": {
+        "description": "Shows the same Today lists as `GET /views/today`, with filtering, sorting, and pagination. Pagination spans the three main groups while keeping tasks in their groups, and the filtered `awaitingReview` and `waiting` lists accompany every page.",
+        "response": "With `flat=true` or pagination, `order` lists the IDs returned across the three main groups. A paginated response also includes `total` for those groups. Without pagination, each list contains up to 200 tasks, and `counts` gives the full filtered counts.",
+        "summary": "My tasks: Today"
+      },
+      "personCompletedPage": "Returns `{ data, total, limit, offset, meta: { resolved, tz } }`. Each row has `completedAt`, the time of delivery, and `completionId`, the ID of a recurring completion that advanced the task or `null` for a final completion. Cancelled tasks are excluded.",
+      "personOpenTasksAgents": "Set `agents=true` to also include open tasks assigned to the person's agents, subject to the same visibility rules.",
+      "personTaskCounts": "Returns `{ person, includeAgents, assigneeIds, counts }`. `assigneeIds` starts with the person or agent's ID, followed by the IDs of any included agents. `includeAgents` is `false` for an agent. `counts` contains `overdue`, `today`, `todayTotal` (the sum of `overdue` and `today`), `upcoming`, `all` (open tasks) and `completed` (deliveries in the last seven days).",
+      "personTasksPage": "Returns `{ data, total, limit, offset, groups, meta }`. Each task has `due`, `overdue` and `reason`. The `due` groups are `today` (including overdue tasks), `next7`, `later` and `noDate`. `groups` gives the count per group and `meta.resolved` gives the resolved dates.",
+      "personTodayBuckets": "Tasks are grouped into `overdue`, `today` and `inProgress`, with a `reason` on each task. In `counts`, `todayTotal` is the sum of `overdue` and `today`.",
+      "personUpcomingDays": "Returns `{ days, total }`, where each entry in `days` contains `{ date, tasks }`.",
+      "reviewRequests": {
+        "description": "Lists visible open tasks with pending review requests, oldest request first. Tasks in archived projects are excluded.",
+        "response": "Returns `{ data, total, limit, offset }`, with `total` counted after filtering. Each task includes `review: { id, approver, requestedBy, requestedAt, note }`. Results for `waitingOn=me` correspond to Today’s `awaitingReview` and count toward `todayTotal`. Results for `waitingOn=others` correspond to `waiting` and are excluded from `todayTotal`.",
+        "summary": "Review requests",
+        "waitingOn": "Use `waitingOn=me` for requests assigned to you or one of your agents, regardless of task dates or assignees. Use `waitingOn=others` for requests assigned to someone else when the task is yours or you or one of your agents requested the review. Your tasks include those assigned to you and unassigned tasks created by you or one of your agents."
+      },
+      "saveAView": {
+        "description": "Creates a saved view for the caller or a shared view for everyone to read. Creating a shared view requires the admin scope.",
+        "summary": "Save a view"
+      },
+      "searchSort": "In task search, defaults to `sortOrder`, or to `relevance` when `filter` includes a `text` condition. Tasks without a value for the sort field appear last.",
+      "searchTasks": {
+        "description": "Searches tasks visible to the caller and returns the matches in the requested order.",
+        "response": "Returns `{ data, total, limit, offset, meta: { resolved, tz } }`. The `meta.resolved` map shows the values used for date expressions in the filter.",
+        "summary": "Search tasks"
+      },
+      "searchTasksQueryString": {
+        "description": "Searches tasks using the same filter rules as `POST /tasks/search`, with the criteria supplied in the query string.",
+        "filter": "Send the `FilterNode` filter as JSON. Relative dates such as `today`, `amanhã+2d` and `endOfWeek`, and dates in `YYYY-MM-DD` format, resolve in `tz`, which defaults to the caller's timezone.",
+        "response": "Returns `{ data, total, limit, offset, meta: { resolved, tz } }`. The `meta.resolved` map shows the values used for date expressions in the filter.",
+        "sort": "Send a comma-separated list such as `dueAt,-priority`, with a leading `-` for descending order. The `field:desc` syntax and a JSON list are also accepted.",
+        "summary": "Search tasks (query string)"
+      },
+      "tasksOfASavedView": {
+        "description": "`POST /tasks/search` with the view's filter and sort, for the reader in `tz` (default: the reader's timezone). Answers `{ data, total, limit, offset, meta: { resolved, tz } }`.",
+        "summary": "Tasks of a saved view"
+      },
+      "theFilterDslIsDocumented": "The `FilterNode` schema supports `{ and: [...] }`, `{ or: [...] }`, `{ not: node }` and conditions of the form `{ field, op, value }`, with up to {{filterMaxDepth}} levels and {{filterMaxNodes}} nodes. Relative dates such as `today`, `amanhã+2d` and `endOfWeek`, as well as `YYYY-MM-DD`, resolve in `tz`, which defaults to the caller’s time zone. `meta.resolved` shows the resolved values. An invalid filter or sort returns 422 with `path`, a JSON Pointer such as `/filter/and/1`, and `code`.",
+      "theSavedView": "The saved view.",
+      "theSavedViews": "Returns `{ data }`, with `id`, `ownerId`, `shared`, `name`, `slug`, `filter`, `sort`, `groupBy`, `layout`, `externalId`, `createdAt` and `updatedAt` for each view.",
+      "theUpdatedView": "The updated view.",
+      "theViewIsDeleted": "The view is deleted.",
+      "today": {
+        "description": "Shows the caller's open tasks that are overdue, due or started by the end of today, or in progress. Tasks with open review requests appear in separate lists. The Today total includes overdue tasks, tasks in `today`, and tasks awaiting the caller's review.",
+        "response": "Tasks appear in the first applicable group: `overdue`, `today` or `inProgress`, with `reason` set to `due`, `start` or `status` as applicable. Pending reviews appear in `awaitingReview` or `waiting`, oldest request first, as in `GET /views/reviews`. Each list contains up to 200 tasks and `counts` gives the full totals, including `todayTotal`.",
+        "summary": "Today"
+      },
+      "unprocessableAFieldFailedValidation": "Unprocessable: a field failed validation, or the filter, sort or tz cannot be read (`path` points at it, `code` says why).",
+      "upcoming": {
+        "description": "Shows the caller's open tasks due or starting in a window beginning tomorrow. Each task appears once, on its earliest date in the window. Overdue tasks and tasks in Today are excluded.",
+        "response": "Returns `{ days: [{ date, tasks }], total }` with one entry per local date in the window. Each task has a `reason` of `due` or `start`.",
+        "summary": "Upcoming"
+      },
+      "updateASavedView": {
+        "description": "Updates only the fields supplied. Whether the view is shared is fixed at creation, and updating a shared view requires the admin scope.",
+        "summary": "Update a saved view"
+      },
+      "updateSavedViewExternalId": "External ID for the view. Send `null` to clear it.",
+      "updateSavedViewGroupBy": "Grouping for the view. Send `null` to clear it.",
+      "viewCounters": {
+        "days": "Upcoming window in days, from 1 to 60, with a default of 7. It uses the same window as `GET /views/upcoming` and changes only the `upcoming` count.",
+        "description": "Returns task counts for the caller's views from the same snapshot, using the same filters as the lists. Use `todayTotal` directly for the Today count.",
+        "response": "Returns `overdue`, `today`, `todayTotal`, `inProgress`, `upcoming`, `mine`, `noDate`, `awaitingReview` and `waitingOnOthers`. The `todayTotal` count is the sum of `overdue`, `today` and `awaitingReview`. The `noDate` group counts tasks with no due date and no start before the end of the default Upcoming window. If the filter matches nothing, all counts are zero.",
+        "summary": "View counters"
+      }
+    },
+    "workflows": {
+      "aWorkflowIsAnOrdered": "Returns a workflow, its ordered statuses and the projects using it that the caller can see.",
+      "createAWorkflow": {
+        "description": "Creates a workflow by copying the statuses of an existing workflow. The new workflow starts with no projects. Assign a project to it with `PUT /projects/:id/workflow`.",
+        "summary": "Create a workflow"
+      },
+      "createCopyFromId": "ID of the workflow whose statuses to copy. If omitted, copies the default workflow’s statuses.",
+      "deleteAWorkflow": {
+        "description": "Deletes a workflow that no project uses. The default workflow cannot be deleted.",
+        "summary": "Delete a workflow"
+      },
+      "deleted": "Returns `{ deleted }`.",
+      "getAWorkflow": {
+        "summary": "Get a workflow"
+      },
+      "listWorkflows": {
+        "description": "Lists all workflows, with the default workflow first. Each workflow shows only the projects the caller can see.",
+        "summary": "List workflows"
+      },
+      "putAProjectOnAWorkflow": {
+        "description": "Changes the project's workflow and maps all task statuses, including those of trashed tasks. It matches by name and category first, then uses the first status in the same category, then the default status. Only the project owner or an admin can do this.",
+        "summary": "Put a project on a workflow"
+      },
+      "renameAWorkflow": {
+        "description": "Renames a workflow the caller has permission to edit.",
+        "summary": "Rename a workflow"
+      },
+      "replaceAWorkflowSStatuses": {
+        "description": "Replaces the entire list of statuses for a workflow under the same rules as `PUT /statuses`. Keep statuses already in use and preserve whether each of them belongs to DONE.",
+        "summary": "Replace a workflow's statuses"
+      },
+      "setProjectWorkflowDryRun": "Set to `true` to preview the status mapping without changing the project or its tasks.",
+      "thePlanAppliedOrNot": "Returns `{ projectId, workflowId, remap: [{ from, to, tasks }], applied }`. Each `remap` entry gives the source and destination statuses and the number of affected tasks. With `dryRun: true`, `applied` is false.",
+      "theWorkflow": "The workflow.",
+      "theWorkflowDetails": "The workflow includes `id`, `name`, `isDefault`, `statuses`, `projectCount`, `projects` and `canEdit`. `canEdit` indicates permission to rename the workflow, change its statuses or delete it. Admins may edit the default workflow, while other workflows can also be edited by owners of all projects using them, or by any caller with write access if no project uses them.",
+      "theWorkflows": "Each workflow includes `id`, `name`, `isDefault`, `statuses`, `projectCount`, `projects` and `canEdit`. `canEdit` indicates permission to rename the workflow, change its statuses or delete it. Admins may edit the default workflow, while other workflows can also be edited by owners of all projects using them, or by any caller with write access if no project uses them."
+    }
+  },
+  "organizations": {
+    "defaultName": "My organization"
+  },
+  "push": {
+    "kinds": {
+      "agent_created": "created a task for you",
+      "assignment": "assigned you a task",
+      "comment": "commented",
+      "export_request": "asked you to export your Pessoal",
+      "mention": "mentioned you",
+      "other": "sent you a notification",
+      "reminder": "Reminder",
+      "review": {
+        "access_lost": "Review request over: the approver can no longer see the task",
+        "access_lostOf": "Review request over: {{person}} can no longer see the task",
+        "approved": "approved your request",
+        "canceled": "canceled the review request",
+        "changes_requested": "asked for changes",
+        "no_longer_needed": "closed the task, so your review is no longer needed",
+        "nudged": "is asking again for your review",
+        "other": "updated a review request",
+        "reminder": "Still waiting on your review",
+        "reminderOf": "{{person}} is still waiting on your review",
+        "requested": "asked for your review",
+        "returned": "approved your request and returned the task to you",
+        "stalled": "Your review request is still waiting",
+        "stalledWith": "Your review request is still waiting with {{person}}"
+      }
+    },
+    "notifications": "Notifications"
+  }
+}

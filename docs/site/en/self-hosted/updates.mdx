@@ -1,0 +1,103 @@
+---
+title: Update
+description: Move to a new version with a database backup.
+editions: [Free, Pro]
+---
+
+You'll have the new version running and a database backup.
+
+1. Get the new version's script. On Pro, update the clone:
+
+   ```bash
+   git -C ~/fazer-ai-projects-pro pull -q --ff-only
+   ```
+
+   On Free, download the new tag's script, replacing `vX.Y.Z` with it:
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/fazer-ai/projects/vX.Y.Z/deploy/projects.sh -o ~/projects.sh.new && chmod +x ~/projects.sh.new && mv ~/projects.sh.new ~/projects.sh
+   ```
+
+   It worked if the command finishes without an error. The script in use, `~/projects.sh`, is replaced only after a complete download. If you installed Free from a clone of the code, follow [Source code and your own image](./source-code.mdx) instead of this step and the next. There, update the clone with `git -C ~/fazer-ai-projects pull -q --ff-only`, build, and run the update from **On an installation that already runs** with `~/fazer-ai-projects/deploy/projects.sh`.
+
+2. Replace `vX.Y.Z` with the new tag. For Pro, use the tag from **Credential to install Pro** or from the new version notice.
+
+   On Pro:
+
+   ```bash
+   ~/fazer-ai-projects-pro/deploy/projects.sh update --version vX.Y.Z
+   ```
+
+   On Free installed by the script:
+
+   ```bash
+   ~/projects.sh update --version vX.Y.Z
+   ```
+
+   It worked if the last line includes `updated from` and both versions. If you're already on that tag, you'll see `already on` with the version. To go back, see [Troubleshooting](./troubleshooting.mdx).
+
+The script makes the backup before replacing the files in use. If it stops with `error: ...`, see [Troubleshooting](./troubleshooting.mdx).
+
+## New version notice
+
+The notice is on by default: the server asks app.fazer.ai for the latest version of your edition. It caches the result for one hour by default and sends no personal data.
+
+When a new version comes out, users with the `ADMIN` role see a banner and a marker at the bottom of the sidebar.
+
+![The new version banner, the marker at the bottom of the sidebar and the running version in Settings, under About](./versao-en.png)
+
+To turn it off:
+
+1. In `.env` in `~/projects`, keep one `UPDATE_CHECK_URL=` line with no value: uncomment the one the file has or add it, and delete any other `UPDATE_CHECK_URL` line that holds an address. Run the command from that directory.
+
+   ```bash
+   docker compose up -d
+   ```
+
+   It worked if `docker compose exec app printenv UPDATE_CHECK_URL` prints an empty line. No check leaves the server from then on. If the command prints nothing at all, your installation predates the script and the `app` service of its `compose.yaml` lists its own `environment`: add `UPDATE_CHECK_URL: ""` under it. If `app` has no volume and you use no S3 bucket, download the ready exports and finish the pending imports first, because recreating the container deletes them (see **Installation made before the script** below). Then run `docker compose up -d` again.
+
+<details>
+<summary>What the update does</summary>
+
+The script compares `compose.yaml` and `compose.caddy.yaml` with the files from the running version. If you edited either file, it stops without printing its contents and saves the running version's file beside it, as `compose.yaml.vX.Y.Z`, for you to compare on the server. Move variables to `.env` and volumes or `environment` entries to `compose.override.yaml`.
+
+The script validates the new Compose configuration with your `.env` and keeps your `Caddyfile`. If the new version's differs, it is saved as `Caddyfile.vX.Y.Z` for you to compare.
+
+The script backs up the database, copies in the new files, changes `PROJECTS_VERSION`, starts the services, and checks app health. `--no-backup` skips the database backup.
+
+</details>
+
+<details>
+<summary>Installation made before the script</summary>
+
+If your installation's `.env` has no `PROJECTS_IMAGE`, the script refuses the update. Keep updating it as before: back up with the script, change the tag on the `image:` line of `compose.yaml`, and start the new version.
+
+Before starting it, check two things in `compose.yaml`. If the `app` service's `environment` list has no `ACCOUNT_VERIFICATION`, add `ACCOUNT_VERIFICATION: ${ACCOUNT_VERIFICATION:?}` and set the value in `.env`, because the new version does not start without it (see [Configuration](./configuration.mdx)).
+
+With `ACCOUNT_VERIFICATION=email`, the app also does not start without email. Pass `MAIL_FROM`, `MAIL_PROVIDER` if you use it, and the provider's variables the same way: `RESEND_API_KEY`, or `SMTP_HOST` with the `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER` and `SMTP_PASSWORD` your mail server needs. Before starting it, check what the `app` will receive, without printing the values:
+
+```bash
+docker compose config app | awk '$1 ~ /^(ACCOUNT_VERIFICATION|MAIL_PROVIDER|MAIL_FROM|RESEND_API_KEY|SMTP_[A-Z]+):$/ { print $1, ($2 == "" || $2 == "\"\"" ? "empty" : "set") }'
+```
+
+For the app to start, `ACCOUNT_VERIFICATION` must show as `set` and, with `email`, so must `MAIL_FROM` and `RESEND_API_KEY` or `SMTP_HOST`. The other SMTP variables do not block the start, but without them no email goes out, so check that every one the old installation used shows up.
+
+After starting it, click **Forgot password?** on the sign-in screen, request a reset for your email and check that the message arrives.
+
+If `app` has no volume and you do not use an S3 bucket, ready exports and pending import files live inside the container and are gone when it is replaced. Download the exports and finish the imports first.
+
+For later updates, add `EXPORTS_DIR: /app/storage/exports` and the volume `storage:/app/storage` to `app`, declaring `storage:` under `volumes:` at the end of the file, as in the script's `compose.yaml`.
+
+```bash
+~/fazer-ai-projects-pro/deploy/projects.sh backup --dir ~/projects &&
+  cd ~/projects && docker compose pull && docker compose up -d --wait
+```
+
+</details>
+
+<details>
+<summary>Clone on your own branch</summary>
+
+If `git pull --ff-only` fails because you use your own branch, fetch tags with `git fetch --tags` and run the script from your branch. See [Source code and your own image](./source-code.mdx).
+
+</details>

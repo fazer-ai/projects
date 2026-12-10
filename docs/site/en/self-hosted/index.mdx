@@ -1,0 +1,43 @@
+---
+title: Self-hosting overview
+description: What you will have on your server, what you need first, and where to start.
+editions: [Free, Pro]
+---
+
+You'll have fazer.ai projects on your domain over HTTPS, the database on the same server, and a script to install, update, and back up. You manage the server, updates, and backups.
+
+
+## Before you start
+
+- A Linux server with Docker and Compose 2.24 or newer. Check with `docker compose version`.
+- For one team, 2 vCPUs and 2 GB of memory. Set up swap if the server has 2 GB.
+- If you don't have a server yet, one option is a <a href="https://www.hostg.xyz/SHKU1" rel="sponsored noopener">Hostinger</a> VPS. The [tutorial from scratch on a VPS](./vps.mdx) covers preparing the server.
+- A domain with DNS pointing to the server and ports 80 and 443 open to the internet.
+- `openssl` and `git` on the server for Pro. Free uses `curl` in place of `git`.
+- Transactional email, Google sign-in, and an S3 bucket for attachments are optional. You can create the first account and sign in with email and password.
+
+<ProjectsServerDiagram lang="en" />
+
+## Two ways to install
+
+The fastest way is to ask an agent to follow [Install with an AI agent](./agent.mdx).
+
+To install on your own, follow these pages in order.
+
+1. [Access Pro](./pro-access.mdx), on Pro only. On Free, the image and the source are public and need no sign-in.
+2. [Install](./docker-compose.mdx)
+3. [HTTPS](./https.mdx)
+4. [First-time setup](./first-access.mdx)
+
+On Free, the `vX.Y.Z` tag is the one of the [latest release](https://github.com/fazer-ai/projects/releases/latest) on GitHub.
+
+After setup, see [Update](./updates.mdx) and [Backup](./backup.mdx). For reference, see [Configuration](./configuration.mdx), [Source code and your own image](./source-code.mdx), and [Troubleshooting](./troubleshooting.mdx).
+
+<details>
+<summary>Editions</summary>
+
+Pro is available to members of the Lucas Moreira community. The image `harbor.fazer.ai/projects-pro/projects` requires `docker login` and uses a fixed `vX.Y.Z` tag.
+
+Free uses the Apache 2.0 license, with public source at `github.com/fazer-ai/projects` and a Docker image at `ghcr.io/fazer-ai/projects`.
+
+</details>

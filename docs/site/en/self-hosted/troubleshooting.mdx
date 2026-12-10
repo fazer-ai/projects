@@ -1,0 +1,306 @@
+---
+title: Troubleshooting
+description: What to do when a command in this guide stops with an error.
+editions: [Free, Pro]
+---
+
+When a script command fails, the `error: ...` line gives the reason. In `~/projects`, check the services with `docker compose ps` and read the app log with `docker compose logs app`. To show the log to someone else, or to an agent, hide the `/setup` token: `docker compose logs app | sed 's/token=[A-Za-z0-9_-]*/token=REDACTED/g'`.
+
+## The install stops because the server already has an installation
+
+```text
+error: /root/projects already exists. To update it, use `projects.sh update`; to install beside it, pass another --dir
+error: Docker already has a Compose project named projects: this server has an installation. ...
+error: Docker has volumes of a Compose project named projects (...): an earlier installation left its data. Nothing was changed
+error: Docker has volumes named after projects (...): an earlier installation left its data. Nothing was changed
+```
+
+<details>
+<summary>How to fix</summary>
+
+Use `projects.sh update --version vX.Y.Z` to update the installation or a different `--dir` to install alongside it. Old volumes may hold data. List them to see what's left before deciding whether any can be deleted.
+
+```bash
+docker volume ls
+```
+
+</details>
+
+## The script cannot use Docker
+
+```text
+error: docker is not running, or this user cannot use it
+```
+
+<details>
+<summary>How to fix</summary>
+
+Check that Docker is running and that your user can access it through the `docker` group.
+
+</details>
+
+## Docker Compose is too old
+
+```text
+error: Docker Compose ... is older than 2.24
+```
+
+<details>
+<summary>How to fix</summary>
+
+Update the Docker Compose plugin to version 2.24 or newer.
+
+</details>
+
+## The image does not download
+
+```text
+error: could not pull harbor.fazer.ai/projects-pro/projects:vX.Y.Z
+```
+
+<details>
+<summary>How to fix</summary>
+
+For Pro, rerun the `docker login` command under **Image** in [Access Pro](./pro-access.mdx). Then retry the command that failed.
+
+</details>
+
+## The release tag is not found
+
+```text
+error: the tag vX.Y.Z is not in ...
+```
+
+<details>
+<summary>How to fix</summary>
+
+Check the tag and fetch tags for the clone. If Git denies access to `app.fazer.ai`, check your Git credential under **Source code** in [Access Pro](./pro-access.mdx).
+
+```bash
+git -C ~/fazer-ai-projects-pro fetch --tags
+```
+
+</details>
+
+## The services do not become healthy
+
+```text
+error: the services did not become healthy (docker compose ps, ...)
+```
+
+<details>
+<summary>How to fix</summary>
+
+In `~/projects`, read the app log. If the database started rejecting the password after you changed `POSTGRES_PASSWORD`, put the volume's original password back in `.env`. Once the cause is fixed, finish with `docker compose up -d --wait` in that folder.
+
+```bash
+docker compose logs app | sed 's/token=[A-Za-z0-9_-]*/token=REDACTED/g'
+```
+
+</details>
+
+## The app does not start and asks for ACCOUNT_VERIFICATION
+
+```text
+ACCOUNT_VERIFICATION must be set in production
+```
+
+<details>
+<summary>How to fix</summary>
+
+Set `ACCOUNT_VERIFICATION=admin` or `ACCOUNT_VERIFICATION=email` in `.env`. Apply the change from `~/projects`.
+
+```bash
+docker compose up -d
+```
+
+</details>
+
+## The app does not start and asks for a mail provider
+
+```text
+ACCOUNT_VERIFICATION=email needs a mail provider
+```
+
+<details>
+<summary>How to fix</summary>
+
+Configure transactional email or set `ACCOUNT_VERIFICATION=admin` in `.env`. See [Configuration](./configuration.mdx).
+
+</details>
+
+## The update stops because a Compose file was edited
+
+```text
+error: compose.yaml was edited: compose.yaml.vX.Y.Z is the file of vX.Y.Z, compare them on the server ...
+```
+
+<details>
+<summary>How to fix</summary>
+
+Compare it with the running version's file saved beside it (`diff -u compose.yaml.vX.Y.Z compose.yaml`). Move variables to `.env` and volumes or `environment` entries to `compose.override.yaml`. Put back the original Compose file for the running version and run the update again.
+
+</details>
+
+## The HTTPS address does not answer or Caddy has no certificate
+
+```text
+error: https://projects.example.com does not answer yet: ...
+```
+
+<details>
+<summary>How to fix</summary>
+
+Check that DNS points to the server and that ports 80 and 443 are open. In `~/projects`, read the Caddy log.
+
+```bash
+docker compose logs caddy
+```
+
+</details>
+
+## The script stops because of a variable exported in the shell
+
+```text
+error: PROJECTS_VERSION is exported in this shell with a value other than the one in /root/projects/.env: unset it (unset PROJECTS_VERSION) and run again
+error: DATABASE_URL is exported in this shell and /root/projects/.env sets none: unset it (unset DATABASE_URL) and run again
+```
+
+<details>
+<summary>How to fix</summary>
+
+A variable exported in the shell takes precedence over `.env` in every Docker Compose command. Run the `unset` the message shows, then repeat the command.
+
+</details>
+
+## The update refuses an installation made before the script
+
+```text
+error: this installation predates deploy/ (no PROJECTS_IMAGE in .env): ...
+```
+
+<details>
+<summary>How to fix</summary>
+
+Keep updating that installation as before. The steps are in [Update](./updates.mdx), under the installation made before the script.
+
+</details>
+
+## Go back to the previous version
+
+The script has no command to go back.
+
+Going back to v1.24.0 or earlier needs checks first, because those versions ignore pending accounts and the mark on a password set through an invite's link. In `~/projects`:
+
+1. In **Admin** → **Users**, approve or refuse every account in **Waiting for verification**.
+2. Run the query below. It runs in an app container and reads the database of the `DATABASE_URL` it receives. Ask each account it lists to sign in with Google, a code by email or a password reset.
+
+   ```bash
+   docker compose run --rm --no-deps app bun -e 'for (const r of await Bun.sql`SELECT email FROM users WHERE password_unproven OR email_verified_at IS NULL`) console.log(r.email); process.exit(0)'
+   ```
+
+3. Stop the app with `docker compose stop app` and run the query again. Go back only when it ends with no error and lists no one.
+
+If it still lists someone and the installation has neither email nor Google, those accounts cannot be settled: fix forward with a newer version instead of going back. With `PASSWORD_LOGIN_ENABLED=false`, always fix forward with a newer version, because those versions would accept the stored passwords again.
+
+To go back to the previous version:
+
+1. In `~/projects`, set `PROJECTS_VERSION` in `.env` to the previous tag shown in the update's `updated from` line.
+2. If the update changed the image, also set `PROJECTS_IMAGE` to the previous image shown in parentheses on the same line.
+3. Start the services with the command below.
+
+```bash
+docker compose up -d --wait
+```
+
+<details>
+<summary>What going back cannot undo</summary>
+
+The database keeps the migrations from the newer version. Additive migrations usually work with the older version. If a migration removed or renamed something and the older version fails, use a newer release with the fix.
+
+If any organization has already changed its address, stay on v1.15.0 or later.
+
+Restoring the pre-update dump is a last resort. It reverses everything written after the dump, including key revocations, agent deactivations, password changes, and access records.
+
+Keep the app closed to the public until you've reapplied the necessary changes. If you use a bucket, restore it to the same recovery point as the database.
+
+</details>
+
+## Invalid setup token
+
+<details>
+<summary>How to fix</summary>
+
+The token may be from an earlier app startup. Get the latest token in [First-time setup](./first-access.mdx).
+
+</details>
+
+## The setup page sends you to the sign-in page
+
+<details>
+<summary>How to fix</summary>
+
+The first account already exists. Sign in at `/login` with the email and password.
+
+</details>
+
+## The account exists, but the user cannot sign in
+
+<details>
+<summary>How to fix</summary>
+
+With `ACCOUNT_VERIFICATION=admin`, password accounts created without an invitation await approval. Go to **Admin** → **Users**, select **Waiting for verification**, and mark the account as verified.
+
+</details>
+
+## Live changes appear only after a reload
+
+<details>
+<summary>How to fix</summary>
+
+Check whether your proxy forwards the WebSocket upgrade on `/api/realtime/echo`. Use the test in [HTTPS](./https.mdx).
+
+</details>
+
+## A photo or attachment upload is refused
+
+```text
+413 Request Entity Too Large
+```
+
+<details>
+<summary>How to fix</summary>
+
+Increase the proxy's request body limit. See the settings in [HTTPS](./https.mdx).
+
+</details>
+
+## Everyone is blocked when signing in
+
+```text
+429 Too Many Requests
+```
+
+<details>
+<summary>How to fix</summary>
+
+Check that your proxy appends the client IP to `X-Forwarded-For` and that `TRUSTED_PROXY_HOPS` matches the number of proxies. See [HTTPS](./https.mdx).
+
+</details>
+
+## The app log shows an RLS warning at startup
+
+```text
+rls: ...
+```
+
+<details>
+<summary>How to fix</summary>
+
+Compose uses a database superuser, so this warning is expected on a single-organization installation. To enable the protection, follow `docs/self-hosting.md` in the repository. Use a dedicated role in `DATABASE_URL` and the superuser in `MIGRATION_DATABASE_URL`.
+
+</details>
+
+## Get help
+
+For Pro, ask in the Lucas Moreira community. For Free, open an issue at [github.com/fazer-ai/projects](https://github.com/fazer-ai/projects).

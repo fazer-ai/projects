@@ -1,0 +1,43 @@
+---
+title: Visão geral do self-hosted
+description: O que você vai ter no seu servidor, o que precisa antes e por onde começar.
+editions: [Free, Pro]
+---
+
+Você terá o fazer.ai projects no seu domínio com HTTPS, o banco no mesmo servidor e um script para instalar, atualizar e fazer backup. Você cuida do servidor, das atualizações e dos backups.
+
+
+## Antes de começar
+
+- Servidor Linux com Docker e Compose 2.24 ou superior. Confira com `docker compose version`.
+- Para um time, 2 vCPUs e 2 GB de memória. Configure swap se o servidor tiver 2 GB.
+- Se ainda não tem servidor, uma opção é uma VPS da <a href="https://www.hostg.xyz/SHKU1" rel="sponsored noopener">Hostinger</a>. O [tutorial do zero num VPS](./vps.mdx) cobre a preparação do servidor.
+- Um domínio com DNS apontando para o servidor e portas 80 e 443 abertas para a internet.
+- `openssl` e `git` no servidor para o Pro. O Free usa `curl` no lugar de `git`.
+- E-mail transacional, login com Google e bucket S3 para anexos são opcionais. Você pode criar a primeira conta e entrar com e-mail e senha.
+
+<ProjectsServerDiagram lang="pt" />
+
+## Dois caminhos
+
+O caminho mais rápido é pedir a um agente que siga [Instalar com um agente de IA](./agent.mdx).
+
+Para instalar por conta própria, siga estas páginas na ordem.
+
+1. [Acesso ao Pro](./pro-access.mdx), só no Pro. No Free, a imagem e o código são públicos e não há login.
+2. [Instalar](./docker-compose.mdx)
+3. [HTTPS](./https.mdx)
+4. [Primeiro acesso](./first-access.mdx)
+
+No Free, a tag `vX.Y.Z` é a da [última release](https://github.com/fazer-ai/projects/releases/latest) no GitHub.
+
+Depois, veja como [Atualizar](./updates.mdx) e fazer [Backup](./backup.mdx). Para consulta, veja [Configuração](./configuration.mdx), [Código-fonte e imagem própria](./source-code.mdx) e [Solução de problemas](./troubleshooting.mdx).
+
+<details>
+<summary>As edições</summary>
+
+O Pro já está disponível para membros da comunidade Lucas Moreira. A imagem `harbor.fazer.ai/projects-pro/projects` exige `docker login` e usa uma tag fixa `vX.Y.Z`.
+
+O Free tem licença Apache 2.0, código público em `github.com/fazer-ai/projects` e imagem em `ghcr.io/fazer-ai/projects`.
+
+</details>

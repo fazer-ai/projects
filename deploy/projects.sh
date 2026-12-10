@@ -1,0 +1,681 @@
+#!/usr/bin/env bash
+# fazer.ai projects on one server: install, HTTPS, update and backup.
+#
+# Guide: https://docs.fazer.ai/docs/projects/self-hosted (docs/site/*/self-hosted/ in this repository).
+# The pages for people run this script; the runbook for agents (agent.mdx) can run it too. Each
+# command stops at its first problem, before it changes anything it cannot put back, and says why.
+#
+#   projects.sh install --version vX.Y.Z --domain projects.example.com [--caddy] [--image NAME] [--tag TAG] [--port N] [--no-start]
+#   projects.sh https
+#   projects.sh update --version vX.Y.Z [--tag TAG] [--image NAME] [--no-backup]
+#   projects.sh backup
+#   projects.sh check-backup FILE
+#
+# Every command takes --dir (default ~/projects), the folder that holds compose.yaml and .env.
+#
+# Where the files of a release come from: run from a clone of the source (the Pro clone, or a clone of
+# the Free), this script reads `deploy/` of the release tag from that clone (`git show <tag>:deploy/...`),
+# and then runs the copy of itself from that tag, so a release is always installed by its own script.
+# Run from anywhere else (piped from curl), it downloads them from the Free's public repository.
+#
+# Bash 3.2 or newer, so the tests run on a Mac too: no associative arrays, no `sed -i`, no `mv -T`.
+
+set -euo pipefail
+
+FILES="compose.yaml compose.caddy.yaml Caddyfile .env.example"
+FREE_IMAGE="ghcr.io/fazer-ai/projects"
+PRO_IMAGE="harbor.fazer.ai/projects-pro/projects"
+RAW_URL="${PROJECTS_RAW_URL:-https://raw.githubusercontent.com/fazer-ai/projects}"
+SECRETS="POSTGRES_PASSWORD JWT_SECRET ENCRYPTION_KEY"
+
+die() {
+  printf 'error: %s\n' "$*" >&2
+  exit 1
+}
+say() { printf '%s\n' "$*"; }
+step() { printf '\n==> %s\n' "$*"; }
+
+# NOTE: stdin is never handed to docker. Piped from curl, this script IS stdin, and a
+# `docker compose exec` that read it would swallow the rest of the script.
+dc() { docker compose "$@" </dev/null; }
+
+# NOTE: the app log holds the one-time /setup token until the first account exists, and an agent's
+# output is a log of its own, so every hint that sends someone to the log hides the token.
+LOGS_HINT="docker compose logs app | sed 's/token=[A-Za-z0-9_-]*/token=REDACTED/g'"
+
+usage() {
+  sed -n '8,14p' "${BASH_SOURCE[0]:-/dev/null}" 2>/dev/null | sed 's/^# \{0,1\}//'
+  exit "${1:-0}"
+}
+
+# --- .env ---------------------------------------------------------------------------------------------
+
+# NOTE: the value of KEY in FILE, from the last `KEY=` line; empty when there is none.
+env_get() {
+  local key=$1 file=${2:-.env}
+  test -f "$file" || return 0
+  awk -v k="$key" 'index($0, k "=") == 1 { v = substr($0, length(k) + 2) } END { print v }' "$file"
+}
+
+# NOTE: sets KEY in FILE: the first `KEY=` or `# KEY=` line becomes `KEY=VALUE` and later `KEY=` lines
+# go, so the file never holds two values. Written to a copy and moved, keeping the file's mode.
+env_set() {
+  local key=$1 value=$2 file=${3:-.env} tmp
+  tmp=$(mktemp "$file.XXXXXX")
+  KEY="$key" VALUE="$value" awk '
+    BEGIN { k = ENVIRON["KEY"]; v = ENVIRON["VALUE"] }
+    index($0, k "=") == 1 || index($0, "# " k "=") == 1 {
+      if (!done) { print k "=" v; done = 1 }
+      next
+    }
+    { print }
+    END { if (!done) print k "=" v }
+  ' "$file" >"$tmp"
+  chmod 600 "$tmp"
+  mv "$tmp" "$file"
+}
+
+# --- Where the files come from ------------------------------------------------------------------------
+
+SCRIPT_PATH=""
+REPO=""
+detect_source() {
+  if test -n "${PROJECTS_SOURCE:-}"; then
+    REPO=$PROJECTS_SOURCE
+    return
+  fi
+  local src=${BASH_SOURCE[0]:-}
+  test -n "$src" && test -f "$src" || return 0
+  SCRIPT_PATH=$(cd "$(dirname "$src")" && pwd -P)/$(basename "$src")
+  local top
+  top=$(git -C "$(dirname "$SCRIPT_PATH")" rev-parse --show-toplevel 2>/dev/null) || return 0
+  test "$top/deploy" = "$(dirname "$SCRIPT_PATH")" && REPO=$top
+  return 0
+}
+
+default_image() {
+  if test -n "$REPO" && git -C "$REPO" remote get-url origin 2>/dev/null | grep -q 'projects-pro'; then
+    say "$PRO_IMAGE"
+  else
+    say "$FREE_IMAGE"
+  fi
+}
+
+fetch_tag() {
+  local version=$1
+  test -n "$REPO" || return 0
+  git -C "$REPO" fetch -q origin tag "$version" 2>/dev/null || true
+  git -C "$REPO" rev-parse -q --verify "refs/tags/$version" >/dev/null ||
+    die "the tag $version is not in $REPO (git -C $REPO fetch --tags, and check the version)"
+}
+
+# NOTE: one file of deploy/ at VERSION, to stdout. Fails on an empty answer too, so a proxy's error
+# page or a cut download never becomes a compose file.
+fetch_file() {
+  local version=$1 name=$2 out=$3
+  if test -n "$REPO"; then
+    git -C "$REPO" show "$version:deploy/$name" >"$out" 2>/dev/null ||
+      die "deploy/$name is not in $version of $REPO"
+  else
+    curl -fsSL --retry 3 "$RAW_URL/$version/deploy/$name" -o "$out" ||
+      die "could not download deploy/$name of $version from $RAW_URL"
+  fi
+  test -s "$out" || die "deploy/$name of $version came empty"
+}
+
+# NOTE: the release's own copy of this script runs the command, so an update is applied by the logic
+# of the version it installs. PROJECTS_SH_PINNED stops the second hop.
+run_pinned() {
+  local version=$1
+  shift
+  test -n "$REPO" && test -z "${PROJECTS_SH_PINNED:-}" || return 0
+  fetch_tag "$version"
+  git -C "$REPO" cat-file -e "$version:deploy/projects.sh" 2>/dev/null || return 0
+  if git -C "$REPO" show "$version:deploy/projects.sh" | cmp -s - "$SCRIPT_PATH"; then
+    return 0
+  fi
+  local tmp rc=0
+  tmp=$(mktemp "${TMPDIR:-/tmp}/projects-sh.XXXXXX")
+  git -C "$REPO" show "$version:deploy/projects.sh" >"$tmp"
+  say "running deploy/projects.sh of $version"
+  PROJECTS_SH_PINNED=1 PROJECTS_SOURCE=$REPO bash "$tmp" "$@" || rc=$?
+  rm -f "$tmp"
+  exit "$rc"
+}
+
+# --- Checks -------------------------------------------------------------------------------------------
+
+need() {
+  local cmd
+  for cmd in "$@"; do
+    command -v "$cmd" >/dev/null 2>&1 || die "$cmd is not installed on this server"
+  done
+}
+
+check_docker() {
+  need docker
+  docker info >/dev/null 2>&1 </dev/null ||
+    die "docker is not running, or this user cannot use it (root, or a member of the docker group)"
+  local v
+  v=$(docker compose version --short 2>/dev/null </dev/null) || die "the Docker Compose plugin is missing"
+  v=${v#v}
+  local major=${v%%.*} rest=${v#*.}
+  local minor=${rest%%.*}
+  if test "$major" -lt 2 2>/dev/null || { test "$major" -eq 2 && test "$minor" -lt 24; }; then
+    die "Docker Compose $v is older than 2.24"
+  fi
+}
+
+check_version() {
+  printf '%s' "$1" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' ||
+    die "the version must be a release tag like v1.25.0, not \"$1\""
+}
+
+check_tag() {
+  printf '%s' "$1" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' ||
+    die "the image tag must look like v1.25.0 or v1.25.0-mine.1, not \"$1\""
+  case $1 in latest | main | master) die "the image tag cannot be $1" ;; esac
+}
+
+check_domain() {
+  printf '%s' "$1" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$' ||
+    die "the domain is the host alone, like projects.example.com, with no https:// and no path"
+}
+
+# NOTE: the Compose project's name from the folder, as Compose itself derives it.
+project_from_dir() {
+  basename "$1" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-'
+}
+
+in_dir() {
+  test -d "$DIR" || die "$DIR does not exist (pass --dir with the folder of your installation)"
+  cd "$DIR"
+  test -f compose.yaml && test -f .env || die "$DIR has no compose.yaml and .env"
+  check_exported
+}
+
+# NOTE: the names a .env sets (`KEY=` lines).
+env_keys() {
+  awk -F= '/^[A-Za-z_][A-Za-z0-9_]*=/ { print $1 }' "${1:-.env}" | sort -u
+}
+
+# NOTE: a variable exported in the shell wins over .env in every docker compose call, so a value of an
+# earlier installation (PROJECTS_VERSION, POSTGRES_PASSWORD) would run the wrong image or the wrong
+# secrets while the script reports success. One that disagrees with .env stops the command, by name
+# only. An exported COMPOSE_PROJECT_NAME on a folder whose .env names none (an installation started
+# with it) is kept only when Docker says that project's containers were created from this folder.
+check_exported() {
+  local k exported keys
+  keys=$(env_keys)
+  for k in $keys; do
+    exported=$(printenv "$k") || continue
+    test "$exported" = "$(env_get "$k")" ||
+      die "$k is exported in this shell with a value other than the one in $DIR/.env: unset it (unset $k) and run again"
+  done
+  # NOTE: a variable the Compose files read that .env leaves unset (DATABASE_URL commented out)
+  # would be taken from the shell, pointing the app or the backup at another installation.
+  for k in COMPOSE_FILE $(compose_vars); do
+    printf '%s\n' "$keys" | grep -qx "$k" && continue
+    printenv "$k" >/dev/null || continue
+    die "$k is exported in this shell and $DIR/.env sets none: unset it (unset $k) and run again"
+  done
+  exported=$(printenv COMPOSE_PROJECT_NAME) || return 0
+  test -z "$(env_get COMPOSE_PROJECT_NAME)" || return 0
+  docker ps -a --filter "label=com.docker.compose.project=$exported" \
+    --format '{{.Label "com.docker.compose.project.working_dir"}}' </dev/null 2>/dev/null |
+    grep -qxF -e "$DIR" -e "$(pwd -P)" ||
+    die "COMPOSE_PROJECT_NAME is exported as $exported, which is not the Compose project of $DIR: unset it (unset COMPOSE_PROJECT_NAME) and run again"
+}
+
+# NOTE: the compose files Compose reads here: COMPOSE_FILE from .env, or compose.yaml plus the override
+# it loads by itself (compose.override.yaml, or the .yml spelling).
+override_file() {
+  local o
+  for o in compose.override.yaml compose.override.yml; do
+    test ! -e "$o" || { say "$o"; return 0; }
+  done
+}
+
+# The variables the Compose files of the current folder interpolate (${NAME...}).
+compose_vars() {
+  local f
+  (
+    IFS=:
+    for f in $(compose_files); do test ! -f "$f" || cat "$f"; done
+  ) | { grep -o '\${[A-Za-z_][A-Za-z0-9_]*' || true; } | cut -c3- | sort -u
+}
+
+compose_files() {
+  local files
+  files=$(env_get COMPOSE_FILE)
+  if test -z "$files"; then
+    files=compose.yaml
+    test -z "$(override_file)" || files="$files:$(override_file)"
+  fi
+  say "$files"
+}
+
+# NOTE: what this script installs and updates: a .env that names its image. A folder from the guide
+# before deploy/ existed has the image written in compose.yaml instead.
+in_install() {
+  in_dir
+  local v
+  for v in COMPOSE_PROJECT_NAME COMPOSE_FILE; do
+    printenv "$v" >/dev/null || continue
+    test -n "$(env_get "$v")" ||
+      die "$v is exported in this shell and $DIR/.env names none: unset it (unset $v) and run again"
+  done
+  test -n "$(env_get PROJECTS_IMAGE)" ||
+    die "this installation predates deploy/ (no PROJECTS_IMAGE in .env): this script does not update it yet, so keep updating it the way it was installed"
+}
+
+check_override_listed() {
+  local files o
+  files=$(env_get COMPOSE_FILE)
+  o=$(override_file)
+  if test -n "$o" && test -n "$files"; then
+    case ":$files:" in
+      *:"$o":*) ;;
+      *) die "$o exists but COMPOSE_FILE in .env leaves it out, so Compose ignores it: add :$o at the end of COMPOSE_FILE" ;;
+    esac
+  fi
+}
+
+health() {
+  local out
+  out=$(dc exec -T app wget -qO- http://127.0.0.1:3000/api/health 2>/dev/null) ||
+    die "the app did not answer /api/health ($LOGS_HINT)"
+  case $out in
+    *'"status":"ok"'*) say "$out" ;;
+    *) die "/api/health answered without \"status\":\"ok\": $out" ;;
+  esac
+}
+
+# NOTE: pulls only what is missing here, one image at a time, so the error names the image that failed. A
+# release tag never moves, so an image already on this machine is the one to run, and an own build
+# (`--tag`) or an image of the old format may exist only here. Arguments go to `docker compose` (an
+# update reads the images of the release it is about to apply).
+pull_missing() {
+  local images missing="" failed="" i
+  images=$(docker compose "$@" config --images </dev/null) || die "docker compose config failed with this .env"
+  for i in $images; do
+    docker image inspect "$i" >/dev/null 2>&1 </dev/null || missing="$missing $i"
+  done
+  test -n "$missing" || return 0
+  step "pulling$missing"
+  for i in $missing; do
+    docker pull -q "$i" >/dev/null </dev/null || failed="$failed $i"
+  done
+  test -n "$failed" || return 0
+  case $failed in
+    *harbor.fazer.ai/*) die "could not pull$failed: run the docker login that app.fazer.ai shows under Pro credential first" ;;
+    *) die "could not pull$failed" ;;
+  esac
+}
+
+start() {
+  dc config --quiet || die "docker compose config failed with this .env"
+  pull_missing
+  step "starting"
+  dc up -d --wait --remove-orphans ||
+    die "the services did not become healthy (docker compose ps, $LOGS_HINT). After fixing the cause, finish with: cd $DIR && docker compose up -d --wait"
+  health
+}
+
+# --- Commands -----------------------------------------------------------------------------------------
+
+cmd_install() {
+  test -n "$VERSION" || die "--version is required (the release tag, like v1.25.0)"
+  test -n "$DOMAIN" || die "--domain is required (like projects.example.com)"
+  check_version "$VERSION"
+  check_domain "$DOMAIN"
+  test -z "$OWN_TAG" || check_tag "$OWN_TAG"
+  test -z "$PORT" || printf '%s' "$PORT" | grep -Eq '^[0-9]{1,5}$' || die "--port takes a port number"
+  run_pinned "$VERSION" "${ARGS[@]}"
+  check_docker
+  need openssl
+  test -n "$REPO" || need curl
+
+  local project
+  project=$(project_from_dir "$DIR")
+  test -n "$project" || die "cannot name a Compose project after $DIR"
+
+  step "checking that $DIR is a new installation"
+  test ! -e "$DIR" || die "$DIR already exists. To update it, use \`projects.sh update\`; to install beside it, pass another --dir"
+  local found
+  found=$(docker compose ls -a -q </dev/null) || die "docker compose ls failed"
+  if printf '%s\n' "$found" | grep -qx "$project"; then
+    die "Docker already has a Compose project named $project: this server has an installation. Use \`projects.sh update\`, or another --dir"
+  fi
+  found=$(docker volume ls -q --filter "label=com.docker.compose.project=$project" </dev/null) ||
+    die "docker volume ls failed"
+  test -z "$found" || die "Docker has volumes of a Compose project named $project ($found): an earlier installation left its data. Nothing was changed"
+  # A volume made by hand (docker volume create) carries no Compose label, and Compose would adopt it.
+  found=$(docker volume ls -q </dev/null) || die "docker volume ls failed"
+  found=$(printf '%s\n' "$found" | grep -Ex "${project}_(storage|postgres|caddy_data|caddy_config)" | tr '\n' ' ' || true)
+  test -z "$found" || die "Docker has volumes named after $project (${found% }): an earlier installation left its data. Nothing was changed"
+
+  step "downloading deploy/ of $VERSION"
+  fetch_tag "$VERSION"
+  local parent tmp
+  parent=$(dirname "$DIR")
+  mkdir -p "$parent"
+  tmp=$(mktemp -d "$parent/.projects-install.XXXXXX")
+  trap 'rm -rf "$tmp"' EXIT
+  for f in $FILES; do
+    fetch_file "$VERSION" "$f" "$tmp/$f"
+  done
+
+  step "writing .env"
+  local image=${IMAGE:-$(default_image)}
+  (umask 077 && cp "$tmp/.env.example" "$tmp/.env")
+  chmod 600 "$tmp/.env"
+  env_set PROJECTS_IMAGE "$image" "$tmp/.env"
+  env_set PROJECTS_VERSION "${OWN_TAG:-$VERSION}" "$tmp/.env"
+  env_set DOMAIN "$DOMAIN" "$tmp/.env"
+  env_set COMPOSE_PROJECT_NAME "$project" "$tmp/.env"
+  for k in $SECRETS; do
+    env_set "$k" "$(openssl rand -hex 32)" "$tmp/.env"
+  done
+  if test -n "$PORT"; then
+    env_set APP_PORT "$PORT" "$tmp/.env"
+  fi
+  if test -n "$CADDY"; then
+    env_set COMPOSE_FILE "compose.yaml:compose.caddy.yaml" "$tmp/.env"
+  fi
+  # NOTE: a new installation runs with its new .env, whatever an earlier one exported in this shell.
+  # (`export -n`, not unset: DOMAIN is also this script's own variable)
+  # The variables its Compose files read but .env leaves unset (DATABASE_URL) go too.
+  for k in $(env_keys "$tmp/.env") COMPOSE_FILE $(cd "$tmp" && compose_vars); do export -n "$k"; done
+  # NOTE: the images come down before the folder gets its name, so a failed pull (a missing docker
+  # login) leaves nothing behind and the same command can simply run again.
+  if test -z "$NO_START"; then
+    (cd "$tmp" && pull_missing) || exit 1
+  fi
+  chmod 755 "$tmp"
+  mv "$tmp" "$DIR"
+  trap - EXIT
+  say "image $image:${OWN_TAG:-$VERSION}, domain $DOMAIN, three new secrets, in $DIR/.env (mode 600)"
+
+  if test -n "$NO_START"; then
+    say "not started (--no-start): cd $DIR && docker compose up -d --wait"
+    return 0
+  fi
+  cd "$DIR"
+  start
+  setup_hint
+}
+
+# NOTE: the one-time /setup link holds a token that works like a password until the first account
+# exists, so it is printed only to a person at a terminal, never into a log or an agent's output.
+setup_hint() {
+  local domain url=""
+  domain=$(env_get DOMAIN)
+  step "installed"
+  if test -t 1; then
+    local i=0 token=""
+    while test "$i" -lt 15; do
+      token=$(dc logs app 2>/dev/null | grep -o 'setup?token=[A-Za-z0-9_-]*' | tail -1) || true
+      test -n "$token" && break
+      i=$((i + 1))
+      sleep 1
+    done
+    test -n "$token" && url="https://$domain/$token"
+  fi
+  if test -n "$url"; then
+    say "Create the administrator account at:"
+    say "  $url"
+  else
+    say "Get the link that creates the administrator account with:"
+    say "  cd $DIR && docker compose logs app | grep -o 'setup?token=[A-Za-z0-9_-]*' | tail -1"
+    say "and open https://$domain/ followed by what it prints."
+  fi
+}
+
+# NOTE: Caddy goes on without dropping a compose.override.yaml: Compose reads that file by itself
+# only while COMPOSE_FILE is unset, so it is kept at the end of the list (fazer-ai/projects#1064).
+cmd_https() {
+  in_install
+  check_docker
+  local files o
+  files=$(compose_files)
+  o=$(override_file)
+  case ":$files:" in
+    *:compose.caddy.yaml:*) ;;
+    *) files=$(printf '%s' "$files" | awk -F: -v OFS=: '{ for (i = 1; i <= NF; i++) if ($i == "compose.yaml") { $i = $i ":compose.caddy.yaml" } print }') ;;
+  esac
+  case ":$files:" in *:compose.caddy.yaml:*) ;; *) files="$files:compose.caddy.yaml" ;; esac
+  if test -n "$o"; then
+    case ":$files:" in *:"$o":*) ;; *) files="$files:$o" ;; esac
+  fi
+  env_set COMPOSE_FILE "$files"
+  say "COMPOSE_FILE=$files"
+  start
+  local domain i=0
+  domain=$(env_get DOMAIN)
+  step "waiting for https://$domain"
+  until curl -fsS --max-time 10 "https://$domain/api/health/ready" >/dev/null 2>&1; do
+    i=$((i + 1))
+    test "$i" -lt 12 || die "https://$domain does not answer yet: check that its DNS points at this server and ports 80 and 443 are open (docker compose logs caddy)"
+    sleep 5
+  done
+  say "https://$domain answers"
+}
+
+backup_dir() { say "${BACKUP_DIR:-$HOME/projects-backups}"; }
+
+# NOTE: refuses a DATABASE_URL that is not the postgres service of this folder; only its host, port and
+# database are compared (no port is PostgreSQL's 5432), and nothing of it is printed.
+check_bundled_db() {
+  local url=${1%\"}
+  url=${url#\"}
+  case $url in
+    *@postgres:5432/projects | *@postgres:5432/projects\?* | *@postgres/projects | *@postgres/projects\?*) ;;
+    "") die "could not read the DATABASE_URL $2 runs with" ;;
+    *) die "the DATABASE_URL $2 runs with is not the postgres service of this folder (database projects), whose backup this is not: back that database up, then run again with --no-backup" ;;
+  esac
+}
+
+do_backup() {
+  # NOTE: both the app that runs now (its container's environment) and the one the next start would
+  # run (the effective config, where an override or .env may point elsewhere) must use this folder's
+  # database, or the dump would be of a database the app does not use.
+  local cid url
+  cid=$(dc ps -q app 2>/dev/null || true)
+  if test -n "$cid"; then
+    url=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$cid" </dev/null 2>/dev/null |
+      sed -n 's/^DATABASE_URL=//p' | head -n 1)
+    check_bundled_db "$url" "the running app"
+  fi
+  url=$(dc config 2>/dev/null | awk '/^  app:$/ { a = 1; next } /^  [^ ]/ { a = 0 } a && $1 == "DATABASE_URL:" { print $2; exit }')
+  check_bundled_db "$url" "the app's docker compose config"
+  local dir tmp final
+  dir=$(backup_dir)
+  (umask 077 && mkdir -p "$dir")
+  chmod 700 "$dir"
+  tmp=$(mktemp "$dir/.dump.XXXXXX")
+  if ! dc exec -T postgres pg_dump -Fc -U projects projects >"$tmp"; then
+    rm -f "$tmp"
+    die "pg_dump failed (is the postgres service running? docker compose ps)"
+  fi
+  test -s "$tmp" || {
+    rm -f "$tmp"
+    die "pg_dump wrote nothing"
+  }
+  final="$dir/projects-$(date +%Y-%m-%d-%H%M%S)-${tmp##*.}.dump"
+  mv "$tmp" "$final"
+  say "backup: $final"
+  say "copy it, and a protected copy of $DIR/.env, off this server"
+}
+
+cmd_backup() {
+  in_dir
+  check_docker
+  step "backing up the database"
+  do_backup
+}
+
+cmd_check_backup() {
+  test -n "$FILE" && test -f "$FILE" || die "pass the .dump file to check"
+  check_docker
+  step "restoring $FILE in a throwaway database"
+  # NOTE: global, not local: the EXIT trap runs after this function returned.
+  CHECK_ID=$(docker run -d --network none -e POSTGRES_PASSWORD=check postgres:18-alpine </dev/null) ||
+    die "could not start a throwaway postgres"
+  trap 'docker rm -fv "$CHECK_ID" >/dev/null 2>&1 </dev/null' EXIT
+  local id=$CHECK_ID
+  local i=0
+  until docker exec "$id" pg_isready -q -h 127.0.0.1 -U postgres </dev/null; do
+    i=$((i + 1))
+    test "$i" -lt 60 || die "the throwaway postgres did not start"
+    sleep 1
+  done
+  docker exec "$id" createdb -U postgres projects_restore </dev/null
+  docker exec -i "$id" pg_restore -U postgres -d projects_restore --no-owner --no-acl <"$FILE" ||
+    die "pg_restore failed: this backup does not restore"
+  docker exec "$id" psql -U postgres -d projects_restore -v ON_ERROR_STOP=1 -At \
+    -c 'SELECT $$last migration: $$ || migration_name FROM _prisma_migrations ORDER BY finished_at DESC LIMIT 1' \
+    -c 'SELECT $$people: $$ || count(*) FROM users WHERE kind = $$HUMAN$$' \
+    -c 'SELECT $$tasks: $$ || count(*) FROM tasks' </dev/null || die "the restored copy cannot be read"
+  say "the backup restores; the throwaway copy is removed"
+}
+
+cmd_update() {
+  test -n "$VERSION" || die "--version is required (the release tag, like v1.26.0)"
+  check_version "$VERSION"
+  test -z "$OWN_TAG" || check_tag "$OWN_TAG"
+  run_pinned "$VERSION" "${ARGS[@]}"
+  in_install
+  check_docker
+  test -n "$REPO" || need curl
+  check_override_listed
+
+  local target=${OWN_TAG:-$VERSION} current
+  current=$(env_get PROJECTS_VERSION)
+  if test "$current" = "$target"; then
+    # NOTE: an update stopped after writing the tag (a start that failed, a cut connection) is
+    # finished here, not reported as done.
+    if test -n "$IMAGE" && test "$IMAGE" != "$(env_get PROJECTS_IMAGE)"; then
+      die "already on $target with $(env_get PROJECTS_IMAGE): to switch to $IMAGE, build it under another --tag, so each tag names one image"
+    fi
+    say "already on $target in .env; checking that it runs"
+    start
+    rm -rf ".release-$target"
+    return 0
+  fi
+  local base=${current%%-*}
+  check_version "$base"
+
+  step "downloading deploy/ of $VERSION"
+  fetch_tag "$VERSION"
+  local r=".release-$target"
+  rm -rf "$r"
+  mkdir -p "$r/atual"
+  for f in $FILES; do
+    fetch_file "$VERSION" "$f" "$r/$f"
+  done
+
+  step "checking that compose.yaml and compose.caddy.yaml are the ones of $base"
+  fetch_tag "$base"
+  for f in compose.yaml compose.caddy.yaml; do
+    fetch_file "$base" "$f" "$r/atual/$f"
+    if test -e "$f" && ! cmp -s "$f" "$r/atual/$f"; then
+      # NOTE: not printed: this output may be an agent's, and an edited file may hold a password, on
+      # one line or in a block. The file of the version in use is saved beside it to compare locally.
+      cp "$r/atual/$f" "$f.$base"
+      die "$f was edited: $f.$base is the file of $base, compare them on the server (diff -u $f.$base $f). Move the change out of it: a variable goes to .env, a volume or an environment entry to compose.override.yaml. Then run the update again"
+    fi
+  done
+  # NOTE: a Caddyfile may hold credentials (basic auth, a token for DNS), so it is not printed.
+  if test -e Caddyfile && ! cmp -s Caddyfile "$r/Caddyfile"; then
+    cp "$r/Caddyfile" "Caddyfile.$target"
+    say "your Caddyfile stays; the one of $VERSION differs and is saved as Caddyfile.$target to compare"
+  fi
+
+  local files compose_args=(--project-directory .) f
+  # NOTE: the same files start will read.
+  files=$(compose_files)
+  while IFS= read -r f; do
+    if test -e "$r/$f"; then compose_args+=(-f "$r/$f"); else compose_args+=(-f "$f"); fi
+  done < <(printf '%s\n' "$files" | tr ':' '\n')
+  (
+    export PROJECTS_VERSION=$target
+    test -z "$IMAGE" || export PROJECTS_IMAGE=$IMAGE
+    docker compose "${compose_args[@]}" config --quiet </dev/null || die "the compose files of $VERSION do not accept this .env"
+    pull_missing "${compose_args[@]}"
+  ) || exit 1
+
+  if test -z "$NO_BACKUP"; then
+    step "backing up the database"
+    do_backup
+  fi
+
+  # NOTE: no copy of the files in use: compose.yaml and compose.caddy.yaml were just checked to be
+  # the release's own, a Caddyfile is never replaced, and .env only gets PROJECTS_VERSION (and
+  # PROJECTS_IMAGE with --image), whose values before are printed at the end to go back by hand.
+  local image_before
+  image_before=$(env_get PROJECTS_IMAGE)
+  step "applying $target"
+  test -e Caddyfile || cp "$r/Caddyfile" .
+  cp "$r/compose.yaml" "$r/compose.caddy.yaml" "$r/.env.example" .
+  test -z "$IMAGE" || env_set PROJECTS_IMAGE "$IMAGE"
+  env_set PROJECTS_VERSION "$target"
+  start
+  rm -rf "$r"
+  if test -n "$IMAGE" && test "$IMAGE" != "$image_before"; then
+    say "updated from $current ($image_before) to $target ($IMAGE)"
+  else
+    say "updated from $current to $target"
+  fi
+}
+
+# --- Arguments ----------------------------------------------------------------------------------------
+
+# NOTE: an exported COMPOSE_PROJECT_NAME or COMPOSE_FILE wins over the folder's .env and would point
+# every docker compose call of this script at another installation. A new install drops them here,
+# before it runs the release's own script; an existing one is checked by check_exported.
+compose_selection() {
+  test "$CMD" = install || return 0
+  unset COMPOSE_PROJECT_NAME COMPOSE_FILE
+}
+
+main() {
+  CMD=${1:-}
+  test -n "$CMD" || usage 1
+  ARGS=("$@")
+  shift
+  VERSION="" DOMAIN="" IMAGE="" OWN_TAG="" CADDY="" NO_START="" NO_BACKUP="" FILE="" BACKUP_DIR="" PORT=""
+  DIR="$HOME/projects" DIR_GIVEN=""
+  while test $# -gt 0; do
+    case $1 in
+      --version) VERSION=${2:-}; shift 2 ;;
+      --domain) DOMAIN=${2:-}; shift 2 ;;
+      --image) IMAGE=${2:-}; shift 2 ;;
+      --tag) OWN_TAG=${2:-}; shift 2 ;;
+      --dir) DIR=${2:-}; DIR_GIVEN=1; shift 2 ;;
+      --backup-dir) BACKUP_DIR=${2:-}; shift 2 ;;
+      --port) PORT=${2:-}; shift 2 ;;
+      --caddy) CADDY=1; shift ;;
+      --no-start) NO_START=1; shift ;;
+      --no-backup) NO_BACKUP=1; shift ;;
+      -h | --help) usage 0 ;;
+      -*) die "unknown option $1 (projects.sh --help)" ;;
+      *) test -z "$FILE" || die "unexpected argument $1"; FILE=$1; shift ;;
+    esac
+  done
+  case $DIR in /*) ;; *) DIR="$(pwd)/$DIR" ;; esac
+  DIR=${DIR%/}
+  compose_selection
+  detect_source
+  case $CMD in
+    install) cmd_install ;;
+    https) cmd_https ;;
+    update) cmd_update ;;
+    backup) cmd_backup ;;
+    check-backup) cmd_check_backup ;;
+    -h | --help | help) usage 0 ;;
+    *) die "unknown command $CMD (projects.sh --help)" ;;
+  esac
+}
+
+main "$@"

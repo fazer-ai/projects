@@ -1,0 +1,128 @@
+---
+title: Export your data
+description: Learn how to request and download a zip with data from your organization or your Pessoal.
+editions: [Free, Pro, Cloud]
+---
+
+In fazer.ai projects, you can export the entire organization if you're an owner or admin, or export your own Pessoal. Either way, you get a zip file.
+
+## Where to find it
+
+1. In each organization you belong to, open **Settings**.
+2. Click **Export and import**. The page address ends in `/settings/export-import`.
+3. In the **Export** section, if you're an owner or admin, choose **Organization** or **My Pessoal** under **What to export**.
+
+![In Settings, the Export and import page, with the choice between Organization and My Pessoal and the Request export button](./exportar-en.png)
+
+**Organization** is selected by default. If you're a member, you don't see this choice and your request is always for your own Pessoal.
+
+Owners and admins see both types in the same history, with each entry labeled **Organization** or **Pessoal**, and members see only their own Pessoal exports.
+
+## Export the organization
+
+If you're an owner or admin, you can export all shared projects, including private ones. The zip includes tasks, comments, links between tasks, recurrences, workflows, labels, shared saved views, and project icons. It leaves out each person's Pessoal, personal saved views, notifications, profile photos, activity history, API keys, and all secrets.
+
+To request an organization export:
+
+1. Under **What to export**, select **Organization**.
+2. **Include attachments** is selected by default next to **Request export**. Clear it to create the zip without the original attachment files.
+3. Click **Request export**.
+
+The page shows a notice that the organization zip leaves out each person's Pessoal and that only they can export their own.
+
+If an export of the same type is already in progress, you get the existing request. Every completed export produces a full zip, even when you request two in a row.
+
+## Export your Pessoal
+
+1. If you're an owner or admin, select **My Pessoal**.
+2. Leave **Include attachments** selected if you want the original files.
+3. If you're an owner or admin, click **Request export** after choosing what to export. If you're a member, just click **Request export**.
+
+The zip includes your Pessoal tasks in that organization, their comments, your saved views, and any attachments you chose to include. Only you can see and download the zip, even if someone else is an owner or admin.
+
+You can also use this export to respond to a request for access to your own data under Brazil's LGPD, for the data you keep in the product.
+
+## Ask each person to export their own Pessoal
+
+1. If you're an owner or admin, select **Organization** under **What to export**.
+2. Click **Ask members to export their Pessoal**. Only owners and admins see the section with this button.
+3. Check how many people will receive the request and confirm to send it.
+
+![The Send the request confirmation, with how many people will get it](./pedir-membros-en.png)
+
+Each active person in the organization, including you, gets an in-app notification and an email. The request skips agents.
+
+The link opens this page with **My Pessoal** already selected. Recipients just click **Request export**.
+
+The section shows when the last request was sent, who sent it, and how many people have exported, such as “12 of 30 have already exported”. The count includes people who completed an export of their own Pessoal after the request. The section never shows who has or hasn't exported.
+
+You can send another request 24 hours after the last one. Until then, the button is disabled and the page shows when you can ask again.
+
+When an owner schedules the organization's deletion, the request goes out automatically with the deletion date, because each person's Pessoal is deleted along with the organization. To send the request and check the count, use `personal_export_request_send` and `personal_export_request_get` through MCP or `POST /api/v1/exports/personal-requests` and `GET /api/v1/exports/personal-requests` through the API, using an owner's or admin's key with the `admin` scope in either case.
+
+## Follow and download
+
+A job builds the zip in the background, so you can close the page. When the zip is ready, the requester gets an email with a link to the export page in the app.
+
+If the email is forwarded, the recipient still needs to sign in with access to the export to download the file. If the instance has no email configured, check the status in the list on the export page. The list updates automatically.
+
+The list shows who requested the export and, once the zip is ready, its size and how long it stays available. While signed in, click **Download zip**.
+
+![The list of exports with a ready zip, who requested it, the size, until when it is available and the Download zip button](./exportacoes-en.png)
+
+You have 7 days to download it from the time it becomes ready. After that, the export leaves the list and you need to request another one.
+
+| Status | What it means |
+| --- | --- |
+| Queued | The request is waiting for preparation to start. |
+| Preparing | The job is building the zip. |
+| Ready | You can download the zip. |
+| Failed | The job couldn't build the zip. The list shows why. |
+| Canceled | The request was canceled. |
+| Expired | The download period has ended. |
+
+An export can fail if the requester left the organization, lost their owner or admin role, or used a key that was revoked.
+
+If the export fails:
+
+1. Check the reason in the list.
+2. Once you resolve the issue, request the export again.
+
+To stop a request, click **Cancel export** while it is **Queued** or **Preparing**.
+
+## What is in the zip
+
+The filename starts with `projects-`, followed by the organization's address, `organization` or `personal`, and the date in UTC. It ends in `.zip`.
+
+- `manifest.json` records where the export came from, when it was created, how many records there are of each type, and the SHA-256 hash of each file.
+- `schema.json` describes the data format so you can validate the files offline.
+- The `data` folder contains one `.jsonl` file per record type. A future version will use this format to import the zip's data into another organization or instance.
+- The `csv` folder contains one `.csv` file per record type for reading in a spreadsheet.
+- The `attachments` folder contains the original attachment files when you choose to include them.
+- The `icons` folder holds the project icons from an organization export.
+
+The CSV files use UTF-8 and commas as delimiters. Google Sheets and LibreOffice open them directly. Excel in Portuguese expects a semicolon when you double-click the file.
+
+To open the CSV in Excel:
+
+1. Open **Data**.
+2. Choose **From Text/CSV**.
+3. Select comma as the delimiter.
+
+If a cell starts with `=`, `+`, `-`, or `@`, the CSV adds a leading apostrophe to keep the spreadsheet from running a formula written in a task.
+
+## Through an agent or the API
+
+Through MCP, use `export_start` to request an export, `exports_list` to list exports, and `export_get` to check an export. Through the API, use `POST /api/v1/exports` to request an export and `GET /api/v1/exports/{id}/download` to download it.
+
+To export the organization, use an owner's or admin's key with the `admin` scope. To export Pessoal, use the `write` scope. When your agent requests a Pessoal export, the zip contains your Pessoal and the export record shows the agent as the requester.
+
+See how to connect an agent and set up keys in the [agents and MCP guide](./agents-and-mcp.mdx) and the [API guide](./api-and-keys.mdx).
+
+## On your own instance
+
+If you run a self-hosted instance and configured the attachment bucket with the `ATTACHMENTS_S3_*` variables, the zip is stored in that bucket. Without a bucket, the zip is stored on the server's disk in `EXPORTS_DIR`, which defaults to `./data/exports`.
+
+Mount a volume at that directory to keep completed exports when you replace the container. The page warns you about this risk when files are stored on disk. If you run multiple replicas, use the bucket.
+
+If the instance operator suspends an organization, export requests and downloads are unavailable until it is reactivated.

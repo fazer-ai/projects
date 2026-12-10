@@ -1,0 +1,420 @@
+import { Type } from "@sinclair/typebox";
+import type { NotificationKind } from "@/../generated/prisma/client";
+import { visibilityUserIdOf } from "@/api/features/core/principals/principals.service";
+import {
+  IdArg,
+  IdListArg,
+  requireTaskToolId,
+  requireToolId,
+  toolId,
+} from "@/api/features/mcp/tools/args";
+import {
+  defineTool,
+  McpToolError,
+  writeClient,
+} from "@/api/features/mcp/tools/define";
+import { TaskIdArg } from "@/api/features/mcp/tools/tasks";
+import {
+  changePreferences,
+  preferencesBody,
+} from "@/api/features/notifications/notifications.controller";
+import {
+  announceTo,
+  archiveNotifications,
+  listNotifications,
+  markRead,
+  NOTIFICATIONS_DEFAULT_LIMIT,
+  NOTIFICATIONS_MAX_LIMIT,
+  notificationCursor,
+} from "@/api/features/notifications/notifications.service";
+import { viewerOf } from "@/api/features/tasks/projects/projects.service";
+import {
+  addReminder,
+  listReminders,
+  ReminderNotFoundError,
+  ReminderRuleError,
+  removeReminder,
+  updateReminder,
+} from "@/api/features/tasks/reminders/reminders.service";
+import {
+  actorOf,
+  authorizeTasks,
+  TaskNotFoundError,
+} from "@/api/features/tasks/tasks/tasks.service";
+import { clock } from "@/api/lib/clock";
+import { translate } from "@/api/lib/i18n";
+import { literalUnion } from "@/shared/literal-union";
+import {
+  NOTIFICATION_EVENT_KINDS,
+  NOTIFICATION_KINDS,
+} from "@/shared/notifications";
+
+// NOTE: The Inbox and reminders over MCP (fazer-ai/projects#88), each the REST route of the same name
+// through another door: the same service, the same serializer, the same owner (an agent's Inbox is
+// its owner's).
+
+const now = () => new Date(clock.now().epochMilliseconds);
+
+// NOTE: an id that names no notification is ignored, as REST's idsOf does, and that includes one
+// past what a bigint column holds: refusing it would leave the valid ids beside it untouched
+// (Codex r1 on #592).
+function representableIds(values: ReadonlyArray<string | number>): bigint[] {
+  return values.flatMap((value) => {
+    const id = toolId(value);
+    return id === null ? [] : [id];
+  });
+}
+
+function cursorArg(raw: string | undefined): bigint | undefined {
+  return raw === undefined ? undefined : notificationCursor(raw);
+}
+
+const NOTIFICATIONS_LIST = defineTool({
+  name: "notifications_list",
+  description: `Your person's notifications (the web Inbox), newest first: { data, total, unread, kindUnread, limit, offset }. Each is { id, kind, actor, entityType, entityId, path, task, project, excerpt, dueAt, readAt, archivedAt, createdAt }; kind is mention, assignment, agent_created, comment, reminder, review or export_request (an owner or admin asks you to export your own Pessoal: path is /settings/export-import?scope=personal and exportRequest is { reason, deletionDueAt, organization }, reason manual or deletion), and a review one carries review { event }: requested (answer it with task_review_approve or task_review_request_changes), approved, changes_requested, canceled, no_longer_needed, access_lost, reminder (it still waits on you), stalled (one you asked for still waits: task_review_nudge tells the approver again) or nudged; review.id is the request's id, review.approver and review.requestedBy are who it is with and who asked ({ id, handle, name }), and on stalled review.nudge says whether task_review_nudge can go now: available, told_today (the approver already heard today, so it would be a conflict until review.nudgeAvailableAt, the start of their next day) or null once that request is over. path is the in-app address with the place inside it: /t/<id>#c-<commentId> (a comment, a mention in one, changes requested), /t/<id>#descricao (a mention in the description), /t/<id>#revisao (the other review events), /t/<id> (the rest), /p/<id>#c-<commentId> (a comment on a project). \`unread: true\` keeps the unread ones, \`kinds\` filters, \`archived: true\` lists only the archived ones, \`unreadFirst: true\` puts the unread ones before the read ones (each newest first). \`unread\` in the answer is always the whole unread count; \`kindUnread\` is the unread count of the \`kinds\` asked for (the whole one without \`kinds\`). A notification about a task or project you cannot open, the trash included, is neither listed nor counted. Paginated: \`limit\` (default ${NOTIFICATIONS_DEFAULT_LIMIT}, at most ${NOTIFICATIONS_MAX_LIMIT}); to read on, pass the answer's \`nextCursor\` as \`before\` (null when nothing lies below the page), which neither repeats nor skips a notification that arrived in between, as \`offset\` does. \`through\` (an id) reads from the newest down to that one, included. With \`unreadFirst: true\` the answer has no cursor and neither \`before\` nor \`through\` is accepted: read on with \`offset\`.`,
+  mode: "read",
+  scope: "read",
+  input: Type.Object({
+    unread: Type.Optional(Type.Boolean()),
+    kinds: Type.Optional(
+      Type.Array(literalUnion(NOTIFICATION_KINDS), {
+        maxItems: NOTIFICATION_KINDS.length,
+      }),
+    ),
+    archived: Type.Optional(Type.Boolean()),
+    unreadFirst: Type.Optional(Type.Boolean()),
+    limit: Type.Optional(
+      Type.Integer({ minimum: 1, maximum: NOTIFICATIONS_MAX_LIMIT }),
+    ),
+    offset: Type.Optional(
+      Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
+    ),
+    before: Type.Optional(Type.String({ pattern: "^[0-9]{1,40}$" })),
+    through: Type.Optional(Type.String({ pattern: "^[0-9]{1,40}$" })),
+  }),
+  handler: async (args, { principal }) => {
+    // NOTE: a cursor follows the newest-first order (fazer-ai/projects#974), as on REST.
+    if (
+      args.unreadFirst &&
+      (args.before !== undefined || args.through !== undefined)
+    )
+      throw new McpToolError(
+        "invalid_arguments",
+        translate(
+          "errors.notificationCursorUnreadFirst",
+          "before and through follow the newest-first order, so they do not combine with unreadFirst",
+        ),
+      );
+    return listNotifications(viewerOf(principal), {
+      unread: args.unread,
+      archived: args.archived,
+      kinds: args.kinds as NotificationKind[] | undefined,
+      unreadFirst: args.unreadFirst,
+      before: cursorArg(args.before),
+      through: cursorArg(args.through),
+      limit: args.limit ?? NOTIFICATIONS_DEFAULT_LIMIT,
+      offset: args.offset ?? 0,
+    });
+  },
+});
+
+const NOTIFICATIONS_READ = defineTool({
+  name: "notifications_read",
+  description:
+    "Mark notifications read: `ids` marks those, `all: true` every unread one (send exactly one of the two); `kinds` with `all: true` marks every unread one of those kinds only. Idempotent: one already read keeps when it was first read, an id that is not yours is ignored. Returns { updated, unread }: how many changed and the unread count after.",
+  mode: "write",
+  scope: "write",
+  input: Type.Object({
+    ids: Type.Optional(IdListArg("Notification ids, as listed.")),
+    all: Type.Optional(Type.Boolean()),
+    kinds: Type.Optional(
+      Type.Array(literalUnion(NOTIFICATION_KINDS), {
+        minItems: 1,
+        maxItems: NOTIFICATION_KINDS.length,
+      }),
+    ),
+  }),
+  handler: async (args, context) => {
+    if ((args.all === true) === (args.ids !== undefined)) {
+      throw new McpToolError(
+        "invalid_arguments",
+        "Send either ids or all: true",
+      );
+    }
+    const ids = representableIds(args.ids ?? []);
+    return markRead(
+      writeClient(context),
+      viewerOf(context.principal),
+      args.all === true
+        ? { all: true, kinds: args.kinds as NotificationKind[] | undefined }
+        : { ids },
+      now(),
+    );
+  },
+  // NOTE: After the commit (fresh or replayed): the person's open tabs reread their count.
+  present: async (recorded, { principal }) => {
+    announceTo(principal.orgId, visibilityUserIdOf(principal));
+    return recorded;
+  },
+});
+
+const NOTIFICATIONS_ARCHIVE = defineTool({
+  name: "notifications_archive",
+  description:
+    "Archive notifications: they leave the list (notifications_list with archived: true still lists them), marked read on the way. Idempotent; an id that is not yours is ignored. Returns { updated, unread }. Same as POST /api/v1/notifications/archive.",
+  mode: "write",
+  scope: "write",
+  input: Type.Object({
+    ids: Type.Array(IdArg("A notification id, as listed."), {
+      minItems: 1,
+      maxItems: NOTIFICATIONS_MAX_LIMIT,
+    }),
+  }),
+  handler: async (args, context) =>
+    archiveNotifications(
+      writeClient(context),
+      viewerOf(context.principal),
+      representableIds(args.ids),
+      now(),
+    ),
+  present: async (recorded, { principal }) => {
+    announceTo(principal.orgId, visibilityUserIdOf(principal));
+    return recorded;
+  },
+});
+
+const PREFERENCES_SHAPE =
+  "{ channels: { <event>: { web, push } } }: per event, whether it reaches the web notifications and Web Push (push reaches only the browsers where the person turned it on, on a server with Web Push configured)";
+
+const NOTIFICATION_PREFERENCES_GET = defineTool({
+  name: "notification_preferences_get",
+  description: `Your person's notification preferences (an agent reads its owner's): ${PREFERENCES_SHAPE}. Same answer as GET /api/v1/me/notification-preferences.`,
+  mode: "read",
+  scope: "read",
+  input: Type.Object({}),
+  handler: async (_args, { principal }) =>
+    preferencesBody(visibilityUserIdOf(principal)),
+});
+
+const ChannelArg = Type.Object(
+  {
+    web: Type.Optional(Type.Boolean()),
+    push: Type.Optional(Type.Boolean()),
+  },
+  { additionalProperties: false },
+);
+
+const NOTIFICATION_PREFERENCES_UPDATE = defineTool({
+  name: "notification_preferences_update",
+  description: `Change your person's notification preferences (an agent changes its owner's, the same ones the web app shows). Partial: an event or a channel left out keeps its value. Returns the preferences after the change, ${PREFERENCES_SHAPE}. Same as PATCH /api/v1/me/notification-preferences.`,
+  mode: "write",
+  scope: "write",
+  input: Type.Object({
+    channels: Type.Optional(
+      Type.Object(
+        Object.fromEntries(
+          NOTIFICATION_EVENT_KINDS.map((kind) => [
+            kind,
+            Type.Optional(ChannelArg),
+          ]),
+        ),
+        {
+          additionalProperties: false,
+          description: `Per event (${NOTIFICATION_EVENT_KINDS.join(", ")}), whether it reaches the web notifications and Web Push.`,
+        },
+      ),
+    ),
+  }),
+  handler: async (args, context) =>
+    changePreferences(
+      writeClient(context),
+      visibilityUserIdOf(context.principal),
+      args,
+    ),
+});
+
+const taskNotFound = () => new TaskNotFoundError("task");
+
+const TASK_REMINDER_ADD = defineTool({
+  name: "task_reminder_add",
+  description:
+    "Add a reminder to a task. Either `remindAt` (an ISO instant with its offset, in the future: fires once) or `relativeTo` (DUE or START) with `relativeSeconds` (negative is before: -3600 is an hour before the due date), which fires once per occurrence and follows a recurring task to its next date. `userId` names who is reminded (an active person who can see the task); by default your person. It reaches them on the channels they keep for reminders (the web notification Inbox). Returns { created }, with `nextFireAt`.",
+  mode: "write",
+  scope: "write",
+  input: Type.Object({
+    taskId: TaskIdArg,
+    remindAt: Type.Optional(Type.String({ maxLength: 40 })),
+    relativeTo: Type.Optional(
+      Type.Union([Type.Literal("DUE"), Type.Literal("START")]),
+    ),
+    relativeSeconds: Type.Optional(Type.Integer()),
+    userId: Type.Optional(IdArg("Who is reminded: a person's id.")),
+  }),
+  prepare: async (args, { principal }) => {
+    const id = await requireTaskToolId(
+      principal.orgId,
+      args.taskId,
+      taskNotFound,
+    );
+    await authorizeTasks(actorOf(principal).viewer, [id]);
+    return id;
+  },
+  handler: async (args, context) => ({
+    created: await addReminder(
+      context.prepared,
+      {
+        remindAt: args.remindAt,
+        relativeTo: args.relativeTo,
+        relativeSeconds: args.relativeSeconds,
+        userId:
+          args.userId === undefined
+            ? undefined
+            : requireToolId(
+                args.userId,
+                () => new ReminderRuleError("reminder_recipient"),
+              ),
+      },
+      actorOf(context.principal),
+      writeClient(context),
+      now(),
+      context.changes,
+    ),
+  }),
+});
+
+const TASK_REMINDERS_LIST = defineTool({
+  name: "task_reminders_list",
+  description:
+    "A task's reminders, oldest first: { data: [{ id, taskId, user: { id, handle, name }, kind (ABSOLUTE or RELATIVE), remindAt, relativeTo, relativeSeconds, nextFireAt, createdById, createdAt }] }. nextFireAt is when it fires next, null once an absolute one has fired or a relative one has no date to follow. task_reminder_update and task_reminder_remove take the id. Same answer as GET /api/v1/tasks/:id/reminders.",
+  mode: "read",
+  scope: "read",
+  input: Type.Object({ taskId: TaskIdArg }),
+  handler: async (args, { principal }) => {
+    const reminders = await listReminders(
+      viewerOf(principal),
+      await requireTaskToolId(principal.orgId, args.taskId, taskNotFound),
+      now(),
+    );
+    if (!reminders) throw taskNotFound();
+    return { data: reminders };
+  },
+});
+
+const TASK_REMINDER_REMOVE = defineTool({
+  name: "task_reminder_remove",
+  description:
+    "Remove a reminder from a task (task_reminders_list shows its id): it will not fire again, for any occurrence. Returns { before, after: null }. Same as DELETE /api/v1/tasks/:id/reminders/:reminderId.",
+  mode: "write",
+  scope: "write",
+  input: Type.Object({
+    taskId: TaskIdArg,
+    reminderId: IdArg("The reminder's id, as task_reminders_list shows it."),
+  }),
+  // NOTE: everything is read here, outside the ledger's transaction, and a reminder already gone is
+  // `before: null` rather than a refusal: a replay runs prepare too, after the removal, and must
+  // answer its recorded result. A fresh call with nothing to remove is refused by the handler.
+  prepare: async (args, { principal }) => {
+    const id = await requireTaskToolId(
+      principal.orgId,
+      args.taskId,
+      taskNotFound,
+    );
+    const reminderId = requireToolId(
+      args.reminderId,
+      () => new ReminderNotFoundError(),
+    );
+    await authorizeTasks(actorOf(principal).viewer, [id]);
+    const before =
+      (await listReminders(viewerOf(principal), id, now()))?.find(
+        (r) => r.id === reminderId.toString(),
+      ) ?? null;
+    return { id, reminderId, before };
+  },
+  handler: async (_args, context) => {
+    const { id, reminderId, before } = context.prepared;
+    if (!before) throw new ReminderNotFoundError();
+    await removeReminder(
+      id,
+      reminderId,
+      actorOf(context.principal),
+      writeClient(context),
+      context.changes,
+    );
+    return { before, after: null };
+  },
+});
+
+const TASK_REMINDER_UPDATE = defineTool({
+  name: "task_reminder_update",
+  description:
+    "Change a reminder of a task in place (task_reminders_list shows its id): it keeps its id. Any subset of task_reminder_add's fields: `remindAt` makes it absolute and `relativeTo`/`relativeSeconds` relative, replacing the other shape's; a relative one can change only its anchor or only its offset. `remindAt` must be in the future when sent; `userId` is checked like the add's when it changes. What it had scheduled moves with it, so it never fires at the old moment. Returns { before, after }, with `nextFireAt`. Same as PATCH /api/v1/tasks/:id/reminders/:reminderId.",
+  mode: "write",
+  scope: "write",
+  input: Type.Object({
+    taskId: TaskIdArg,
+    reminderId: IdArg("The reminder's id, as task_reminders_list shows it."),
+    remindAt: Type.Optional(Type.String({ maxLength: 40 })),
+    relativeTo: Type.Optional(
+      Type.Union([Type.Literal("DUE"), Type.Literal("START")]),
+    ),
+    relativeSeconds: Type.Optional(Type.Integer()),
+    userId: Type.Optional(IdArg("Who is reminded: a person's id.")),
+  }),
+  // NOTE: `before` is read here, outside the ledger's transaction, like task_reminder_remove's.
+  prepare: async (args, { principal }) => {
+    const id = await requireTaskToolId(
+      principal.orgId,
+      args.taskId,
+      taskNotFound,
+    );
+    const reminderId = requireToolId(
+      args.reminderId,
+      () => new ReminderNotFoundError(),
+    );
+    await authorizeTasks(actorOf(principal).viewer, [id]);
+    const before =
+      (await listReminders(viewerOf(principal), id, now()))?.find(
+        (r) => r.id === reminderId.toString(),
+      ) ?? null;
+    return { id, reminderId, before };
+  },
+  handler: async (args, context) => {
+    const { id, reminderId, before } = context.prepared;
+    if (!before) throw new ReminderNotFoundError();
+    const after = await updateReminder(
+      id,
+      reminderId,
+      {
+        remindAt: args.remindAt,
+        relativeTo: args.relativeTo,
+        relativeSeconds: args.relativeSeconds,
+        userId:
+          args.userId === undefined
+            ? undefined
+            : requireToolId(
+                args.userId,
+                () => new ReminderRuleError("reminder_recipient"),
+              ),
+      },
+      actorOf(context.principal),
+      writeClient(context),
+      now(),
+      context.changes,
+    );
+    return { before, after };
+  },
+});
+
+export const NOTIFICATION_TOOLS = [
+  NOTIFICATIONS_LIST,
+  NOTIFICATIONS_READ,
+  NOTIFICATIONS_ARCHIVE,
+  NOTIFICATION_PREFERENCES_GET,
+  NOTIFICATION_PREFERENCES_UPDATE,
+];
+export const REMINDER_TOOLS = [
+  TASK_REMINDER_ADD,
+  TASK_REMINDERS_LIST,
+  TASK_REMINDER_REMOVE,
+  TASK_REMINDER_UPDATE,
+];

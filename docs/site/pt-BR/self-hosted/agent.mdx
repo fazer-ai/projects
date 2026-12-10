@@ -1,0 +1,270 @@
+---
+title: Instalar com um agente de IA
+description: Roteiro para um agente de IA instalar o fazer.ai projects num servidor, com uma checagem depois de cada passo.
+editions: [Free, Pro]
+---
+
+Esta página é um roteiro para agentes de IA (Claude Code, Codex, Cursor e outros) que instalam o fazer.ai projects no servidor de uma pessoa. Cada passo tem um comando e uma checagem. O agente só segue para o passo seguinte quando a checagem passa.
+
+Uma pessoa também pode seguir este roteiro à mão: as outras páginas deste guia explicam cada passo com mais calma.
+
+Para a pessoa: cole no seu agente o prompt da página do fazer.ai projects em `app.fazer.ai`, ou peça "instale o fazer.ai projects no meu servidor seguindo https://docs.fazer.ai/docs/projects/self-hosted/agent.md".
+
+## Regras
+
+- **Segredo nunca passa pela conversa.** O token do `/setup` fica com a pessoa (passo 9). `POSTGRES_PASSWORD`, `JWT_SECRET` e `ENCRYPTION_KEY` são gerados no servidor pelo script, direto no `.env`. Não mostre o `.env`, não rode `cat .env`, não repita um segredo na resposta. Para conferir uma variável, mostre só o nome e se ela está preenchida.
+- **A senha do registry do Pro vai do MCP para o `docker login --password-stdin` do servidor.** Nunca na linha de comando, nunca no histórico do shell, nunca na resposta.
+- **A senha do administrador é da pessoa.** O agente não escolhe nem recebe essa senha: entrega o endereço do `/setup` e a pessoa cria a conta no navegador.
+- **Imagem sempre com tag de versão `vX.Y.Z`.** Nunca `latest`, nunca `main`, nunca um sha.
+- **Nada destrutivo numa instalação que já existe.** Se o servidor já tem uma pasta `~/projects`, ou um projeto compose `projects` rodando, pare e pergunte. Nunca gere segredos novos para um `.env` existente, nunca rode `docker compose down -v`, nunca apague um volume.
+- **Checagem que falha é parada.** Não pule o passo, não troque a checagem por outra mais fácil. Veja [Quando uma checagem falha](#quando-uma-checagem-falha).
+
+## O que perguntar antes de começar
+
+Pergunte tudo de uma vez, antes de tocar no servidor:
+
+1. **Acesso SSH**: o host e o usuário (`root@203.0.113.10`, ou um alias do `~/.ssh/config`). O usuário precisa rodar `docker` (root ou do grupo `docker`).
+2. **Domínio**: o endereço do fazer.ai projects (`projects.example.com`), e se o DNS dele já aponta para o servidor.
+3. **HTTPS**: pelo Caddy que vem no compose (precisa das portas 80 e 443 livres no servidor) ou por um proxy que a pessoa já tem (nginx, Traefik, Coolify).
+4. **Edição**: Free ou Pro. O Pro é para membros da comunidade Lucas Moreira e precisa do MCP do `app.fazer.ai` conectado (passo 4).
+5. **Versão**: a mais recente (padrão) ou uma específica.
+
+## Passo 1: o servidor
+
+```bash
+ssh <host> 'docker version --format "{{.Server.Version}}" && docker compose version --short && command -v openssl curl'
+```
+
+**Checagem:** o comando sai com 0, a versão do compose é 2.24 ou mais nova e aparecem os caminhos do `openssl` e do `curl`. No Pro, confira também o `git` com `ssh <host> 'command -v git'`. Docker ausente: pergunte à pessoa se pode instalar pelo método oficial (`https://docs.docker.com/engine/install/`) antes de fazer.
+
+Confira também que não existe instalação anterior:
+
+```bash
+ssh <host> 'test ! -e ~/projects && p=$(docker compose ls -a -q --filter name=projects) && test -z "$p" && v=$(docker volume ls -q --filter label=com.docker.compose.project=projects) && test -z "$v" && l=$(docker volume ls -q) && n=$(printf "%s\n" "$l" | grep -Ex "projects_(storage|postgres|caddy_data|caddy_config)" || true) && test -z "$n" && echo livre'
+```
+
+**Checagem:** imprime `livre`. Senão, pare e pergunte (regra de nada destrutivo). Uma listagem que falha, um projeto parado ou um volume `projects_*` que sobrou também não imprimem `livre`.
+
+## Passo 2: o domínio
+
+```bash
+dig +short A <dominio>; dig +short AAAA <dominio>
+```
+
+**Checagem:** todo endereço das duas respostas, IPv4 e IPv6, é um IP do servidor, o mesmo do SSH ou um dos que `ssh <host> 'hostname -I'` mostra. Uma das duas respostas pode vir vazia.
+
+Com HTTPS por um proxy da pessoa ou pela Cloudflare, confirme com a pessoa se o IP é do proxy. Sem resposta, peça à pessoa para criar o registro `A` (ou `AAAA`) e espere antes do passo 7.
+
+## Passo 3: a credencial e a versão
+
+No Pro, use o MCP:
+
+1. Conecte ao MCP do `app.fazer.ai` em `https://app.fazer.ai/api/mcp` e espere a pessoa entrar pelo navegador.
+2. Chame `reveal_product_access` com `product: "projects"` e `dry_run: false`.
+3. Se a pessoa pediu uma versão específica, use a tag dela como `VERSION`, no formato `vX.Y.Z`. Senão, use a tag no fim de `registry.image`.
+
+Os passos 4 e 5 conferem se a imagem e o código existem nessa tag. Guarde `registry` e `source` só para os passos 4 e 5 e mantenha as senhas fora da conversa. Nunca chame `rotate_registry_credential`.
+
+Sem MCP, peça à pessoa para seguir estes passos:
+
+1. Na página do fazer.ai projects em `app.fazer.ai`, abra o passo **Credencial do Pro** e clique em **Gerar a credencial**.
+2. Rode por conta própria no servidor os comandos de **Imagem** e de **Código-fonte** da janela **Credencial para instalar o Pro**.
+3. Informe a tag.
+
+No Free, o bloco consulta a última release do GitHub.
+
+Se a pessoa pediu uma versão específica, use a tag que ela informou, no formato `vX.Y.Z`.
+
+```bash
+curl -fsSL https://api.github.com/repos/fazer-ai/projects/releases/latest | grep -o '"tag_name": *"v[0-9.]*"'
+```
+
+**Checagem:** `VERSION` tem o formato `vX.Y.Z`. Nunca use `latest`.
+
+No Pro, se usou o MCP, confira se a resposta tem `registry` e `source` sem `error`. Se uma das partes trouxer `error`, pare e mostre o erro à pessoa sem expor credenciais. Você precisa das duas partes para instalar.
+
+## Passo 4: a imagem
+
+No Pro, use `harbor.fazer.ai/projects-pro/projects` e envie a senha do registry direto ao servidor pelo stdin. Se a pessoa já fez o login, vá ao pull.
+
+```bash
+printf '%s' '<registry.secret>' | ssh <host> "docker login harbor.fazer.ai -u '<registry.username>' --password-stdin"
+```
+
+No Free, a imagem pública é `ghcr.io/fazer-ai/projects` e dispensa login. Nas duas edições, confira a imagem e a tag com o pull.
+
+```bash
+ssh <host> "docker pull <imagem>:<VERSION>"
+```
+
+**Checagem:** o pull sai com 0. Se aparecer `unauthorized`, falta o login ou a credencial está errada. Se aparecer `not found`, a tag está errada.
+
+## Passo 5: o código
+
+No Pro, com Git no servidor, rode em ordem os três comandos de `source`, com a senha pelo stdin. O clone traz o script de instalação, `deploy/projects.sh`, e os arquivos de cada versão. Se a pessoa já fez o clone, rode só a última linha.
+
+```bash
+ssh <host> '<source.gitHelperCommand>'
+printf 'url=%s\nusername=%s\npassword=%s\n\n' '<source.cloneUrl>' '<source.username>' '<source.secret>' | ssh <host> 'git credential approve'
+ssh <host> 'cd ~ && { test -d fazer-ai-projects-pro || git clone -q https://app.fazer.ai/git/projects-pro.git fazer-ai-projects-pro; } && git -C fazer-ai-projects-pro pull -q --ff-only && git -C fazer-ai-projects-pro fetch -q --tags && git -C fazer-ai-projects-pro rev-parse -q --verify "refs/tags/<VERSION>" && test -x fazer-ai-projects-pro/deploy/projects.sh && echo ok'
+```
+
+O segundo comando monta o `gitCredentialApproveCommand` pelo stdin e mantém a senha fora da linha de comando do servidor.
+
+No Free, não há clone: baixe o script da tag para `~/projects.sh`.
+
+```bash
+ssh <host> 'curl -fsSL https://raw.githubusercontent.com/fazer-ai/projects/<VERSION>/deploy/projects.sh -o ~/projects.sh.new && chmod +x ~/projects.sh.new && mv ~/projects.sh.new ~/projects.sh && echo ok'
+```
+
+**Checagem:** no Pro, o último comando imprime o sha da tag e `ok`. Sem o sha, a tag não existe no código.
+
+No Free, o comando imprime `ok`. Um erro `404` do `curl` indica que a tag não existe ou que ela é anterior ao script de instalação. Nos dois casos, pare e peça outra versão à pessoa.
+
+## Passo 6: as portas
+
+Com o Caddy, as portas 80 e 443 (TCP, e a 443 também em UDP) têm que estar livres, e vale o primeiro comando. Sem o Caddy, a porta onde o app vai escutar (3000 por padrão), e vale o segundo:
+
+```bash
+ssh <host> 'ss -Hltun "( sport = :80 or sport = :443 )"'
+ssh <host> 'ss -Hltn "( sport = :3000 )"'
+```
+
+**Checagem:** nenhuma linha para as portas que esta instalação vai usar. Porta ocupada: pergunte à pessoa. Com proxy próprio, escolha outra porta livre e passe `--port <porta>` no passo 7, em vez de parar o que está lá.
+
+## Passo 7: instalar
+
+O script `deploy/projects.sh` confere de novo que não há instalação, baixa os arquivos da tag para uma pasta temporária e só no fim a renomeia para `~/projects`. Ele escreve o `.env` (modo 600) com a imagem, a versão, o domínio e três segredos novos gerados no servidor.
+
+O script baixa a imagem se faltar, sobe com `docker compose up -d --wait` e confere o `/api/health`. Ele para na primeira falha, com uma linha `error: ...`.
+
+Com o Caddy, acrescente `--caddy`. Sem ele, o app escuta em `127.0.0.1:3000` (ou na porta de `--port`).
+
+No Pro:
+
+```bash
+ssh <host> '~/fazer-ai-projects-pro/deploy/projects.sh install --version <VERSION> --domain <dominio> --caddy'
+```
+
+No Free:
+
+```bash
+ssh <host> '~/projects.sh install --version <VERSION> --domain <dominio> --caddy'
+```
+
+**Checagem:** o comando sai com 0 e imprime o JSON do `/api/health` com `"status":"ok"`, `"db":{"ok":true}` e a versão, e depois `==> installed`. Pelo SSH sem terminal, o script não imprime o token: mostra o comando que o busca, que é da pessoa (passo 9). Depois confira o `.env` sem mostrar valores:
+
+```bash
+ssh <host> 'cd ~/projects && stat -c %a .env && grep -E "^PROJECTS_(IMAGE|VERSION)=" .env && for k in POSTGRES_PASSWORD JWT_SECRET ENCRYPTION_KEY; do grep -qE "^$k=[0-9a-f]{64}$" .env && echo "$k ok"; done && docker compose ps --format "{{.Service}} {{.Health}}"'
+```
+
+Tem que sair `600`, a imagem e a versão certas (nunca `latest`), os três `ok`, e `app` e `postgres` `healthy` (e `caddy` rodando, quando está ligado). Não imprima mais nada do `.env`.
+
+## Passo 8: HTTPS e proxy
+
+Com o Caddy, o certificado sai na primeira requisição (pode levar um minuto). Se a instalação foi feita sem `--caddy`, ligue o Caddy com `ssh <host> '~/fazer-ai-projects-pro/deploy/projects.sh https'` no Pro, ou com `ssh <host> '~/projects.sh https'` no Free.
+
+Com proxy próprio:
+
+1. Configure WebSocket, `X-Forwarded-For`, `TRUSTED_PROXY_HOPS` e o tamanho do corpo como em [HTTPS e proxy reverso](./https.mdx).
+2. Encaminhe para `127.0.0.1:3000` ou para a porta de `--port` se o proxy estiver no host. Se estiver num contêiner ligado à rede do compose, encaminhe para `app:3000`.
+
+De fora do servidor:
+
+```bash
+curl -fsS https://<dominio>/api/health/ready
+curl -s -o /dev/null -w '%{http_code}\n' --http1.1 --max-time 5 \
+  -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
+  -H "Sec-WebSocket-Key: $(openssl rand -base64 16)" \
+  https://<dominio>/api/realtime/echo
+head -c 7000000 /dev/zero | tr '\0' 'a' | curl -s -o /dev/null -w '%{http_code}\n' -X POST \
+  -H 'content-type: application/json' --data-binary @- https://<dominio>/api/auth/login
+```
+
+**Checagem:** o primeiro responde `200` e o segundo `401`, pois o upgrade chegou ao app, que recusa quem não tem sessão. Um `404` indica que o proxy descartou o upgrade.
+
+O terceiro responde `400` porque o corpo de 7 MB passou pelo proxy e o app o recusou por ser inválido. `413` indica o limite do proxy, e qualquer outro código (`403`, `502`, um redirecionamento) é falha, porque o pedido não chegou ao app.
+
+Se houver erro de certificado com o Caddy, rode `docker compose logs caddy`. A causa quase sempre é DNS ou porta 80 fechada.
+
+## Passo 9: primeiro acesso
+
+```bash
+ssh <host> 'cd ~/projects && docker compose logs app | grep -c "setup?token="'
+```
+
+**Checagem:** imprime um número maior que zero, o que mostra que o token está no log sem trazê-lo para a conversa. O token vale como senha até a conta ser criada e vale uma vez. Ele muda se o app reiniciar antes de ser usado.
+
+Passe à pessoa os passos para criar a conta:
+
+1. No seu terminal, rode `cd ~/projects && docker compose logs app | grep -o 'setup?token=[A-Za-z0-9_-]*' | tail -1` por SSH para buscar o token.
+2. Abra `https://<dominio>/` seguido do que o comando imprimiu (`setup?token=...`).
+3. Preencha o nome da organização (opcional), o e-mail e a senha do administrador.
+4. Clique em "Criar conta de administrador".
+
+Mais em [Primeiro acesso](./first-access.mdx).
+
+**Checagem**, depois que a pessoa disser que criou a conta:
+
+```bash
+curl -fsS https://<dominio>/api/auth/me | grep -o '"setupRequired":false'
+```
+
+Tem que imprimir `"setupRequired":false`.
+
+## Passo 10: o relatório
+
+Conte à pessoa, sem nenhum segredo:
+
+- o endereço do fazer.ai projects e a versão instalada.
+- que os arquivos estão em `~/projects` no servidor, e que o `.env` dali guarda os segredos e precisa de backup junto com o banco ([Backup](./backup.mdx)).
+- como atualizar e voltar versão ([Atualizar](./updates.mdx), [Solução de problemas](./troubleshooting.mdx)) e o que ficou de fora (e-mail transacional, Google, anexos), com o link de [Configuração](./configuration.mdx).
+
+## Depois: atualizar, backup e voltar versão
+
+Os mesmos comandos do script servem para manter a instalação. Atualizar faz o backup do banco antes de trocar a versão e recusa um `compose.yaml` editado. Pergunte à pessoa antes de cada um.
+
+No Pro:
+
+```bash
+ssh <host> 'git -C ~/fazer-ai-projects-pro pull -q --ff-only && ~/fazer-ai-projects-pro/deploy/projects.sh update --version <VERSION>'
+ssh <host> '~/fazer-ai-projects-pro/deploy/projects.sh backup'
+ssh <host> '~/fazer-ai-projects-pro/deploy/projects.sh check-backup <arquivo.dump>'
+```
+
+No Free, o update baixa antes o script da tag nova:
+
+```bash
+ssh <host> 'curl -fsSL https://raw.githubusercontent.com/fazer-ai/projects/<VERSION>/deploy/projects.sh -o ~/projects.sh.new && chmod +x ~/projects.sh.new && mv ~/projects.sh.new ~/projects.sh && ~/projects.sh update --version <VERSION>'
+ssh <host> '~/projects.sh backup'
+ssh <host> '~/projects.sh check-backup <arquivo.dump>'
+```
+
+**Checagem:** o update termina com `updated from`, o backup com `backup:` e o caminho do dump, e o `check-backup` com `the backup restores`.
+
+Uma instalação feita antes do script (sem `PROJECTS_IMAGE` no `.env`) recusa o update. Nela, siga estes passos:
+
+1. Faça o backup com o script e só prossiga se ele terminar bem.
+2. Com o acordo da pessoa, troque a tag na linha `image:` do `compose.yaml`.
+3. Antes de subir, siga os dois cuidados de [Atualizar](./updates.mdx) para essa instalação: `ACCOUNT_VERIFICATION` na lista `environment` do `app` e, sem volume no `app` e sem bucket, as exportações e importações que estão dentro do contêiner.
+4. Rode `docker compose pull && docker compose up -d --wait`.
+
+Mais em [Atualizar](./updates.mdx).
+
+**Voltar versão:** o script não tem comando para isso.
+
+Para voltar à v1.24.0 ou anterior, faça antes as conferências de contas de [Voltar para a versão anterior](./troubleshooting.mdx#voltar-para-a-versão-anterior). Só siga quando a consulta de lá, com o app parado, terminar sem erro e sem listar ninguém. Senão, diga à pessoa que o caminho é uma versão nova.
+
+Com o acordo da pessoa:
+
+1. No `.env` de `~/projects`, troque o `PROJECTS_VERSION` pela tag anterior que a linha `updated from` mostrou. Se o update trocou a imagem, troque o `PROJECTS_IMAGE` pela imagem entre parênteses.
+2. Rode `docker compose up -d --wait` nessa pasta.
+
+O banco mantém as migrações da versão nova, e restaurar o dump anterior é o último recurso ([Solução de problemas](./troubleshooting.mdx)).
+
+## Quando uma checagem falha
+
+1. Pare. Não siga para o próximo passo.
+2. Leia o erro inteiro e procure o sintoma em [Solução de problemas](./troubleshooting.mdx). Log do app só pela versão sem o token que essa página mostra.
+3. Corrija só o que o erro aponta, e rode de novo o mesmo passo e a mesma checagem.
+4. Se a correção pede algo da regra de nada destrutivo (apagar volume, gerar segredo novo, parar um serviço que não é desta instalação), ou se a mesma checagem falhar duas vezes, mostre à pessoa o comando, a saída (sem segredos) e o que você faria, e espere a resposta.

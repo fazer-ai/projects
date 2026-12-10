@@ -1,0 +1,151 @@
+import type { NotificationKind } from "@/../generated/prisma/client";
+import { translate } from "@/api/lib/i18n";
+import { REVIEW_EVENTS } from "@/shared/notifications";
+
+// NOTE: What a push says (fazer-ai/projects#705), in the locale `translate` answers in (the
+// delivery runs it under the subscription's, `inLocale`). The same sentences the Inbox and the tab
+// notification of fazer-ai/projects#186 use, kept in the API's catalog because the push is written on
+// the server: the title is the task's or the project's, the body who did what, and the excerpt of
+// the comment or the mention on a line of its own.
+
+type Party = { handle: string; name: string | null } | null | undefined;
+
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object"
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function label(party: Party): string | null {
+  if (!party) return null;
+  return party.name?.trim() || `@${party.handle}`;
+}
+
+function partyOf(value: unknown): Party {
+  const { handle, name } = record(value);
+  return typeof handle === "string"
+    ? { handle, name: typeof name === "string" ? name : null }
+    : null;
+}
+
+function reviewVerb(review: Record<string, unknown>): string {
+  const event = REVIEW_EVENTS.find((each) => each === review.event);
+  const approver = label(partyOf(review.approver));
+  const requester = label(partyOf(review.requestedBy));
+  switch (event) {
+    case undefined:
+    case "requested":
+      return translate("push.kinds.review.requested", "asked for your review");
+    case "approved":
+      return translate("push.kinds.review.approved", "approved your request");
+    case "returned":
+      return translate(
+        "push.kinds.review.returned",
+        "approved your request and returned the task to you",
+      );
+    case "changes_requested":
+      return translate(
+        "push.kinds.review.changes_requested",
+        "asked for changes",
+      );
+    case "canceled":
+      return translate(
+        "push.kinds.review.canceled",
+        "canceled the review request",
+      );
+    case "no_longer_needed":
+      return translate(
+        "push.kinds.review.no_longer_needed",
+        "closed the task, so your review is no longer needed",
+      );
+    case "reminder":
+      return requester
+        ? translate(
+            "push.kinds.review.reminderOf",
+            "{{person}} is still waiting on your review",
+            { person: requester },
+          )
+        : translate(
+            "push.kinds.review.reminder",
+            "Still waiting on your review",
+          );
+    case "stalled":
+      return approver
+        ? translate(
+            "push.kinds.review.stalledWith",
+            "Your review request is still waiting with {{person}}",
+            { person: approver },
+          )
+        : translate(
+            "push.kinds.review.stalled",
+            "Your review request is still waiting",
+          );
+    case "nudged":
+      return translate(
+        "push.kinds.review.nudged",
+        "is asking again for your review",
+      );
+    case "access_lost":
+      return approver
+        ? translate(
+            "push.kinds.review.access_lostOf",
+            "Review request over: {{person}} can no longer see the task",
+            { person: approver },
+          )
+        : translate(
+            "push.kinds.review.access_lost",
+            "Review request over: the approver can no longer see the task",
+          );
+    default:
+      event satisfies never;
+      return translate("push.kinds.review.other", "updated a review request");
+  }
+}
+
+function verb(
+  kind: NotificationKind,
+  payload: Record<string, unknown>,
+): string {
+  switch (kind) {
+    case "mention":
+      return translate("push.kinds.mention", "mentioned you");
+    case "assignment":
+      return translate("push.kinds.assignment", "assigned you a task");
+    case "agent_created":
+      return translate("push.kinds.agent_created", "created a task for you");
+    case "comment":
+      return translate("push.kinds.comment", "commented");
+    case "reminder":
+      return translate("push.kinds.reminder", "Reminder");
+    case "review":
+      return reviewVerb(record(payload.review));
+    // NOTE: fazer-ai/projects#979. Never pushed (it is not a preference), but named all the same.
+    case "export_request":
+      return translate(
+        "push.kinds.export_request",
+        "asked you to export your Pessoal",
+      );
+    default:
+      kind satisfies never;
+      return translate("push.kinds.other", "sent you a notification");
+  }
+}
+
+export function pushText(row: {
+  kind: NotificationKind;
+  payload: Record<string, unknown>;
+  actor: Party;
+}): { title: string; body: string } {
+  const task = record(row.payload.task);
+  const project = record(row.payload.project);
+  const title =
+    (typeof task.title === "string" && task.title) ||
+    (typeof project.title === "string" && project.title) ||
+    translate("push.notifications", "Notifications");
+  const what = verb(row.kind, row.payload);
+  const actor = label(row.actor);
+  const line = actor ? `${actor} ${what}` : what;
+  const excerpt =
+    typeof row.payload.excerpt === "string" ? row.payload.excerpt.trim() : "";
+  return { title, body: excerpt ? `${line}\n${excerpt}` : line };
+}

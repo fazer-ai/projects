@@ -1,0 +1,2580 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// NOTE: Humans and agents share one table so every authorship, assignment, mention and activity
+// points at a single foreign key. An AGENT has no password and no Google identity: its only
+// credential is an ApiKey. The database enforces the split (see the CHECK constraints in the
+// `principals_api_keys` migration), Prisma only knows the columns.
+model User {
+  id                        BigInt    @id @default(autoincrement())
+  kind                      UserKind  @default(HUMAN)
+  // NOTE: Unique on the column itself. Case-insensitivity is a property of the STORAGE, not of the
+  // comparison: `users_handle_format_check` admits `^[a-z0-9][a-z0-9._-]{1,31}$` and
+  // `users_email_lowercase_check` admits nothing but a lowercase address, both added by raw SQL
+  // migrations, so plain equality is the case-insensitive lookup and it uses these indexes.
+  handle                    String    @unique
+  email                     String?   @unique
+  passwordHash              String?   @map("password_hash")
+  googleId                  String?   @unique @map("google_id")
+  name                      String?
+  role                      UserRole  @default(USER)
+  timezone                  String    @default("America/Sao_Paulo")
+  deactivatedAt             DateTime? @map("deactivated_at")
+  lastLoginAt               DateTime? @map("last_login_at")
+  // NOTE: fazer-ai/projects#633, ported from bunfire. The WebAuthn user handle, random and set on
+  // the first passkey registration. Never the account id: two apps on one RP ID (derived projects
+  // on different localhost ports) would hand out the same small integers, and an authenticator
+  // replaces a discoverable credential that shares RP ID and user handle.
+  webauthnUserHandle        String?   @unique @map("webauthn_user_handle")
+  // NOTE: fazer-ai/projects#1032 (docs/auth.md, "Account verification"). When the account was verified.
+  // Every account is born verified by this default (Google's `email_verified`, the sign-up code, the
+  // setup token, an invite, `bun set-admin`, the importer). Null only for a password sign-up with
+  // ACCOUNT_VERIFICATION=admin: a pending account, with no membership, agent or session, until an
+  // administrator verifies it or Google or a mailed code proves the address (`activatePendingAccount`).
+  emailVerifiedAt           DateTime? @default(now()) @map("email_verified_at") @db.Timestamptz(3)
+  // NOTE: fazer-ai/projects#1053. A pending account's password, apart from `password_hash` so no release
+  // that knows nothing of pending accounts (v1.24.0 and earlier) opens a session with it. Null on every
+  // verified account: `activatePendingAccount` moves it to `password_hash` when an administrator verifies
+  // the account, and drops it when the address is proven.
+  pendingPasswordHash       String?   @map("pending_password_hash")
+  // NOTE: fazer-ai/projects#1053. True for a password set by an invite's link with no mailed code, which
+  // proves no mailbox. Proving the address (Google, a code, a reset by code) drops that password and the
+  // passkeys and second step added under it.
+  passwordUnproven          Boolean   @default(false) @map("password_unproven")
+  // NOTE: two-step verification (TOTP). Both secrets are encryptJson ciphertext, never the base32
+  // value: a TOTP secret is a credential. `totp_secret` and `totp_enabled_at` are set together when
+  // an enrollment is confirmed; `totp_pending_secret` holds the secret shown on screen until a code
+  // from it confirms. `totp_last_step` is the last 30-second step accepted (replay guard). Humans
+  // only: `users_agent_no_second_factor_check` keeps all of them null on an AGENT row.
+  totpSecret                String?   @map("totp_secret")
+  totpPendingSecret         String?   @map("totp_pending_secret")
+  totpEnabledAt             DateTime? @map("totp_enabled_at") @db.Timestamptz(3)
+  totpLastStep              Int?      @map("totp_last_step")
+  // NOTE: "Not now" on the passkey offer after a password sign-in: when, and how many times. On the
+  // account, not in the browser, so a new browser does not reset it. Numbers in passkeys/offer.ts.
+  passkeyPromptDismissedAt  DateTime? @map("passkey_prompt_dismissed_at") @db.Timestamptz(3)
+  passkeyPromptDismissCount Int       @default(0) @map("passkey_prompt_dismiss_count")
+  // NOTE: fazer-ai/projects#208. The `picture` claim of the Google ID token, rewritten on every
+  // Google sign-in (null when the claim is missing). Hotlinked, never copied. Read through
+  // `avatarUrlOf`, never directly, so a person's own uploaded photo can take precedence later.
+  googlePictureUrl          String?   @map("google_picture_url")
+  // NOTE: fazer-ai/projects#208, part 2. The photo the person (or an agent's owner) uploaded, which
+  // `avatarUrlOf` puts ahead of the Google picture (and of an agent's bot glyph). Null for none.
+  photoId                   String?   @unique @map("photo_id") @db.Uuid
+  // NOTE: issue #80. Every AGENT has an owner (a HUMAN) and every HUMAN has none; exactly one of a
+  // human's agents is the default one. `users_owner_shape_check` and the partial unique index
+  // `users_default_agent_owner_key` hold both, in raw SQL like the other CHECKs.
+  ownerId                   BigInt?   @map("owner_id")
+  isDefaultAgent            Boolean   @default(false) @map("is_default_agent")
+  createdAt                 DateTime  @default(now()) @map("created_at")
+  updatedAt                 DateTime  @updatedAt @map("updated_at")
+
+  owner  User?          @relation("AgentOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  agents User[]         @relation("AgentOwner")
+  photo  ProfilePhoto?  @relation("UserPhoto", fields: [photoId], references: [id], onDelete: SetNull)
+  photos ProfilePhoto[] @relation("ProfilePhotoOwner")
+
+  apiKeys            ApiKey[]                       @relation("ApiKeyOwner")
+  // NOTE: fazer-ai/projects#190. An agent's OAuth grants (codes, tokens, approvals) and a person's
+  // pending consents (`mcpPendingAuths`, started on the person's session, before an agent is chosen).
+  mcpAuthCodes       McpOAuthAuthorizationCode[]
+  mcpPendingAuths    McpOAuthPendingAuthorization[]
+  mcpAccessTokens    McpOAuthAccessToken[]
+  mcpRefreshTokens   McpOAuthRefreshToken[]
+  mcpClientApprovals McpOAuthClientApproval[]
+  // NOTE: fazer-ai/projects#804. The person's request usage per organization and day.
+  requestUsageDays   RequestUsageDaily[]
+  createdApiKeys     ApiKey[]                       @relation("ApiKeyCreator")
+  activities         Activity[]                     @relation("ActivityActor")
+  idempotencyKeys    IdempotencyKey[]               @relation("IdempotencyPrincipal")
+
+  // NOTE: issue #5, the project tree.
+  ownedProjects      Project[]       @relation("ProjectOwner")
+  projectMemberships ProjectMember[] @relation("ProjectMemberUser")
+
+  // NOTE: issue #6, tasks.
+  createdTasks    Task[]         @relation("TaskCreator")
+  doneTasks       Task[]         @relation("TaskDoneBy")
+  deletedTasks    Task[]         @relation("TaskDeletedBy")
+  taskAssignments TaskAssignee[] @relation("TaskAssigneeUser")
+  assignedTasks   TaskAssignee[] @relation("TaskAssignedBy")
+
+  savedViews SavedView[] @relation("SavedViewOwner")
+
+  // NOTE: issue #7, comments, links and subscriptions.
+  comments         Comment[]            @relation("CommentAuthor")
+  commentReactions CommentReaction[]
+  commentsEdited   Comment[]            @relation("CommentEditor")
+  createdLinks     EntityLink[]         @relation("EntityLinkCreator")
+  subscriptions    EntitySubscription[] @relation("EntitySubscriptionUser")
+
+  // NOTE: issue #9, recurrence.
+  taskCompletions TaskCompletion[] @relation("TaskCompletionBy")
+
+  // NOTE: issue #88, notifications and reminders.
+  notifications          Notification[]          @relation("NotificationRecipient")
+  actedNotifications     Notification[]          @relation("NotificationActor")
+  notificationPreference NotificationPreference?
+  pushSubscriptions      PushSubscription[]
+  reminders              Reminder[]              @relation("ReminderRecipient")
+  createdReminders       Reminder[]              @relation("ReminderCreator")
+  // NOTE: fazer-ai/projects#1033, agent sessions (docs/agent-sessions.md): the sessions this agent
+  // linked, the ones this person owns, and the person's resume command templates.
+  agentSessions          AgentSession[]          @relation("AgentSessionAgent")
+  ownedAgentSessions     AgentSession[]          @relation("AgentSessionOwner")
+  resumeCommandTemplates ResumeCommandTemplate[]
+
+  // NOTE: fazer-ai/projects#632, the password reset by emailed code (docs/email.md).
+  passwordResetCodes  PasswordResetCode[]
+  // NOTE: fazer-ai/projects#633, two-step verification and passkeys.
+  passkeys            Passkey[]
+  webauthnChallenges  WebauthnChallenge[]
+  recoveryCodes       TwoFactorRecoveryCode[]
+  twoFactorChallenges TwoFactorChallenge[]
+
+  // NOTE: fazer-ai/projects#259, review requests.
+  waitsToAnswer  TaskWait[] @relation("TaskWaitApprover")
+  waitsRequested TaskWait[] @relation("TaskWaitRequester")
+  waitsResolved  TaskWait[] @relation("TaskWaitResolver")
+
+  // NOTE: fazer-ai/projects#210, task attachments.
+  uploadedAttachments Attachment[] @relation("AttachmentUploader")
+
+  // NOTE: fazer-ai/projects#644, the organizations a person is a member of (docs/organizations.md).
+  organizationMemberships OrganizationMember[]
+  // NOTE: fazer-ai/projects#650. The invites this person sent, and the ones they accepted.
+  invitesSent             OrganizationInvite[] @relation("InviteSentBy")
+  invitesAccepted         OrganizationInvite[] @relation("InviteAcceptedBy")
+  // NOTE: fazer-ai/projects#649. The organization the person switched to last: where an address with
+  // no slug that names no task or project lands (docs/organizations.md, section 10).
+  lastOrgId               BigInt?              @map("last_org_id")
+  lastOrganization        Organization?        @relation("UserLastOrganization", fields: [lastOrgId], references: [id], onDelete: SetNull)
+
+  // NOTE: fazer-ai/projects#654, the problems this person reported (docs/bug-reports.md), the budgets
+  // that count them and the messages they wrote in a report's conversation.
+  bugReports                BugReport[]                @relation("BugReportReporter")
+  bugReportSubmissions      BugReportSubmission[]
+  bugReportMessages         BugReportMessage[]
+  bugReportReplySubmissions BugReportReplySubmission[]
+
+  // NOTE: fazer-ai/projects#700, the community grant (docs/saas.md, section 8.2).
+  communityGrant         CommunityGrant?
+  // NOTE: fazer-ai/projects#677. The exports this account asked for, and the personal ones of its Pessoal.
+  exportsRequested       Export[]                @relation("ExportRequester")
+  exportsOfPerson        Export[]                @relation("ExportPerson")
+  importsRequested       Import[]                @relation("ImportRequester")
+  importsOfPerson        Import[]                @relation("ImportPerson")
+  // NOTE: fazer-ai/projects#979. The requests this person sent asking the members to export their Pessoal.
+  personalExportRequests PersonalExportRequest[]
+  communityGrantsGiven   OrgCommunityGrant[]     @relation("CommunityGrantor")
+
+  // NOTE: created in raw SQL by the agents_per_user migration; declared here so `prisma migrate dev`
+  // stops reading it as drift and generating a DROP INDEX for it (fazer-ai/projects#217).
+  @@index([ownerId], map: "users_owner_id_idx")
+  @@map("users")
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+// NOTE: fazer-ai/projects#644. Lowercase like ApiKeyScope: these are the API's words. Not closed:
+// the read-only guest of phase 3 is a fourth value (docs/organizations.md, section 2.2).
+enum OrgRole {
+  owner
+  admin
+  member
+}
+
+// NOTE: fazer-ai/projects#644, the tenant (docs/organizations.md, section 2.1). The slug's format and
+// the two triggers on organization_members (people only; at least one active owner, deferred) are
+// raw SQL in the migration, like the users CHECKs.
+model Organization {
+  id                 BigInt    @id @default(autoincrement())
+  slug               String    @unique
+  name               String
+  nextTaskNumber     BigInt    @default(1) @map("next_task_number")
+  nextProjectNumber  BigInt    @default(1) @map("next_project_number")
+  // NOTE: fazer-ai/projects#694 (docs/saas.md, section 3.3). The bytes of the organization's
+  // attachments still in the bucket (READY, object not deleted yet), kept by the `attachments_storage_bytes`
+  // trigger and recounted nightly by `storage_recount`; the upload's quota reads it.
+  storageBytes       BigInt    @default(0) @map("storage_bytes")
+  // NOTE: fazer-ai/projects#851. The suggestion after a Cloud sign-up (name the organization, change
+  // its generated address) is still to be shown; cleared when it is.
+  namingOfferPending Boolean   @default(false) @map("naming_offer_pending")
+  // NOTE: fazer-ai/projects#677 (docs/portability.md 4.3). The stable id an export's manifest names and
+  // an import keys its rows by (`projects:<uuid>`); a rename of the slug never changes it, and a trigger
+  // refuses any write to it.
+  uuid               String    @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt          DateTime? @map("deleted_at") @db.Timestamptz(3)
+  // NOTE: fazer-ai/projects#887 (docs/organizations.md, section 8.5). Set while the instance operator
+  // has it suspended: every credential of it is refused with 403 `organization_suspended`. Who, when
+  // and why is the operator's record in `operator_audit`, which no member reads.
+  suspendedAt        DateTime? @map("suspended_at") @db.Timestamptz(3)
+
+  members                          OrganizationMember[]
+  // NOTE: fazer-ai/projects#677. Its exports (docs/portability.md, section 3).
+  exportRows                       Export[]
+  importRows                       Import[]
+  importItemRows                   ImportItem[]
+  // NOTE: fazer-ai/projects#979. The requests asking the members to export their Pessoal.
+  personalExportRequestRows        PersonalExportRequest[]
+  // NOTE: fazer-ai/projects#650. Its invites by e-mail.
+  invites                          OrganizationInvite[]
+  // NOTE: fazer-ai/projects#649. The slugs it had, which the app no longer reads (fazer-ai/projects#872).
+  slugAliases                      OrganizationSlug[]
+  lastUsedBy                       User[]                         @relation("UserLastOrganization")
+  // NOTE: fazer-ai/projects#645. Every org-scoped row names its organization (section 3.1).
+  apiKeyRows                       ApiKey[]
+  activityRows                     Activity[]
+  idempotencyKeyRows               IdempotencyKey[]
+  projectRows                      Project[]
+  projectMemberRows                ProjectMember[]
+  projectAccessPathRows            ProjectAccessPath[]
+  jobRows                          Job[]
+  taskWorkflowRows                 TaskWorkflow[]
+  taskStatusRows                   TaskStatus[]
+  labelRows                        Label[]
+  taskRows                         Task[]
+  taskAssigneeRows                 TaskAssignee[]
+  taskLabelRows                    TaskLabel[]
+  savedViewRows                    SavedView[]
+  commentRows                      Comment[]
+  commentReactionRows              CommentReaction[]
+  entityLinkRows                   EntityLink[]
+  entitySubscriptionRows           EntitySubscription[]
+  taskRecurrenceRows               TaskRecurrence[]
+  taskCompletionRows               TaskCompletion[]
+  taskWaitRows                     TaskWait[]
+  notificationRows                 Notification[]
+  reminderRows                     Reminder[]
+  agentSessionRows                 AgentSession[]
+  mcpOAuthAuthorizationCodeRows    McpOAuthAuthorizationCode[]
+  mcpOAuthPendingAuthorizationRows McpOAuthPendingAuthorization[]
+  mcpOAuthAccessTokenRows          McpOAuthAccessToken[]
+  mcpOAuthRefreshTokenRows         McpOAuthRefreshToken[]
+  mcpOAuthClientApprovalRows       McpOAuthClientApproval[]
+  attachmentRows                   Attachment[]
+  attachmentAttemptRows            AttachmentAttempt[]
+  profilePhotoRows                 ProfilePhoto[]
+  billing                          OrgBilling?
+  communityGrant                   OrgCommunityGrant?
+  usageDailyRows                   RequestUsageDaily[]
+  // NOTE: fazer-ai/projects#654. The problems its members reported while working in it.
+  bugReportRows                    BugReport[]
+  bugReportAttachmentRows          BugReportAttachment[]
+  bugReportMessageRows             BugReportMessage[]
+  bugReportSubmissionRows          BugReportSubmission[]
+  bugReportReplySubmissionRows     BugReportReplySubmission[]
+
+  @@map("organizations")
+}
+
+// NOTE: fazer-ai/projects#649, retired by fazer-ai/projects#872 (docs/organizations.md, section 8.2).
+// The slugs an organization had, once its aliases. The app no longer reads or writes the table: a slug
+// left behind names nothing and is free at once. It stays only for the release still running during
+// the rollout and the one a rollback lands on (`assert_slug_free` deletes another organization's row
+// when its slug is taken), and goes in a later release's contract migration.
+model OrganizationSlug {
+  slug      String   @id
+  orgId     BigInt   @map("org_id")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
+  @@map("organization_slugs")
+}
+
+// NOTE: fazer-ai/projects#650 (docs/organizations.md, section 8.3). An invite by e-mail to join the
+// organization: only the sha256 of its token is stored, the token itself goes in the message (or, with
+// no mail, in the answer that created it) and is spent once. Open is neither accepted nor revoked;
+// one open invite per address and organization (a partial unique index in the migration), which
+// inviting again re-sends with a new token and seven days more. An expired one stays open until it is
+// sent again or revoked, but holds no seat and admits nobody.
+model OrganizationInvite {
+  id           BigInt    @id @default(autoincrement())
+  orgId        BigInt    @map("org_id")
+  email        String
+  role         OrgRole
+  tokenHash    String    @unique @map("token_hash")
+  invitedById  BigInt    @map("invited_by_id")
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(3)
+  acceptedAt   DateTime? @map("accepted_at") @db.Timestamptz(3)
+  acceptedById BigInt?   @map("accepted_by_id")
+  revokedAt    DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  invitedBy    User         @relation("InviteSentBy", fields: [invitedById], references: [id], onDelete: Restrict)
+  acceptedBy   User?        @relation("InviteAcceptedBy", fields: [acceptedById], references: [id], onDelete: Restrict)
+
+  @@index([orgId, createdAt])
+  @@map("organization_invites")
+}
+
+// NOTE: fazer-ai/projects#695 (docs/saas.md, section 3.4). The plan of an organization, one row per
+// organization, inserted by the `organizations_billing_row` trigger when the organization is created.
+// Only the Cloud reads it (`plans.ts` with PLANS_ENABLED); the columns of Stripe, the community grant,
+// the exit and the block arrive with the slices that read them.
+enum PlanName {
+  free
+  pro
+}
+
+model OrgBilling {
+  orgId     BigInt   @id @map("org_id")
+  plan      PlanName @default(free)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@map("org_billing")
+}
+
+// NOTE: fazer-ai/projects#700 (docs/saas.md, section 8.2). The hub's last answer about one person's
+// community membership, by the address it was asked with. Global like `users` (a person is one
+// identity in many organizations). `checkedAt` is the last answer; a failed attempt moves only
+// `failingSince` and `lastError`, so the last answer is served while the hub is down.
+model CommunityGrant {
+  userId        BigInt    @id @map("user_id")
+  email         String
+  eligible      Boolean
+  status        String?
+  periodEnd     DateTime? @map("period_end") @db.Timestamptz(3)
+  hold          Boolean   @default(false)
+  checkedAt     DateTime  @map("checked_at") @db.Timestamptz(3)
+  lastAttemptAt DateTime  @map("last_attempt_at") @db.Timestamptz(3)
+  failingSince  DateTime? @map("failing_since") @db.Timestamptz(3)
+  lastError     String?   @map("last_error")
+  lastEventAt   DateTime? @map("last_event_at") @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("community_grants")
+}
+
+// NOTE: fazer-ai/projects#700. The organization's Pro of the community and the owner it depends on
+// (the grantor). The row stays when the grant ends, with the reason (`not_eligible`,
+// `hub_unreachable`, `not_owner`, `moved`), under row-level security like `org_billing`. Since #855 a
+// person grants at most one organization at a time: a partial unique index on `grantor_id` where
+// `ended_at` is null, in the migration (Prisma has no spelling for it).
+model OrgCommunityGrant {
+  orgId       BigInt    @id @map("org_id")
+  grantorId   BigInt    @map("grantor_id")
+  grantedAt   DateTime  @default(now()) @map("granted_at") @db.Timestamptz(3)
+  endedAt     DateTime? @map("ended_at") @db.Timestamptz(3)
+  endedReason String?   @map("ended_reason")
+  settledAt   DateTime? @map("settled_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  grantor      User         @relation("CommunityGrantor", fields: [grantorId], references: [id], onDelete: Cascade)
+
+  @@index([grantorId])
+  @@map("org_community_grants")
+}
+
+// NOTE: fazer-ai/projects#885 (docs/deletion.md). A scheduled deletion of an organization (or, with
+// fazer-ai/projects#886, of an account): asked, due 30 days later, cancellable until then, carried out
+// by a job. The row stays after the deletion as its record, with no foreign key on purpose (it outlives
+// what it deleted). Under row-level security: an organization's request is its members'; the
+// operator's list and the jobs read through the system client. `objectKeys` holds the bucket keys the
+// purge found, deleted twice a day apart and then cleared, like the attachments sweep's tombstones.
+enum DeletionSubject {
+  organization
+  account
+}
+
+enum DeletionVia {
+  web
+  api
+  mcp
+  operator
+}
+
+model DeletionRequest {
+  id                    BigInt          @id @default(autoincrement())
+  subject               DeletionSubject
+  orgId                 BigInt?         @map("org_id")
+  userId                BigInt?         @map("user_id")
+  // NOTE: the organization's name; null on an account's request, which names the person by id only
+  // (fazer-ai/projects#942).
+  subjectName           String?         @map("subject_name")
+  subjectSlug           String?         @map("subject_slug")
+  requestedById         BigInt?         @map("requested_by_id")
+  requestedVia          DeletionVia     @map("requested_via")
+  operatorId            BigInt?         @map("operator_id")
+  reason                String?
+  locale                String          @default("pt-BR")
+  requestedAt           DateTime        @default(now()) @map("requested_at") @db.Timestamptz(3)
+  dueAt                 DateTime        @map("due_at") @db.Timestamptz(3)
+  warnedAt              DateTime?       @map("warned_at") @db.Timestamptz(3)
+  canceledAt            DateTime?       @map("canceled_at") @db.Timestamptz(3)
+  canceledById          BigInt?         @map("canceled_by_id")
+  canceledVia           DeletionVia?    @map("canceled_via")
+  executedAt            DateTime?       @map("executed_at") @db.Timestamptz(3)
+  objectKeys            String[]        @default([]) @map("object_keys")
+  objectsFirstDeletedAt DateTime?       @map("objects_first_deleted_at") @db.Timestamptz(3)
+  objectsDeletedAt      DateTime?       @map("objects_deleted_at") @db.Timestamptz(3)
+  objectsDone           Int             @default(0) @map("objects_done")
+  objectsSecondPassAt   DateTime?       @map("objects_second_pass_at") @db.Timestamptz(3)
+  // NOTE: the bucket the keys are in (`<scheme>://<host>:<port><path>/<bucket>`, no credential); a pass
+  // against another one stops.
+  objectsBucket         String?         @map("objects_bucket")
+  // NOTE: where the listing of the keys after the hide stands, null once it is done.
+  objectsInventory      Json?           @map("objects_inventory")
+  settledAt             DateTime?       @map("settled_at") @db.Timestamptz(3)
+
+  @@map("deletion_requests")
+}
+
+// NOTE: fazer-ai/projects#820 (docs/legal-records.md). The access records the Marco Civil da Internet
+// requires an application provider to keep for 6 months (Lei 12.965/2014, art. 15): the date and time
+// an application was used from an IP address (art. 5, VIII). One row per sign-in and per first use of
+// an IP by a session or a credential in an hour. No foreign keys on purpose: the records outlive the
+// account and the organization they name (the privacy policy keeps "the records the law requires").
+// The app role only inserts them (the policy in the migration); the system client reads and purges.
+// In every edition: it is a legal obligation, not a Cloud feature.
+model AccessRecord {
+  id         BigInt        @id @default(autoincrement())
+  userId     BigInt        @map("user_id")
+  principal  UserKind
+  orgId      BigInt?       @map("org_id")
+  ip         String        @db.Inet
+  // NOTE: the client's source port, known only when the request came straight from it (the socket
+  // peer); a proxy forwards no reliable source port, so behind one it is null.
+  port       Int?
+  channel    AccessChannel
+  occurredAt DateTime      @default(now()) @map("occurred_at") @db.Timestamptz(3)
+
+  @@index([userId, occurredAt])
+  @@index([occurredAt])
+  @@map("access_records")
+}
+
+// NOTE: fazer-ai/projects#887 (docs/organizations.md, section 8.5; the operator audit of docs/saas.md,
+// section 12). What the instance operator did to an organization, appended and never changed: who,
+// which organization, the action (`organization.suspended`, `organization.reactivated`), the reason
+// when the action takes one, and when. Read and written only through the system client: under forced
+// row-level security with no policy the app role sees, writes, changes and deletes no row, so nothing
+// an organization's member reaches can read the internal reason. No foreign key on purpose, as
+// `access_records`: the record outlives the person and the organization it names. One exception: the
+// execution of an account's deletion (fazer-ai/projects#943, docs/deletion.md section 8) moves the
+// operator's id to the account's tombstone and redacts the payload, so the action stays recorded with
+// no identity of the person left in it.
+model OperatorAudit {
+  id         BigInt   @id @default(autoincrement())
+  operatorId BigInt   @map("operator_id")
+  orgId      BigInt   @map("org_id")
+  action     String
+  reason     String?
+  payload    Json?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([orgId, id])
+  @@map("operator_audit")
+}
+
+// NOTE: Which door the access came through: the browser session, the REST API (key or OAuth token),
+// or the MCP transport.
+enum AccessChannel {
+  web
+  api
+  mcp
+}
+
+// NOTE: fazer-ai/projects#804 (docs/saas.md, section 4.3). The request budget's counters, one row per
+// organization, person and minute, `UNLOGGED` in the migration (Prisma has no word for it) and with no
+// foreign key on purpose (the migration says why). `userId` is the person who owns the agent behind
+// the credential, never the agent. Written by the limiter and folded into `RequestUsageDaily` by the
+// `request_usage_fold` job, both through the system client.
+model RequestWindow {
+  orgId       BigInt   @map("org_id")
+  userId      BigInt   @map("user_id")
+  windowStart DateTime @map("window_start") @db.Timestamptz(3)
+  count       Int      @default(0)
+  refused     Int      @default(0)
+
+  @@id([orgId, userId, windowStart])
+  @@map("request_windows")
+}
+
+// NOTE: fazer-ai/projects#804 (docs/saas.md, section 4.5). What the fold leaves of the windows, per
+// organization, person and UTC day, kept 400 days; Settings → Usage reads it.
+model RequestUsageDaily {
+  orgId    BigInt   @map("org_id")
+  userId   BigInt   @map("user_id")
+  day      DateTime @db.Date
+  requests BigInt   @default(0)
+  refused  BigInt   @default(0)
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([orgId, userId, day])
+  @@map("request_usage_daily")
+}
+
+model OrganizationMember {
+  orgId     BigInt   @map("org_id")
+  userId    BigInt   @map("user_id")
+  role      OrgRole  @default(member)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@id([orgId, userId])
+  @@index([userId])
+  @@map("organization_members")
+}
+
+enum UserKind {
+  HUMAN
+  AGENT
+}
+
+// NOTE: Lowercase on purpose: the values are the API's own vocabulary (`scopes: ["read", "write"]`)
+// and mapping an uppercase enum back and forth would be one more place to get wrong.
+enum ApiKeyScope {
+  read
+  write
+  admin
+}
+
+// NOTE: Only the sha256 of the token is stored; the token itself is shown once at creation and
+// never again. `prefix` (the first 12 characters) is what a list shows so a person can tell keys
+// apart. `createdByUserId` is null when the key was minted by `scripts/mint-agent-key.ts`, which
+// runs before any admin exists.
+model ApiKey {
+  // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3). The
+  // the default is the transaction's organization (section 3.3), so a row that names none in a
+  // transaction with none is refused (fazer-ai/projects#725).
+  orgId            BigInt        @default(dbgenerated("app_org_id()")) @map("org_id")
+  id               BigInt        @id @default(autoincrement())
+  userId           BigInt        @map("user_id")
+  createdByUserId  BigInt?       @map("created_by_user_id")
+  name             String
+  tokenHash        String        @unique @map("token_hash")
+  prefix           String
+  scopes           ApiKeyScope[]
+  // NOTE: fazer-ai/projects#887. Minted by the instance operator for their own agent, with `admin`, to
+  // reach the operator's MCP tools (docs/organizations.md, section 8.5). False on every other key.
+  instanceOperator Boolean       @default(false) @map("instance_operator")
+  expiresAt        DateTime?     @map("expires_at")
+  revokedAt        DateTime?     @map("revoked_at")
+  lastUsedAt       DateTime?     @map("last_used_at")
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+
+  user      User  @relation("ApiKeyOwner", fields: [userId], references: [id], onDelete: Cascade)
+  createdBy User? @relation("ApiKeyCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  activities Activity[] @relation("ActivityActorKey")
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  // NOTE: also the partial index `api_keys_org_id_live_idx` on (org_id, expires_at) WHERE revoked_at IS
+  // NULL, in its migration (Prisma has no partial index), for the Admin's count of live admin keys.
+  @@index([userId])
+  @@map("api_keys")
+}
+
+// NOTE: One table that is three things at once, on purpose: the audit trail, the `changes since`
+// feed an agent polls, and the outbox the fase-2 dispatcher reads (`dispatchedAt IS NULL` is the
+// pending queue). It is written by `recordActivity(tx, ...)` INSIDE the transaction of the mutation
+// it describes, so a mutation without its activity and an activity without its mutation are both
+// impossible. `entityId` carries no foreign key: the entity is polymorphic (a task, a project, a
+// page, a user) and a constraint per type would defeat the point.
+model Activity {
+  // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3.1). Null for what is no one
+  // organization's (an identity activity, a sweep job, a person's photo). The app always names it, null
+  // included; the default is only the transaction's organization (fazer-ai/projects#725).
+  orgId              BigInt?    @default(dbgenerated("app_org_id()")) @map("org_id")
+  id                 BigInt     @id @default(autoincrement())
+  entityType         EntityType @map("entity_type")
+  entityId           BigInt     @map("entity_id")
+  // NOTE: fazer-ai/projects#647 (docs/organizations.md, section 4.3). The TASK or PROJECT entity's
+  // number, written with the row (a trigger reads it from the entity when the writer names none), so
+  // the wire shows it with no lookup, a purged task's included.
+  entityNumber       BigInt?    @map("entity_number")
+  actorId            BigInt?    @map("actor_id")
+  actorVia           ActorVia   @map("actor_via")
+  // NOTE: `dominio.verbo` ("api_key.created"), a string and not an enum: every later issue adds its
+  // own verbs, and a migration per verb would be a tax on nothing.
+  action             String
+  before             Json?
+  after              Json?
+  meta               Json?
+  // NOTE: issue #80. The API key the actor used, when it used one: an admin key's every action has
+  // to be traceable to that key, not only to its agent. Stamped by `recordActivity` from the
+  // request's key context (`src/api/lib/actor-key.ts`), so no call site passes it by hand.
+  // The partial index on it (`WHERE actor_key_id IS NOT NULL`), which the organization's deletion
+  // needs when it deletes the keys (fazer-ai/projects#885), lives in the migration.
+  actorKeyId         BigInt?    @map("actor_key_id")
+  // NOTE: fazer-ai/projects#190. The OAuth client an agent wrote through, when it reached the MCP
+  // server with an OAuth token instead of a key. Stamped the same way as `actorKeyId`.
+  actorOAuthClientId BigInt?    @map("actor_oauth_client_id")
+  dispatchedAt       DateTime?  @map("dispatched_at")
+  // NOTE: Set with `dispatchedAt` the first time the dispatcher fans the activity out, and never
+  // cleared: a replay (dispatchedAt reset by hand) finds it set and creates nothing.
+  fannedOutAt        DateTime?  @map("fanned_out_at")
+  // NOTE: the INSERT's own clock, not `now()` (the transaction's start): `/changes` measures its
+  // visibility window from this column, and the window has to cover the interval between writing
+  // the activity and committing, not however long the transaction ran before writing it.
+  createdAt          DateTime   @default(dbgenerated("clock_timestamp()")) @map("created_at")
+
+  actor            User?           @relation("ActivityActor", fields: [actorId], references: [id], onDelete: SetNull)
+  actorKey         ApiKey?         @relation("ActivityActorKey", fields: [actorKeyId], references: [id], onDelete: SetNull)
+  actorOAuthClient McpOAuthClient? @relation(fields: [actorOAuthClientId], references: [id], onDelete: SetNull)
+
+  // NOTE: the history of one entity. The partial index the dispatcher reads by
+  // (`(id) WHERE dispatched_at IS NULL`) cannot be expressed here and lives in the migration.
+  org Organization? @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@index([entityType, entityId, id])
+  @@map("activities")
+}
+
+enum EntityType {
+  TASK
+  PROJECT
+  PAGE
+  USER
+  LABEL
+  STATUS
+  WORKFLOW
+  JOB
+  SAVED_VIEW
+  // NOTE: A link has two ends whose visibility is independent, so its activities are its own and
+  // the feed hides them unless the reader sees both ends (issue #7).
+  LINK
+}
+
+// NOTE: How the actor reached the system. `SYSTEM` is the app acting on its own (a job, a
+// bootstrap), `IMPORT` is a write by an importer. `TELEGRAM` is historical: the channel was
+// removed (fazer-ai/projects#622), and the value stays because older activities carry it.
+enum ActorVia {
+  WEB
+  API_KEY
+  MCP
+  TELEGRAM
+  SYSTEM
+  IMPORT
+}
+
+// NOTE: The ledger that makes a retried write safe. The unique `(principalUserId, key)` is the lock
+// itself: the INSERT is what reserves the key, so a second request with the same key either replays
+// the recorded response or is told the first one is still running. `responseBody` is the response
+// CIPHERED with `encryptJson`: replaying `POST /me/api-keys` has to return the same token, and a
+// live credential must not sit in a second table in the clear for 24 h.
+model IdempotencyKey {
+  // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3). The
+  // the default is the transaction's organization (section 3.3), so a row that names none in a
+  // transaction with none is refused (fazer-ai/projects#725).
+  orgId           BigInt    @default(dbgenerated("app_org_id()")) @map("org_id")
+  id              BigInt    @id @default(autoincrement())
+  principalUserId BigInt    @map("principal_user_id")
+  key             String
+  requestHash     String    @map("request_hash")
+  responseStatus  Int?      @map("response_status")
+  responseBody    String?   @map("response_body")
+  completedAt     DateTime? @map("completed_at")
+  expiresAt       DateTime  @map("expires_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  principalUser User @relation("IdempotencyPrincipal", fields: [principalUserId], references: [id], onDelete: Cascade)
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  // NOTE: per organization (docs/organizations.md, section 5): the same key replayed against another
+  // organization is a new request, not someone else's answer.
+  @@unique([orgId, principalUserId, key])
+  @@index([expiresAt])
+  @@map("idempotency_keys")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Projects (issue #5)
+// ---------------------------------------------------------------------------------------------
+
+enum ProjectKind {
+  STANDARD
+  PERSONAL
+}
+
+// NOTE: A tree (`parentId`) that is cheap to reshape: moving, merging and archiving touch one row
+// and its siblings, never the tasks' own filters. Privacy is per project and NOT inherited: a public
+// child of a private parent is visible, and the tree hands it back with a `parentId` the caller did
+// not receive. The Inbox is a project like any other with `kind = PERSONAL`, one per human;
+// the rules Prisma cannot express (one Inbox per owner, an Inbox is always owned, private and at the
+// root, no project is its own parent or its own merge target) are raw SQL in the migration.
+model Project {
+  // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3). The
+  // the default is the transaction's organization (section 3.3), so a row that names none in a
+  // transaction with none is refused (fazer-ai/projects#725).
+  orgId          BigInt      @default(dbgenerated("app_org_id()")) @map("org_id")
+  id             BigInt      @id @default(autoincrement())
+  // NOTE: fazer-ai/projects#647 (docs/organizations.md, section 4.1). `##n`, like a task's number.
+  number         BigInt      @default(dbgenerated("org_number_pending()"))
+  kind           ProjectKind @default(STANDARD)
+  // NOTE: Who may change privacy and membership, and delete. The creator of a STANDARD project, the
+  // person of an Inbox; null only for a project that arrives with no owner (the importer of fase 2).
+  ownerId        BigInt?     @map("owner_id")
+  parentId       BigInt?     @map("parent_id")
+  title          String
+  // NOTE: Markdown. Null is "no description", which is what `PATCH { description: null }` writes.
+  description    String?
+  color          String?
+  // NOTE: fazer-ai/projects#441. What the project is drawn as in place of its colored circle: an emoji
+  // (`iconEmoji`) or an uploaded image (`iconId`, a `ProfilePhoto` of this project), never both
+  // (`projects_one_icon_check`); neither is the circle. The color stays either way.
+  iconEmoji      String?     @map("icon_emoji")
+  iconId         String?     @unique @map("icon_id") @db.Uuid
+  // NOTE: Manual order among siblings, step 1024, reindexed by the service on a move.
+  sortOrder      Int         @default(0) @map("sort_order")
+  isPrivate      Boolean     @default(false) @map("is_private")
+  // NOTE: The workflow whose statuses this project's tasks move through. A root project gets its
+  // organization's default workflow, a child its parent's. Every writer names it
+  // (`defaultWorkflowId(orgId)`); there is no column default (fazer-ai/projects#725).
+  workflowId     BigInt      @map("workflow_id")
+  archivedAt     DateTime?   @map("archived_at")
+  // NOTE: Set on the SOURCE of a merge, which stays readable as a redirect to its target.
+  // NOTE: its partial index (`WHERE merged_into_id IS NOT NULL`), which the organization's deletion
+  // needs when it deletes the projects (fazer-ai/projects#885), lives in the migration.
+  mergedIntoId   BigInt?     @map("merged_into_id")
+  deletedAt      DateTime?   @map("deleted_at")
+  externalSource String?     @map("external_source")
+  externalId     String?     @map("external_id")
+  createdAt      DateTime    @default(now()) @map("created_at")
+  updatedAt      DateTime    @updatedAt @map("updated_at")
+
+  // NOTE: Restrict, not SetNull: an Inbox must always have an owner (see the CHECK in the
+  // migration), and users are deactivated, never deleted.
+  owner         User?               @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  parent        Project?            @relation("ProjectTree", fields: [orgId, parentId], references: [orgId, id], onDelete: Restrict)
+  children      Project[]           @relation("ProjectTree")
+  mergedInto    Project?            @relation("ProjectMerge", fields: [mergedIntoId], references: [id], onDelete: SetNull)
+  mergedFrom    Project[]           @relation("ProjectMerge")
+  icon          ProfilePhoto?       @relation("ProjectIcon", fields: [iconId], references: [id], onDelete: SetNull)
+  workflow      TaskWorkflow        @relation(fields: [orgId, workflowId], references: [orgId, id], onDelete: Restrict)
+  icons         ProfilePhoto[]      @relation("ProfilePhotoProject")
+  members       ProjectMember[]
+  tasks         Task[]
+  // NOTE: Written by the database alone, see `ProjectAccessPath`.
+  accessPaths   ProjectAccessPath[] @relation("AccessPathProject")
+  accessGranted ProjectAccessPath[] @relation("AccessPathAncestor")
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@unique([orgId, externalSource, externalId])
+  // NOTE: fazer-ai/projects#645. The key a child names its parent by, with its organization.
+  @@unique([orgId, id])
+  @@unique([orgId, number])
+  @@index([parentId, sortOrder])
+  @@index([ownerId])
+  @@index([workflowId])
+  @@map("projects")
+}
+
+// NOTE: Who sees a PRIVATE project besides its owner and an admin. Kept when a project turns public,
+// so turning it private again restores the same people.
+model ProjectMember {
+  // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3). The
+  // the default is the transaction's organization (section 3.3), so a row that names none in a
+  // transaction with none is refused (fazer-ai/projects#725).
+  orgId     BigInt   @default(dbgenerated("app_org_id()")) @map("org_id")
+  projectId BigInt   @map("project_id")
+  userId    BigInt   @map("user_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  project Project @relation(fields: [orgId, projectId], references: [orgId, id], onDelete: Cascade)
+  user    User    @relation("ProjectMemberUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@id([projectId, userId])
+  @@index([userId])
+  @@map("project_members")
+}
+
+// NOTE: Whose people may see a project (fazer-ai/projects#204): the project itself (depth 0) and
+// every ancestor it inherits from, walking up until the first private one, which is kept and
+// closes the chain. A chain with no private project in it reached a public root, so the project is
+// public. Maintained ONLY by the trigger in the `project_access_inheritance` migration, on every
+// insert of a project and every change of its parent or privacy, for the whole subtree below it;
+// the application never writes a row here, so no path that creates or moves a project (the
+// importer, a test fixture, a script) can leave a chain behind. See docs/projects.md.
+model ProjectAccessPath {
+  // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3). The
+  // the default is the transaction's organization (section 3.3), so a row that names none in a
+  // transaction with none is refused (fazer-ai/projects#725).
+  orgId      BigInt @default(dbgenerated("app_org_id()")) @map("org_id")
+  projectId  BigInt @map("project_id")
+  ancestorId BigInt @map("ancestor_id")
+  depth      Int
+
+  project  Project @relation("AccessPathProject", fields: [orgId, projectId], references: [orgId, id], onDelete: Cascade)
+  ancestor Project @relation("AccessPathAncestor", fields: [orgId, ancestorId], references: [orgId, id], onDelete: Cascade)
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@id([projectId, ancestorId])
+  @@index([ancestorId])
+  @@map("project_access_paths")
+}
+
+// NOTE: What the `project_access_inheritance` migration changed (fazer-ai/projects#204): one row per
+// sub-project that was public under a private ancestor and stopped being public when access became
+// inherited. Written once, by that migration, so the change can be read after a deploy, where
+// `prisma migrate deploy` does not show the migration's NOTICE output. Nothing else writes here.
+// See docs/projects.md.
+model ProjectAccessMigrationReport {
+  projectId  BigInt   @id @map("project_id")
+  title      String
+  reportedAt DateTime @default(now()) @map("reported_at")
+
+  @@map("project_access_migration_report")
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Jobs (issue #4). Kept in one block so parallel schema work rebases around it.
+// ---------------------------------------------------------------------------------------------------
+
+// NOTE: Scheduled work that survives a restart and does not fire twice with two replicas: a row per
+// `(kind, dedupeKey)`, claimed with `FOR UPDATE SKIP LOCKED` by the in-process tick of whichever
+// replica gets there first. The dedupeKey is each kind's idempotency contract: it names the unit of
+// work ("purge:2026-09-23T14", "reminder:12:<dueAt>"), so scheduling the same unit twice lands on the
+// same row. `claimSeq` is the claim's token: every write that finishes a run is a compare-and-set on
+// it AND on `status = CLAIMED`, so a run that lost the job (reaped, cancelled, claimed again) writes
+// nothing. See docs/jobs.md.
+model Job {
+  // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3.1). Null for what is no one
+  // organization's (an identity activity, a sweep job, a person's photo).
+  orgId       BigInt?   @map("org_id")
+  id          BigInt    @id @default(autoincrement())
+  kind        String
+  dedupeKey   String    @map("dedupe_key")
+  payload     Json      @default("{}")
+  runAt       DateTime  @map("run_at")
+  status      JobStatus @default(PENDING)
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(5) @map("max_attempts")
+  claimedAt   DateTime? @map("claimed_at")
+  claimSeq    Int       @default(0) @map("claim_seq")
+  // NOTE: Set when `upsertJob` re-arms a job while a handler is running it. The job stays CLAIMED
+  // (nobody else may run it beside the handler in flight) and the handler's closing write turns it
+  // back to PENDING with the new runAt and payload instead of recording its own outcome.
+  rearmed     Boolean   @default(false)
+  lastError   String?   @map("last_error")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  // NOTE: A database default too, unlike the other tables: this one is written by raw SQL (the claim,
+  // the closing CAS, planners), and an INSERT that forgets the column should not fail on NOT NULL.
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  org Organization? @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@unique([kind, dedupeKey])
+  @@index([status, runAt])
+  @@map("jobs")
+}
+
+// NOTE: FAILED is terminal like DEAD but written by nothing yet: it is reserved for a failure that
+// must not be retried automatically. `retry` and `upsertJob` already treat it like DEAD.
+enum JobStatus {
+  PENDING
+  CLAIMED
+  DONE
+  FAILED
+  DEAD
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tasks (issue #6)
+// ---------------------------------------------------------------------------------------------
+
+enum StatusCategory {
+  BACKLOG
+  TODO
+  IN_PROGRESS
+  DONE
+  CANCELED
+}
+
+enum DescriptionFormat {
+  MARKDOWN
+}
+
+// NOTE: A workflow is an ordered list of statuses, and every project uses exactly one; projects that
+// share a workflow share its statuses by id, so a move between them never translates a status. One
+// workflow per organization is the default (`is_default`, at most one per `org_id` by a partial unique
+// index); the column default of `workflowId` on projects and statuses is organization 1's, and every
+// writer passes its own organization's (`defaultWorkflowId(orgId)`). The rules Prisma cannot express (one default per
+// workflow, a task's status in its project's workflow, checked at commit, a status never changing
+// workflow) live in the migration; the rest (a DONE status exists, the default is open, a status in
+// use is never removed) in the service that replaces a workflow's list.
+model TaskWorkflow {
+  // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3). The
+  // the default is the transaction's organization (section 3.3), so a row that names none in a
+  // transaction with none is refused (fazer-ai/projects#725).
+  orgId          BigInt   @default(dbgenerated("app_org_id()")) @map("org_id")
+  id             BigInt   @id @default(autoincrement())
+  name           String
+  isDefault      Boolean  @default(false) @map("is_default")
+  // NOTE: fazer-ai/projects#947 (docs/portability.md 4.3). Where an imported workflow came from.
+  externalSource String?  @map("external_source")
+  externalId     String?  @map("external_id")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  statuses TaskStatus[]
+  projects Project[]
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@unique([orgId, externalSource, externalId])
+  // NOTE: The key a child names its parent by, with its organization.
+  @@unique([orgId, id])
+  @@map("task_workflows")
+}
+
+model TaskStatus {
+  // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3). The
+  // the default is the transaction's organization (section 3.3), so a row that names none in a
+  // transaction with none is refused (fazer-ai/projects#725).
+  orgId          BigInt         @default(dbgenerated("app_org_id()")) @map("org_id")
+  id             BigInt         @id @default(autoincrement())
+  workflowId     BigInt         @map("workflow_id")
+  name           String
+  category       StatusCategory
+  color          String?
+  sortOrder      Int            @default(0) @map("sort_order")
+  isDefault      Boolean        @default(false) @map("is_default")
+  // NOTE: fazer-ai/projects#947. A key someone set through the API has no source and stays unique on
+  // its own, through the partial `task_statuses_org_id_external_id_key` of the migration (Prisma
+  // cannot declare it); an imported one is unique with its source.
+  externalSource String?        @map("external_source")
+  externalId     String?        @map("external_id")
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  workflow TaskWorkflow @relation(fields: [orgId, workflowId], references: [orgId, id], onDelete: Restrict)
+  tasks    Task[]
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@unique([orgId, externalSource, externalId])
+  // NOTE: The key a child names its parent by, with its organization.
+  @@unique([orgId, id])
+  @@index([workflowId, sortOrder])
+  @@map("task_statuses")
+}
+
+// NOTE: An organization's labels. The title keeps the case it was written in and is unique
+// case-insensitively within the organization through a unique index on `(org_id, lower(title))` in
+// the migrations, which is also what answers the 409.
+model Label {
+  // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3). The
+  // the default is the transaction's organization (section 3.3), so a row that names none in a
+  // transaction with none is refused (fazer-ai/projects#725).
+  orgId     BigInt   @default(dbgenerated("app_org_id()")) @map("org_id")
+  id        BigInt   @id @default(autoincrement())
+  title     String
+  color     String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tasks TaskLabel[]
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  // NOTE: fazer-ai/projects#645. The key a child names its parent by, with its organization.
+  @@unique([orgId, id])
+  @@map("labels")
+}
+
+// NOTE: `id` is the global, stable `#123`: it survives a move between projects. Dates are
+// `timestamptz` plus `allDay`, and a whole day is stored as 12:00 in the task's own `timezone`, so
+// one pair of columns serves filters, indexes, ordering and the Gantt. `descriptionText` is the
+// description without markup, and the generated `search_vector` over it and the title (raw SQL in
+// the migration, since Prisma cannot declare a generated column) is what search reads. Soft-deleted
+// only.
+model Task {
+  // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3). The
+  // the default is the transaction's organization (section 3.3), so a row that names none in a
+  // transaction with none is refused (fazer-ai/projects#725).
+  orgId             BigInt                   @default(dbgenerated("app_org_id()")) @map("org_id")
+  id                BigInt                   @id @default(autoincrement())
+  // NOTE: fazer-ai/projects#647 (docs/organizations.md, section 4.1). Its number in the organization,
+  // `#n`, handed out by the organization's counter in a BEFORE INSERT trigger (the default only leaves
+  // the column out of Prisma's insert); never reused, never changed.
+  number            BigInt                   @default(dbgenerated("org_number_pending()"))
+  projectId         BigInt                   @map("project_id")
+  statusId          BigInt                   @map("status_id")
+  title             String
+  description       String?
+  descriptionFormat DescriptionFormat        @default(MARKDOWN) @map("description_format")
+  descriptionText   String?                  @map("description_text")
+  // NOTE: GENERATED ALWAYS from `title` and `descriptionText` by the migration. The default mirrors
+  // that expression byte for byte, which is what keeps `migrate diff` from reporting drift; the
+  // client never reads or writes the column.
+  searchVector      Unsupported("tsvector")? @default(dbgenerated("(setweight(to_tsvector('simple'::regconfig, COALESCE(title, ''::text)), 'A'::\"char\") || setweight(to_tsvector('simple'::regconfig, COALESCE(description_text, ''::text)), 'B'::\"char\"))")) @map("search_vector")
+  mentionUserIds    BigInt[]                 @default([]) @map("mention_user_ids")
+  priority          Int                      @default(0)
+  startAt           DateTime?                @map("start_at") @db.Timestamptz(3)
+  dueAt             DateTime?                @map("due_at") @db.Timestamptz(3)
+  allDay            Boolean                  @default(false) @map("all_day")
+  timezone          String
+  doneAt            DateTime?                @map("done_at") @db.Timestamptz(3)
+  doneById          BigInt?                  @map("done_by_id")
+  // NOTE: Manual order within the project, step 1024, reindexed by the service when a reorder runs
+  // out of room between two neighbours.
+  sortOrder         Int                      @default(0) @map("sort_order")
+  createdById       BigInt                   @map("created_by_id")
+  createdVia        ActorVia                 @map("created_via")
+  externalSource    String?                  @map("external_source")
+  externalId        String?                  @map("external_id")
+  // NOTE: fazer-ai/projects#947 (docs/portability.md 4.5). `{ name, email, source }` of the original
+  // author of an imported task nobody mapped, shown in place of whoever ran the import.
+  importedAuthor    Json?                    @map("imported_author")
+  deletedAt         DateTime?                @map("deleted_at") @db.Timestamptz(3)
+  // NOTE: fazer-ai/projects#387. Who sent the task to the trash, shown on the trash screen.
+  deletedById       BigInt?                  @map("deleted_by_id")
+  // NOTE: fazer-ai/projects#387. Only for tasks already in the trash when the purge shipped: their
+  // 30 days count from then, not from a deletion nobody could undo yet. Null for every deletion since.
+  purgeNotBefore    DateTime?                @map("purge_not_before") @db.Timestamptz(3)
+  createdAt         DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  project       Project          @relation(fields: [orgId, projectId], references: [orgId, id], onDelete: Restrict)
+  status        TaskStatus       @relation(fields: [orgId, statusId], references: [orgId, id], onDelete: Restrict)
+  doneBy        User?            @relation("TaskDoneBy", fields: [doneById], references: [id], onDelete: SetNull)
+  deletedBy     User?            @relation("TaskDeletedBy", fields: [deletedById], references: [id], onDelete: SetNull)
+  createdBy     User             @relation("TaskCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  assignees     TaskAssignee[]
+  labels        TaskLabel[]
+  recurrence    TaskRecurrence?
+  completions   TaskCompletion[]
+  reminders     Reminder[]
+  waits         TaskWait[]
+  // NOTE: fazer-ai/projects#1033.
+  agentSessions AgentSession[]
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@unique([orgId, externalSource, externalId])
+  // NOTE: fazer-ai/projects#645. The key a child names its parent by, with its organization.
+  @@unique([orgId, id])
+  @@unique([orgId, number])
+  @@index([projectId, statusId, sortOrder])
+  @@index([searchVector], map: "tasks_search_vector_idx", type: Gin)
+  // NOTE: the trash and its purge read only the rows in it.
+  @@index([deletedAt], map: "tasks_trash_idx")
+  @@map("tasks")
+}
+
+model TaskAssignee {
+  // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3). The
+  // the default is the transaction's organization (section 3.3), so a row that names none in a
+  // transaction with none is refused (fazer-ai/projects#725).
+  orgId        BigInt   @default(dbgenerated("app_org_id()")) @map("org_id")
+  taskId       BigInt   @map("task_id")
+  userId       BigInt   @map("user_id")
+  assignedById BigInt?  @map("assigned_by_id")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  task       Task  @relation(fields: [orgId, taskId], references: [orgId, id], onDelete: Cascade)
+  user       User  @relation("TaskAssigneeUser", fields: [userId], references: [id], onDelete: Cascade)
+  assignedBy User? @relation("TaskAssignedBy", fields: [assignedById], references: [id], onDelete: SetNull)
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@id([taskId, userId])
+  @@index([userId])
+  @@map("task_assignees")
+}
+
+model TaskLabel {
+  // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3). The
+  // the default is the transaction's organization (section 3.3), so a row that names none in a
+  // transaction with none is refused (fazer-ai/projects#725).
+  orgId     BigInt   @default(dbgenerated("app_org_id()")) @map("org_id")
+  taskId    BigInt   @map("task_id")
+  labelId   BigInt   @map("label_id")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  task  Task  @relation(fields: [orgId, taskId], references: [orgId, id], onDelete: Cascade)
+  label Label @relation(fields: [orgId, labelId], references: [orgId, id], onDelete: Cascade)
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@id([taskId, labelId])
+  @@index([labelId])
+  @@map("task_labels")
+}
+
+enum SavedViewLayout {
+  list
+  kanban
+  gantt
+}
+
+enum SavedViewGroupBy {
+  status
+  assignee
+  priority
+  label
+}
+
+// NOTE: A named filter (the DSL of `src/shared/filter-dsl.ts`) with its sort and presentation. A
+// null `ownerId` is a SHARED view: everyone sees it, only an admin creates or changes it. The slug
+// is unique per owner among the views not deleted, and the shared views are one namespace of their
+// own: the unique index is partial and `NULLS NOT DISTINCT`, raw SQL at the end of the migration,
+// which Prisma cannot declare (a plain unique index treats every null owner as different). A
+// deleted view keeps its row, so `/changes` can still tell whose it was.
+model SavedView {
+  // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3). The
+  // the default is the transaction's organization (section 3.3), so a row that names none in a
+  // transaction with none is refused (fazer-ai/projects#725).
+  orgId          BigInt            @default(dbgenerated("app_org_id()")) @map("org_id")
+  id             BigInt            @id @default(autoincrement())
+  ownerId        BigInt?           @map("owner_id")
+  name           String
+  slug           String
+  filter         Json
+  sort           Json              @default("[]")
+  groupBy        SavedViewGroupBy? @map("group_by")
+  layout         SavedViewLayout   @default(list)
+  // NOTE: fazer-ai/projects#947, as on `TaskStatus`: the API's key has no source.
+  externalSource String?           @map("external_source")
+  externalId     String?           @map("external_id")
+  deletedAt      DateTime?         @map("deleted_at") @db.Timestamptz(3)
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  owner User? @relation("SavedViewOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@unique([orgId, externalSource, externalId])
+  @@index([ownerId])
+  @@map("saved_views")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Comments, links and subscriptions (issue #7)
+// ---------------------------------------------------------------------------------------------
+
+// NOTE: Polymorphic like `activities`: a comment belongs to a task or a project today and to a page
+// in a later phase, by `(entityType, entityId)` with no foreign key. `mentionUserIds` is parsed
+// by the server from `body` (the `@handle`s of active users, outside code) and is what the
+// fase-2 dispatcher reads. Soft-deleted only.
+model Comment {
+  // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3). The
+  // the default is the transaction's organization (section 3.3), so a row that names none in a
+  // transaction with none is refused (fazer-ai/projects#725).
+  orgId          BigInt     @default(dbgenerated("app_org_id()")) @map("org_id")
+  id             BigInt     @id @default(autoincrement())
+  entityType     EntityType @map("entity_type")
+  entityId       BigInt     @map("entity_id")
+  authorId       BigInt     @map("author_id")
+  authorVia      ActorVia   @map("author_via")
+  // NOTE: Markdown, stored as written. The CHECK in the migration refuses a body with no text.
+  body           String
+  mentionUserIds BigInt[]   @default([]) @map("mention_user_ids")
+  editedAt       DateTime?  @map("edited_at") @db.Timestamptz(3)
+  // NOTE: who made the last edit, set with `editedAt` (fazer-ai/projects#265): the author, or since
+  // a person and their agents may change each other's comments, someone else. Null before any
+  // edit, and for edits made before the column existed.
+  editedById     BigInt?    @map("edited_by_id")
+  deletedAt      DateTime?  @map("deleted_at") @db.Timestamptz(3)
+  // NOTE: fazer-ai/projects#458. The root comment this one answers, null for a root: replies are one
+  // level deep, on the same entity, which the trigger `comments_parent_is_root` holds.
+  parentId       BigInt?    @map("parent_id")
+  // NOTE: fazer-ai/projects#947, as on `TaskStatus`.
+  externalSource String?    @map("external_source")
+  externalId     String?    @map("external_id")
+  // NOTE: fazer-ai/projects#947 (docs/portability.md 4.5), as on `Task`.
+  importedAuthor Json?      @map("imported_author")
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  author    User              @relation("CommentAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  editedBy  User?             @relation("CommentEditor", fields: [editedById], references: [id], onDelete: SetNull)
+  reactions CommentReaction[]
+  parent    Comment?          @relation("CommentReplies", fields: [orgId, parentId], references: [orgId, id], onDelete: Restrict)
+  replies   Comment[]         @relation("CommentReplies")
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@unique([orgId, externalSource, externalId])
+  // NOTE: fazer-ai/projects#645. The key a child names its parent by, with its organization.
+  @@unique([orgId, id])
+  @@index([entityType, entityId, id])
+  @@index([parentId, id])
+  @@map("comments")
+}
+
+// NOTE: fazer-ai/projects#407. One row per person (or agent), emoji and comment, so a second click
+// on the same emoji is the removal and two requests at once cannot count twice. The emoji is any one
+// emoji (`isReactionEmoji` in `src/shared/reactions.ts`, fazer-ai/projects#460; the migration's CHECK
+// only bounds its length). Visible exactly when its comment is.
+model CommentReaction {
+  // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3). The
+  // the default is the transaction's organization (section 3.3), so a row that names none in a
+  // transaction with none is refused (fazer-ai/projects#725).
+  orgId     BigInt   @default(dbgenerated("app_org_id()")) @map("org_id")
+  commentId BigInt   @map("comment_id")
+  userId    BigInt   @map("user_id")
+  emoji     String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  comment Comment @relation(fields: [orgId, commentId], references: [orgId, id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@id([commentId, userId, emoji])
+  @@map("comment_reactions")
+}
+
+// NOTE: The seven kinds a link is STORED as. Each directional kind has an inverse spelling the API
+// accepts and derives on reading (`BLOCKED_BY`, `PARENT_OF`, ...), so a pair is one row, never two
+// mirrored ones. `RELATED` is symmetric and stored from the smaller side.
+enum LinkKind {
+  RELATED
+  SUBTASK_OF
+  BLOCKS
+  PRECEDES
+  DUPLICATE_OF
+  COPIED_FROM
+  REFERENCES
+}
+
+// NOTE: One row per pair and kind, in the canonical direction. Polymorphic ends, no foreign keys.
+// The unique index is what settles two requests creating the same pair at once; the CHECKs in the
+// migration refuse a link to itself and a `RELATED` stored from the larger side.
+model EntityLink {
+  // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3). The
+  // the default is the transaction's organization (section 3.3), so a row that names none in a
+  // transaction with none is refused (fazer-ai/projects#725).
+  orgId       BigInt     @default(dbgenerated("app_org_id()")) @map("org_id")
+  id          BigInt     @id @default(autoincrement())
+  fromType    EntityType @map("from_type")
+  fromId      BigInt     @map("from_id")
+  toType      EntityType @map("to_type")
+  toId        BigInt     @map("to_id")
+  kind        LinkKind
+  createdById BigInt     @map("created_by_id")
+  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  createdBy User @relation("EntityLinkCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@unique([fromType, fromId, toType, toId, kind])
+  @@index([toType, toId])
+  @@map("entity_links")
+}
+
+enum SubscriptionReason {
+  AUTHOR
+  ASSIGNEE
+  COMMENTER
+  MENTIONED
+  MANUAL
+}
+
+// NOTE: Who follows an entity: the list the fase-2 dispatcher sends "new comment" to. One row per
+// person and entity; `reasons` accumulates every reason the person has, in the order they were
+// acquired (the creator who then comments is AUTHOR and COMMENTER). Unsubscribing deletes the row
+// whatever the reasons, and a later event (an assignment, a mention, a comment) subscribes again.
+model EntitySubscription {
+  // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3). The
+  // the default is the transaction's organization (section 3.3), so a row that names none in a
+  // transaction with none is refused (fazer-ai/projects#725).
+  orgId      BigInt               @default(dbgenerated("app_org_id()")) @map("org_id")
+  entityType EntityType           @map("entity_type")
+  entityId   BigInt               @map("entity_id")
+  userId     BigInt               @map("user_id")
+  reasons    SubscriptionReason[]
+  createdAt  DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation("EntitySubscriptionUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@id([entityType, entityId, userId])
+  @@index([userId])
+  @@map("entity_subscriptions")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Recurrence (issue #9)
+// ---------------------------------------------------------------------------------------------
+
+// NOTE: `CALENDAR` reads every next date from the rule and `dtstart`, never from the task's current
+// due date; `FROM_COMPLETION` (the `!` suffix, Todoist's `every!`) re-anchors `dtstart` on the local
+// date of each completion.
+enum RecurrenceMode {
+  CALENDAR
+  FROM_COMPLETION
+}
+
+// NOTE: At most one rule per task, in the same database and the same transaction as the task, so
+// the roll can never disagree with the row it moves. `rrule` is an RFC 5545 body without DTSTART
+// (`src/shared/recurrence/shorthand.ts` builds and validates it); `dtstart` is the anchor date, a
+// calendar date read in `timezone`. `PATCH` on the task's dates never touches this row: only
+// `PUT /tasks/:id/recurrence` re-anchors it. `rollSeq` is how many completions this rule has ever
+// recorded: it is what a completion's own `seq` is stamped against, and duplicate detection compares
+// against it instead of a raw date, since a raw due date can legitimately cycle back to a value an
+// OLDER completion's `precedingDueAt` also recorded (measured: PATCHing a daily task's due date one
+// day earlier and completing it rolls right back to where it started), which no amount of date
+// comparison can tell apart from a genuine concurrent race. See docs/recurrence.md.
+model TaskRecurrence {
+  // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3). The
+  // the default is the transaction's organization (section 3.3), so a row that names none in a
+  // transaction with none is refused (fazer-ai/projects#725).
+  orgId        BigInt         @default(dbgenerated("app_org_id()")) @map("org_id")
+  id           BigInt         @id @default(autoincrement())
+  taskId       BigInt         @unique @map("task_id")
+  rrule        String
+  dtstart      DateTime       @db.Date
+  rollSeq      Int            @default(0) @map("roll_seq")
+  timezone     String
+  offsetDays   Int            @default(0) @map("offset_days")
+  mode         RecurrenceMode @default(CALENDAR)
+  shorthand    String?
+  lastRolledAt DateTime?      @map("last_rolled_at") @db.Timestamptz(3)
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  task        Task             @relation(fields: [orgId, taskId], references: [orgId, id], onDelete: Cascade)
+  completions TaskCompletion[]
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  // NOTE: fazer-ai/projects#645. A one-to-one composite key needs the pair unique on this side.
+  @@unique([orgId, taskId])
+  @@map("task_recurrences")
+}
+
+// NOTE: The history of a recurring task, one row per completed occurrence. `occurrenceDueAt` is the
+// date the occurrence had when it was completed (the due date, or the start date of a task that has
+// only one), and the unique `(taskId, occurrenceDueAt)` is what makes a second completion of the
+// same occurrence a no-op. `nextDueAt` is where the roll took the task, null when the series had no
+// next date and the task was completed for good. `previousStartAt`/`nextStartAt` carry the same
+// before/after for `startAt`, but only when the task also has a `dueAt` (the primary occurrence
+// marker): a task with no due date already has that in `occurrenceDueAt`/`nextDueAt`, so these stay
+// null for it rather than duplicating the same value under a second name. `previousDtstart` is the
+// anchor the roll replaced, kept only so that reopening can undo the roll exactly. `recurrenceId` is
+// which rule row the roll was made under: identity, not a timestamp comparison, is what tells a
+// reopen whether to touch that rule's anchor, since `createdAt` on a freshly-inserted row is the
+// transaction's start time, not the moment the row was written, and a `PUT` racing a completion for
+// the task's lock can otherwise misattribute one roll to the other's rule. `SetNull` because removing
+// the rule keeps the history. `precedingDueAt` is what the occurrence was BEFORE this same request's
+// own PATCH moved it, set only when that happened: a plain completion racing this one saw the
+// pre-PATCH date, not the one this roll ended up keyed on, and would otherwise never recognize it as
+// already done. `hadDueAt` says whether `occurrenceDueAt`/`nextDueAt` hold the DUE date (true) or
+// stand in for the START date of a task that had none (false): a task can lose its `dueAt` to a
+// later PATCH, so undo cannot tell the two cases apart from the task's CURRENT shape, only from what
+// this row recorded when the roll actually happened. `seq` is the rule's own `rollSeq` at the moment
+// THIS completion was recorded (unique per `recurrenceId`, enforced below): the authoritative
+// duplicate signal, since it is exact where the date columns can only approximate (see `rollSeq`
+// above). `occurrenceDueAt`/`precedingDueAt` stay for history and display; `hadDueAt`'s undo logic
+// and the base concurrent-completion guard still key off `occurrenceDueAt`. `timezone` is the task's
+// zone AT ROLL TIME: an all-day date is stored as noon in that zone, an absolute instant, so a
+// timezone PATCHed after the roll changes what that same stored instant reads as without changing
+// the instant itself (measured: restoring October's stored instant read as 11:00, not noon, once the
+// task's zone was PATCHed to one with a different October offset). Undo refuses rather than restore
+// an instant that no longer means what it did when it was recorded.
+model TaskCompletion {
+  // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3). The
+  // the default is the transaction's organization (section 3.3), so a row that names none in a
+  // transaction with none is refused (fazer-ai/projects#725).
+  orgId           BigInt    @default(dbgenerated("app_org_id()")) @map("org_id")
+  id              BigInt    @id @default(autoincrement())
+  taskId          BigInt    @map("task_id")
+  recurrenceId    BigInt?   @map("recurrence_id")
+  occurrenceDueAt DateTime  @map("occurrence_due_at") @db.Timestamptz(3)
+  precedingDueAt  DateTime? @map("preceding_due_at") @db.Timestamptz(3)
+  seq             Int       @default(0)
+  hadDueAt        Boolean   @default(false) @map("had_due_at")
+  timezone        String    @default("UTC")
+  // NOTE: The task's `allDay` at roll time. An all-day date is an absolute instant standing in for
+  // noon in `timezone`; a PATCH that later switches all-day/timed leaves the stored instant
+  // untouched but changes what it MEANS (noon of a whole day vs. an exact hour that happens to fall
+  // on noon), the same failure mode `timezone` above guards, so undo checks both.
+  allDay          Boolean   @default(false) @map("all_day")
+  completedAt     DateTime  @map("completed_at") @db.Timestamptz(3)
+  completedById   BigInt?   @map("completed_by_id")
+  via             ActorVia
+  nextDueAt       DateTime? @map("next_due_at") @db.Timestamptz(3)
+  previousStartAt DateTime? @map("previous_start_at") @db.Timestamptz(3)
+  nextStartAt     DateTime? @map("next_start_at") @db.Timestamptz(3)
+  note            String?
+  previousDtstart DateTime  @map("previous_dtstart") @db.Date
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  task        Task            @relation(fields: [orgId, taskId], references: [orgId, id], onDelete: Cascade)
+  recurrence  TaskRecurrence? @relation(fields: [recurrenceId], references: [id], onDelete: SetNull)
+  completedBy User?           @relation("TaskCompletionBy", fields: [completedById], references: [id], onDelete: SetNull)
+  // NOTE: fazer-ai/projects#259. The review request this completion answered, when it was an approval.
+  review      TaskWait?
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@unique([taskId, occurrenceDueAt])
+  // NOTE: Partial: `recurrenceId` goes null when the rule is removed (history kept), and several
+  // null-recurrence rows must coexist. Backstops the application-level seq check with a real
+  // constraint, the same belt-and-suspenders role `(taskId, occurrenceDueAt)` already plays above.
+  @@unique([recurrenceId, seq])
+  @@index([taskId, completedAt])
+  @@map("task_completions")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Review requests (fazer-ai/projects#259)
+// ---------------------------------------------------------------------------------------------
+
+// NOTE: What a task can be waiting on. Today only a review by someone in the system. Waiting on
+// something outside it (a client, a supplier) would be another kind on the same table, with no
+// approver, which is why `approverId` is nullable and the CHECK in the migration ties it to REVIEW:
+// the rows that exist stay as they are.
+enum TaskWaitKind {
+  REVIEW
+}
+
+// NOTE: fazer-ai/projects#336. What approving a review request does, declared by whoever asks:
+// `complete` completes the task as the approver (a recurring one records the occurrence and rolls);
+// `return` ends the request as approved and leaves the task open, back with whoever asked.
+// Lowercase like `ApiKeyScope`: these are the API's own words (`onApprove: "return"`).
+enum ReviewOnApprove {
+  complete
+  return
+}
+
+// NOTE: How a wait ended. APPROVED and CHANGES_REQUESTED are the approver's two answers and CANCELED
+// is the requester's; the rest are what cleared it without an answer: the task completed by someone
+// else (COMPLETED), closed without a completion (CLOSED), sent to the trash (DELETED), or the
+// approver no longer able to see it (ACCESS_LOST).
+enum TaskWaitOutcome {
+  APPROVED
+  CHANGES_REQUESTED
+  CANCELED
+  COMPLETED
+  CLOSED
+  DELETED
+  ACCESS_LOST
+}
+
+// NOTE: One row per request, kept after it ends: `resolvedAt` null is the open one, and a partial
+// unique index in the migration (`task_waits_open_task_key`) holds a task to one open wait, which is
+// "one approver per task". It belongs to the occurrence it was made on: any completion resolves it,
+// so a recurring task's next occurrence never starts with it. `completionId` is the completion an
+// approval recorded, for a recurring task (a plain task has no completion row); undoing that
+// completion deletes the row and leaves this one resolved. `afterCompletionId` is which occurrence
+// that is: the id of the task's last completion when the request was made, 0 with none (a roll adds
+// a completion, undoing one deletes it). A plain number, not a relation: the row it names is
+// deleted by the very undo it is there to notice. Null is a request from before the column.
+model TaskWait {
+  // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3). The
+  // the default is the transaction's organization (section 3.3), so a row that names none in a
+  // transaction with none is refused (fazer-ai/projects#725).
+  orgId             BigInt           @default(dbgenerated("app_org_id()")) @map("org_id")
+  id                BigInt           @id @default(autoincrement())
+  taskId            BigInt           @map("task_id")
+  kind              TaskWaitKind     @default(REVIEW)
+  approverId        BigInt?          @map("approver_id")
+  requestedById     BigInt           @map("requested_by_id")
+  requestedVia      ActorVia         @map("requested_via")
+  note              String?
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  resolvedAt        DateTime?        @map("resolved_at") @db.Timestamptz(3)
+  resolvedById      BigInt?          @map("resolved_by_id")
+  outcome           TaskWaitOutcome?
+  completionId      BigInt?          @unique @map("completion_id")
+  // NOTE: when the app last told each side that the request sits (a reminder, or "Cobrar" for the
+  // approver): one reminder per window, counted from here or, while null, from `createdAt`.
+  approverToldAt    DateTime?        @map("approver_told_at") @db.Timestamptz(3)
+  requesterToldAt   DateTime?        @map("requester_told_at") @db.Timestamptz(3)
+  afterCompletionId BigInt?          @map("after_completion_id")
+  onApprove         ReviewOnApprove  @default(complete) @map("on_approve")
+  // NOTE: fazer-ai/projects#947 (docs/portability.md 4.3). Also what tells `lastApprovals` a request
+  // came from an import, whose history carries no activity of its own.
+  externalSource    String?          @map("external_source")
+  externalId        String?          @map("external_id")
+
+  task        Task            @relation(fields: [orgId, taskId], references: [orgId, id], onDelete: Cascade)
+  approver    User?           @relation("TaskWaitApprover", fields: [approverId], references: [id], onDelete: Cascade)
+  requestedBy User            @relation("TaskWaitRequester", fields: [requestedById], references: [id], onDelete: Cascade)
+  resolvedBy  User?           @relation("TaskWaitResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  completion  TaskCompletion? @relation(fields: [completionId], references: [id], onDelete: SetNull)
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@unique([orgId, externalSource, externalId])
+  @@index([taskId])
+  @@index([approverId])
+  @@index([requestedById])
+  @@map("task_waits")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Notifications and reminders (issue #88)
+// ---------------------------------------------------------------------------------------------
+
+// NOTE: `PUSH` is Web Push (fazer-ai/projects#705, docs/notifications.md): a PUSH row is the delivery
+// log of one push, sent by the `notification_deliver` job to every enabled subscription of the
+// person, `sentAt` stamped once it was attempted.
+enum NotificationChannel {
+  WEB
+  PUSH
+}
+
+// NOTE: Lowercase like `ApiKeyScope`: these are the API's own words (`kind: "mention"`), and the
+// preferences store them as a list per channel.
+enum NotificationKind {
+  mention
+  assignment
+  agent_created
+  comment
+  reminder
+  review
+  // NOTE: fazer-ai/projects#979: an owner or admin asks the members to export their own Pessoal. Not a
+  // preference (docs/notifications.md): always on the web channel, never Web Push.
+  export_request
+}
+
+// NOTE: One row per recipient, channel and event. `dedupeKey` names that triple (the activity or the
+// reminder occurrence, the user, the channel), so a replayed activity or a re-run job lands on the row
+// that exists and creates nothing. The WEB rows are the Inbox. `payload` is a snapshot taken when the
+// notification was made (task title, excerpt): links are never stored, they are built from
+// `PUBLIC_URL` when the row is shown. See docs/notifications.md.
+model Notification {
+  // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3). The
+  // the default is the transaction's organization (section 3.3), so a row that names none in a
+  // transaction with none is refused (fazer-ai/projects#725).
+  orgId        BigInt              @default(dbgenerated("app_org_id()")) @map("org_id")
+  id           BigInt              @id @default(autoincrement())
+  userId       BigInt              @map("user_id")
+  channel      NotificationChannel
+  kind         NotificationKind
+  dedupeKey    String              @unique @map("dedupe_key")
+  actorId      BigInt?             @map("actor_id")
+  activityId   BigInt?             @map("activity_id")
+  entityType   EntityType?         @map("entity_type")
+  entityId     BigInt?             @map("entity_id")
+  // NOTE: fazer-ai/projects#647, as on `Activity.entityNumber`.
+  entityNumber BigInt?             @map("entity_number")
+  payload      Json                @default("{}")
+  sentAt       DateTime?           @map("sent_at") @db.Timestamptz(3)
+  readAt       DateTime?           @map("read_at") @db.Timestamptz(3)
+  archivedAt   DateTime?           @map("archived_at") @db.Timestamptz(3)
+  error        String?
+  createdAt    DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user  User  @relation("NotificationRecipient", fields: [userId], references: [id], onDelete: Cascade)
+  actor User? @relation("NotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  // NOTE: The Inbox reads one person's WEB rows newest first; the unread count has a partial index
+  // of its own in the migration (`WHERE read_at IS NULL AND archived_at IS NULL`).
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@index([userId, channel, id])
+  @@map("notifications")
+}
+
+// NOTE: One row per person, created on the first change: a person without one has the defaults
+// (every kind on the web, nothing by push).
+model NotificationPreference {
+  userId    BigInt             @id @map("user_id")
+  webKinds  NotificationKind[] @default([mention, assignment, agent_created, comment, reminder, review]) @map("web_kinds")
+  // NOTE: fazer-ai/projects#705: off by default; the browser that turns push on offers reminders and
+  // mentions first.
+  pushKinds NotificationKind[] @default([]) @map("push_kinds")
+  createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
+}
+
+// NOTE: fazer-ai/projects#705: one browser of one person that receives Web Push. Global, like
+// `notification_preferences` (docs/organizations.md, section 3.1): a browser belongs to the person,
+// and the notifications it carries come from every organization they are in. `endpoint` is the push
+// service's URL for this browser, unique, so the same browser signed in to another account moves
+// with the sign-in. `locale` is the language the push is written in, the browser's when it
+// subscribed. A 404 or 410 from the push service deletes the row; `failures` counts the deliveries
+// that failed in a row, and the fifth sets `disabledAt`.
+model PushSubscription {
+  id            BigInt    @id @default(autoincrement())
+  userId        BigInt    @map("user_id")
+  endpoint      String    @unique
+  p256dh        String
+  auth          String
+  userAgent     String?   @map("user_agent")
+  locale        String    @default("pt-BR")
+  failures      Int       @default(0)
+  disabledAt    DateTime? @map("disabled_at") @db.Timestamptz(3)
+  lastSuccessAt DateTime? @map("last_success_at") @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("push_subscriptions")
+}
+
+enum ReminderKind {
+  ABSOLUTE
+  RELATIVE
+}
+
+enum ReminderAnchor {
+  DUE
+  START
+}
+
+// NOTE: A reminder of a task for one person. ABSOLUTE fires once at `remindAt`; RELATIVE fires at the
+// task's due (or start) date plus `relativeSeconds` (negative is before), once per occurrence: the
+// job's dedupeKey names the occurrence (`reminder:<id>:<anchor>`), and every write that moves the
+// task's dates re-plans it in the same transaction. The shape rules are a CHECK in the migration.
+model Reminder {
+  // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3). The
+  // the default is the transaction's organization (section 3.3), so a row that names none in a
+  // transaction with none is refused (fazer-ai/projects#725).
+  orgId           BigInt          @default(dbgenerated("app_org_id()")) @map("org_id")
+  id              BigInt          @id @default(autoincrement())
+  taskId          BigInt          @map("task_id")
+  userId          BigInt          @map("user_id")
+  kind            ReminderKind
+  remindAt        DateTime?       @map("remind_at") @db.Timestamptz(3)
+  relativeTo      ReminderAnchor? @map("relative_to")
+  relativeSeconds Int?            @map("relative_seconds")
+  createdById     BigInt          @map("created_by_id")
+  // NOTE: fazer-ai/projects#947 (docs/portability.md 4.3).
+  externalSource  String?         @map("external_source")
+  externalId      String?         @map("external_id")
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  task      Task @relation(fields: [orgId, taskId], references: [orgId, id], onDelete: Cascade)
+  user      User @relation("ReminderRecipient", fields: [userId], references: [id], onDelete: Cascade)
+  createdBy User @relation("ReminderCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@unique([orgId, externalSource, externalId])
+  @@index([taskId])
+  @@map("reminders")
+}
+
+// NOTE: fazer-ai/projects#1033 (docs/agent-sessions.md). One agent conversation (a Claude Code or Codex
+// session) that touched one task, recorded by the client's hook through `agent_session_touch`. Seen
+// only by `ownerId`, the agent's person: a session is of no use to anyone else, and `cwd` is a
+// directory on that person's machine. One row per agent, client, session and task.
+model AgentSession {
+  orgId       BigInt   @default(dbgenerated("app_org_id()")) @map("org_id")
+  id          BigInt   @id @default(autoincrement())
+  ownerId     BigInt   @map("owner_id")
+  agentId     BigInt   @map("agent_id")
+  taskId      BigInt   @map("task_id")
+  client      String
+  sessionId   String   @map("session_id")
+  cwd         String?
+  // NOTE: the directory the session was opened in, proved by its transcript (fazer-ai/projects#1121):
+  // the session's for good, shown over `cwd`, which versions from before still write.
+  launchDir   String?  @map("launch_dir")
+  url         String?
+  // NOTE: the title the person gave the session in the client (`/rename`), fazer-ai/projects#1042.
+  title       String?
+  // NOTE: a write tool touched the task in this session; false when it only read it.
+  wrote       Boolean  @default(false)
+  firstSeenAt DateTime @default(now()) @map("first_seen_at") @db.Timestamptz(3)
+  lastSeenAt  DateTime @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+
+  task  Task         @relation(fields: [orgId, taskId], references: [orgId, id], onDelete: Cascade)
+  owner User         @relation("AgentSessionOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  agent User         @relation("AgentSessionAgent", fields: [agentId], references: [id], onDelete: Cascade)
+  org   Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@unique([orgId, id])
+  @@unique([orgId, agentId, client, sessionId, taskId])
+  @@index([orgId, taskId, ownerId])
+  @@index([orgId, ownerId, sessionId])
+  @@map("agent_sessions")
+}
+
+// NOTE: fazer-ai/projects#1033. The command a person copies to reopen a session of one client, with
+// `{id}` and `{cwd}` filled in. Global, like the notification preferences: it is the person's
+// terminal, not an organization's. No row means the client's default for the person's platform.
+model ResumeCommandTemplate {
+  userId    BigInt   @map("user_id")
+  client    String
+  template  String
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, client])
+  @@map("resume_command_templates")
+}
+
+// NOTE: fazer-ai/projects#190: the MCP server's OAuth 2.1 authorization server (docs/mcp.md), ported
+// from fazer-ai/bunfire (2f191ae). Every secret it hands out (code, pending request id, access and
+// refresh token) is stored as a SHA-256 hash, never in clear: the values are 256-bit random, so an
+// unsalted hash is not guessable and a leaked row is not a credential.
+//
+// The subject of a grant is an AGENT (`agentId`), never the person: every credential here belongs
+// to an agent, as an API key does. The person only appears on a pending consent (`userId`), which
+// is where they choose the agent.
+model McpOAuthClient {
+  id                    BigInt   @id @default(autoincrement())
+  clientId              String   @unique @map("client_id")
+  name                  String
+  redirectUris          String[] @map("redirect_uris")
+  // NOTE: a trusted client skips the consent screen when the person has exactly one agent approved
+  // for it, for the scopes already approved. Set by an admin, never by self-registration, which
+  // always shows the screen.
+  firstParty            Boolean  @default(false) @map("first_party")
+  // NOTE: provenance, not trust: true when the client registered itself (RFC 7591). Shown as
+  // "unverified" on the consent screen until an admin marks it trusted.
+  dynamicallyRegistered Boolean  @default(false) @map("dynamically_registered")
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // NOTE: deleting a client cascades to everything issued under it, which is what makes the delete
+  // a revocation: a token whose row is gone is refused.
+  authCodes     McpOAuthAuthorizationCode[]
+  pendingAuths  McpOAuthPendingAuthorization[]
+  accessTokens  McpOAuthAccessToken[]
+  refreshTokens McpOAuthRefreshToken[]
+  approvals     McpOAuthClientApproval[]
+  activities    Activity[]
+
+  // NOTE: fazer-ai/projects#985. The Admin's page of MCP clients, newest first, stops at its window.
+  @@index([createdAt, id], map: "mcp_oauth_clients_created_at_id_idx")
+  @@map("mcp_oauth_clients")
+}
+
+model McpOAuthAuthorizationCode {
+  // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3). The
+  // the default is the transaction's organization (section 3.3), so a row that names none in a
+  // transaction with none is refused (fazer-ai/projects#725).
+  orgId         BigInt        @default(dbgenerated("app_org_id()")) @map("org_id")
+  id            BigInt        @id @default(autoincrement())
+  codeHash      String        @unique @map("code_hash")
+  clientId      String        @map("client_id")
+  agentId       BigInt        @map("agent_id")
+  redirectUri   String        @map("redirect_uri")
+  scopes        ApiKeyScope[]
+  codeChallenge String        @map("code_challenge")
+  resource      String?
+  consumedAt    DateTime?     @map("consumed_at") @db.Timestamptz(3)
+  expiresAt     DateTime      @map("expires_at") @db.Timestamptz(3)
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  agent  User           @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  client McpOAuthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@index([agentId, clientId])
+  @@index([expiresAt])
+  @@map("mcp_oauth_authorization_codes")
+}
+
+model McpOAuthPendingAuthorization {
+  // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3). The
+  // the default is the transaction's organization (section 3.3), so a row that names none in a
+  // transaction with none is refused (fazer-ai/projects#725).
+  orgId          BigInt        @default(dbgenerated("app_org_id()")) @map("org_id")
+  id             BigInt        @id @default(autoincrement())
+  requestHash    String        @unique @map("request_hash")
+  clientId       String        @map("client_id")
+  // NOTE: the PERSON who opened the authorization, on their session. The agent is chosen on the
+  // consent screen and named on the code.
+  userId         BigInt        @map("user_id")
+  redirectUri    String        @map("redirect_uri")
+  scopes         ApiKeyScope[]
+  // NOTE: fazer-ai/projects#651. The `scope` parameter as sent (space-separated, "" when absent);
+  // `scopes` is it capped by the role in `orgId`. Moving the request to another organization caps
+  // this again. NULL is a row the previous release parked, which keeps `scopes`.
+  requestedScope String?       @map("requested_scope")
+  codeChallenge  String        @map("code_challenge")
+  resource       String?
+  state          String?
+  // NOTE: fazer-ai/projects#847, #879. The origin the client started the authorization on, one of
+  // PUBLIC_URL_ALIASES, which the consent answers with as `iss`. Since #879 the consent runs on that
+  // same host, and the column keeps the answer bound to where the request began. NULL is the
+  // canonical, and every row parked before the column existed.
+  issuer         String?
+  consumedAt     DateTime?     @map("consumed_at") @db.Timestamptz(3)
+  expiresAt      DateTime      @map("expires_at") @db.Timestamptz(3)
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user   User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  client McpOAuthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@index([expiresAt])
+  @@map("mcp_oauth_pending_authorizations")
+}
+
+enum OAuthResource {
+  MCP
+  REST
+}
+
+model McpOAuthAccessToken {
+  // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3). The
+  // the default is the transaction's organization (section 3.3), so a row that names none in a
+  // transaction with none is refused (fazer-ai/projects#725).
+  orgId     BigInt        @default(dbgenerated("app_org_id()")) @map("org_id")
+  id        BigInt        @id @default(autoincrement())
+  tokenHash String        @unique @map("token_hash")
+  clientId  String        @map("client_id")
+  agentId   BigInt        @map("agent_id")
+  scopes    ApiKeyScope[]
+  // NOTE: The protected resource the token was minted for, and the only one it opens
+  // (fazer-ai/projects#455). Every token minted before the REST resource existed is MCP.
+  resource  OAuthResource @default(MCP)
+  revokedAt DateTime?     @map("revoked_at") @db.Timestamptz(3)
+  expiresAt DateTime      @map("expires_at") @db.Timestamptz(3)
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  agent  User           @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  client McpOAuthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@index([agentId, clientId])
+  @@index([expiresAt])
+  @@map("mcp_oauth_access_tokens")
+}
+
+model McpOAuthRefreshToken {
+  // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3). The
+  // the default is the transaction's organization (section 3.3), so a row that names none in a
+  // transaction with none is refused (fazer-ai/projects#725).
+  orgId     BigInt        @default(dbgenerated("app_org_id()")) @map("org_id")
+  id        BigInt        @id @default(autoincrement())
+  tokenHash String        @unique @map("token_hash")
+  clientId  String        @map("client_id")
+  agentId   BigInt        @map("agent_id")
+  scopes    ApiKeyScope[]
+  // NOTE: Carried to every token a rotation mints, so a refresh never moves a grant to the other
+  // resource.
+  resource  OAuthResource @default(MCP)
+  rotatedAt DateTime?     @map("rotated_at") @db.Timestamptz(3)
+  revokedAt DateTime?     @map("revoked_at") @db.Timestamptz(3)
+  expiresAt DateTime      @map("expires_at") @db.Timestamptz(3)
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  agent  User           @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  client McpOAuthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@index([agentId, clientId])
+  @@index([expiresAt])
+  @@map("mcp_oauth_refresh_tokens")
+}
+
+// NOTE: what an agent was approved for, per client: the union of every approval. The consent screen
+// preselects the agent already connected, and a trusted client asking for no more skips the screen
+// (`approvalCovers`).
+model McpOAuthClientApproval {
+  // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3). The
+  // the default is the transaction's organization (section 3.3), so a row that names none in a
+  // transaction with none is refused (fazer-ai/projects#725).
+  orgId     BigInt        @default(dbgenerated("app_org_id()")) @map("org_id")
+  id        BigInt        @id @default(autoincrement())
+  agentId   BigInt        @map("agent_id")
+  clientId  String        @map("client_id")
+  scopes    ApiKeyScope[]
+  // NOTE: One approval per resource (fazer-ai/projects#455), each with the scopes approved FOR it:
+  // a remembered approval skips the consent screen only for its own resource and scopes, so what
+  // the person approved for the MCP never hands out REST credentials, or REST scopes, unasked.
+  // Every approval given before the REST resource existed was for the MCP.
+  resource  OAuthResource @default(MCP)
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  agent  User           @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  client McpOAuthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  // NOTE: fazer-ai/projects#651 (docs/organizations.md, section 9): one approval per organization, so
+  // a remembered one skips the consent screen only where it was given.
+  @@unique([orgId, agentId, clientId, resource])
+  @@index([clientId])
+  @@map("mcp_oauth_client_approvals")
+}
+
+// NOTE: fazer-ai/projects#210. A file in the private attachments bucket (docs/attachments.md).
+enum AttachmentStatus {
+  // NOTE: declared and handed a presigned PUT; not listed, and swept with its object after an hour.
+  PENDING
+  READY
+}
+
+model Attachment {
+  // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3). The
+  // the default is the transaction's organization (section 3.3), so a row that names none in a
+  // transaction with none is refused (fazer-ai/projects#725).
+  orgId           BigInt           @default(dbgenerated("app_org_id()")) @map("org_id")
+  id              BigInt           @id @default(autoincrement())
+  // NOTE: No foreign key to `tasks`, on purpose: a task removed from the table (a purge, the importer's
+  // rollback) must leave these rows behind for the sweep, which deletes their objects from the
+  // bucket. A cascade would drop the keys with the rows and orphan every object.
+  taskId          BigInt           @map("task_id")
+  commentId       BigInt?          @map("comment_id")
+  // NOTE: Null once the uploader's row is gone (the importer's rollback of a person it created).
+  uploadedById    BigInt?          @map("uploaded_by_id")
+  uploadedVia     ActorVia         @map("uploaded_via")
+  // NOTE: `attachments/<uuid>`, never the file name, so a key says nothing about the client. For a
+  // browser or agent upload this is a placeholder nothing writes until complete publishes its
+  // attempt's key, a fresh `attachments/<uuid>` of its own, here.
+  storageKey      String           @unique @map("storage_key")
+  // NOTE: `uploads/<uuid>`, the only key a presigned PUT ever writes. Complete copies the bytes it
+  // hashed from here to a key of its own attempt (`AttachmentAttempt`) and publishes the winner as
+  // `storageKey`, which no URL and no other attempt can write, so a READY file never changes (Codex r8
+  // and r9 on #234). Null for a file the server wrote itself, and once the sweep has deleted it twice.
+  uploadKey       String?          @unique @map("upload_key")
+  // NOTE: When the sweep's first delete of `uploadKey` returned, once no URL could write it any more.
+  uploadDeletedAt DateTime?        @map("upload_deleted_at") @db.Timestamptz(3)
+  fileName        String           @map("file_name")
+  // NOTE: As declared by the uploader, and bound into the presigned PUT, so the object carries it.
+  contentType     String           @map("content_type")
+  size            Int
+  // NOTE: Hex. Declared by the uploader (and then enforced by the bucket through the signed
+  // `x-amz-checksum-sha256`), and in every case computed by the server from the bytes it stored, so
+  // it is set on every READY file; null on a PENDING upload that declared none.
+  sha256          String?
+  status          AttachmentStatus @default(PENDING)
+  externalSource  String?          @map("external_source")
+  externalId      String?          @map("external_id")
+  completedAt     DateTime?        @map("completed_at") @db.Timestamptz(3)
+  // NOTE: The last moment anything may still write this key: the expiry of the latest presigned PUT
+  // handed out for it, or the deadline of a write the server makes itself. The sweep never deletes a
+  // row before it (plus a margin for clock skew), or a write landing after the sweep would leave an
+  // object no row points to (Codex r1 on #234).
+  writableUntil   DateTime?        @map("writable_until") @db.Timestamptz(3)
+  // NOTE: When the sweep deleted the object. The row stays as a tombstone, hidden from every read and
+  // write, and the sweep deletes the key once more a day later before dropping it: a PUT that started
+  // before its URL expired may still be streaming after the first delete (Codex r2 on #234).
+  sweptAt         DateTime?        @map("swept_at") @db.Timestamptz(3)
+  // NOTE: When the sweep's first delete of the key returned. Until then every pass retries it, so a
+  // bucket outage or a crash after the tombstone committed costs one pass, not a day (Codex r3 on #234).
+  objectDeletedAt DateTime?        @map("object_deleted_at") @db.Timestamptz(3)
+  deletedAt       DateTime?        @map("deleted_at") @db.Timestamptz(3)
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  uploadedBy User? @relation("AttachmentUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@unique([orgId, externalSource, externalId])
+  @@index([taskId, id])
+  @@index([status, createdAt])
+  @@index([deletedAt])
+  @@index([sweptAt])
+  @@map("attachments")
+}
+
+// NOTE: fazer-ai/projects#210 (Codex r9 on #234). One row per key a complete is about to write, recorded
+// BEFORE the write: the key is a fresh `attachments/<uuid>` (a v4 uuid per attempt), never shared with another
+// attempt, so no attempt, however late, can overwrite a published file. The transaction that marks
+// the attachment READY publishes the winner by deleting its row (only while `sweptAt` is null) and
+// setting the attachment's `storageKey`; every row left is an unpublished key. No foreign key, like
+// `attachments.task_id`: the sweep must outlive the attachment's row.
+model AttachmentAttempt {
+  // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3). The
+  // the default is the transaction's organization (section 3.3), so a row that names none in a
+  // transaction with none is refused (fazer-ai/projects#725).
+  orgId           BigInt    @default(dbgenerated("app_org_id()")) @map("org_id")
+  id              BigInt    @id @default(autoincrement())
+  attachmentId    BigInt    @map("attachment_id")
+  key             String    @unique
+  // NOTE: The last moment the attempt may START its write; past it, the attempt gives up instead.
+  writableUntil   DateTime  @map("writable_until") @db.Timestamptz(3)
+  // NOTE: When the sweep took it (past `writableUntil` plus the clock margin); a publish refuses it
+  // from then on. The sweep deletes the key, stamps `objectDeletedAt`, and a day later deletes it
+  // once more and drops the row, since a write that started in time may still be streaming.
+  sweptAt         DateTime? @map("swept_at") @db.Timestamptz(3)
+  objectDeletedAt DateTime? @map("object_deleted_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@index([attachmentId])
+  @@map("attachment_attempts")
+}
+
+// NOTE: fazer-ai/projects#208, part 2. Where a profile photo's two renditions (64 and 256 px, WebP,
+// made by the server) live: the attachments bucket under `avatars/<id>/`, or this row's own bytes
+// when no bucket is configured.
+enum PhotoStorage {
+  BUCKET
+  DATABASE
+}
+
+// NOTE: fazer-ai/projects#208, part 2. One uploaded profile photo, of a person or an agent, or since
+// fazer-ai/projects#441 a project's uploaded icon (exactly one of `userId` and `projectId`, held by
+// `profile_photos_one_holder_check`; an icon's objects live under `project-icons/<id>/`). A row is
+// written before its objects (`published_at` null), published by pointing `users.photo_id` at it, and
+// marked removed when it is replaced or removed; the sweep (`sweepProfilePhotos`) deletes the objects
+// of every removed row and of every row never published within the hour, and then the row. A DATABASE
+// row holds its bytes and goes with its removal. The id is a fresh v4 uuid, so a photo's URL is never
+// reused for other bytes.
+model ProfilePhoto {
+  // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3.1). Null for what is no one
+  // organization's (an identity activity, a sweep job, a person's photo).
+  orgId            BigInt?      @map("org_id")
+  id               String       @id @db.Uuid
+  userId           BigInt?      @map("user_id")
+  projectId        BigInt?      @map("project_id")
+  storage          PhotoStorage
+  small            Bytes?
+  large            Bytes?
+  publishedAt      DateTime?    @map("published_at") @db.Timestamptz(3)
+  removedAt        DateTime?    @map("removed_at") @db.Timestamptz(3)
+  // NOTE: an upload the sweep took (never published): when its objects' first delete returned. The
+  // row stays a day past `removedAt` as a tombstone, and the objects are deleted once more before
+  // it goes, for a write that was still landing when the first delete ran (Codex r3 on #386).
+  objectsDeletedAt DateTime?    @map("objects_deleted_at") @db.Timestamptz(3)
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user      User?    @relation("ProfilePhotoOwner", fields: [userId], references: [id], onDelete: Cascade)
+  project   Project? @relation("ProfilePhotoProject", fields: [projectId], references: [id], onDelete: Cascade)
+  currentOf User?    @relation("UserPhoto")
+  iconOf    Project? @relation("ProjectIcon")
+
+  org Organization? @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@index([userId])
+  @@index([projectId])
+  @@map("profile_photos")
+}
+
+// NOTE: fazer-ai/projects#632, ported from bunfire. A 6-digit password reset code, stored as an HMAC
+// keyed by the server and bound to the user id, never the code itself (a leaked table would otherwise
+// give up every live code: there are only a million candidates). A code dies by expiring, being
+// used, a password change or a failed send; asking for another does not retire the earlier ones.
+// The brute-force budget lives in password-reset.service.ts and docs/email.md.
+model PasswordResetCode {
+  id         BigInt    @id @default(autoincrement())
+  userId     BigInt    @map("user_id")
+  codeHash   String    @map("code_hash")
+  // NOTE: wrong guesses against this code; at the cap the code is dead.
+  attempts   Int       @default(0)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
+  consumedAt DateTime? @map("consumed_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("password_reset_codes")
+}
+
+// NOTE: fazer-ai/projects#632, ported from bunfire. The code a password sign-up mails before the
+// account exists, keyed by the address (lowercase, by a CHECK in the migration) since there is no
+// user yet. Same model and budget as the reset.
+model SignupCode {
+  id         BigInt    @id @default(autoincrement())
+  email      String
+  codeHash   String    @map("code_hash")
+  attempts   Int       @default(0)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
+  consumedAt DateTime? @map("consumed_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([email, createdAt])
+  // NOTE: fazer-ai/projects#1032. The prune of day-old rows on every code request, the login's too.
+  @@index([createdAt])
+  @@map("signup_codes")
+}
+
+// NOTE: fazer-ai/projects#633, ported from bunfire. A person's passkeys (WebAuthn credentials). The
+// id is the credential id (base64url). Humans only: the service refuses an AGENT at every step.
+model Passkey {
+  id         String    @id
+  userId     BigInt    @map("user_id")
+  publicKey  Bytes     @map("public_key")
+  // NOTE: the signature counter, moved only by a compare-and-swap on login.
+  counter    BigInt    @default(0)
+  transports String[]
+  deviceType String    @map("device_type")
+  backedUp   Boolean   @map("backed_up")
+  name       String?
+  // NOTE: who keeps it (iCloud Keychain, Google Password Manager...), from the AAGUID, or the
+  // browser and OS it was created from.
+  provider   String?
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastUsedAt DateTime? @map("last_used_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("passkeys")
+}
+
+enum WebauthnChallengeType {
+  REGISTRATION
+  // NOTE: a registration asked for as a conditional create, the browser's silent upgrade after a
+  // password sign-in, which reports neither user presence nor verification. Only this type may
+  // skip them.
+  CONDITIONAL_REGISTRATION
+}
+
+// NOTE: a registration challenge: single use, 5 minutes. In the database, not in memory, so the
+// options and the verify can land on different replicas. Deleted before the response is verified;
+// expired rows are swept on every insert. A sign-in challenge is a signed token instead
+// (passkeys.service.ts), spent through `WebauthnConsumedChallenge`.
+model WebauthnChallenge {
+  id                 String                @id @default(uuid())
+  type               WebauthnChallengeType
+  challenge          String
+  userId             BigInt                @map("user_id")
+  expiresAt          DateTime              @map("expires_at") @db.Timestamptz(3)
+  // NOTE: Codex r1 and r2 on fazer-ai/projects#633. When two-step verification was turned on as the
+  // proof saw it, read before the proof was checked (null: off, so no code was asked for). The
+  // registration is refused unless the account still says the same under the row lock, so 2FA
+  // turned on (or off and on) in between never lets a passkey in without the code.
+  twoFactorEnabledAt DateTime?             @map("two_factor_enabled_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("webauthn_challenges")
+}
+
+// NOTE: the sign-in challenges already spent. The challenge travels signed (nothing is stored when
+// /login asks for options, which it does on every view for the autofill request); single use is
+// this row, inserted before the response is verified, so a replay or a concurrent second use hits
+// the primary key. Kept until the challenge would have expired anyway, swept on every insert.
+model WebauthnConsumedChallenge {
+  challengeHash String   @id @map("challenge_hash")
+  expiresAt     DateTime @map("expires_at") @db.Timestamptz(3)
+
+  @@index([expiresAt])
+  @@map("webauthn_consumed_challenges")
+}
+
+// NOTE: single-use recovery codes, the way out of a lost authenticator. Only an HMAC keyed by the
+// server is stored (two-factor.service.ts). A regeneration deletes the whole set; a used code keeps
+// its row with `used_at` so the screen can say how many are left.
+model TwoFactorRecoveryCode {
+  id        BigInt    @id @default(autoincrement())
+  userId    BigInt    @map("user_id")
+  codeHash  String    @map("code_hash")
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, codeHash])
+  @@map("two_factor_recovery_codes")
+}
+
+// NOTE: the per-account budget for second-factor guesses. One row per pending login (the pending
+// token names it) and one per code typed in Settings; `attempts` counts wrong codes. A pending login
+// dies at 5, and the account is refused once the rows of the last day add up to 50, whatever the
+// password. Rows are pruned after a day.
+model TwoFactorChallenge {
+  id         String    @id @default(uuid())
+  userId     BigInt    @map("user_id")
+  attempts   Int       @default(0)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
+  consumedAt DateTime? @map("consumed_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("two_factor_challenges")
+}
+
+// NOTE: fazer-ai/projects#677 (docs/portability.md, section 3). An export of an organization or of a
+// person's Pessoal: the job that builds the zip, the file it left and until when it can be downloaded.
+enum ExportScope {
+  organization
+  personal
+}
+
+enum ExportStatus {
+  PENDING
+  RUNNING
+  READY
+  FAILED
+  EXPIRED
+  CANCELED
+}
+
+model Export {
+  orgId                  BigInt         @default(dbgenerated("app_org_id()")) @map("org_id")
+  id                     BigInt         @id @default(autoincrement())
+  uuid                   String         @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  scope                  ExportScope
+  requestedById          BigInt?        @map("requested_by_id")
+  requestedKeyId         BigInt?        @map("requested_key_id")
+  requestedOauthClientId BigInt?        @map("requested_oauth_client_id")
+  requestedOauthResource OAuthResource? @map("requested_oauth_resource")
+  personId               BigInt?        @map("person_id")
+  includeAttachments     Boolean        @default(true) @map("include_attachments")
+  locale                 String         @default("pt-BR")
+  status                 ExportStatus   @default(PENDING)
+  storageKey             String?        @map("storage_key")
+  fileName               String?        @map("file_name")
+  size                   BigInt?
+  sha256                 String?
+  counts                 Json?
+  error                  String?
+  stagedAt               DateTime?      @map("staged_at") @db.Timestamptz(3)
+  staging                Json?
+  checkpoint             Json?
+  cleanedAt              DateTime?      @map("cleaned_at") @db.Timestamptz(3)
+  createdAt              DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  startedAt              DateTime?      @map("started_at") @db.Timestamptz(3)
+  finishedAt             DateTime?      @map("finished_at") @db.Timestamptz(3)
+  expiresAt              DateTime?      @map("expires_at") @db.Timestamptz(3)
+  updatedAt              DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  requestedBy User?        @relation("ExportRequester", fields: [requestedById], references: [id], onDelete: SetNull)
+  person      User?        @relation("ExportPerson", fields: [personId], references: [id], onDelete: SetNull)
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@index([orgId, createdAt])
+  @@index([status, expiresAt])
+  @@map("exports")
+}
+
+enum PersonalExportRequestReason {
+  manual
+  deletion
+}
+
+// NOTE: fazer-ai/projects#979 (docs/portability.md 3.7). An owner or admin asked every other active person
+// of the organization to export their own Pessoal, which the organization's zip never holds, or the
+// organization's deletion was scheduled (`reason = deletion`, with its due date). The notifications and
+// e-mails go out by the `personal_export_request_send` job; `sentAt` stamps the fan-out. The newest row
+// is what the export page shows: when it went out and how many of the people asked finished an export
+// of their Pessoal since.
+model PersonalExportRequest {
+  orgId             BigInt                      @default(dbgenerated("app_org_id()")) @map("org_id")
+  id                BigInt                      @id @default(autoincrement())
+  uuid              String                      @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  requestedById     BigInt?                     @map("requested_by_id")
+  reason            PersonalExportRequestReason @default(manual)
+  deletionDueAt     DateTime?                   @map("deletion_due_at") @db.Timestamptz(3)
+  // NOTE: the deletion that sent it, checked before anything goes out (no foreign key: the deletion's
+  // record outlives the organization).
+  deletionRequestId BigInt?                     @map("deletion_request_id")
+  locale            String                      @default("pt-BR")
+  recipients        Int                         @default(0)
+  sentAt            DateTime?                   @map("sent_at") @db.Timestamptz(3)
+  createdAt         DateTime                    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  requestedBy User?        @relation(fields: [requestedById], references: [id], onDelete: SetNull)
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@index([orgId, id])
+  @@map("personal_export_requests")
+}
+
+// NOTE: fazer-ai/projects#947 (docs/portability.md 4.1). The run of an import: the archive, the plan
+// it was reviewed on, the mapping and options frozen at the apply, and what the apply wrote.
+enum ImportStatus {
+  UPLOADING
+  PARSING
+  REVIEW
+  APPLYING
+  DONE
+  FAILED
+  CANCELED
+  UNDONE
+}
+
+model Import {
+  orgId         BigInt       @default(dbgenerated("app_org_id()")) @map("org_id")
+  id            BigInt       @id @default(autoincrement())
+  uuid          String       @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  source        String       @default("projects")
+  input         String       @default("file")
+  scope         ExportScope?
+  requestedById BigInt?      @map("requested_by_id")
+  personId      BigInt?      @map("person_id")
+  status        ImportStatus @default(UPLOADING)
+  uploadKey     String?      @map("upload_key")
+  archivePath   String?      @map("archive_path")
+  archiveSize   BigInt?      @map("archive_size")
+  credential    String?
+  options       Json         @default("{}")
+  mapping       Json         @default("{}")
+  plan          Json?
+  report        Json?
+  error         String?
+  appliedAt     DateTime?    @map("applied_at") @db.Timestamptz(3)
+  checkpoint    Json?
+  cleanedAt     DateTime?    @map("cleaned_at") @db.Timestamptz(3)
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  startedAt     DateTime?    @map("started_at") @db.Timestamptz(3)
+  finishedAt    DateTime?    @map("finished_at") @db.Timestamptz(3)
+  updatedAt     DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  requestedBy User?        @relation("ImportRequester", fields: [requestedById], references: [id], onDelete: SetNull)
+  person      User?        @relation("ImportPerson", fields: [personId], references: [id], onDelete: SetNull)
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+  items       ImportItem[]
+
+  @@index([orgId, createdAt])
+  @@map("imports")
+}
+
+// NOTE: One row per row an import created or added under a row already there (4.6).
+model ImportItem {
+  orgId           BigInt    @default(dbgenerated("app_org_id()")) @map("org_id")
+  importId        BigInt    @map("import_id")
+  entityType      String    @map("entity_type")
+  entityId        BigInt    @map("entity_id")
+  linksResolvedAt DateTime? @map("links_resolved_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  import Import       @relation(fields: [importId], references: [id], onDelete: Cascade)
+  org    Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@id([importId, entityType, entityId])
+  @@index([entityType, entityId], map: "import_items_entity_idx")
+  @@map("import_items")
+}
+
+// NOTE: fazer-ai/projects#654 (docs/bug-reports.md), ported from the template's #506. A problem a
+// person reported from the app, or an agent of theirs reported over MCP, to the operator of this
+// instance. It names the organization the person was working in (the session's, or the agent key's),
+// under row-level security like any of its rows: the reporter reads the reports of the organization
+// they are in, and the instance operator reads every organization's through the system client.
+model BugReport {
+  orgId                     BigInt          @default(dbgenerated("app_org_id()")) @map("org_id")
+  id                        BigInt          @id @default(autoincrement())
+  // NOTE: the person, never the agent: a report an agent sent over MCP is its owner's, and the agent is
+  // `mcpClientId`/`mcpClientName`.
+  reporterId                BigInt          @map("reporter_id")
+  source                    BugReportSource
+  // NOTE: the agent the report came through over MCP, null from the web app. Shown in the preview.
+  mcpClientId               String?         @map("mcp_client_id")
+  mcpClientName             String?         @map("mcp_client_name")
+  description               String
+  context                   Json
+  status                    BugReportStatus @default(NEW)
+  // NOTE: the operator's triage fields, never shown to the reporter.
+  internalNote              String?         @map("internal_note")
+  issueUrl                  String?         @map("issue_url")
+  // NOTE: a tracker issue creation in progress or with an unknown outcome (template #513/#515): the
+  // marker written in the issue body (looked up on the tracker before another POST), when the attempt
+  // started, the destination and the tracker repository it went to. Cleared once the outcome is known.
+  issueAttemptMarker        String?         @map("issue_attempt_marker")
+  issueAttemptAt            DateTime?       @map("issue_attempt_at") @db.Timestamptz(3)
+  issueAttemptDestinationId BigInt?         @map("issue_attempt_destination_id")
+  issueAttemptTarget        String?         @map("issue_attempt_target")
+  // NOTE: the version named in the "fixed in" email, and when that email went out.
+  resolvedVersion           String?         @map("resolved_version")
+  resolvedAt                DateTime?       @map("resolved_at") @db.Timestamptz(3)
+  notifiedAt                DateTime?       @map("notified_at") @db.Timestamptz(3)
+  // NOTE: which sweep owns the "fixed in" email of a resolution it made (template #529): stamped by
+  // the resolving statement and refreshed right before the send, cleared when the send fails.
+  releaseEmailClaimedAt     DateTime?       @map("release_email_claimed_at") @db.Timestamptz(3)
+  // NOTE: AWAITING_RELEASE: the version running when the operator marked the report fixed. The boot of
+  // a later version resolves it (`resolveAwaitingRelease`); `releaseNote` goes in that final email.
+  markedVersion             String?         @map("marked_version")
+  releaseNote               String?         @map("release_note")
+  // NOTE: the conversation. The last message of each side, and when each side last read it: a reply
+  // newer than the other side's read is the "new reply" marker.
+  lastAdminMessageAt        DateTime?       @map("last_admin_message_at") @db.Timestamptz(3)
+  lastReporterMessageAt     DateTime?       @map("last_reporter_message_at") @db.Timestamptz(3)
+  reporterReadAt            DateTime?       @map("reporter_read_at") @db.Timestamptz(3)
+  statusChangedAt           DateTime?       @map("status_changed_at") @db.Timestamptz(3)
+  adminReadAt               DateTime?       @map("admin_read_at") @db.Timestamptz(3)
+  // NOTE: sha256 of description, context and attachment hashes: a resend of the same report by the
+  // same person inside the dedup window returns the stored one instead of a copy.
+  contentHash               String          @map("content_hash")
+  createdAt                 DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                 DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  reporter    User                  @relation("BugReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  org         Organization          @relation(fields: [orgId], references: [id], onDelete: Restrict)
+  attachments BugReportAttachment[]
+  deliveries  BugReportDelivery[]
+  messages    BugReportMessage[]
+
+  @@unique([orgId, id])
+  @@index([orgId, reporterId, id])
+  @@index([orgId, createdAt, id])
+  @@index([status, createdAt])
+  @@index([createdAt, id])
+  @@map("bug_reports")
+}
+
+// NOTE: an image of a report (`messageId` null) or of one of its messages, kept in the database.
+model BugReportAttachment {
+  orgId       BigInt   @default(dbgenerated("app_org_id()")) @map("org_id")
+  id          BigInt   @id @default(autoincrement())
+  reportId    BigInt   @map("report_id")
+  messageId   BigInt?  @map("message_id")
+  position    Int
+  filename    String
+  contentType String   @map("content_type")
+  size        Int
+  sha256      String
+  data        Bytes
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  report  BugReport         @relation(fields: [orgId, reportId], references: [orgId, id], onDelete: Cascade)
+  message BugReportMessage? @relation(fields: [orgId, messageId], references: [orgId, id], onDelete: Cascade)
+  org     Organization      @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@index([reportId])
+  @@index([messageId])
+  @@map("bug_report_attachments")
+}
+
+// NOTE: one row per report stored, counted by the hourly budgets; no content, and a deleted report does
+// not remove it, so deleting reports never hands the budget back.
+model BugReportSubmission {
+  orgId       BigInt   @default(dbgenerated("app_org_id()")) @map("org_id")
+  id          BigInt   @id @default(autoincrement())
+  reporterId  BigInt   @map("reporter_id")
+  mcpClientId String?  @map("mcp_client_id")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  reporter User         @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+  org      Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@index([reporterId, createdAt])
+  @@index([mcpClientId, createdAt])
+  @@index([createdAt])
+  @@map("bug_report_submissions")
+}
+
+// NOTE: a message of a report's conversation, written by the operator (ADMIN) or the reporter.
+model BugReportMessage {
+  orgId     BigInt               @default(dbgenerated("app_org_id()")) @map("org_id")
+  id        BigInt               @id @default(autoincrement())
+  reportId  BigInt               @map("report_id")
+  authorId  BigInt?              @map("author_id")
+  role      BugReportMessageRole
+  body      String
+  createdAt DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  report      BugReport             @relation(fields: [orgId, reportId], references: [orgId, id], onDelete: Cascade)
+  author      User?                 @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  org         Organization          @relation(fields: [orgId], references: [id], onDelete: Restrict)
+  attachments BugReportAttachment[]
+
+  @@unique([orgId, id])
+  @@index([reportId, createdAt])
+  @@index([authorId, createdAt])
+  @@map("bug_report_messages")
+}
+
+// NOTE: one row per reply the reporter sent, counted by the hourly reply budget.
+model BugReportReplySubmission {
+  orgId      BigInt   @default(dbgenerated("app_org_id()")) @map("org_id")
+  id         BigInt   @id @default(autoincrement())
+  reporterId BigInt   @map("reporter_id")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  reporter User         @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+  org      Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@index([reporterId, createdAt])
+  @@index([createdAt])
+  @@map("bug_report_reply_submissions")
+}
+
+enum BugReportMessageRole {
+  ADMIN
+  REPORTER
+}
+
+enum BugReportSource {
+  WEB
+  MCP
+}
+
+enum BugReportStatus {
+  NEW
+  TRIAGED
+  ACCEPTED
+  DUPLICATE
+  NOT_A_BUG
+  AWAITING_RELEASE
+  RESOLVED
+}
+
+// NOTE: where a new report goes besides the operator's inbox (template #508): a list of addresses, a
+// signed webhook or a tracker. The instance's, not any organization's: forced row-level security with
+// no policy, so only the system client reads or writes it, like `operator_audit`. `config` is the
+// encrypted JSON of the kind (addresses, URL and secret, token), with ENCRYPTION_KEY.
+model BugReportDestination {
+  id        BigInt                   @id @default(autoincrement())
+  kind      BugReportDestinationKind
+  name      String
+  enabled   Boolean                  @default(true)
+  config    String
+  createdAt DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime                 @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  deliveries BugReportDelivery[]
+
+  @@map("bug_report_destinations")
+}
+
+enum BugReportDestinationKind {
+  EMAIL
+  WEBHOOK
+  TRACKER
+}
+
+// NOTE: each attempt to deliver a report to a destination, listed on the report in the operator's
+// inbox. The operator's record, under forced row-level security with no policy, like the destinations.
+model BugReportDelivery {
+  id            BigInt   @id @default(autoincrement())
+  reportId      BigInt   @map("report_id")
+  destinationId BigInt   @map("destination_id")
+  ok            Boolean
+  // NOTE: what happened, for the operator: the HTTP status, the error, the issue URL. For an email
+  // destination the counts are their own columns, so the screen words them in its language; `detail`
+  // then names only the addresses that failed.
+  detail        String
+  sentCount     Int?     @map("sent_count")
+  totalCount    Int?     @map("total_count")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  report      BugReport            @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  destination BugReportDestination @relation(fields: [destinationId], references: [id], onDelete: Cascade)
+
+  @@index([reportId])
+  @@map("bug_report_deliveries")
+}

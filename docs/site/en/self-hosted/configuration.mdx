@@ -1,0 +1,95 @@
+---
+title: Configuration
+description: The .env variables, required ones first, with the default of each.
+editions: [Free, Pro]
+---
+
+The settings live in `~/projects/.env`. To change one, edit its line and run `docker compose up -d` in `~/projects`. A commented-out line keeps the app's default, and `.env.example` next to it explains each variable.
+
+## Required settings
+
+| Variable | What it does |
+| --- | --- |
+| `PROJECTS_IMAGE` | Image name, either `ghcr.io/fazer-ai/projects` for Free or `harbor.fazer.ai/projects-pro/projects` for Pro. |
+| `PROJECTS_VERSION` | The `vX.Y.Z` version tag you used to download `deploy/`. Compose requires this value to start. Always use a fixed release tag and avoid `latest`. |
+| `DOMAIN` | The address without `https://`, such as `projects.example.com`. The app runs at `https://DOMAIN`. |
+| `POSTGRES_PASSWORD` | PostgreSQL password. Compose uses it to build `DATABASE_URL`. |
+| `JWT_SECRET` | Signs the session cookie. Changing it ends all sessions. |
+| `ENCRYPTION_KEY` | Key for encrypted data in the database. Changing it makes existing encrypted data unreadable. |
+
+The script in [Install](./docker-compose.mdx) fills them all in and generates the three secrets. Keep a protected copy of `.env` off the server.
+
+## Address and ports
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `PUBLIC_URL` | `https://DOMAIN` | Set the full address if it differs from `https://DOMAIN`, such as `http://localhost:3000` for a local test. |
+| `CORS_ORIGIN` | `DOMAIN` | The host from which the WebSocket accepts connections for live updates. |
+| `COMPOSE_FILE` | `compose.yaml` only | Set `compose.yaml:compose.caddy.yaml` to enable Caddy and automatic HTTPS. The script writes this line with `--caddy` or `projects.sh https`. See [HTTPS](./https.mdx). |
+| `COMPOSE_PROJECT_NAME` | The folder's name | The Compose project's name, which names the volumes. The script writes this line. Leave it as it is on a running installation, because Compose would then look for other volumes. |
+| `APP_BIND` | `127.0.0.1` | Host address the app listens on when Caddy is disabled. |
+| `APP_PORT` | `3000` | Host port the app listens on when Caddy is disabled. |
+| `TRUSTED_PROXY_HOPS` | `1` | Number of proxies that append to `X-Forwarded-For` before the app. Use 1 for Caddy or your own proxy. Use 2 with Cloudflare in front only if the server refuses connections that don't come from Cloudflare and your proxy keeps the header Cloudflare sends. See [HTTPS](./https.mdx). |
+
+## Sign-in and sign-up
+
+In production, set `ACCOUNT_VERIFICATION` to `admin` to approve accounts without email or `email` to verify addresses with a six-digit code. The `/setup` account, people who sign in with Google, and people who accept an invitation count as verified in both modes.
+
+![Admin, in Users: the Waiting for verification tab and the Verify and Refuse buttons of a pending account](./verificar-conta-en.png)
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `SETUP_TOKEN_REQUIRED` | `true` | Requires the token from the log at `/setup`. Use `false` only on a trusted network. See [First-time setup](./first-access.mdx). |
+| `SIGNUP_ENABLED` | `false` | Set `true` to allow anyone who passes the domain and email filters to sign up with a password or with Google if configured. With `ACCOUNT_VERIFICATION=admin`, those lists filter who can request an account. An administrator must approve accounts created with a password to grant access. With `false`, sign-up is by invitation. |
+| `ALLOWED_SIGNUP_DOMAINS` | Empty | Comma-separated domains that can sign up. Any address can sign up only when both lists are empty. |
+| `ALLOWED_SIGNUP_EMAILS` | Empty | Individual email addresses that can sign up in addition to the allowed domains. Set with no domains, only these addresses can sign up. |
+| `GOOGLE_CLIENT_ID` | Empty | Enables Google sign-in. Use a **Web application** OAuth client with `https://DOMAIN` in its authorized JavaScript origins. |
+| `GOOGLE_CLIENT_SECRET` | Empty | The OAuth client secret. With it, sign-in uses the authorization code flow and reads the account photo. |
+| `ACCOUNT_VERIFICATION` | None, `.env.example` sets `admin` | Required in production. With `admin`, an account created with a password stays pending until an administrator approves it under **Admin**, in **Users**. With `email`, people verify their address with a code. The app requires transactional email to start in this mode. |
+| `PASSWORD_LOGIN_ENABLED` | `true` | Enables password sign-in. `false` leaves Google and passkeys as sign-in options, requires `GOOGLE_CLIENT_ID`, and preserves stored passwords. |
+| `EMAIL_CODE_LOGIN_ENABLED` | `false` | `true` adds sign-in by email code alongside password and Google sign-in. The app requires transactional email to start with this option enabled. |
+
+## Email
+
+Transactional email sends invitations, sign-up and sign-in codes, and password resets. Without it, with `ACCOUNT_VERIFICATION=admin`, the app shows each invitation link for you to share.
+
+| Variable | What it does |
+| --- | --- |
+| `MAIL_FROM` | Sender address on a domain verified with your provider, such as `fazer.ai projects <no-reply@mail.example.com>`. |
+| `RESEND_API_KEY` | Resend API key. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` | SMTP server settings for use in place of Resend. `SMTP_SECURE` is `true` on port 465 and `false` on other ports. |
+| `MAIL_REPLY_TO` | Optional reply address. |
+
+## Attachments
+
+Attachments stay disabled unless you set the first four variables. While attachments are disabled, the app stores no attachment files in the database or on disk.
+
+| Variable | What it does |
+| --- | --- |
+| `ATTACHMENTS_S3_ENDPOINT` | The endpoint for the S3-compatible bucket, such as R2, AWS, or MinIO. |
+| `ATTACHMENTS_S3_BUCKET` | Name of the private bucket. |
+| `ATTACHMENTS_S3_ACCESS_KEY_ID`, `ATTACHMENTS_S3_SECRET_ACCESS_KEY` | The access key and secret, with access limited to this bucket. |
+| `ATTACHMENTS_S3_REGION` | Defaults to `auto` for R2. For an AWS bucket, use the bucket's region. |
+| `ATTACHMENTS_MAX_BYTES` | Maximum file size. Defaults to 100 MB. |
+| `ATTACHMENTS_INLINE_MAX_BYTES` | Maximum size of an attachment sent over MCP in base64. Defaults to 5 MB. |
+| `ATTACHMENTS_ORG_MAX_BYTES` | Maximum storage for one organization in the bucket. Leave empty for unlimited storage. |
+
+The browser uploads files directly to the bucket, so the bucket needs a CORS rule allowing `PUT` from `https://DOMAIN` with the `content-type` and `x-amz-checksum-sha256` headers.
+
+## Other settings
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `UPDATE_CHECK_URL` | app.fazer.ai | Enables new version notices for admins. See [Update](./updates.mdx#new-version-notice). |
+| `PLUGIN_SLUG` | Empty, defaults to the host in `PUBLIC_URL` | The name of this instance's plugin for Claude Code and Codex. Keep the name fixed once someone installs the plugin. Set `PLUGIN_SLUG` before changing `PUBLIC_URL`. |
+| `SUPPORT_EMAIL` | Empty | Contact address shown to members of a suspended organization so they can ask for help. |
+| `TERMS_URL`, `PRIVACY_URL` | Empty | Links to the terms of use and privacy policy on sign-in screens. |
+| `SENTRY_DSN` | Empty | Error reporting through the Sentry protocol, with services such as Sentry, GlitchTip, or Bugsink. |
+| `LOG_LEVEL` | `info` | App log level. |
+| `JOBS_ENABLED` | `true` | Scheduled reminders, notifications, and cleanup. Set `false` only in a test app using a copy of the database. |
+| `IMPORT_MAX_TASKS`, `IMPORT_MAX_ARCHIVE_BYTES` | 50,000 and 5 GB | Limits for a single import. |
+| `AGENTS_PER_PERSON_MAX` | `10` | Active agents per person. |
+| `AGENT_REQUESTS_PER_MIN_PER_PERSON` | Empty | Requests per minute from one person's agents. Leave empty for no limit. |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Empty | Browser push notifications. Generate the key pair once with `bunx web-push generate-vapid-keys` and keep it. |
+
+An invalid value in a variable the app validates, such as an address without `http(s)` or an incorrectly formatted number, prevents startup. Run `docker compose logs app` to see which variable failed validation.

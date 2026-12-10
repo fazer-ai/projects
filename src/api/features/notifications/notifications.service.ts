@@ -1,0 +1,733 @@
+import type {
+  EntityType,
+  NotificationChannel,
+  NotificationKind,
+  OrgRole,
+  Prisma,
+} from "@/../generated/prisma/client";
+import { createJobIfAbsent } from "@/api/features/core/jobs/jobs.service";
+import {
+  AVATAR_SELECT,
+  avatarUrlOf,
+  ownerOf,
+} from "@/api/features/core/principals/avatar";
+import { preferencesOf } from "@/api/features/notifications/preferences.service";
+import {
+  deliverDedupeKey,
+  NOTIFICATION_DELIVER_KIND,
+  pushRecipients,
+} from "@/api/features/notifications/push/push.service";
+import { sendToUser } from "@/api/features/realtime/realtime.service";
+import {
+  type ProjectViewer,
+  visibleWhere,
+} from "@/api/features/tasks/projects/projects.service";
+import {
+  nudgeAvailableAt,
+  openReviewWhere,
+} from "@/api/features/tasks/reviews/reviews.rules";
+import prisma from "@/api/lib/prisma";
+import type { TransactionClient } from "@/api/lib/tx";
+import { notificationFragment, PERSONAL_EXPORT_PATH } from "@/shared/deepLinks";
+import { parseId } from "@/shared/ids";
+import {
+  type NotificationEventKind,
+  REVIEW_EVENTS,
+} from "@/shared/notifications";
+import {
+  DEFAULT_ORGANIZATION_ID,
+  isOrganizationAdmin,
+} from "@/shared/organizations";
+
+// NOTE: One row per recipient, channel and event (docs/notifications.md). The WEB rows are the Inbox
+// the header bell counts; a PUSH row is one Web Push, sent by the `notification_deliver` job this
+// module schedules in the same transaction (fazer-ai/projects#705, `push/push.service.ts`).
+
+export interface NotificationDraft {
+  userId: bigint;
+  kind: NotificationKind;
+  // NOTE: Names the event for this person without the channel, which is appended per row: every
+  // notification of one event for one person shares it, so a replay lands on the rows that exist.
+  dedupeBase: string;
+  // NOTE: The organization of the event the notification is about (its activity's, or the
+  // reminder's), which the row is stored in.
+  orgId: bigint;
+  actorId: bigint | null;
+  activityId: bigint | null;
+  entityType: EntityType | null;
+  entityId: bigint | null;
+  payload: Record<string, unknown>;
+  // NOTE: channels this event must not reach for this person, though their preferences take it: a
+  // mention added back to a comment they still hold a mention of there (fazer-ai/projects#267).
+  skipChannels?: ReadonlySet<NotificationChannel>;
+}
+
+export interface CreatedNotification {
+  id: bigint;
+  userId: bigint;
+  channel: NotificationChannel;
+  // NOTE: the organization the notification is in, whose per-person topic the push goes to
+  // (fazer-ai/projects#646).
+  orgId: bigint;
+}
+
+// NOTE: Turns drafts into rows on the channels each person enabled for that kind: the web when the
+// person keeps it there, and push when they keep it there AND some browser of theirs is subscribed
+// on a server with Web Push on (a PUSH row for someone with no browser would wait for nothing).
+// `ON CONFLICT DO NOTHING` on the dedupeKey is what makes a replay create nothing: only the rows this
+// call inserted come back, and only those get a realtime announcement and a delivery job.
+export async function createNotifications(
+  tx: TransactionClient,
+  drafts: readonly NotificationDraft[],
+  now: Date,
+): Promise<CreatedNotification[]> {
+  if (drafts.length === 0) return [];
+  const userIds = [...new Set(drafts.map((draft) => draft.userId))];
+  const preferences = await preferencesOf(userIds, tx);
+  const pushable = await pushRecipients(
+    tx,
+    userIds.filter(
+      (userId) => (preferences.get(userId)?.pushKinds.length ?? 0) > 0,
+    ),
+  );
+  const rows: Prisma.NotificationCreateManyInput[] = [];
+  for (const draft of drafts) {
+    const prefs = preferences.get(draft.userId);
+    if (!prefs) continue;
+    const kind = draft.kind as NotificationEventKind;
+    const channels: NotificationChannel[] = [];
+    if (prefs.webKinds.includes(kind)) channels.push("WEB");
+    if (prefs.pushKinds.includes(kind) && pushable.has(draft.userId)) {
+      channels.push("PUSH");
+    }
+    for (const channel of channels) {
+      if (draft.skipChannels?.has(channel)) continue;
+      rows.push({
+        userId: draft.userId,
+        orgId: draft.orgId,
+        channel,
+        kind: draft.kind,
+        dedupeKey: `${draft.dedupeBase}:${channel}`,
+        actorId: draft.actorId,
+        activityId: draft.activityId,
+        entityType: draft.entityType,
+        entityId: draft.entityId,
+        payload: draft.payload as Prisma.InputJsonValue,
+        // NOTE: A web notification is delivered by being written: the Inbox reads it from here. A
+        // push is sent by its job, which stamps it.
+        sentAt: channel === "WEB" ? now : null,
+      });
+    }
+  }
+  if (rows.length === 0) return [];
+  const created = await tx.notification.createManyAndReturn({
+    data: rows,
+    skipDuplicates: true,
+    select: { id: true, userId: true, channel: true, orgId: true },
+  });
+  for (const row of created) {
+    if (row.channel !== "PUSH") continue;
+    await createJobIfAbsent(tx, {
+      kind: NOTIFICATION_DELIVER_KIND,
+      dedupeKey: deliverDedupeKey(row.id),
+      payload: { notificationId: row.id.toString() },
+      runAt: now,
+      orgId: row.orgId,
+    });
+  }
+  return created;
+}
+
+// NOTE: A person as the recipient of a notification: themselves, with the admin view only when their
+// role is ADMIN (a channel belongs to the person, not to a credential). The dispatcher decides who
+// gets a notification with it.
+//
+// NOTE: `orgId` is organization 1 until the dispatcher runs in each activity's organization (S3,
+// docs/organizations.md, section 7.3). This viewer only reads, so the value writes nothing.
+// NOTE: in the organization of what is being dispatched (fazer-ai/projects#646): a person is told
+// about a task of an organization only by what they may see there.
+export function recipientViewer(
+  userId: bigint,
+  orgRole: OrgRole | null,
+  orgId: bigint = DEFAULT_ORGANIZATION_ID,
+): ProjectViewer {
+  return {
+    userId,
+    visibleAs: userId,
+    // NOTE: an admin of the organization sees what the `admin` scope sees there; `users.role` is
+    // the instance operator and sees nothing inside it (fazer-ai/projects#646, section 2.3).
+    isAdmin: isOrganizationAdmin(orgRole),
+    orgId,
+  };
+}
+
+// NOTE: After the commit, never inside the transaction: a push about a row that then rolled back
+// would send every tab to count something that is not there. One event per person, whatever the
+// number of rows; the client rereads the count. It names the web notifications this commit created
+// (`created`), which is what a tab raises an OS notification for (fazer-ai/projects#186): ids are
+// handed out before commit, so a tab cannot tell from the ids it reads which ones are new.
+export function announceNotifications(
+  created: readonly CreatedNotification[],
+): void {
+  const byUser = new Map<
+    string,
+    { orgId: bigint; userId: bigint; ids: string[] }
+  >();
+  for (const row of created) {
+    if (row.channel !== "WEB") continue;
+    const key = `${row.orgId}:${row.userId}`;
+    const entry = byUser.get(key) ?? {
+      orgId: row.orgId,
+      userId: row.userId,
+      ids: [],
+    };
+    entry.ids.push(row.id.toString());
+    byUser.set(key, entry);
+  }
+  for (const { orgId, userId, ids } of byUser.values()) {
+    sendToUser(orgId, userId, { type: "notifications.changed", created: ids });
+  }
+}
+
+// NOTE: the person's Inbox in that organization changed (read, archived, retracted).
+export function announceTo(orgId: bigint, userId: bigint): void {
+  sendToUser(orgId, userId, { type: "notifications.changed" });
+}
+
+// ---------------------------------------------------------------------------------------------
+// The Inbox
+// ---------------------------------------------------------------------------------------------
+
+export const NOTIFICATIONS_DEFAULT_LIMIT = 50;
+export const NOTIFICATIONS_MAX_LIMIT = 200;
+
+const NOTIFICATION_SELECT = {
+  id: true,
+  kind: true,
+  entityType: true,
+  entityId: true,
+  entityNumber: true,
+  payload: true,
+  readAt: true,
+  archivedAt: true,
+  createdAt: true,
+  actor: {
+    select: {
+      id: true,
+      handle: true,
+      name: true,
+      ...AVATAR_SELECT,
+      ownerId: true,
+    },
+  },
+} as const satisfies Prisma.NotificationSelect;
+
+type NotificationRow = Prisma.NotificationGetPayload<{
+  select: typeof NOTIFICATION_SELECT;
+}>;
+
+interface SnapshotTask {
+  id: string;
+  title: string;
+  projectId?: string;
+}
+
+interface SnapshotProject {
+  id: string;
+  title: string;
+}
+
+function snapshot(payload: unknown): Record<string, unknown> {
+  return payload && typeof payload === "object"
+    ? (payload as Record<string, unknown>)
+    : {};
+}
+
+// NOTE: Where the notification leads, as an in-app path. Built on read from the entity, never
+// stored: a task keeps its id when it moves, and the host is the reader's. The fragment is the
+// place inside it (fazer-ai/projects#340, `notificationFragment`): the comment, the description or
+// the review block.
+export function notificationPath(
+  entityType: EntityType | null,
+  entityId: bigint | null,
+  fragment: string | null = null,
+): string | null {
+  if (entityId === null) return null;
+  const at = fragment ? `#${fragment}` : "";
+  if (entityType === "TASK") return `/t/${entityId}${at}`;
+  if (entityType === "PROJECT") return `/p/${entityId}${at}`;
+  return null;
+}
+
+function wireEntity(row: {
+  entityType: EntityType | null;
+  entityId: bigint | null;
+  entityNumber: bigint | null;
+}): bigint | null {
+  if (row.entityType === "TASK" || row.entityType === "PROJECT") {
+    return row.entityNumber;
+  }
+  return row.entityId;
+}
+
+export type NudgeState = "available" | "told_today";
+type Nudge = { state: NudgeState; availableAt: string | null };
+
+function partyOf(
+  value: unknown,
+): { id: string; handle: string; name: string | null } | null {
+  const { id, handle, name } = snapshot(value);
+  return typeof id === "string" && typeof handle === "string"
+    ? { id, handle, name: typeof name === "string" ? name : null }
+    : null;
+}
+
+// NOTE: `id` is the request the notification is about, kept since reminders exist, and
+// `approver` and `requestedBy` are who it is with and who asked, as they were named when it was
+// made; a row from before has none of them, and reads them as null. `nudge` is read now, never
+// stored: on the notification that tells whoever asked that the request still waits (`stalled`),
+// whether "Cobrar" can go (`available`) or the approver already heard today (`told_today`, with
+// `nudgeAvailableAt` the start of the approver's next day), and null on every other event and once
+// that request is over.
+function reviewOf(
+  value: unknown,
+  nudges: Map<string, Nudge>,
+): {
+  event: (typeof REVIEW_EVENTS)[number];
+  id: string | null;
+  approver: ReturnType<typeof partyOf>;
+  requestedBy: ReturnType<typeof partyOf>;
+  nudge: NudgeState | null;
+  nudgeAvailableAt: string | null;
+} | null {
+  const { event, id, approver, requestedBy } = snapshot(value);
+  const known = REVIEW_EVENTS.find((each) => each === event);
+  if (!known) return null;
+  const reviewId = typeof id === "string" ? id : null;
+  const nudge =
+    known === "stalled" && reviewId !== null ? nudges.get(reviewId) : undefined;
+  return {
+    event: known,
+    id: reviewId,
+    approver: partyOf(approver),
+    requestedBy: partyOf(requestedBy),
+    nudge: nudge?.state ?? null,
+    nudgeAvailableAt: nudge?.availableAt ?? null,
+  };
+}
+
+// NOTE: for the `stalled` notifications among `rows`, whether a nudge of their request can go
+// now: one read of the requests still open, judged by the nudge's own rule (`approverToldToday`).
+async function nudgeStates(
+  client: TransactionClient,
+  rows: NotificationRow[],
+  now: Date,
+): Promise<Map<string, Nudge>> {
+  const ids = [
+    ...new Set(
+      rows.flatMap((row) => {
+        const { event, id } = snapshot(snapshot(row.payload).review);
+        const parsed =
+          event === "stalled" && typeof id === "string" ? parseId(id) : null;
+        return parsed === null ? [] : [parsed];
+      }),
+    ),
+  ];
+  if (ids.length === 0) return new Map();
+  const open = await client.taskWait.findMany({
+    where: { id: { in: ids }, ...openReviewWhere() },
+    select: {
+      id: true,
+      createdAt: true,
+      approverToldAt: true,
+      approver: {
+        select: { timezone: true, owner: { select: { timezone: true } } },
+      },
+    },
+  });
+  return new Map(
+    open.map((wait) => {
+      const at = nudgeAvailableAt(wait, now);
+      return [
+        wait.id.toString(),
+        at
+          ? { state: "told_today", availableAt: at.toISOString() }
+          : { state: "available", availableAt: null },
+      ];
+    }),
+  );
+}
+
+function exportRequestOf(
+  kind: NotificationKind,
+  payload: Record<string, unknown>,
+): {
+  reason: "manual" | "deletion";
+  deletionDueAt: string | null;
+  organization: string | null;
+} | null {
+  if (kind !== "export_request") return null;
+  const { reason, deletionDueAt } = snapshot(payload.exportRequest);
+  const { name } = snapshot(payload.organization);
+  return {
+    reason: reason === "deletion" ? "deletion" : "manual",
+    deletionDueAt: typeof deletionDueAt === "string" ? deletionDueAt : null,
+    organization: typeof name === "string" ? name : null,
+  };
+}
+
+export function serializeNotification(
+  row: NotificationRow,
+  nudges: Map<string, Nudge> = new Map(),
+) {
+  const payload = snapshot(row.payload);
+  return {
+    id: row.id.toString(),
+    kind: row.kind,
+    actor: row.actor
+      ? {
+          id: row.actor.id.toString(),
+          handle: row.actor.handle,
+          name: row.actor.name,
+          kind: row.actor.kind,
+          avatarUrl: avatarUrlOf(row.actor),
+          // NOTE: An agent's owner, so "an agent created this for you" says whose agent it was.
+          owner: ownerOf(row.actor),
+        }
+      : null,
+    entityType: row.entityType,
+    // NOTE: a task or a project by its number in the organization, its id on the wire (S4b),
+    // written with the row (`entity_number`), so a purged task's notification still has it.
+    entityId: wireEntity(row)?.toString() ?? null,
+    // NOTE: fazer-ai/projects#979. A request to export one's Pessoal names no task or project: it leads
+    // to the export page with "Meu Pessoal" chosen.
+    path:
+      row.kind === "export_request"
+        ? PERSONAL_EXPORT_PATH
+        : notificationPath(
+            row.entityType,
+            wireEntity(row),
+            notificationFragment(row.kind, row.entityType, payload),
+          ),
+    task: (payload.task as SnapshotTask | undefined) ?? null,
+    project: (payload.project as SnapshotProject | undefined) ?? null,
+    excerpt: typeof payload.excerpt === "string" ? payload.excerpt : null,
+    // NOTE: fazer-ai/projects#267. A read notification of a comment deleted since, or of a mention
+    // edited out of it: it stays, without the excerpt.
+    commentDeleted: payload.commentDeleted === true,
+    dueAt: typeof payload.dueAt === "string" ? payload.dueAt : null,
+    // NOTE: fazer-ai/projects#259. For a `review` notification, which event of the request it is.
+    review: reviewOf(payload.review, nudges),
+    // NOTE: fazer-ai/projects#979. For an `export_request`, why it was sent: an owner or admin asked
+    // (`manual`), or the organization's deletion was scheduled (`deletion`, with its due date).
+    exportRequest: exportRequestOf(row.kind, payload),
+    readAt: row.readAt?.toISOString() ?? null,
+    archivedAt: row.archivedAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export type NotificationView = ReturnType<typeof serializeNotification>;
+
+// NOTE: fazer-ai/projects#974. A cursor is an id, 0 included; one too large for a row reads as the
+// largest an id can be, which lists everything below it (`before`) or nothing (`through`).
+const MAX_ID = 9223372036854775807n;
+export function notificationCursor(raw: string): bigint {
+  const value = BigInt(raw);
+  return value > MAX_ID ? MAX_ID : value;
+}
+
+export interface NotificationFilter {
+  unread?: boolean;
+  ids?: bigint[];
+  kinds?: NotificationKind[];
+  archived?: boolean;
+  // NOTE: fazer-ai/projects#228. The unread ones first, newest first, then the read ones, newest
+  // first: the bell's panel, so an unread notification older than the newest read ones is in it.
+  unreadFirst?: boolean;
+  // NOTE: fazer-ai/projects#974. A cursor, the id of the last notification already read: the page
+  // continues below it, so notifications that arrive between two reads neither repeat nor skip a row,
+  // as an offset does. `through` reads everything from the newest down to that id, included: the
+  // reread of what a list holds. Neither moves `total`, which is always the whole list's.
+  before?: bigint;
+  through?: bigint;
+  limit: number;
+  offset: number;
+}
+
+// NOTE: The Inbox is the web channel, and only what the credential reading it can open NOW. A notification was made for someone
+// who could see its entity then, but access changes (a membership removed, a task moved into a
+// private project), and a credential can see less than its person: an ADMIN's key without the
+// `admin` scope does not see other people's private projects, so it must not read their titles,
+// projects and excerpts here either. The recipient is the viewer's `visibleAs` (an agent reads its
+// owner's Inbox) and the rule is the one the task and the project are read with
+// (`taskVisibleWhere`, `visibleWhere`), so a task or a project in the trash, which opens as a 404, is
+// hidden with its notifications and does not keep the bell lit (fazer-ai/projects#228; until then
+// only privacy was checked, as in the activity feed, which has to report deletions). An entity that no longer exists at all is hidden, since nothing says who
+// may see it.
+//
+// NOTE: Answers "which of the entities this Inbox names are hidden", a set bounded by the rows of one
+// person, and filters with a positive `notIn` per type, never a negated visibility predicate.
+async function inboxWhere(
+  client: TransactionClient,
+  viewer: ProjectViewer,
+): Promise<Prisma.NotificationWhereInput> {
+  const own: Prisma.NotificationWhereInput = {
+    userId: viewer.visibleAs,
+    channel: "WEB",
+  };
+  const named = await client.notification.findMany({
+    where: {
+      ...own,
+      entityType: { in: ["TASK", "PROJECT"] },
+      entityId: { not: null },
+    },
+    distinct: ["entityType", "entityId"],
+    select: { entityType: true, entityId: true },
+  });
+  const taskIds: bigint[] = [];
+  const projectIds: bigint[] = [];
+  for (const row of named) {
+    if (row.entityId === null) continue;
+    (row.entityType === "TASK" ? taskIds : projectIds).push(row.entityId);
+  }
+  const [tasks, projects] = await Promise.all([
+    taskIds.length === 0
+      ? []
+      : client.task.findMany({
+          where: {
+            id: { in: taskIds },
+            deletedAt: null,
+            project: visibleWhere(viewer),
+          },
+          select: { id: true },
+        }),
+    projectIds.length === 0
+      ? []
+      : client.project.findMany({
+          where: { AND: [{ id: { in: projectIds } }, visibleWhere(viewer)] },
+          select: { id: true },
+        }),
+  ]);
+  const hidden = (ids: bigint[], visible: { id: bigint }[]) => {
+    const seen = new Set(visible.map((row) => row.id));
+    return ids.filter((id) => !seen.has(id));
+  };
+  const hiddenTasks = hidden(taskIds, tasks);
+  const hiddenProjects = hidden(projectIds, projects);
+  if (hiddenTasks.length === 0 && hiddenProjects.length === 0) return own;
+  return {
+    AND: [
+      own,
+      {
+        OR: [
+          { entityType: null },
+          { entityType: { notIn: ["TASK", "PROJECT"] } },
+          { entityType: "TASK", entityId: { notIn: hiddenTasks } },
+          { entityType: "PROJECT", entityId: { notIn: hiddenProjects } },
+        ],
+      },
+    ],
+  };
+}
+
+function unreadWhere(
+  inbox: Prisma.NotificationWhereInput,
+): Prisma.NotificationWhereInput {
+  return { AND: [inbox, { readAt: null, archivedAt: null }] };
+}
+
+function kindsWhere(
+  kinds: readonly NotificationKind[] | undefined,
+): Prisma.NotificationWhereInput {
+  return kinds && kinds.length > 0 ? { kind: { in: [...kinds] } } : {};
+}
+
+export async function countUnread(viewer: ProjectViewer): Promise<number> {
+  return prisma.$transaction(
+    async (tx) =>
+      tx.notification.count({
+        where: unreadWhere(await inboxWhere(tx, viewer)),
+      }),
+    { isolationLevel: "RepeatableRead" },
+  );
+}
+
+// NOTE: The page `where` selects, newest first, or with `unreadFirst` the unread ones before the read
+// ones, each newest first: two reads, the second only for what the unread ones leave of the page.
+async function pageOf(
+  tx: TransactionClient,
+  where: Prisma.NotificationWhereInput,
+  filter: NotificationFilter,
+): Promise<NotificationRow[]> {
+  const read = (
+    part: Prisma.NotificationWhereInput,
+    skip: number,
+    take: number,
+  ) =>
+    take <= 0
+      ? Promise.resolve([])
+      : tx.notification.findMany({
+          where: { AND: [where, part] },
+          orderBy: { id: "desc" },
+          skip,
+          take,
+          select: NOTIFICATION_SELECT,
+        });
+  if (!filter.unreadFirst) return read({}, filter.offset, filter.limit);
+  const unreadRows = await read({ readAt: null }, filter.offset, filter.limit);
+  if (unreadRows.length === filter.limit) return unreadRows;
+  const unreadTotal = await tx.notification.count({
+    where: { AND: [where, { readAt: null }] },
+  });
+  const readRows = await read(
+    { readAt: { not: null } },
+    Math.max(0, filter.offset - unreadTotal),
+    filter.limit - unreadRows.length,
+  );
+  return [...unreadRows, ...readRows];
+}
+
+// NOTE: Newest first. Archived notifications leave the list unless asked for (`archived: true` lists
+// only them). The same function answers REST and MCP, so the two lists cannot differ. `unread` is the
+// whole unread count, the bell's; `kindUnread` is the unread count of the kinds asked for (the whole
+// one when none is), what a list filtered by kind shows next to its rows (fazer-ai/projects#228).
+export async function listNotifications(
+  viewer: ProjectViewer,
+  filter: NotificationFilter,
+): Promise<{
+  data: NotificationView[];
+  total: number;
+  unread: number;
+  kindUnread: number;
+  limit: number;
+  offset: number;
+  nextCursor: string | null;
+}> {
+  const [total, rows, unread, kindUnread, nudges, more] =
+    await prisma.$transaction(
+      async (tx) => {
+        const inbox = await inboxWhere(tx, viewer);
+        const where: Prisma.NotificationWhereInput = {
+          AND: [
+            inbox,
+            {
+              archivedAt: filter.archived ? { not: null } : null,
+              ...(filter.unread ? { readAt: null } : {}),
+              ...(filter.ids ? { id: { in: filter.ids } } : {}),
+              ...kindsWhere(filter.kinds),
+            },
+          ],
+        };
+        const read = await pageOf(
+          tx,
+          {
+            AND: [
+              where,
+              {
+                ...(filter.before !== undefined || filter.through !== undefined
+                  ? {
+                      id: {
+                        ...(filter.before !== undefined
+                          ? { lt: filter.before }
+                          : {}),
+                        ...(filter.through !== undefined
+                          ? { gte: filter.through }
+                          : {}),
+                      },
+                    }
+                  : {}),
+              },
+            ],
+          },
+          // NOTE: one row past a full newest-first page says, in this same snapshot, whether the list
+          // goes on below it, so the last page of an exact multiple of the limit says it is the last
+          // (Codex r4 and r10 on #980).
+          filter.unreadFirst ? filter : { ...filter, limit: filter.limit + 1 },
+        );
+        const more = !filter.unreadFirst && read.length > filter.limit;
+        const page = more ? read.slice(0, filter.limit) : read;
+        return [
+          await tx.notification.count({ where }),
+          page,
+          await tx.notification.count({ where: unreadWhere(inbox) }),
+          await tx.notification.count({
+            where: unreadWhere({ AND: [inbox, kindsWhere(filter.kinds)] }),
+          }),
+          await nudgeStates(tx, page, new Date()),
+          more,
+        ] as const;
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
+  return {
+    data: rows.map((row) => serializeNotification(row, nudges)),
+    total,
+    unread,
+    kindUnread,
+    limit: filter.limit,
+    offset: filter.offset,
+    // NOTE: the last id of a page with more below it; the next read passes it as `before`. Never with
+    // `unreadFirst`, whose grouped order no id continues: that one pages by `offset` (Codex r2 on #980).
+    nextCursor: more ? String(rows[rows.length - 1]?.id) : null,
+  };
+}
+
+// NOTE: `kinds` narrows "all" to those kinds, so "Mark all read" on a list filtered by kind marks
+// what the list shows and nothing it hides (fazer-ai/projects#228).
+export type MarkTarget =
+  | { all: true; kinds?: NotificationKind[] }
+  | { ids: bigint[] };
+
+// NOTE: Idempotent: a notification already read keeps the moment it was first read, and an id that
+// is not the caller's (or not a web notification) is ignored rather than refused, so a list of ids
+// read on one tab and archived on another never fails. Answers how many changed and the unread count
+// after the write.
+export async function markRead(
+  tx: TransactionClient,
+  viewer: ProjectViewer,
+  target: MarkTarget,
+  now: Date,
+): Promise<{ updated: number; unread: number }> {
+  const inbox = await inboxWhere(tx, viewer);
+  const { count } = await tx.notification.updateMany({
+    where: {
+      AND: [
+        inbox,
+        {
+          readAt: null,
+          ...("ids" in target
+            ? { id: { in: target.ids } }
+            : kindsWhere(target.kinds)),
+        },
+      ],
+    },
+    data: { readAt: now },
+  });
+  const unread = await tx.notification.count({ where: unreadWhere(inbox) });
+  return { updated: count, unread };
+}
+
+// NOTE: Archiving takes the notification out of the list; it is read by then, so it never keeps the
+// bell lit from a list nobody looks at.
+export async function archiveNotifications(
+  tx: TransactionClient,
+  viewer: ProjectViewer,
+  ids: bigint[],
+  now: Date,
+): Promise<{ updated: number; unread: number }> {
+  const inbox = await inboxWhere(tx, viewer);
+  const where: Prisma.NotificationWhereInput = {
+    AND: [inbox, { id: { in: ids }, archivedAt: null }],
+  };
+  await tx.notification.updateMany({
+    where: { AND: [where, { readAt: null }] },
+    data: { readAt: now },
+  });
+  const { count } = await tx.notification.updateMany({
+    where,
+    data: { archivedAt: now },
+  });
+  const unread = await tx.notification.count({ where: unreadWhere(inbox) });
+  return { updated: count, unread };
+}

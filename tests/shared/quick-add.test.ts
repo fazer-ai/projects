@@ -1,0 +1,637 @@
+import { describe, expect, test } from "bun:test";
+import {
+  fold,
+  parseQuickAdd,
+  type QuickAddContext,
+  type QuickAddLocale,
+  quickAddProblem,
+  shiftRejections,
+} from "@/shared/quick-add";
+import { parseShorthand } from "@/shared/recurrence/shorthand";
+import { TASK_TITLE_MAX_LENGTH } from "@/shared/text-limits";
+
+// NOTE: 2026-12-09 is a Wednesday; 13:00 on the person's wall clock.
+const projects = [
+  { id: "1", title: "Pessoal", personal: true },
+  { id: "2", title: "Ventaço" },
+  { id: "3", title: "Financeiro" },
+  { id: "4", title: "Cursos & Trilhas" },
+  { id: "5", title: "Clientes" },
+  { id: "6", title: "Clientes" },
+  { id: "7", title: "Clientes Brisamar" },
+];
+const people = [
+  { id: "10", handle: "lucas", name: "Lucas Moreira" },
+  { id: "11", handle: "nicolli", name: "Nicolli Silva" },
+  { id: "12", handle: "ana.b", name: "Ana Beatriz" },
+  { id: "13", handle: "anac", name: "Ana Clara" },
+  { id: "20", handle: "claude", name: "Claude", agent: true },
+  { id: "21", handle: "nuno-reis", name: "Nuno Reis", agent: true },
+];
+
+function ctx(
+  locale: QuickAddLocale = "pt",
+  extra: Partial<QuickAddContext> = {},
+): QuickAddContext {
+  return {
+    today: "2026-12-09",
+    now: "13:00",
+    locale,
+    projects,
+    people,
+    ...extra,
+  };
+}
+
+function read(text: string, extra: Partial<QuickAddContext> = {}) {
+  const draft = parseQuickAdd(text, ctx("pt", extra));
+  return {
+    title: draft.title,
+    date: draft.date,
+    time: draft.time,
+    recurrence: draft.recurrence,
+  };
+}
+
+function readEn(text: string, extra: Partial<QuickAddContext> = {}) {
+  const draft = parseQuickAdd(text, ctx("en", extra));
+  return {
+    title: draft.title,
+    date: draft.date,
+    time: draft.time,
+    recurrence: draft.recurrence,
+  };
+}
+
+const none = { date: null, time: null, recurrence: null };
+
+describe("parseQuickAdd: dates in Portuguese", () => {
+  test.each([
+    ["Pagar DAS amanhã", "Pagar DAS", "2026-12-10"],
+    ["Pagar DAS amanha", "Pagar DAS", "2026-12-10"],
+    ["Ligar pro contador hoje", "Ligar pro contador", "2026-12-09"],
+    ["depois de amanhã enviar proposta", "enviar proposta", "2026-12-11"],
+    ["revisar contrato 15/12", "revisar contrato", "2026-12-15"],
+    ["revisar contrato 15/12/2027", "revisar contrato", "2027-12-15"],
+    ["renovar 05/03", "renovar", "2027-03-05"],
+    ["entregar 25 de dezembro", "entregar", "2026-12-25"],
+    ["entregar dia 2 de jan", "entregar", "2027-01-02"],
+    ["reunião dia 15", "reunião", "2026-12-15"],
+    ["reunião dia 5", "reunião", "2027-01-05"],
+    ["enviar nota semana que vem", "enviar nota", "2026-12-14"],
+    ["daqui a 3 dias renovar", "renovar", "2026-12-12"],
+    ["em 2 semanas revisar", "revisar", "2026-12-23"],
+    ["Reunião na sexta, sala 2", "Reunião, sala 2", "2026-12-11"],
+    ["Reunião sexta", "Reunião", "2026-12-11"],
+    ["Reunião sexta-feira cedo", "Reunião cedo", "2026-12-11"],
+    ["próxima terça revisar", "revisar", "2026-12-15"],
+    ["sábado faxina", "faxina", "2026-12-12"],
+    ["até amanhã entregar", "entregar", "2026-12-10"],
+  ])("%p", (text, title, date) => {
+    expect(read(text)).toEqual({ ...none, title, date });
+  });
+
+  test("a weekday said on that same weekday is next week's", () => {
+    expect(read("Reunião quarta-feira").date).toBe("2026-12-16");
+  });
+
+  test("a date that does not exist stays in the title", () => {
+    expect(read("pagar 31/02")).toEqual({ ...none, title: "pagar 31/02" });
+  });
+
+  test.each([
+    "pedir segunda via do boleto",
+    "quarta parcela do carro",
+    "quinta temporada",
+    "comprar 2 pilhas",
+    "relatório mensal",
+    "sex shop",
+    "avisar o pessoal",
+  ])("%p has no date", (text) => {
+    expect(read(text)).toEqual({ ...none, title: text });
+  });
+
+  test("only the first date counts, and the second stays in the title", () => {
+    expect(read("amanhã revisar o que foi pedido sexta")).toEqual({
+      ...none,
+      title: "revisar o que foi pedido sexta",
+      date: "2026-12-10",
+    });
+  });
+});
+
+describe("parseQuickAdd: times in Portuguese", () => {
+  test.each([
+    ["ligar pro João sexta às 15h", "ligar pro João", "2026-12-11", "15:00"],
+    ["reunião dia 15 às 10:30", "reunião", "2026-12-15", "10:30"],
+    ["segunda que vem 9h30 dentista", "dentista", "2026-12-14", "09:30"],
+    ["15hs ligar", "ligar", "2026-12-09", "15:00"],
+    ["almoço ao meio-dia", "almoço", "2026-12-10", "12:00"],
+  ])("%p", (text, title, date, time) => {
+    expect(read(text)).toEqual({ ...none, title, date, time });
+  });
+
+  test("a time alone is today, or tomorrow once it has passed", () => {
+    expect(read("reunião às 15h").date).toBe("2026-12-09");
+    expect(read("reunião às 10").date).toBe("2026-12-10");
+    expect(read("reunião às 13h").date).toBe("2026-12-10");
+  });
+
+  test("'às 10' reads with the crase only: 'as 3 caixas' is an article", () => {
+    expect(read("reunião às 10").time).toBe("10:00");
+    expect(read("comprar as 3 caixas")).toEqual({
+      ...none,
+      title: "comprar as 3 caixas",
+    });
+  });
+
+  test("an hour past 23 is not a time", () => {
+    expect(read("rodar 25h de teste")).toEqual({
+      ...none,
+      title: "rodar 25h de teste",
+    });
+  });
+});
+
+describe("parseQuickAdd: recurrences in Portuguese", () => {
+  test.each([
+    [
+      "pagar aluguel todo dia 10",
+      "pagar aluguel",
+      "FREQ=MONTHLY;BYMONTHDAY=10",
+      "2026-12-10",
+    ],
+    [
+      "pagar todo dia 10 e 25",
+      "pagar",
+      "FREQ=MONTHLY;BYMONTHDAY=10,25",
+      "2026-12-10",
+    ],
+    ["standup todo dia", "standup", "FREQ=DAILY", "2026-12-09"],
+    ["regar diariamente", "regar", "FREQ=DAILY", "2026-12-09"],
+    [
+      "toda segunda e quarta standup",
+      "standup",
+      "FREQ=WEEKLY;BYDAY=MO,WE",
+      "2026-12-09",
+    ],
+    [
+      "todas as sextas relatório",
+      "relatório",
+      "FREQ=WEEKLY;BYDAY=FR",
+      "2026-12-11",
+    ],
+    [
+      "academia de segunda a sexta",
+      "academia",
+      "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
+      "2026-12-09",
+    ],
+    [
+      "fechar mês todo último dia do mês",
+      "fechar mês",
+      "FREQ=MONTHLY;BYMONTHDAY=-1",
+      "2026-12-31",
+    ],
+    [
+      "a cada 2 semanas limpar filtro",
+      "limpar filtro",
+      "FREQ=WEEKLY;INTERVAL=2",
+      "2026-12-09",
+    ],
+    [
+      "remédio dia sim, dia não",
+      "remédio",
+      "FREQ=DAILY;INTERVAL=2",
+      "2026-12-09",
+    ],
+    [
+      "revisar backups todo mês",
+      "revisar backups",
+      "FREQ=MONTHLY",
+      "2026-12-09",
+    ],
+    [
+      "renovar domínio todo ano",
+      "renovar domínio",
+      "FREQ=YEARLY",
+      "2026-12-09",
+    ],
+  ])("%p", (text, title, recurrence, date) => {
+    expect(read(text)).toEqual({ ...none, title, recurrence, date });
+  });
+
+  test("a rule with a time that passed today starts at its next day", () => {
+    expect(read("standup todo dia às 9h")).toEqual({
+      title: "standup",
+      date: "2026-12-10",
+      time: "09:00",
+      recurrence: "FREQ=DAILY",
+    });
+  });
+
+  test("an explicit date anchors the rule", () => {
+    expect(read("relatório toda sexta a partir de 15/01").date).toBe(
+      "2027-01-15",
+    );
+  });
+
+  test("every rule it gives is one the API's grammar accepts", () => {
+    for (const text of [
+      "todo dia 10 e 25",
+      "toda segunda e quarta",
+      "todo último dia do mês",
+      "de segunda a sexta",
+      "a cada 3 meses",
+      "dia sim, dia não",
+    ]) {
+      const { recurrence } = read(text);
+      expect(recurrence).not.toBeNull();
+      expect(() => parseShorthand(recurrence ?? "")).not.toThrow();
+    }
+  });
+});
+
+describe("parseQuickAdd: English", () => {
+  test.each([
+    ["Pay rent tomorrow", "Pay rent", "2026-12-10", null, null],
+    ["call John friday at 3pm", "call John", "2026-12-11", "15:00", null],
+    ["meeting on 12/15 10:30", "meeting", "2026-12-15", "10:30", null],
+    ["next tuesday review", "review", "2026-12-15", null, null],
+    ["Dec 15th ship release", "ship release", "2026-12-15", null, null],
+    ["ship on the 3rd of january", "ship", "2027-01-03", null, null],
+    ["renew in a week", "renew", "2026-12-16", null, null],
+    ["on sat clean", "clean", "2026-12-12", null, null],
+    ["lunch at noon", "lunch", "2026-12-10", "12:00", null],
+    [
+      "every monday and friday gym",
+      "gym",
+      "2026-12-11",
+      null,
+      "FREQ=WEEKLY;BYDAY=MO,FR",
+    ],
+    [
+      "every other week water plants",
+      "water plants",
+      "2026-12-09",
+      null,
+      "FREQ=WEEKLY;INTERVAL=2",
+    ],
+    [
+      "pay rent every 10th",
+      "pay rent",
+      "2026-12-10",
+      null,
+      "FREQ=MONTHLY;BYMONTHDAY=10",
+    ],
+    [
+      "standup every weekday",
+      "standup",
+      "2026-12-09",
+      null,
+      "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
+    ],
+    ["standup daily", "standup", "2026-12-09", null, "FREQ=DAILY"],
+  ])("%p", (text, title, date, time, recurrence) => {
+    expect(readEn(text)).toEqual({ title, date, time, recurrence });
+  });
+
+  test.each([
+    "monthly report",
+    "daily standup",
+    "sat down with the team",
+    "may the force",
+    "at 5 we leave",
+  ])("%p has no date", (text) => {
+    expect(readEn(text)).toEqual({ ...none, title: text });
+  });
+
+  test("a numeric date is month first in English and day first in Portuguese", () => {
+    expect(readEn("ship 03/05").date).toBe("2027-03-05");
+    expect(read("ship 03/05").date).toBe("2027-05-03");
+  });
+
+  test("Portuguese words are not read in English, and the other way round", () => {
+    expect(readEn("pagar amanhã").date).toBeNull();
+    expect(read("pay tomorrow").date).toBeNull();
+  });
+});
+
+describe("parseQuickAdd: projects", () => {
+  const project = (text: string) => parseQuickAdd(text, ctx());
+
+  test("`#` takes the longest title that follows it, and leaves the title", () => {
+    expect(project("#financeiro pagar boleto")).toMatchObject({
+      title: "pagar boleto",
+      projectId: "3",
+    });
+    expect(project("pagar boleto #Financeiro")).toMatchObject({
+      title: "pagar boleto",
+      projectId: "3",
+    });
+    expect(project("ajustar aula #cursos & trilhas")).toMatchObject({
+      title: "ajustar aula",
+      projectId: "4",
+    });
+    expect(project("#clientes brisamar treinamento")).toMatchObject({
+      title: "treinamento",
+      projectId: "7",
+    });
+  });
+
+  test("`#` reaches the personal project, which a plain word never does", () => {
+    expect(project("#pessoal comprar pão")).toMatchObject({
+      title: "comprar pão",
+      projectId: "1",
+    });
+    expect(project("avisar o pessoal").projectId).toBeNull();
+  });
+
+  test("a task reference and an unknown project stay in the title", () => {
+    expect(project("corrigir #123")).toMatchObject({
+      title: "corrigir #123",
+      projectId: null,
+    });
+    expect(project("#marketing post")).toMatchObject({
+      title: "#marketing post",
+      projectId: null,
+      unresolvedTag: { text: "#marketing", shared: false },
+    });
+    expect(project("corrigir #123").unresolvedTag).toBeNull();
+    // NOTE: a tag the person kept as text is not asked about again.
+    expect(
+      parseQuickAdd(
+        "boleto #financeiro",
+        ctx("pt", { ignored: [{ start: 7, end: 18 }] }),
+      ).unresolvedTag,
+    ).toBeNull();
+  });
+
+  test("a project named in plain words is read and leaves the title like any highlight", () => {
+    const draft = project("revisar proposta Ventaço");
+    expect(draft).toMatchObject({
+      title: "revisar proposta",
+      projectId: "2",
+    });
+    expect(draft.matches).toEqual([
+      { kind: "project", start: 17, end: 24, text: "Ventaço", id: "2" },
+    ]);
+  });
+
+  test("a plain name two projects share, or part of a name, picks nothing", () => {
+    expect(project("ligar para os clientes").projectId).toBeNull();
+    expect(project("financeir").projectId).toBeNull();
+    expect(project("financeiros").projectId).toBeNull();
+  });
+
+  test("`#` beats a project named in the plain words of the title", () => {
+    expect(project("revisar Ventaço #financeiro")).toMatchObject({
+      title: "revisar Ventaço",
+      projectId: "3",
+    });
+    // NOTE: even when the plain-name reading is longer and overlaps the tag.
+    const overlapping = parseQuickAdd(
+      "revisar #legal ops recibos",
+      ctx("pt", {
+        projects: [
+          { id: "30", title: "Legal Ops" },
+          { id: "31", title: "Ops Recibos" },
+        ],
+      }),
+    );
+    expect(overlapping).toMatchObject({
+      title: "revisar recibos",
+      projectId: "30",
+      unresolvedTag: null,
+    });
+  });
+
+  test("a `#` title two projects share is not guessed, and a picked row is kept", () => {
+    expect(project("#clientes ligar")).toMatchObject({
+      title: "#clientes ligar",
+      projectId: null,
+      unresolvedTag: { text: "#clientes", shared: true },
+    });
+    const pinnedProjects = [{ text: "#Clientes", id: "6" }];
+    expect(
+      parseQuickAdd("#Clientes ligar", ctx("pt", { pinnedProjects })),
+    ).toMatchObject({ title: "ligar", projectId: "6", unresolvedTag: null });
+  });
+
+  test("a tag that runs past a title is not that project", () => {
+    expect(project("salários #financeiro-privado")).toMatchObject({
+      projectId: null,
+      unresolvedTag: { text: "#financeiro-privado", shared: false },
+    });
+    expect(project("boleto #financeiro.")).toMatchObject({
+      title: "boleto.",
+      projectId: "3",
+      unresolvedTag: null,
+    });
+  });
+
+  test("a picked tag edited into a longer title is that other project", () => {
+    const pinnedProjects = [{ text: "#Clientes", id: "5" }];
+    expect(
+      parseQuickAdd("#Clientes Brisamar ligar", ctx("pt", { pinnedProjects })),
+    ).toMatchObject({ title: "ligar", projectId: "7" });
+  });
+
+  test("an e-mail address names no project and no person", () => {
+    expect(
+      parseQuickAdd("mandar contrato para lucas@financeiro.example", ctx()),
+    ).toMatchObject({ projectId: null, assigneeIds: [], unresolvedTag: null });
+  });
+
+  test("a picked row whose title the `#` reader cannot read still resolves", () => {
+    const draft = parseQuickAdd(
+      "planejar #2027 Plano",
+      ctx("pt", {
+        projects: [...projects, { id: "8", title: "2027 Plano" }],
+        pinnedProjects: [{ text: "#2027 Plano", id: "8" }],
+      }),
+    );
+    expect(draft).toMatchObject({ title: "planejar", projectId: "8" });
+  });
+});
+
+describe("parseQuickAdd: assignees", () => {
+  test("a handle ending in a period is read whole before the period is taken as punctuation", () => {
+    const withDot = [
+      ...people,
+      { id: "14", handle: "ana.", name: "Ana Ponto" },
+    ];
+    expect(
+      parseQuickAdd("revisar @ana. hoje", ctx("pt", { people: withDot }))
+        .assigneeIds,
+    ).toEqual(["14"]);
+    expect(parseQuickAdd("falar com @lucas.", ctx()).assigneeIds).toEqual([
+      "10",
+    ]);
+  });
+
+  const assign = (text: string) => parseQuickAdd(text, ctx());
+
+  test("`@handle` assigns and leaves the title", () => {
+    expect(assign("pagar boleto @nicolli")).toMatchObject({
+      title: "pagar boleto",
+      assigneeIds: ["11"],
+    });
+    expect(assign("@ana.b revisar")).toMatchObject({
+      title: "revisar",
+      assigneeIds: ["12"],
+    });
+  });
+
+  test("an agent is reached by `@`, or in plain words by a name or handle of more than one word", () => {
+    expect(assign("revisar PR @claude").assigneeIds).toEqual(["20"]);
+    expect(assign("testar claude code").assigneeIds).toEqual([]);
+    expect(assign("conferir antena nuno reis")).toMatchObject({
+      title: "conferir antena",
+      assigneeIds: ["21"],
+    });
+    expect(assign("conferir antena nuno-reis").assigneeIds).toEqual(["21"]);
+    expect(assign("falar com Nuno").assigneeIds).toEqual([]);
+  });
+
+  test("a person named in plain words is read and leaves the title like any highlight", () => {
+    expect(assign("revisar contrato com Lucas")).toMatchObject({
+      title: "revisar contrato",
+      assigneeIds: ["10"],
+    });
+    expect(assign("Nicolli Silva gravar aula").assigneeIds).toEqual(["11"]);
+  });
+
+  test("a first name two people share is not enough, the full name is", () => {
+    expect(assign("falar com Ana").assigneeIds).toEqual([]);
+    expect(assign("falar com Ana Clara").assigneeIds).toEqual(["13"]);
+  });
+
+  test("`@eu` and `@me` assign whoever is creating the task, in either language", () => {
+    const self = { selfId: "10" };
+    expect(
+      parseQuickAdd("revisar contrato @eu", ctx("pt", self)),
+    ).toMatchObject({
+      title: "revisar contrato",
+      assigneeIds: ["10"],
+    });
+    expect(parseQuickAdd("review @me", ctx("pt", self)).assigneeIds).toEqual([
+      "10",
+    ]);
+    expect(parseQuickAdd("review @eu", ctx("en", self)).assigneeIds).toEqual([
+      "10",
+    ]);
+    // NOTE: the words alone stay title, and without a known self the alias is plain text.
+    expect(
+      parseQuickAdd("eu reviso, me avisa", ctx("pt", self)).assigneeIds,
+    ).toEqual([]);
+    expect(parseQuickAdd("revisar @eu", ctx("pt")).assigneeIds).toEqual([]);
+  });
+
+  test("a real handle `eu` or `me` wins over the alias", () => {
+    const withEu = [
+      ...people,
+      { id: "30", handle: "eu", name: "Eugênia Ultra" },
+    ];
+    expect(
+      parseQuickAdd("revisar @eu", ctx("pt", { selfId: "10", people: withEu }))
+        .assigneeIds,
+    ).toEqual(["30"]);
+  });
+
+  test("several people are all assigned, once each", () => {
+    expect(assign("@lucas e @nicolli gravar, Lucas edita").assigneeIds).toEqual(
+      ["10", "11"],
+    );
+  });
+});
+
+describe("parseQuickAdd: matches, rejections and fields set by hand", () => {
+  test("every span is returned where it was typed, accents and all", () => {
+    const text = "Reunião às 15h amanhã #ventaço";
+    const draft = parseQuickAdd(text, ctx());
+    for (const match of draft.matches) {
+      expect(text.slice(match.start, match.end)).toBe(match.text);
+    }
+    expect(draft.matches.map((m) => m.kind)).toEqual([
+      "time",
+      "date",
+      "project",
+    ]);
+  });
+
+  test("folding keeps one character per character", () => {
+    for (const text of ["Reunião às 15h", "ﬁnal İstanbul ç", "🎉 amanhã"]) {
+      expect(fold(text).length).toBe(text.length);
+    }
+    const draft = parseQuickAdd("🎉 festa amanhã", ctx());
+    expect(draft.matches[0]).toMatchObject({ start: 9, text: "amanhã" });
+  });
+
+  test("a rejected range goes back to the title, and only that occurrence", () => {
+    expect(
+      read("relatório toda segunda", { ignored: [{ start: 10, end: 22 }] }),
+    ).toEqual({ ...none, title: "relatório toda segunda" });
+    expect(
+      parseQuickAdd(
+        "amanhã ou amanhã",
+        ctx("pt", { ignored: [{ start: 0, end: 6 }] }),
+      ).matches.map((m) => m.start),
+    ).toEqual([10]);
+  });
+
+  test("rejecting a span vetoes that piece, so a shorter reading inside it does not return", () => {
+    expect(
+      read("pagar todo dia 10", { ignored: [{ start: 6, end: 17 }] }),
+    ).toEqual({
+      ...none,
+      title: "pagar todo dia 10",
+    });
+  });
+
+  test("a rejection moves with the edits around it and ends when its own letters change", () => {
+    const at = [{ start: 0, end: 5 }];
+    // NOTE: typed after it, or right against its end: it stays.
+    expect(shiftRejections("teste", "teste amanhã", at)).toEqual(at);
+    expect(shiftRejections("teste", "testes", at)).toEqual(at);
+    // NOTE: typed before it: it moves.
+    expect(shiftRejections("teste", "o teste", at)).toEqual([
+      { start: 2, end: 7 },
+    ]);
+    // NOTE: a letter of its own deleted, or the line cleared: it is gone, so retyping reads again.
+    expect(shiftRejections("teste", "test", at)).toEqual([]);
+    expect(shiftRejections("teste", "", at)).toEqual([]);
+    expect(shiftRejections("teste", "teXste", at)).toEqual([]);
+  });
+
+  test("a kind set by hand is not read", () => {
+    const draft = parseQuickAdd(
+      "reunião amanhã às 15h #financeiro @lucas",
+      ctx("pt", { skip: new Set(["date", "time", "project", "assignee"]) }),
+    );
+    expect(draft).toMatchObject({
+      title: "reunião amanhã às 15h #financeiro @lucas",
+      date: null,
+      time: null,
+      projectId: null,
+      assigneeIds: [],
+      matches: [],
+    });
+  });
+
+  test("a line that is only a date has an empty title", () => {
+    expect(read("amanhã")).toEqual({ ...none, title: "", date: "2026-12-10" });
+    expect(quickAddProblem({ title: "" })).toBe("empty");
+  });
+});
+
+describe("quickAddProblem", () => {
+  test("a title past the limit is too long", () => {
+    expect(quickAddProblem({ title: "x".repeat(TASK_TITLE_MAX_LENGTH) })).toBe(
+      null,
+    );
+    expect(
+      quickAddProblem({ title: "x".repeat(TASK_TITLE_MAX_LENGTH + 1) }),
+    ).toBe("tooLong");
+  });
+});

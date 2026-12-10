@@ -1,0 +1,228 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
+  // NOTE: fazer-ai/projects#603. The theme tokens (`text-text-muted`, `bg-bg-hover`) live in this
+  // file's `@theme`; without it useTailwindSortedClasses reads them as unknown classes and moves
+  // them to the front of every list.
+  "tailwind": {
+    "stylesheet": "./public/index.css"
+  },
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "files": {
+    "ignoreUnknown": false,
+    "includes": [
+      "src/**/*.{ts,tsx}",
+      "scripts/**/*.ts",
+      "tests/**/*.{ts,tsx}",
+      "integration-tests/**/*.ts",
+      "layout-tests/**/*.ts",
+      "real-module-tests/**/*.{ts,tsx}",
+      "real-i18n-tests/**/*.{ts,tsx}",
+      // NOTE: read only as the Tailwind theme (`tailwind.stylesheet` below): the CSS formatter and
+      // linter stay off, so nothing in it is reformatted or reported.
+      "public/index.css"
+    ]
+  },
+  "css": {
+    "formatter": { "enabled": false },
+    "linter": { "enabled": false }
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineEnding": "lf"
+  },
+  "linter": {
+    "includes": [
+      "src/**/*.{ts,tsx}",
+      "scripts/**/*.ts",
+      "tests/**/*.{ts,tsx}",
+      "integration-tests/**/*.ts",
+      "layout-tests/**/*.ts",
+      "real-module-tests/**/*.{ts,tsx}",
+      "real-i18n-tests/**/*.{ts,tsx}"
+    ],
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "nursery": {
+        "useTailwindSortedClasses": "warn"
+      },
+      // NOTE: fazer-ai/projects#603. The rule rewrites a ternary into Math.min or Math.max without
+      // looking at the operands' type, and most of its hits here compare bigint ids (Math.max
+      // throws a TypeError on a bigint) or YYYY-MM-DD strings (Math.max of two strings is NaN).
+      "complexity": {
+        "useMathMinMax": "off"
+      },
+      "style": {
+        "noJsxLiterals": {
+          "level": "warn",
+          "options": {
+            "noStrings": false,
+            "ignoreProps": true,
+            "allowedStrings": ["·", "•", "×", "→", "/", "|", "?"]
+          }
+        }
+      }
+    }
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "double"
+    }
+  },
+  "assist": {
+    "enabled": true,
+    "actions": {
+      "source": {
+        "organizeImports": "on"
+      }
+    }
+  },
+  "overrides": [
+    {
+      // NOTE: fazer-ai/projects#648 (docs/organizations.md, section 7.3). The system client bypasses
+      // row-level security, so the modules that may import it are this closed list: any other import
+      // is a lint error naming it, and adding a module here is a decision the diff shows.
+      "includes": [
+        "src/**/*.{ts,tsx}",
+        "!src/api/lib/system-prisma.ts",
+        "!src/api/lib/cross-org.ts",
+        "!src/api/lib/idempotency.ts",
+        "!src/api/lib/organization-suspension.ts",
+        "!src/api/features/core/access-records/access-records.jobs.ts",
+        "!src/api/features/bug-reports/destinations.service.ts",
+        "!src/api/features/attachments/attachments.jobs.ts",
+        "!src/api/features/auth/take-back.ts",
+        "!src/api/features/core/api-keys/api-keys.service.ts",
+        "!src/api/features/core/jobs/jobs.service.ts",
+        "!src/api/features/core/principals/photos.service.ts",
+        "!src/api/features/mcp/oauth/grant.ts",
+        "!src/api/features/mcp/oauth/tokens.ts",
+        "!src/api/features/notifications/notifications.dispatcher.ts",
+        "!src/api/features/usage/request-budget.ts"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@/api/lib/system-prisma.ts": "The system client bypasses row-level security; only the modules biome.jsonc lists may import it (docs/organizations.md, section 7.3).",
+                  "@/api/lib/system-prisma": "The system client bypasses row-level security; only the modules biome.jsonc lists may import it (docs/organizations.md, section 7.3). Use the app's client, or run the work in its organization (src/api/lib/cross-org.ts)."
+                },
+                // NOTE: the same module by a relative path, which `paths` (an exact specifier) does not
+                // match (verifier on #747).
+                "patterns": [
+                  {
+                    "group": [
+                      "**/system-prisma",
+                      "**/system-prisma.ts",
+                      "./system-prisma",
+                      "./system-prisma.ts"
+                    ],
+                    "message": "The system client bypasses row-level security; only the modules biome.jsonc lists may import it (docs/organizations.md, section 7.3). Use the app's client, or run the work in its organization (src/api/lib/cross-org.ts)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/client/**/*.{ts,tsx}", "!src/client/lib/env.ts"],
+      "plugins": ["./biome-plugins/no-bun-public-env.grit"]
+    },
+    {
+      "includes": ["src/client/**/*.{ts,tsx}"],
+      "plugins": [
+        "./biome-plugins/no-dynamic-i18n-key.grit",
+        "./biome-plugins/no-t-rename.grit",
+        "./biome-plugins/always-render-modal.grit"
+      ]
+    },
+    {
+      "includes": ["src/api/**/*.ts"],
+      "plugins": ["./biome-plugins/no-dynamic-translate-key.grit"]
+    },
+    {
+      // NOTE: fazer-ai/projects#649. Addresses of the app that leave the router go through
+      // `appHref`/`appUrl`; the helper's own file and the API client (which builds request URLs, not
+      // addresses of a page) are outside the rule.
+      "includes": [
+        "src/client/**/*.{ts,tsx}",
+        "!src/client/lib/pageOrganization.ts",
+        "!src/client/lib/api.ts"
+      ],
+      "plugins": [
+        "./biome-plugins/app-path-through-helper.grit",
+        "./biome-plugins/app-url-through-helper.grit",
+        "./biome-plugins/app-href-through-helper.grit"
+      ]
+    },
+    {
+      "includes": [
+        "src/api/**/*.ts",
+        "src/index.ts",
+        "!src/api/lib/shutdown.ts"
+      ],
+      "plugins": ["./biome-plugins/no-void-promise-in-server.grit"]
+    },
+    {
+      "includes": ["src/client/pages/*.tsx"],
+      "plugins": ["./biome-plugins/require-page-container.grit"]
+    },
+    {
+      "includes": [
+        "src/**/*.{ts,tsx}",
+        "scripts/**/*.ts",
+        "tests/**/*.{ts,tsx}",
+        "integration-tests/**/*.ts",
+        "layout-tests/**/*.ts",
+        "real-module-tests/**/*.{ts,tsx}",
+        "real-i18n-tests/**/*.{ts,tsx}"
+      ],
+      "plugins": ["./biome-plugins/no-unreserved-address.grit"]
+    },
+    {
+      "includes": [
+        "tests/**/*.{ts,tsx}",
+        "integration-tests/**/*.ts",
+        "layout-tests/**/*.ts",
+        "real-module-tests/**/*.{ts,tsx}",
+        "real-i18n-tests/**/*.{ts,tsx}"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noJsxLiterals": "off"
+          },
+          // NOTE: fazer-ai/projects#603. A test defines its fixture components inside the test body,
+          // which runs once, so the remount on every call this rule warns about cannot happen there.
+          "correctness": {
+            "noComponentHookFactories": "off"
+          }
+        }
+      }
+    },
+    {
+      // NOTE: fazer-ai/projects#603. A false positive: the rule reads the PascalCase keys of the
+      // keyboard map in onKeyDown (`ArrowUp: () => move(0, KEY_STEP)`) as components defined inside
+      // a function. It stays on everywhere else in src.
+      "includes": ["src/client/components/people/PhotoControls.tsx"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noComponentHookFactories": "off"
+          }
+        }
+      }
+    }
+  ]
+}

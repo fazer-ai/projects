@@ -1,0 +1,67 @@
+# fazer.ai projects on one server: the app and its PostgreSQL.
+#
+# Guide: https://docs.fazer.ai/docs/projects/self-hosted (docs/self-hosting.md in the repository).
+# Copy this folder from the release tag you install, fill `.env` from `.env.example`, then:
+#
+#   docker compose up -d --wait
+#
+# HTTPS: add `compose.caddy.yaml` (automatic certificates, set COMPOSE_FILE in `.env`), or put your own
+# proxy in front of 127.0.0.1:${APP_PORT}. The image is always a release tag, never `latest`.
+
+services:
+  app:
+    image: ${PROJECTS_IMAGE:?set PROJECTS_IMAGE in .env}:${PROJECTS_VERSION:?set PROJECTS_VERSION in .env to a release tag such as v1.24.0}
+    restart: unless-stopped
+    # NOTE: above the app's drain plus its close timeout plus 2 s (docs/self-hosting.md, "Zero-downtime
+    # deploys"), so a stop finishes the requests in flight.
+    stop_grace_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # NOTE: every variable of `.env` reaches the app, so an optional setting (mail, attachments,
+    # Google) is one line in `.env` and a `docker compose up -d`, with no edit here. A variable left
+    # out of `.env` stays unset and keeps the app's default.
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      PUBLIC_URL: ${PUBLIC_URL:-https://${DOMAIN:?set DOMAIN or PUBLIC_URL in .env}}
+      CORS_ORIGIN: ${CORS_ORIGIN:-${DOMAIN:?set DOMAIN or CORS_ORIGIN in .env}}
+      # NOTE: a DATABASE_URL in .env wins, for an app role apart from the superuser (row-level
+      # security, docs/self-hosting.md); unset, the bundled database's superuser.
+      DATABASE_URL: ${DATABASE_URL:-postgres://projects:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/projects}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?set ENCRYPTION_KEY in .env}
+      # NOTE: exports are spooled and, with no bucket, kept for seven days here, on the volume.
+      EXPORTS_DIR: /app/storage/exports
+    volumes:
+      - storage:/app/storage
+    ports:
+      - "${APP_BIND:-127.0.0.1}:${APP_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health/ready || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: projects
+      POSTGRES_USER: projects
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      # NOTE: over TCP on purpose: during its first start the image runs a temporary server on the
+      # Unix socket only, and a socket probe can answer before the real one is up.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U projects -d projects"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  storage:
+  postgres:

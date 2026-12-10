@@ -1,0 +1,442 @@
+---
+title: Agentes e MCP
+editions: [Free, Pro, Cloud]
+---
+
+O MCP é um protocolo que permite que um agente de IA use ferramentas externas. Ao conectar um agente ao fazer.ai projects, você pode pedir que ele leia e altere projetos, tarefas, comentários, anexos, lembretes, revisões e notificações. As operações seguem as mesmas regras da interface do produto.
+
+## Agentes
+
+Um agente é um tipo de usuário que sempre pertence a uma pessoa. Você já tem um agente padrão com o nome `Agente de <seu primeiro nome>`. Em **Configurações** → **Agentes**, você pode criar outros, até 10 agentes ativos por pessoa, contando o agente padrão.
+
+![Em Configurações, na seção Agentes, a lista de agentes com as chaves de cada um](./agentes-pt.png)
+
+Numa instalação self-hosted, 10 é o padrão de `AGENTS_PER_PERSON_MAX`, que pode ser mudado. Você pode usar um para o Claude Code no notebook e outro para uma automação no n8n, por exemplo.
+
+O agente vê o que o dono vê como membro dos projetos.
+
+Se o dono é dono ou admin da organização, os projetos privados que ele vê só por esse papel aparecem para o agente apenas com uma credencial de escopo `admin`. Por isso um projeto visível na tela pode faltar numa conexão com escopo `read` ou `write`.
+
+Quando ele cria algo ou publica um comentário, a ação aparece em nome do agente. A interface também mostra quem é o dono, então quem lê um comentário pode identificar qual agente escreveu e a quem ele pertence.
+
+## O endereço do servidor
+
+O servidor MCP do fazer.ai projects usa o transporte Streamable HTTP e fica em `/api/mcp` no endereço da instância. Na versão Cloud, o endereço é este. Numa instalação self-hosted, troque `https://projects.fazer.ai` pelo endereço do seu servidor neste e em todos os comandos abaixo, antes de enviar uma chave.
+
+```text
+https://projects.fazer.ai/api/mcp
+```
+
+O jeito mais rápido de conectar um agente é pela tela. Em **Configurações** → **Agentes**, no bloco **Conectar um agente**, escolha o cliente e clique em **Copiar instruções**. Cole na conversa com o agente: ele se conecta sozinho e só pede o que depende de você, como entrar pelo navegador.
+
+![Em Configurações, na seção Agentes, o bloco Conectar um agente, com os clientes e o botão Copiar instruções](./conectar-mcp-pt.png)
+
+Use o login no navegador, via OAuth, quando estiver no computador e puder aprovar a conexão. Esse fluxo autentica o cliente sem guardar uma chave de API nele. Use uma chave de API do agente para scripts, automações, chamadas com `claude -p` ou servidores que rodam sem navegador.
+
+<ProjectsAccessDiagram lang="pt" />
+
+## Claude Code
+
+### Instalar o plugin
+
+Use o plugin para conectar o Claude Code. Ele já vem com o servidor MCP da sua instância, os dois hooks de sessão e uma skill que orienta o agente no uso das ferramentas. Cada instância disponibiliza seu plugin num repositório Git público, só para leitura, em `/git/plugins.git` no endereço dela.
+
+Os comandos abaixo usam `projects-fazer-ai`, o nome do plugin na Cloud. Numa instalação self-hosted, o nome vem do endereço da instância, e **Configurações** → **Agentes** mostra os comandos prontos para copiar. Você pode instalar lado a lado os plugins de duas instâncias com nomes diferentes.
+
+A cada mensagem em qualquer sessão, o hook `UserPromptSubmit` do plugin envia o ID da sessão e o nome que você deu a ela, se houver, sem enviar a mensagem. Veja [Sessões de agente](#sessões-de-agente).
+
+```bash
+claude plugin marketplace add https://projects.fazer.ai/git/plugins.git
+claude plugin install projects-fazer-ai@projects-fazer-ai
+```
+
+Para conectar o plugin:
+
+1. Feche e abra de novo o Claude Code e rode `/mcp`.
+2. Selecione `plugin:projects-fazer-ai:projects-fazer-ai` e escolha **Authenticate**.
+3. Quando o navegador abrir o fazer.ai projects, entre na sua conta se precisar.
+4. Na tela **Conectar ...**, escolha a organização e selecione o agente em **Agir como**.
+5. Confira o que ele poderá fazer e clique em **Aprovar**.
+
+![A tela Conectar Claude Code no navegador, com o que ele poderá fazer, a organização e a escolha em Agir como](./aprovar-conexao-pt.png)
+
+Com esse login, nenhuma chave de API fica guardada no cliente.
+
+O auto-update vem desligado para marketplaces de terceiros. Para receber novos hooks do projects automaticamente:
+
+1. Abra `/plugin` e vá à aba **Marketplaces**.
+2. Escolha `projects-fazer-ai` e selecione **Turn on auto-update**.
+
+Para atualizar à mão a qualquer momento:
+
+1. Rode `claude plugin marketplace update projects-fazer-ai && claude plugin update projects-fazer-ai@projects-fazer-ai`.
+2. Reinicie o Claude Code.
+
+O primeiro comando só busca a versão nova, e o segundo troca o plugin instalado.
+
+No Windows PowerShell 5.1, rode `claude plugin marketplace update projects-fazer-ai; if ($?) { claude plugin update projects-fazer-ai@projects-fazer-ai }` e depois reinicie o Claude Code.
+
+Se você já cadastrou o servidor `projects` com `claude mcp add`, remova-o com `claude mcp remove projects -s user`. Com o servidor antigo, cada ferramenta aparece duas vezes.
+
+Se também configurou os hooks à mão, apague o bloco `hooks` que colou em `~/.claude/settings.json`. Com os hooks antigos, cada hook roda duas vezes.
+
+Para remover o plugin e o marketplace, rode os comandos abaixo. O cliente continua em **Apps conectados**, em **Configurações** → **Agentes**, até você clicar em **Desconectar**. Veja [Desconectar e revogar](#desconectar-e-revogar).
+
+```bash
+claude plugin uninstall projects-fazer-ai@projects-fazer-ai
+claude plugin marketplace remove projects-fazer-ai
+```
+
+### Com uma chave de API
+
+Para conectar o Claude Code com uma chave de API:
+
+1. No terminal em que você vai abrir o Claude Code, rode o primeiro comando abaixo.
+2. Quando o comando pedir a chave, cole-a e pressione Enter.
+3. Rode o comando de registro do servidor abaixo.
+4. Abra o Claude Code nesse terminal. Se ele já estiver aberto, feche-o e reabra-o a partir do shell em que você exportou a variável.
+
+O primeiro comando pede a chave sem mostrá-la na tela nem registrá-la no histórico do shell. Ao abrir nesse terminal, o Claude Code recebe `PROJECTS_TOKEN`.
+
+```bash
+read -rs PROJECTS_TOKEN && export PROJECTS_TOKEN
+```
+
+No Windows PowerShell, use este comando para informar a chave sem mostrá-la na tela e definir `PROJECTS_TOKEN` só na janela atual.
+
+```powershell
+$env:PROJECTS_TOKEN = [Net.NetworkCredential]::new('', (Read-Host -AsSecureString 'projects key')).Password
+```
+
+Com a chave lida, rode o comando abaixo.
+
+```bash
+claude mcp add --transport http -s user projects https://projects.fazer.ai/api/mcp --header 'Authorization: Bearer ${PROJECTS_TOKEN}'
+```
+
+Mantenha as aspas simples no valor de `--header`. Elas fazem o Claude Code guardar o texto `${PROJECTS_TOKEN}` e ler a variável a cada conexão.
+
+Com aspas duplas, o shell substitui a variável pela chave antes de passar o valor ao Claude Code. Nesse caso, a chave fica em texto puro no arquivo `~/.claude.json`.
+
+Esse caminho cadastra só o servidor MCP, sem os hooks nem a skill. Para registrar as sessões com sua chave de API, [configure os hooks à mão](#configurar-os-hooks-à-mão).
+
+## Codex
+
+### Instalar o plugin
+
+Use o plugin para conectar o Codex. Ele traz o servidor MCP da sua instância, os dois hooks de sessão e uma skill de uso das ferramentas.
+
+Os comandos abaixo são para a Cloud. Se você usa uma instalação self-hosted, copie os comandos da sua instância em **Configurações** → **Agentes**.
+
+```bash
+codex plugin marketplace add https://projects.fazer.ai/git/plugins.git
+codex plugin add projects-fazer-ai@projects-fazer-ai
+```
+
+Para conectar o plugin:
+
+1. Rode `codex mcp login projects-fazer-ai` para abrir o fazer.ai projects no navegador.
+2. Entre na sua conta se precisar.
+3. Na tela **Conectar ...**, escolha a organização e selecione o agente em **Agir como**.
+4. Confira o que ele poderá fazer e clique em **Aprovar**.
+5. No Codex, abra `/hooks`.
+6. Revise os dois hooks do plugin e aprove os dois.
+
+O Codex só pede uma nova revisão quando um hook muda.
+
+O Codex busca o marketplace de novo quando você começa uma sessão. Para atualizar à mão, rode `codex plugin marketplace upgrade projects-fazer-ai`.
+
+Se você já cadastrou o servidor `projects` com `codex mcp add`, remova-o com `codex mcp remove projects`. Com o servidor antigo, cada ferramenta aparece duas vezes.
+
+Se também configurou os hooks à mão, apague o bloco `hooks` que colou em `~/.codex/hooks.json`. Com os hooks antigos, cada hook roda duas vezes.
+
+Para remover o plugin e o marketplace, rode os comandos abaixo. O cliente continua em **Apps conectados**, em **Configurações** → **Agentes**, até você clicar em **Desconectar**. Veja [Desconectar e revogar](#desconectar-e-revogar).
+
+```bash
+codex plugin remove projects-fazer-ai@projects-fazer-ai
+codex plugin marketplace remove projects-fazer-ai
+```
+
+### Com uma chave de API
+
+No terminal, rode os comandos abaixo, um bloco por vez, cole a chave quando o primeiro comando pedir e pressione Enter.
+
+```bash
+read -rs PROJECTS_TOKEN && export PROJECTS_TOKEN
+```
+
+No Windows PowerShell, use este comando para informar a chave sem mostrá-la na tela e definir `PROJECTS_TOKEN` só na janela atual.
+
+```powershell
+$env:PROJECTS_TOKEN = [Net.NetworkCredential]::new('', (Read-Host -AsSecureString 'projects key')).Password
+```
+
+Com a chave lida, rode o comando abaixo.
+
+```bash
+codex mcp add projects --url https://projects.fazer.ai/api/mcp --bearer-token-env-var PROJECTS_TOKEN
+```
+
+O Codex grava só o nome da variável em `~/.codex/config.toml` e lê a chave do ambiente a cada uso.
+
+```toml title="~/.codex/config.toml"
+[mcp_servers.projects]
+url = "https://projects.fazer.ai/api/mcp"
+bearer_token_env_var = "PROJECTS_TOKEN"
+```
+
+Esse caminho cadastra só o servidor MCP, sem os hooks nem a skill. Para registrar as sessões com sua chave de API, [configure os hooks à mão](#configurar-os-hooks-à-mão).
+
+## Outros agentes compatíveis com MCP
+
+No Cursor, no Windsurf, no VS Code, no n8n ou em outro cliente que fale MCP por HTTP:
+
+1. Configure o endereço do servidor.
+2. Escolha a autenticação.
+
+Se o cliente aceitar OAuth, ele descobre onde iniciar o login na resposta HTTP 401 do primeiro acesso e se registra automaticamente. Numa instalação self-hosted com `MCP_DCR_ENABLED=false`, esse registro automático fica desligado: use uma chave de API.
+
+Em um cliente sem OAuth, envie a chave no cabeçalho `Authorization: Bearer <chave>`. Vários clientes usam um arquivo de configuração com este formato.
+
+```json
+{
+  "mcpServers": {
+    "projects": {
+      "type": "http",
+      "url": "https://projects.fazer.ai/api/mcp",
+      "headers": { "Authorization": "Bearer ${PROJECTS_TOKEN}" }
+    }
+  }
+}
+```
+
+Se o cliente não expandir `${PROJECTS_TOKEN}`, escreva a chave no lugar da variável e mantenha o arquivo fora do Git e de pastas sincronizadas.
+
+## Conferir a conexão
+
+No Codex, `codex mcp list` mostra o servidor com **Bearer token** quando você configura a autenticação por chave. Para testar a conexão em qualquer cliente, peça ao agente “chame o whoami do projects”.
+
+<ProjectsTerminal screen="codex-mcp-list" caption="O codex mcp list com o servidor projects e a autenticação Bearer token" />
+
+O `whoami` exige o escopo `read`: com uma credencial só de `write`, ele responde `forbidden` mesmo com a conexão funcionando. A resposta traz o handle do agente, o dono, a organização, os escopos e a data de hoje no fuso configurado.
+
+## Chaves de API
+
+1. Abra **Configurações** → **Agentes**.
+2. Selecione o agente da conexão e clique em **Nova chave**.
+3. Selecione `read` para um agente que só consulta ou `read` e `write` para um agente que também cria e altera tarefas.
+4. Guarde a chave e use o valor salvo para exportar `PROJECTS_TOKEN` com os comandos desta página.
+
+A chave aparece uma única vez. Para detalhes sobre escopos, expiração e revogação, consulte [API REST e chaves](./api-and-keys.mdx).
+
+## Desconectar e revogar
+
+Para encerrar o acesso de um cliente que entrou pelo navegador:
+
+1. Abra **Configurações** → **Agentes**.
+2. Em **Apps conectados**, localize o cliente.
+3. Clique em **Desconectar** na linha do cliente.
+
+![Em Configurações, na seção Agentes, o bloco Apps conectados com um cliente e o botão Desconectar](./apps-conectados-pt.png)
+
+Cada linha é um cliente aprovado para um agente, então um cliente aprovado para dois agentes precisa ser desconectado nas duas linhas.
+
+Para interromper na hora todas as conexões que usam uma chave, clique em **Revogar** ao lado dela. A revogação é definitiva.
+
+Desativar o agente interrompe o acesso por todas as chaves dele e desconecta seus apps. Ao reativá-lo, as chaves que não foram revogadas nem expiraram voltam a funcionar, e os apps precisam ser aprovados de novo.
+
+Para uma chave vazada, revogue a chave antes de reativar o agente.
+
+## Sessões de agente
+
+Cada tarefa mostra as conversas do seu Claude Code ou Codex que trabalharam nela. Cada sessão mostra o título, a pasta e um botão que copia o comando para reabrir a conversa. A seta ao lado do botão mostra o comando inteiro e copia só a pasta ou só o ID da sessão.
+
+![A seção Sessões de agente no painel de uma tarefa, com o título, a pasta e o botão Copiar de cada sessão](./sessoes-agente-pt.png)
+
+Só a pessoa dona do agente vê as sessões dele. As sessões ficam privadas para o restante da organização, inclusive para administradores.
+
+Os dois hooks de registro de sessões vêm com o plugin. O primeiro hook, `PostToolUse`, roda depois de cada chamada a uma ferramenta do projects e vincula a sessão à tarefa em que o agente usou a ferramenta.
+
+A tarefa lista primeiro as sessões que fizeram alterações. Para ver as que só leram a tarefa, clique em **Também lida por N sessões**.
+
+Depois que o agente compacta a conversa, o segundo hook, `SessionStart` com o matcher `compact`, devolve a lista de tarefas em que ele trabalhou para que possa retomar de onde parou. A lista mostra primeiro as tarefas mais recentes, com número, título e status de cada uma. Ela indica quais tarefas a sessão só leu.
+
+No Claude Code, o plugin também traz um terceiro hook, `UserPromptSubmit`, que envia o nome que você deu à sessão com `/rename` ou `--name`. A tarefa mostra esse nome depois da sua próxima mensagem.
+
+Esse hook roda a cada mensagem, e o projects não guarda nada de uma sessão que nunca mexe numa tarefa. Uma sessão sem nome mostra o nome do cliente, assim como toda sessão do Codex.
+
+Para tirar a sessão da lista da tarefa, abra o menu da seta e clique em **Remover desta tarefa**. Você ainda pode abrir a conversa no Claude Code ou no Codex. A sessão volta à lista na próxima vez que mexer na tarefa.
+
+### Configurar o registro de sessões
+
+Com o plugin, o registro de sessões já vem configurado. Até que sua primeira sessão seja registrada, cada tarefa mostra um link para **Configurações** → **Agentes**, onde ficam os comandos da sua instância.
+
+### Configurar os hooks à mão
+
+Configure os hooks à mão se o cliente se conectar sem o plugin, inclusive ao conectar o Claude Code ou o Codex com uma chave de API.
+
+Use só uma configuração por cliente, porque combinar estes blocos com o plugin faz cada hook rodar duas vezes. Se você usa outro cliente, peça ao agente para chamar `agent_setup` e consultar os passos para o seu cliente.
+
+O registro de sessões não exige nenhum escopo específico. Os hooks usam `agent_session_touch` e `agent_session_context`, que funcionam com qualquer chave de API, inclusive uma que tenha só o escopo `read`. Recuperar o contexto das tarefas depois de uma compactação exige `read`: com uma chave só de escrita, o `agent_session_context` não devolve nada.
+
+No Claude Code, adicione o bloco `hooks` abaixo a `~/.claude/settings.json`. Se o arquivo já tiver um bloco `hooks`, inclua os novos hooks nele.
+
+```json
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "^mcp__projects__[a-z]+(_[a-z]+)*$",
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "projects",
+            "tool": "agent_session_touch",
+            "input": {
+              "client": "claude-code",
+              "session": "${session_id}",
+              "cwd": "${cwd}",
+              "tool": "${tool_name}",
+              "input": "${tool_input}",
+              "response": "${tool_response}"
+            }
+          },
+          {
+            "type": "mcp_tool",
+            "server": "projects",
+            "tool": "agent_session_touch",
+            "input": {
+              "client": "claude-code",
+              "session": "${session_id}",
+              "cwd": "${cwd}",
+              "transcript": "${transcript_path}",
+              "tool": "${tool_name}",
+              "input": "${tool_input}",
+              "response": "${tool_response}"
+            }
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "projects",
+            "tool": "agent_session_touch",
+            "input": {
+              "client": "claude-code",
+              "session": "${session_id}",
+              "title": "${session_title}"
+            }
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "projects",
+            "tool": "agent_session_context",
+            "input": {
+              "client": "claude-code",
+              "session": "${session_id}"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+No Codex, salve o bloco abaixo como `~/.codex/hooks.json` ou incorpore o bloco ao arquivo, se ele já existir. O Codex pede que você revise os novos hooks uma vez. Abra `/hooks` e aprove os dois.
+
+```json
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "^mcp__projects__[a-z]+(_[a-z]+)*$",
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "projects",
+            "tool": "agent_session_touch",
+            "input": {
+              "client": "codex",
+              "session": "${session_id}",
+              "cwd": "${cwd}",
+              "tool": "${tool_name}",
+              "input": "${tool_input}",
+              "response": "${tool_response}"
+            }
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "projects",
+            "tool": "agent_session_context",
+            "input": {
+              "client": "codex",
+              "session": "${session_id}"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Os dois blocos usam o nome `projects` para o servidor, como nos passos acima nesta página. Se você cadastrou o servidor com outro nome, troque `projects` em `matcher` e em `server`.
+
+Se os hooks do seu cliente só executam comandos de shell, como no Cursor, eles não conseguem chamar uma ferramenta MCP. Pule a configuração dos hooks e peça ao agente para chamar `agent_session_link` depois de trabalhar nas tarefas, passando `client`, `session`, `cwd` e `taskIds`.
+
+Qualquer chave de API funciona nessa chamada. Para conferir se funcionou, abra uma dessas tarefas no app e procure a sessão na seção de sessões de agente.
+
+### O comando que reabre a sessão
+
+Nos comandos padrão abaixo, `{id}` é o identificador da sessão e `{cwd}` é a pasta em que ela rodava. O comando entra nessa pasta primeiro porque o Claude Code e o Codex retomam a conversa na pasta atual.
+
+No Windows, o padrão usa `Set-Location -LiteralPath {cwd}` e só abre o agente se conseguir entrar na pasta. O projects põe o id e a pasta entre aspas quando precisa, então não é preciso escrever aspas em volta de `{id}` e `{cwd}`.
+
+```bash
+cd {cwd} && claude --resume {id}
+cd {cwd} && codex resume {id}
+```
+
+Em **Configurações** → **Agentes**, o cartão **Reabrir sessões de agente** tem um campo para cada agente e um para **Outros clientes**, com uma prévia do comando que o botão copia. Se você usa um alias no terminal, pode escrever `cr {id}`, por exemplo. O comando precisa conter `{id}` e pode ter até 1000 caracteres.
+
+O comando pode começar com `cd {cwd} &&` (no Windows, ficar dentro do mesmo `if (Set-Location ...) { ... }` do padrão) e tem um comando só, cuja primeira palavra é um programa seu (um alias ou script serve), seguida de palavras simples, `{id}` e `{cwd}`.
+
+O botão copia o comando no formato do sistema que você está usando, então `cd {cwd} && cr {id}` salvo no macOS ou no Linux vira `if (Set-Location ...) { cr {id} }` ao copiar no Windows, e vice-versa. Deixe o campo vazio para voltar ao padrão.
+
+## O que o agente pode fazer
+
+Você pode pedir ao agente que consulte as informações do projeto e faça alterações dentro das permissões do dono e dos escopos da conexão.
+
+Toda operação de escrita aceita uma chave de idempotência. Se o cliente repetir a mesma chamada com a mesma chave em até 24 horas, o servidor não grava a alteração de novo. A resposta pode trazer o estado atual do que foi gravado, ou um endereço de envio novo, em vez de uma cópia da primeira.
+
+Apagar uma tarefa ou um anexo, arquivar, juntar ou apagar um projeto e apagar uma label ou um workflow exigem confirmação explícita. O cliente deve perguntar antes de enviar essa confirmação.
+
+Uma tarefa apagada vai para a lixeira e pode ser restaurada por 30 dias. Para um anexo apagado, o prazo é de 7 dias. Apagar de vez da lixeira, juntar projetos e apagar um projeto são ações irreversíveis.
+
+## Problemas comuns
+
+- **Erro HTTP 401.** A chave pode ter expirado ou sido revogada, ou o agente pode estar desativado. Confira também se `PROJECTS_TOKEN` estava definida quando o cliente abriu. Se você exportou a variável depois, feche o cliente e abra de novo a partir do shell que tem a variável.
+- **Erro `forbidden`.** A chave não tem o escopo que a ação exige, ou o agente não pode fazer aquela ação. Leia a mensagem do erro. Uma escrita com uma chave que tem só `read` precisa de uma chave com `write`, mas aprovar uma revisão que está com outra pessoa não funciona com chave nenhuma, porque só quem revisa pode aprovar. Aqui o agente age como o dono, então com `write` ele aprova uma revisão que está com o dono ou com outro agente do mesmo dono.
+- **Erro `request_budget_exceeded`.** Na versão Cloud, os agentes de uma mesma pessoa passaram de 500 chamadas por minuto na organização, somando API e MCP. A resposta indica quantos segundos esperar antes de tentar novamente.
+- **HTTP 429 sem `request_budget_exceeded`.** Outro limite foi atingido, como o da chave ou o do endereço de rede compartilhado. O cabeçalho `Retry-After` indica quanto esperar.
+- **O login abre, mas a tela de aprovação não mostra nenhum agente.** Crie um em **Configurações** → **Agentes** ou use **Novo agente** na própria tela de aprovação.
+- **Você quer conectar uma instância no seu servidor.** Substitua `https://projects.fazer.ai` pelo endereço da sua instância em todos os comandos.

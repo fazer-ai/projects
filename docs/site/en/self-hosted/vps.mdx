@@ -1,0 +1,111 @@
+---
+title: "Tutorial: self-hosting from scratch on a VPS"
+description: "Install fazer.ai projects on an Ubuntu VPS and set up your domain, HTTPS, and daily backups."
+editions: [Free, Pro]
+---
+
+By the end, you'll have fazer.ai projects on your own domain over HTTPS, with the database on the server and a daily backup. These steps work on any VPS running Ubuntu.
+
+## What you need
+
+- A domain where you can create DNS records.
+- A VPS with Ubuntu 24.04 LTS, 2 vCPUs, and 2 GB of memory for one team. Pro needs x86_64 (amd64), and Free runs on amd64 or ARM64.
+- For Pro, the [Pro credential](./pro-access.mdx).
+- A computer with a terminal and `ssh`.
+
+## Get a VPS
+
+You can use any provider. Choose Ubuntu 24.04 LTS as the operating system and note the VPS's public IP address. If you don't have a provider yet, one option is <a href="https://www.hostg.xyz/SHKU1" rel="sponsored noopener">Hostinger</a>.
+
+<details>
+<summary>On Hostinger</summary>
+
+1. In hPanel, open **VPS** and choose **Manage** on your server.
+2. Under **OS & Panel**, open **Operating System**. Changing or reinstalling the operating system erases all data on the VPS, so do this only on a new VPS. Pick **Plain OS** and Ubuntu 24.04, then click **Change OS**.
+3. On the **Overview** page, check the SSH IP address, username, and port. If your computer doesn't have `ssh`, use the browser terminal on that page.
+
+</details>
+
+## Sign in to the server
+
+In your computer's terminal, replace `<user>`, `<ip>`, and `<port>` with the SSH details your provider shows for the VPS and run this command. The default port is 22.
+
+```bash
+ssh -p <port> <user>@<ip>
+```
+
+Use the password or key you set when you got the VPS. Run the server preparation and installation commands on the server as `root`. If you signed in as another user, run `sudo -i` first.
+
+## Prepare the server
+
+1. Update the system.
+
+   ```bash
+   apt update && apt upgrade -y
+   ```
+
+2. Set up 2 GB of swap, which is recommended on a server with 2 GB of memory.
+
+   ```bash
+   fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile && \
+     { grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab; }
+   ```
+
+   It worked if `swapon --show` lists `/swapfile`.
+
+3. Configure the firewall with `ufw` to allow SSH and ports 80 and 443. Replace `<port>` with the SSH port you used to sign in.
+
+   ```bash
+   ufw allow <port>/tcp && ufw allow 80/tcp && ufw allow 443/tcp && ufw --force enable
+   ```
+
+   It worked if a second `ssh` connection, opened in another terminal, gets into the server. Close the first one only after that. If your provider has a firewall in its control panel, allow ports 80 and 443 there too.
+
+## Install Docker
+
+1. Install Docker on the server.
+
+   ```bash
+   curl -fsSL https://get.docker.com | sh
+   ```
+
+2. Check the Docker Compose version.
+
+   ```bash
+   docker compose version
+   ```
+
+   It worked if the version is 2.24 or newer.
+
+## Point your domain
+
+1. In your DNS control panel, create an `A` record for the subdomain you'll use, such as `projects.example.com`, pointing to the VPS's public IPv4 address. If the VPS has IPv6, also create an `AAAA` record for the same subdomain pointing to the VPS's IPv6 address.
+2. In your computer's terminal, replace `projects.example.com` with your subdomain and check the `A` record.
+
+   ```bash
+   dig +short A projects.example.com
+   ```
+
+   It worked if the response is the VPS's public IPv4 address. DNS propagation can take a few minutes.
+
+3. Check the `AAAA` record too, even if you didn't create one.
+
+   ```bash
+   dig +short AAAA projects.example.com
+   ```
+
+   It worked if the response is the VPS's public IPv6 address, or empty on an IPv4-only VPS. An address that isn't the VPS's is an old record to delete.
+
+## Install fazer.ai projects
+
+1. For Pro, follow [Pro access](./pro-access.mdx) to sign in to the registry and clone the source code.
+2. Follow [Install](./docker-compose.mdx) and use `--caddy` to enable HTTPS.
+3. Follow [First access](./first-access.mdx) to create the administrator account.
+
+## Daily backup
+
+On the [Backup](./backup.mdx) page, copy the line under **Daily backup** into `crontab -e` on the server. It runs the backup at 3 a.m. and deletes old dumps after a successful backup. Also follow steps 2 and 3 on that page: copy the dump and a protected copy of `.env` off the server, and test the restore.
+
+## Next
+
+To install a new version, see [Update](./updates.mdx). If a command fails, see [Troubleshooting](./troubleshooting.mdx).

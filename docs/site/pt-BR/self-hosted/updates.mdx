@@ -1,0 +1,103 @@
+---
+title: Atualizar
+description: Atualize para uma versão nova com backup do banco.
+editions: [Free, Pro]
+---
+
+Você terá a versão nova rodando e um backup do banco.
+
+1. Traga o script da versão nova. No Pro, atualize o clone:
+
+   ```bash
+   git -C ~/fazer-ai-projects-pro pull -q --ff-only
+   ```
+
+   No Free, baixe o script da tag nova, trocando `vX.Y.Z` por ela:
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/fazer-ai/projects/vX.Y.Z/deploy/projects.sh -o ~/projects.sh.new && chmod +x ~/projects.sh.new && mv ~/projects.sh.new ~/projects.sh
+   ```
+
+   Deu certo se o comando termina sem erro. O script só troca o `~/projects.sh` em uso depois de um download completo. Se você instalou o Free a partir de um clone do código, siga [Código-fonte e imagem própria](./source-code.mdx) em vez deste passo e do próximo. Lá, atualize o clone com `git -C ~/fazer-ai-projects pull -q --ff-only`, faça o build e rode o update de **Numa instalação que já roda** com `~/fazer-ai-projects/deploy/projects.sh`.
+
+2. Troque `vX.Y.Z` pela tag nova. No Pro, use a tag da janela **Credencial para instalar o Pro** ou a do aviso de versão.
+
+   No Pro:
+
+   ```bash
+   ~/fazer-ai-projects-pro/deploy/projects.sh update --version vX.Y.Z
+   ```
+
+   No Free instalado pelo script:
+
+   ```bash
+   ~/projects.sh update --version vX.Y.Z
+   ```
+
+   Deu certo se termina com `updated from` e as duas versões. Se a tag já estiver em uso, aparece `already on` com a versão. Para voltar, veja [Solução de problemas](./troubleshooting.mdx).
+
+O script faz o backup antes de trocar os arquivos em uso. Se parar com `error: ...`, veja [Solução de problemas](./troubleshooting.mdx).
+
+## Aviso de versão nova
+
+O aviso vem ligado: o servidor consulta a versão mais recente da sua edição em app.fazer.ai. O resultado fica em cache por uma hora por padrão e a consulta não envia dados de pessoas.
+
+Quando sai uma versão nova, quem tem o papel `ADMIN` vê o banner e uma marca no pé da barra lateral.
+
+![O banner de versão nova, a marca no pé da barra lateral e a versão em uso em Configurações, na seção Sobre](./versao-pt.png)
+
+Para desligar:
+
+1. No `.env` em `~/projects`, deixe uma linha `UPDATE_CHECK_URL=`, sem valor: descomente a que vem no arquivo ou acrescente uma, e apague qualquer outra linha `UPDATE_CHECK_URL` com endereço. Rode o comando nessa pasta.
+
+   ```bash
+   docker compose up -d
+   ```
+
+   Deu certo se `docker compose exec app printenv UPDATE_CHECK_URL` imprime uma linha vazia. Nenhuma consulta sai do servidor a partir daí. Se o comando não imprimir nada, sua instalação é anterior ao script e o serviço `app` do `compose.yaml` dela lista o próprio `environment`: acrescente `UPDATE_CHECK_URL: ""` ali. Se o `app` não tem volume e você não usa bucket S3, baixe as exportações prontas e termine as importações pendentes antes, porque recriar o contêiner apaga esses arquivos (veja **Instalação feita antes do script** abaixo). Depois rode `docker compose up -d` de novo.
+
+<details>
+<summary>O que o update faz</summary>
+
+O script compara `compose.yaml` e `compose.caddy.yaml` com os arquivos da versão em uso. Se você editou um deles, ele para sem mostrar o conteúdo e salva o arquivo da versão em uso ao lado, como `compose.yaml.vX.Y.Z`, para você comparar no servidor. Passe variáveis para o `.env` e volumes ou entradas de `environment` para `compose.override.yaml`.
+
+O script valida o Compose novo com seu `.env` e conserva o seu `Caddyfile`. Se o da versão nova for diferente, ele fica salvo como `Caddyfile.vX.Y.Z` para você comparar.
+
+O script faz backup do banco, copia os arquivos da versão nova, troca `PROJECTS_VERSION`, sobe os serviços e confere o health. `--no-backup` pula o backup do banco.
+
+</details>
+
+<details>
+<summary>Instalação feita antes do script</summary>
+
+Se o `.env` da sua instalação não tem `PROJECTS_IMAGE`, o script recusa o update. Continue atualizando como antes: faça o backup com o script, troque a tag na linha `image:` do `compose.yaml` e suba a versão nova.
+
+Antes de subir, confira duas coisas no `compose.yaml`. Se a lista `environment` do `app` não tem `ACCOUNT_VERIFICATION`, acrescente `ACCOUNT_VERIFICATION: ${ACCOUNT_VERIFICATION:?}` e defina o valor no `.env`, porque a versão nova não sobe sem ele (veja [Configuração](./configuration.mdx)).
+
+Com `ACCOUNT_VERIFICATION=email`, o app também não sobe sem e-mail. Repasse do mesmo jeito `MAIL_FROM`, `MAIL_PROVIDER` se você a usa e as variáveis do provedor: `RESEND_API_KEY`, ou `SMTP_HOST` com as `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER` e `SMTP_PASSWORD` que o seu servidor de e-mail pede. Antes de subir, confira o que o `app` vai receber, sem mostrar os valores:
+
+```bash
+docker compose config app | awk '$1 ~ /^(ACCOUNT_VERIFICATION|MAIL_PROVIDER|MAIL_FROM|RESEND_API_KEY|SMTP_[A-Z]+):$/ { print $1, ($2 == "" || $2 == "\"\"" ? "vazio" : "definido") }'
+```
+
+Para o app subir, `ACCOUNT_VERIFICATION` tem que aparecer como `definido` e, com `email`, também `MAIL_FROM` e `RESEND_API_KEY` ou `SMTP_HOST`. As outras variáveis do SMTP não impedem a subida, mas sem elas o e-mail não sai, então confira que aparecem todas que a instalação antiga usava.
+
+Depois de subir, clique em **Esqueceu a senha?** na tela de login, peça a redefinição para o seu e-mail e confira que a mensagem chega.
+
+Se o `app` não tem volume e você não usa bucket S3, as exportações prontas e os arquivos de importação pendentes ficam dentro do contêiner e somem quando ele é trocado. Baixe as exportações e termine as importações antes.
+
+Para os próximos updates, acrescente ao `app` a variável `EXPORTS_DIR: /app/storage/exports` e o volume `storage:/app/storage`, declarando `storage:` em `volumes:` no fim do arquivo, como no `compose.yaml` do script.
+
+```bash
+~/fazer-ai-projects-pro/deploy/projects.sh backup --dir ~/projects &&
+  cd ~/projects && docker compose pull && docker compose up -d --wait
+```
+
+</details>
+
+<details>
+<summary>Clone com branch própria</summary>
+
+Se `git pull --ff-only` falhar porque você usa uma branch própria, baixe as tags com `git fetch --tags` e rode o script da sua branch. Veja [Código-fonte e imagem própria](./source-code.mdx).
+
+</details>

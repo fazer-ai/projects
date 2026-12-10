@@ -1,0 +1,66 @@
+---
+title: Install
+description: Install fazer.ai projects with one command and check that it answers.
+editions: [Free, Pro]
+---
+
+You'll have the app, database, and Caddy running in `~/projects`, with secrets in `.env` and a link to create the administrator account.
+
+## Before you start
+
+- On Pro, sign in to the registry and clone the source by following [Access Pro](./pro-access.mdx).
+- On Free, the `vX.Y.Z` tag is the one of the [latest release](https://github.com/fazer-ai/projects/releases/latest) on GitHub.
+- Point the domain's DNS to your server.
+- Open ports 80 and 443 to the internet.
+
+## Run the script
+
+1. Replace `vX.Y.Z` with the tag and `projects.example.com` with your domain, without `https://`. On Pro, the tag is in **Credential to install Pro**. Run your edition's command on your server.
+
+   On Pro:
+
+   ```bash
+   ~/fazer-ai-projects-pro/deploy/projects.sh install --version vX.Y.Z --domain projects.example.com --caddy
+   ```
+
+   On Free, download the tag's script to `~/projects.sh` and run the install:
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/fazer-ai/projects/vX.Y.Z/deploy/projects.sh -o ~/projects.sh.new && chmod +x ~/projects.sh.new && mv ~/projects.sh.new ~/projects.sh &&
+     ~/projects.sh install --version vX.Y.Z --domain projects.example.com --caddy
+   ```
+
+   It worked if you see `==> installed` followed by `Create the administrator account at:` and the link. When the output is not a terminal, the script shows the command that fetches the link instead. Save either one for [First-time setup](./first-access.mdx).
+
+   <ProjectsTerminal screen="install" caption="The end of the install: the /api/health answer, ==> installed and the address that creates the administrator account" />
+
+2. Check the public address using the first step under [With Caddy](./https.mdx#with-caddy).
+
+If the script stops with `error: ...`, that line gives the reason. The script stages the installation files in a temporary directory to avoid leaving a partial copy. See [Troubleshooting](./troubleshooting.mdx).
+
+<details>
+<summary>What the script does</summary>
+
+The script checks for `~/projects`, a Compose project named `projects`, or volumes from that project. If it finds any of them, it stops. It reads the four `deploy/` files from the requested tag and stages them in a temporary directory, then renames that directory to `~/projects` once the files are ready.
+
+The script creates `.env` from `.env.example` with mode `600` and three new secrets, `POSTGRES_PASSWORD`, `JWT_SECRET`, and `ENCRYPTION_KEY`. It pulls the image if needed, starts the services with `docker compose up -d --wait`, and checks `/api/health`.
+
+Keep a protected copy of `.env` off the server. Losing `ENCRYPTION_KEY` makes data encrypted with that key unreadable.
+
+</details>
+
+<details>
+<summary>Without Caddy, another folder, another port</summary>
+
+Without `--caddy`, the app listens on `127.0.0.1:3000` on the server. See how to use [your own proxy](./https.mdx#with-your-own-proxy).
+
+Use `--dir` for another folder and Compose project name, `--port` for a different host port without Caddy, or `--no-start` to write the files without starting the services.
+
+</details>
+
+<details>
+<summary>On Free, on the other pages</summary>
+
+On the other pages, replace `~/fazer-ai-projects-pro/deploy/projects.sh` with `~/projects.sh`. If you installed Free from a clone of the source ([Source code and your own image](./source-code.mdx)), replace it with `~/fazer-ai-projects/deploy/projects.sh`.
+
+</details>

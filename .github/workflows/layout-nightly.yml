@@ -1,0 +1,311 @@
+name: Layout sweep (nightly)
+
+# NOTE: the Chromium layout sweep (`bun run test:layout`, layout-tests/) once a night on main, instead of
+# on every pull request, where it was the second largest cost of the CI (docs/testing.md, "The layout
+# check"). This is the only workflow that runs it: the release does not (the image workflow), and
+# `workflow_dispatch` runs it by hand on any branch, where it sweeps and reports nothing. The steps are
+# inline, never a reusable `uses:` call: on Forgejo one ran as a skipped inner job under a caller that
+# published `success` (fullstack#660, fullstack#663). tests/scripts/layout-nightly.test.ts runs the
+# gate's script under bash and keeps the sweep out of every other workflow.
+# A failure on main must not sit in a red run nobody opens: the report step of the `layout` job opens one
+# issue with the labels `type/Bug` and `ci-noturno` (or comments on the one already open), which puts it
+# in the backlog the autonomous loop picks from, and the first passing run closes it
+# (scripts/lib/layout-issue.ts). Only on main: a manual run on a branch sweeps and reports nothing.
+on:
+  # NOTE: 06:00 UTC is 03:00 in São Paulo, before the day's work.
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+    inputs:
+      # NOTE: a test of the report path, documented in docs/testing.md: the sweep job fails right after
+      # the checkout with one made-up failed test, skips the sweep, and the run is reported like a real
+      # failure (on main, a real issue). The next passing run closes it.
+      force_failure:
+        description: Fail without sweeping, to test the issue the report opens
+        type: boolean
+        default: false
+
+# NOTE: one run at a time for the whole repository, queued and never cancelled: two reporters at once
+# could both find no open issue and open two (the same rule as the template's audit.yml).
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+# NOTE: read-only by default: the gate reads the issues and the run history. The three jobs that report
+# (`layout`, whose last step reads the sweep's log, `report` and `report-gate`) ask for `issues: write`
+# on their own (fullstack#710).
+permissions:
+  contents: read
+  issues: read
+  actions: read
+
+jobs:
+  # NOTE: whether tonight's run sweeps. A manual run always does. A scheduled one sweeps when the failure
+  # issue is open, so a failure that went away on its own is closed the next night, and when main moved a
+  # file the sweep renders (the client, the sweep itself, the static files and stylesheet the page loads,
+  # Bun's build config, which wires the CSS build, the dependency manifest and lockfile, since a bump of
+  # a UI library like Radix changes the screens with no file of the client touched, and this workflow,
+  # in both flavors;
+  # here also `src/shared/`, which the client imports, the server code the framing tests import (the
+  # CSP and the security headers, layout-tests/helpers/frame-servers.ts) and the integration helpers
+  # and database utility the sweep shares, the list the PR CI's classifier had) since the commit
+  # the last successful run of this workflow covered. With no such run on record the base is main as it
+  # was 25 hours ago; a covered commit main no longer contains (a rewritten history) sweeps. Measuring from the last covered commit keeps a
+  # night the schedule skipped from dropping a change. A repository that did not move pays for nothing.
+  # Every doubt sweeps (no base at all, a listing that fails, an issue lookup that fails), and nothing
+  # here may end the job red: a red gate skips the sweep, and on Forgejo the report with it.
+  # NOTE: the window's base is the first-parent commit of main older than 25 hours, by committer date,
+  # which is when a commit landed for a squash, a merge or a rebase merge. A fast-forward of a branch
+  # committed earlier keeps its old date and can fall out of the window; a manual run sweeps it.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      sweep: ${{ steps.classify.outputs.sweep }}
+    steps:
+      - name: Checkout Repository
+        continue-on-error: true
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Install Bun
+        if: github.event_name == 'schedule'
+        continue-on-error: true
+        uses: oven-sh/setup-bun@v2
+
+      - name: Look for the open failure issue and the last covered commit
+        id: lookup
+        if: github.event_name == 'schedule'
+        continue-on-error: true
+        env:
+          API: ${{ github.api_url }}
+          REPO: ${{ github.repository }}
+          TOKEN: ${{ github.token }}
+        run: bun scripts/layout-issue.ts gate
+
+      - name: Decide whether the sweep runs
+        id: classify
+        env:
+          EVENT: ${{ github.event_name }}
+          OPEN: ${{ steps.lookup.outputs.open }}
+          PROCESSED: ${{ steps.lookup.outputs.processed }}
+          WINDOW_HOURS: '25'
+        run: |
+          is_screen() {
+            case "$1" in
+              src/client/*|src/shared/*|layout-tests/*|public/*|*.css|bunfig.toml) return 0 ;;
+              package.json|bun.lock|.forgejo/workflows/layout-nightly.yml|.github/workflows/layout-nightly.yml) return 0 ;;
+              src/api/lib/csp.ts|src/api/lib/security-headers.ts|src/api/features/core/principals/avatar.ts) return 0 ;;
+              integration-tests/helpers/*|tests/utils/integration-db.ts) return 0 ;;
+              *) return 1 ;;
+            esac
+          }
+          sweep=true
+          base=
+          if [ "$EVENT" != schedule ]; then
+            echo "a $EVENT run: the sweep runs"
+          elif [ "$OPEN" != false ]; then
+            echo "the failure issue is open, or the lookup failed (open='$OPEN'): the sweep runs"
+          elif [ "$PROCESSED" != none ] && ! printf '%s' "$PROCESSED" | grep -qE '^[0-9a-f]{40}$'; then
+            echo "the run lookup failed (processed='$PROCESSED'): the sweep runs"
+          else
+            if [ "$PROCESSED" = none ]; then
+              echo "no successful run on record: the base is main $WINDOW_HOURS hours ago"
+              base=$(git rev-list -1 --first-parent --before="$WINDOW_HOURS hours ago" HEAD 2>/dev/null || true)
+            elif git merge-base --is-ancestor "$PROCESSED" HEAD 2>/dev/null; then
+              base=$PROCESSED
+              echo "base: $PROCESSED, which the last successful run covered"
+            else
+              echo "$PROCESSED, which the last successful run covered, is not on main any more (a rewritten history): the sweep runs"
+            fi
+            if [ -z "$base" ]; then
+              echo "no commit of main is older than the window: the sweep runs"
+            elif ! list=$(mktemp) || ! git diff -z --name-only --no-renames "$base" HEAD > "$list"; then
+              echo "could not list $base..HEAD: the sweep runs"
+            else
+              # NOTE: NUL-separated, so a path with an accent or a space reaches the `case` as it is, never
+              # quoted by git (`"src/client/Configura\303\247\303\243o.tsx"` matches no screen).
+              sweep=false
+              while IFS= read -r -d '' file; do
+                [ -n "$file" ] || continue
+                if is_screen "$file"; then
+                  echo "screen: $file"
+                  sweep=true
+                fi
+              done < "$list"
+              if [ "$sweep" = false ]; then
+                echo "nothing that reaches the screens changed since $base: no sweep"
+              fi
+            fi
+          fi
+          echo "sweep=$sweep" >> "$GITHUB_OUTPUT"
+
+  layout:
+    name: layout
+    needs: changes
+    if: needs.changes.outputs.sweep == 'true'
+    # NOTE: #1144, from fullstack#796. On the house Forgejo `ubuntu-latest` is a pool with two jobs per
+    # 4 vCPU / 8 GB VM, and every derived app sweeps at 06:00 UTC, so two sweeps shared a VM for their
+    # whole run and the modal tests took 81 to 98 s instead of 17 s. `ubuntu-latest-solo` is the pool
+    # with one job per VM. GitHub (github.com and Enterprise) has no such label, and the Free edition
+    # runs there, so the label is picked by the forge, told by the API root: `*/api/v1` is Forgejo.
+    # Both flavors carry the same line, and tests/scripts/layout-nightly.test.ts holds both.
+    runs-on: ${{ endsWith(github.api_url, '/api/v1') && 'ubuntu-latest-solo' || 'ubuntu-latest' }}
+    # NOTE: the report writes an issue, so this job holds `issues: write` (fullstack#710): the names of the failed
+    # tests live in this job's log, and the Forgejo runner sends a job's outputs only when the job
+    # succeeded (internal/pkg/report/reporter.go), so a failed sweep cannot hand them to another job.
+    permissions:
+      contents: read
+      issues: write
+
+    # NOTE: the same throwaway Postgres as ci.yml's `ci` job, data on tmpfs (see the NOTE there).
+    services:
+      postgres:
+        image: postgres:19-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --tmpfs /var/lib/postgresql:rw
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    # NOTE: the layout process gets the test database like the integration one, and the preload
+    # (tests/setup.ts) refuses it when it does not hold this tree's schema.
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/projects_test
+
+    steps:
+      # NOTE: no git credential left in the checkout: nothing after it needs authenticated git, and this
+      # job holds `issues: write`, which `bun install` and the suite never get.
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # NOTE: the force_failure input (see `on:`). Every step below it is skipped, as after any failed
+      # step, and the log holds one line in the form bun prints a failed test.
+      - name: Fail on purpose (force_failure input)
+        if: github.event.inputs.force_failure == 'true'
+        run: |
+          echo "(fail) forced failure: the force_failure input of workflow_dispatch, no sweep ran" | tee "$RUNNER_TEMP/layout.log"
+          exit 1
+
+      - name: Cache Bun Installation
+        uses: actions/cache@v6
+        with:
+          path: ~/.bun
+          key: ${{ runner.os }}-bun
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Cache Dependencies
+        uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-deps-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-deps-
+
+      - name: Install All Dependencies
+        run: bun install
+
+      - name: Generate Prisma Client
+        run: bunx prisma generate
+        env:
+          DATABASE_URL: 'postgresql://dummy:dummy@localhost:5432/dummy'
+
+      - name: Provision Test Database
+        run: bun run db:test:setup
+
+      # NOTE: layout-tests/layout.test.ts opens the app in a real Chromium (#194): happy-dom has no
+      # layout, so a layer painted over a control is invisible to every other test. Without the
+      # browser that file fails in CI rather than skipping.
+      - name: Install Chromium for the layout check
+        run: bunx playwright install --with-deps chromium
+
+      # NOTE: the output also goes to a file, where the report below reads the names of the failed
+      # tests; `pipefail` keeps the sweep's own exit status through the pipe.
+      - name: Run the layout check
+        id: sweep
+        run: |
+          set -o pipefail
+          bun run test:layout 2>&1 | tee "$RUNNER_TEMP/layout.log"
+
+      # NOTE: the report, in this job so it reads the sweep's log (fullstack#710): after a failed step too, never on
+      # a cancelled run, and only for a run on the default branch. A scheduled run always is one, and
+      # Forgejo's schedule payload carries no `repository`, so the branch test is for a manual run only.
+      # Bun is installed again because the step that installs it is skipped when an earlier one failed.
+      - name: Install Bun for the report
+        if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) }}
+        uses: oven-sh/setup-bun@v2
+
+      - name: Open, comment on or close the failure issue
+        if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) }}
+        # NOTE: an error of the forge API is not a result of the sweep: without this, a green sweep whose
+        # report failed would end the job red, and the fallback would open an issue for it.
+        continue-on-error: true
+        env:
+          API: ${{ github.api_url }}
+          REPO: ${{ github.repository }}
+          TOKEN: ${{ github.token }}
+          JOB_STATUS: ${{ job.status }}
+          SWEEP_OUTCOME: ${{ steps.sweep.outcome }}
+        run: LAYOUT_LOG_FILE="$RUNNER_TEMP/layout.log" bun scripts/layout-issue.ts report
+
+  # NOTE: a sweep job whose steps never ran (a Postgres service that failed its health check) never
+  # reached the report above. This job runs after any failed sweep job and reports it only when no
+  # report of this run is on the open issue yet, so a sweep the step above reported is not reported
+  # twice (fullstack#710). It reports no test names: the log stayed with the failed job.
+  report:
+    needs: [changes, layout]
+    permissions:
+      contents: read
+      issues: write
+    if: ${{ !cancelled() && needs.layout.result == 'failure' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Report a sweep job that never reported itself
+        env:
+          API: ${{ github.api_url }}
+          REPO: ${{ github.repository }}
+          TOKEN: ${{ github.token }}
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          LAYOUT_RESULT: ${{ needs.layout.result }}
+        run: bun scripts/layout-issue.ts report
+
+  # NOTE: a gate that failed skips the sweep, and on Forgejo a job that needs a skipped job is skipped
+  # whatever its condition (publish-image.yml says where that was measured), so `report` would
+  # never see it. This one needs the gate alone and reports only its failure, which the steps above are
+  # written never to reach.
+  report-gate:
+    needs: changes
+    permissions:
+      contents: read
+      issues: write
+    if: ${{ !cancelled() && needs.changes.result == 'failure' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Open or comment on the failure issue
+        env:
+          API: ${{ github.api_url }}
+          REPO: ${{ github.repository }}
+          TOKEN: ${{ github.token }}
+          CHANGES_RESULT: ${{ needs.changes.result }}
+        run: bun scripts/layout-issue.ts report

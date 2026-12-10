@@ -1,0 +1,88 @@
+import { describe, expect, test } from "bun:test";
+import { pushText } from "@/api/features/notifications/push/push.text";
+import { inLocale } from "@/api/lib/i18n";
+
+// NOTE: fazer-ai/projects#705. What a push says, in the language of the browser that receives it:
+// the task (or project) as the title, who did what as the body, and the comment's excerpt on a line
+// of its own.
+
+const ana = { handle: "ana", name: "Ana" };
+
+describe("pushText", () => {
+  test("a mention in a comment, in Portuguese and in English", () => {
+    const row = {
+      kind: "mention" as const,
+      payload: {
+        task: { id: "7", title: "Revisar o contrato" },
+        excerpt: "@lucas olha isso",
+      },
+      actor: ana,
+    };
+    expect(inLocale("pt-BR", () => pushText(row))).toEqual({
+      title: "Revisar o contrato",
+      body: "Ana mencionou você\n@lucas olha isso",
+    });
+    expect(inLocale("en", () => pushText(row))).toEqual({
+      title: "Revisar o contrato",
+      body: "Ana mentioned you\n@lucas olha isso",
+    });
+  });
+
+  test("a reminder has no actor, an actor without a name is their handle, and a project titles its own", () => {
+    expect(
+      inLocale("pt-BR", () =>
+        pushText({
+          kind: "reminder",
+          payload: { task: { id: "7", title: "Pagar o boleto" } },
+          actor: null,
+        }),
+      ),
+    ).toEqual({ title: "Pagar o boleto", body: "Lembrete" });
+    expect(
+      inLocale("en", () =>
+        pushText({
+          kind: "comment",
+          payload: { project: { id: "3", title: "Site" }, excerpt: "  " },
+          actor: { handle: "bot", name: null },
+        }),
+      ),
+    ).toEqual({ title: "Site", body: "@bot commented" });
+  });
+
+  test("a review event names the person a reminder is about, and a row with nothing to title it says Notifications", () => {
+    expect(
+      inLocale("pt-BR", () =>
+        pushText({
+          kind: "review",
+          payload: {
+            task: { id: "7", title: "Contrato" },
+            review: {
+              event: "reminder",
+              requestedBy: { handle: "gabriel", name: "Gabriel" },
+            },
+          },
+          actor: null,
+        }),
+      ).body,
+    ).toBe("Gabriel continua esperando a sua revisão");
+    expect(
+      inLocale("en", () =>
+        pushText({
+          kind: "review",
+          payload: { review: { event: "changes_requested" } },
+          actor: ana,
+        }),
+      ),
+    ).toEqual({ title: "Notifications", body: "Ana asked for changes" });
+    // NOTE: an event this version does not know reads as the request itself.
+    expect(
+      inLocale("en", () =>
+        pushText({
+          kind: "review",
+          payload: { review: { event: "something_new" } },
+          actor: ana,
+        }),
+      ).body,
+    ).toBe("Ana asked for your review");
+  });
+});

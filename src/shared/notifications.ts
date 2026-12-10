@@ -1,0 +1,58 @@
+// The vocabulary of notifications, shared by the API (the dispatcher, the preferences, the Inbox
+// routes) and the screens that show and configure them (fazer-ai/projects#88).
+
+// NOTE: The events a person chooses channels for, in the order the preferences screen lists them.
+export const NOTIFICATION_EVENT_KINDS = [
+  "mention",
+  "assignment",
+  "agent_created",
+  "comment",
+  "reminder",
+  // NOTE: fazer-ai/projects#259: everything about a review request (asked of me, answered, no
+  // longer needed), told apart by `review.event` on the notification.
+  "review",
+] as const;
+
+export type NotificationEventKind = (typeof NOTIFICATION_EVENT_KINDS)[number];
+
+// NOTE: fazer-ai/projects#979: every kind the Inbox can list. `export_request` (an owner or admin asks
+// the members to export their own Pessoal) is not an event a person chooses channels for: it always
+// reaches the web Inbox and never Web Push, so the preferences and the Inbox's filters leave it out.
+export const NOTIFICATION_KINDS = [
+  ...NOTIFICATION_EVENT_KINDS,
+  "export_request",
+] as const;
+
+export type NotificationKindName = (typeof NOTIFICATION_KINDS)[number];
+
+// NOTE: fazer-ai/projects#259: which event of a review request a `review` notification is about,
+// written on the activity by the reviews service and read back by the Inbox and the bell.
+export const REVIEW_EVENTS = [
+  "requested",
+  "approved",
+  // NOTE: fazer-ai/projects#336: approved on a request that gives the task back (`onApprove:
+  // "return"`), to whoever asked; `approved` is the one that completed it.
+  "returned",
+  "changes_requested",
+  "canceled",
+  "no_longer_needed",
+  "access_lost",
+  // NOTE: the request sits: `reminder` to the approver and `stalled` to whoever asked, from the
+  // planner, and `nudged` to the approver when whoever asked says so by hand ("Cobrar").
+  "reminder",
+  "stalled",
+  "nudged",
+] as const;
+
+export type ReviewEvent = (typeof REVIEW_EVENTS)[number];
+
+// NOTE: `push` is Web Push (fazer-ai/projects#705): off for every event until the person turns it on.
+export const NOTIFICATION_CHANNELS = ["web", "push"] as const;
+export type NotificationChannelName = (typeof NOTIFICATION_CHANNELS)[number];
+
+// NOTE: what a browser that turns push on starts with when the person has no event on push yet, the
+// same two the tab notifications of fazer-ai/projects#186 offer first.
+export const DEFAULT_PUSH_KINDS: readonly NotificationEventKind[] = [
+  "reminder",
+  "mention",
+];

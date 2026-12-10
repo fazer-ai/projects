@@ -1,0 +1,179 @@
+import { useEffect, useId, useLayoutEffect, useRef } from "react";
+
+// Small predicates shared by every keyboard handler that is not a form field's own.
+
+// NOTE: an `<input>` whose type takes no text (a checkbox, a radio, a plain button) has nothing for
+// a letter key to type INTO, so treating every `<input>` as editable blocked a row's own shortcuts
+// the moment its checkbox (the row's first tab stop) had focus: `c`/`p` never reached
+// `useShortcut()` because the dispatcher thought the checkbox was mid-edit (round 17 review). Only
+// these are excluded; anything else (`text`, `email`, `number`, a future type browsers default to
+// text-like behavior for) stays editable, the safer default for an unrecognized type.
+const NON_TEXT_INPUT_TYPES = new Set([
+  "button",
+  "checkbox",
+  "color",
+  "file",
+  "image",
+  "radio",
+  "range",
+  "reset",
+  "submit",
+]);
+
+export function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  if (tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (tag === "INPUT") {
+    return !NON_TEXT_INPUT_TYPES.has((target as HTMLInputElement).type);
+  }
+  return target.isContentEditable;
+}
+
+// NOTE: a dialog, a menu or a listbox owns the keys pressed inside it: a letter there is typeahead,
+// or it belongs to whatever the dialog is about. Radix portals each of them to the end of <body>,
+// so "inside" is a DOM question, not a React one.
+const OVERLAY_SELECTOR =
+  '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
+
+export function isInsideOverlay(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest(OVERLAY_SELECTOR) !== null;
+}
+
+// NOTE: Escape reaches a Radix dialog BEFORE the element that has focus: DismissableLayer listens
+// on the document in the capture phase. Anything inside a dialog that closes something of its own
+// on Escape (a suggestion list, an inline editor) marks itself with this attribute while that
+// something is open, and <Modal> leaves that Escape alone instead of closing the whole dialog.
+export const CAPTURES_ESCAPE_ATTR = "data-captures-escape";
+
+export function escapeIsCaptured(event: Event): boolean {
+  const target = event.target;
+  return (
+    target instanceof Element &&
+    target.closest(`[${CAPTURES_ESCAPE_ATTR}="true"]`) !== null
+  );
+}
+
+// NOTE: a focused control that moves with the arrows itself keeps them, so no arrow shortcut takes
+// them away (Codex r1 on #299, where the viewer's arrows changed the file from a Rendered/Source
+// radio): a radio or a range, anything inside a widget whose keyboard model is the arrows, a media
+// element's own controls, and an area that scrolls on the arrow's axis, or a control inside one.
+const ARROW_WIDGETS =
+  'audio, video, input[type="radio"], input[type="range"], [role="radiogroup"], [role="radio"], [role="slider"], [role="spinbutton"], [role="scrollbar"], [role="tablist"], [role="tab"], [role="listbox"], [role="menu"], [role="menubar"], [role="tree"], [role="treegrid"], [role="grid"]';
+const SCROLLS = new Set(["auto", "scroll"]);
+
+export function ownsArrowKeys(
+  target: EventTarget | null,
+  key: string,
+): boolean {
+  if (!key.startsWith("Arrow") || !(target instanceof Element)) return false;
+  if (target.closest(ARROW_WIDGETS)) return true;
+  const horizontal = key === "ArrowLeft" || key === "ArrowRight";
+  // NOTE: up to the dialog around the target, or the page's own scroller, which is not a control.
+  for (
+    let el: Element | null = target;
+    el && el !== document.body && el !== document.documentElement;
+    el = el.parentElement
+  ) {
+    const style = getComputedStyle(el);
+    // NOTE: the shorthand too, which happy-dom does not expand into its longhands.
+    const overflow =
+      (horizontal ? style.overflowX : style.overflowY) || style.overflow;
+    const room = horizontal
+      ? el.scrollWidth > el.clientWidth
+      : el.scrollHeight > el.clientHeight;
+    if (SCROLLS.has(overflow) && room) return true;
+    if (el.matches('[role="dialog"], [role="alertdialog"]')) break;
+  }
+  return false;
+}
+
+// NOTE: Radix hands Escape to the topmost layer only, and a toast is a layer: one raised while a
+// dialog is open sits above it and took the dialog's Escape, closing itself and leaving the dialog
+// open (fazer-ai/projects#302). A dialog that calls `useTakesEscapeUnderToast(onEscape)` and spreads
+// its result on its content gets that Escape back: the toast's own Escape handler asks
+// `passEscapeToDialog`, which picks the dialog and runs its `onEscape`, and the toast stays.
+// The dialog is the nearest Escape owner around the focus, or, with the focus outside every layer
+// (on <body>, once whatever held it unmounted), the topmost open dialog. Either way it must take the
+// key back, and no floating layer may be open inside it. Anywhere else the toast keeps the key, as
+// before: a menu, listbox or popover between the focus and the dialog is a layer of its own (each is
+// portaled into the dialog's content, see docs/modals.md), and a help popover or a tooltip keeps the
+// focus on its trigger, in the dialog itself, so focus alone cannot see it.
+export const TAKES_ESCAPE_UNDER_TOAST_ATTR = "data-takes-escape-under-toast";
+
+// NOTE: the overlay roles, plus the wrapper Radix puts around every floating layer it positions
+// (dropdown, popover, select, hover card), whatever role that layer carries.
+const ESCAPE_OWNER_SELECTOR = `${OVERLAY_SELECTOR}, [data-radix-popper-content-wrapper]`;
+const DIALOG_SELECTOR = '[role="dialog"], [role="alertdialog"]';
+const escapeHandlers = new Map<string, (event: KeyboardEvent) => void>();
+
+// NOTE: every Radix floating layer opened from inside a dialog is portaled into the dialog's content
+// (`usePortalContainer`, fenced by portal-container-fence.test.ts), so an open one found in there is
+// a layer stacked above the dialog, whether or not the focus went into it. Radix keeps its layer
+// stack to itself; the DOM is the stack we can read. A layer leaving on its exit animation is
+// `data-state="closed"` and no longer counts.
+function hasOpenLayerInside(dialog: Element): boolean {
+  return Array.from(
+    dialog.querySelectorAll("[data-radix-popper-content-wrapper]"),
+  ).some(
+    (wrapper) =>
+      wrapper.firstElementChild?.getAttribute("data-state") !== "closed",
+  );
+}
+
+function nearestEscapeOwner(target: EventTarget | null): Element | null {
+  return target instanceof Element
+    ? target.closest(ESCAPE_OWNER_SELECTOR)
+    : null;
+}
+
+// NOTE: Radix portals each open dialog to the end of <body>, so the last open one in document order
+// is the topmost. A popover is a dialog too and comes after the dialog it is portaled into; it is
+// then the last one, takes no key back, and the toast keeps it.
+function topmostOpenDialog(): Element | null {
+  const open = Array.from(document.querySelectorAll(DIALOG_SELECTOR)).filter(
+    (dialog) => dialog.getAttribute("data-state") !== "closed",
+  );
+  return open.at(-1) ?? null;
+}
+
+// NOTE: a popover is a Radix dialog too (`role="dialog"`, positioned inside the popper wrapper), but
+// it is not modal and traps nothing, and a help popover's box takes no focus by design: where the
+// focus is handed back, only a modal dialog counts (Codex r3 on #346).
+export function topmostModalDialog(): HTMLElement | null {
+  const open = Array.from(
+    document.querySelectorAll<HTMLElement>(DIALOG_SELECTOR),
+  ).filter(
+    (dialog) =>
+      dialog.getAttribute("data-state") !== "closed" &&
+      !dialog.closest("[data-radix-popper-content-wrapper]"),
+  );
+  return open.at(-1) ?? null;
+}
+
+export function passEscapeToDialog(event: KeyboardEvent): boolean {
+  const dialog = nearestEscapeOwner(event.target) ?? topmostOpenDialog();
+  const onEscape = escapeHandlers.get(
+    dialog?.getAttribute(TAKES_ESCAPE_UNDER_TOAST_ATTR) ?? "",
+  );
+  if (!dialog || !onEscape || hasOpenLayerInside(dialog)) return false;
+  onEscape(event);
+  return true;
+}
+
+export function useTakesEscapeUnderToast(
+  onEscape: (event: KeyboardEvent) => void,
+) {
+  const id = useId();
+  const latest = useRef(onEscape);
+  useLayoutEffect(() => {
+    latest.current = onEscape;
+  });
+  useEffect(() => {
+    escapeHandlers.set(id, (event) => latest.current(event));
+    return () => {
+      escapeHandlers.delete(id);
+    };
+  }, [id]);
+  return { [TAKES_ESCAPE_UNDER_TOAST_ATTR]: id };
+}

@@ -1,0 +1,31 @@
+fazer.ai projects, Free edition
+Copyright 2025-2026 FAZER.AI LTDA
+
+This product is licensed under the Apache License, Version 2.0 (see the LICENSE file in this repository). The names "fazer.ai" and "fazer.ai projects" and the fazer.ai logo are not licensed by it; see TRADEMARKS.md.
+
+It is built on the fazer.ai fullstack template (Copyright 2025-2026 FAZER.AI LTDA).
+
+It uses third-party open-source components, each distributed under its own license. The full set of direct dependencies, with the version and the license of each, is in package.json and the lockfile, and the app lists it on its About page (Settings > About). The components whose licenses carry obligations beyond keeping their notices are named below.
+
+
+Fonts (SIL Open Font License 1.1)
+---------------------------------
+
+The two fonts under public/assets/fonts/ are redistributed unmodified, as WOFF2 files:
+
+  - Inter (inter-variable.woff2), Copyright 2016 The Inter Project Authors, https://github.com/rsms/inter
+  - JetBrains Mono (jetbrains-mono-variable.woff2), Copyright 2020 The JetBrains Mono Project Authors, https://github.com/JetBrains/JetBrainsMono
+
+Both are licensed under the SIL Open Font License, Version 1.1 (https://openfontlicense.org). A copy of each font must carry its copyright notice and that license, and neither font may be sold by itself.
+
+
+Apache License 2.0 components
+-----------------------------
+
+@prisma/client and @prisma/adapter-pg, by Prisma, are licensed under the Apache License, Version 2.0. Neither ships a NOTICE file of its own.
+
+
+BSD and ISC components
+----------------------
+
+highlight.js (BSD-3-Clause, Copyright Ivan Sagalaev), lucide-react (ISC, Copyright Lucide Icons and Contributors) and qrcode.react (ISC, Copyright Paul O'Shannessy) are installed as dependencies. A redistribution of their code, in source or bundled form, keeps their copyright notices and license texts, which are in each package's LICENSE file.

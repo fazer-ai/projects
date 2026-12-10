@@ -1,0 +1,62 @@
+version: 2
+updates:
+- package-ecosystem: bun
+  directory: "/"
+  schedule:
+    interval: weekly
+  open-pull-requests-limit: 10
+  # NOTE: the order of the groups is load-bearing — a dependency lands in the
+  # FIRST group whose pattern matches it. Every family group has to come before
+  # the `minor-patch` catch-all, otherwise the catch-all swallows everything and
+  # the families never move together. Packages that must be bumped in lockstep
+  # (a runtime and its types, a client and its CLI) belong in a family group;
+  # splitting them across PRs produces a red CI on both.
+  groups:
+    react:
+      patterns:
+      - react
+      - react-dom
+      - "@types/react"
+      - "@types/react-dom"
+    elysia:
+      patterns:
+      - elysia
+      - "@elysiajs/*"
+      - elysia-*
+    prisma:
+      patterns:
+      - prisma
+      - "@prisma/*"
+    radix:
+      patterns:
+      - "@radix-ui/*"
+    testing:
+      patterns:
+      - "@testing-library/*"
+      - "@happy-dom/*"
+    # Everything else, as long as it is not a major: one PR a week instead of a
+    # dozen. Majors stay ungrouped on purpose — each one gets its own PR, since
+    # each needs its own reading of the changelog.
+    minor-patch:
+      patterns:
+      - "*"
+      update-types:
+      - minor
+      - patch
+  # NOTE: elysia-rate-limit 5.x declares `elysia >= 2.0.0` as a peer and Elysia
+  # has no stable 2.x yet. Grouped with the elysia family it poisoned the whole
+  # PR (measured on #219: `plugin.beforeHandle is not a function` in every
+  # suite) and took a security bump of elysia itself down with it. Drop this
+  # entry when picking up #194.
+  ignore:
+  - dependency-name: elysia-rate-limit
+    update-types: ["version-update:semver-major"]
+- package-ecosystem: github-actions
+  directory: "/"
+  schedule:
+    interval: weekly
+  open-pull-requests-limit: 10
+  groups:
+    actions:
+      patterns:
+      - "*"

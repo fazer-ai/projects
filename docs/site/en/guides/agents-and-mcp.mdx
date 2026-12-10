@@ -1,0 +1,436 @@
+---
+title: Agents and MCP
+editions: [Free, Pro, Cloud]
+---
+
+MCP is a protocol that lets an AI agent use external tools. When you connect an agent to fazer.ai projects, you can ask it to read and modify projects, tasks, comments, attachments, reminders, reviews, and notifications. These operations follow the same rules as the product interface.
+
+## Agents
+
+An agent is a type of user that always belongs to a person. You already have a default agent named `Agente de <your first name>`. You can create more in **Settings** → **Agents**, up to 10 active agents per person, the default agent included.
+
+![In Settings, under Agents, the list of agents with each one's keys](./agentes-en.png)
+
+On a self-hosted installation, 10 is the default of `AGENTS_PER_PERSON_MAX`, which can be changed. For example, you can use one agent for Claude Code on your laptop and another for an n8n automation.
+
+An agent sees what its owner sees as a project member.
+
+If the owner is an owner or admin of the organization, the private projects they see only because of that role reach the agent only through a credential with the `admin` scope. That is why a project you see in the app can be missing from a connection with the `read` or `write` scope.
+
+When it creates something or posts a comment, the action appears under the agent’s name. The interface also shows the owner, so anyone reading a comment can see which agent wrote it and who owns that agent.
+
+## Server address
+
+The fazer.ai projects MCP server uses Streamable HTTP at `/api/mcp` on your instance's address. On Cloud, the address is the one below. On a self-hosted installation, replace `https://projects.fazer.ai` with your server's address here and in every command below, before you send a key.
+
+```text
+https://projects.fazer.ai/api/mcp
+```
+
+The fastest way to connect an agent is from the app. In **Settings** → **Agents**, in the **Connect an agent** block, pick the client and click **Copy instructions**. Paste them into your conversation with the agent: it connects by itself and asks you only for what needs you, like signing in through the browser.
+
+![In Settings, under Agents, the Connect an agent block, with the clients and the Copy instructions button](./conectar-mcp-en.png)
+
+Use OAuth to sign in through your browser when you’re at your computer and can approve the connection. This authenticates the client without storing an API key in it. Use an agent API key for scripts, automations, calls with `claude -p`, or servers that run without a browser.
+
+<ProjectsAccessDiagram lang="en" />
+
+## Claude Code
+
+### Install the plugin
+
+The plugin is the standard way to connect Claude Code. It includes your instance’s MCP server, the two session hooks, and a skill that shows the agent how to use the tools. Each instance serves its plugin from a public, read-only Git repository at `/git/plugins.git` on its own address.
+
+The commands below use `projects-fazer-ai`, the Cloud plugin name. On a self-hosted installation, the name comes from the instance’s address, and **Settings** → **Agents** shows the exact commands. You can install plugins from two instances side by side when they have different names.
+
+With each message in any session, the plugin’s `UserPromptSubmit` hook sends the session ID and any name you gave the session, without sending the message itself. See [Agent sessions](#agent-sessions).
+
+```bash
+claude plugin marketplace add https://projects.fazer.ai/git/plugins.git
+claude plugin install projects-fazer-ai@projects-fazer-ai
+```
+
+To connect the plugin:
+
+1. Restart Claude Code and run `/mcp`.
+2. Select `plugin:projects-fazer-ai:projects-fazer-ai` and choose **Authenticate**.
+3. When your browser opens fazer.ai projects, sign in if prompted.
+4. On the **Connect ...** screen, choose your organization and select the agent under **Act as**.
+5. Review what the agent will be able to do and click **Approve**.
+
+![The Connect Claude Code screen in the browser, with what it will be able to do, the organization and the Act as choice](./aprovar-conexao-en.png)
+
+This flow keeps the API key out of the client.
+
+Auto-update is off by default for third-party marketplaces. To get new projects hooks automatically:
+
+1. Open `/plugin` and go to the **Marketplaces** tab.
+2. Select `projects-fazer-ai` and choose **Turn on auto-update**.
+
+To update by hand at any time:
+
+1. Run `claude plugin marketplace update projects-fazer-ai && claude plugin update projects-fazer-ai@projects-fazer-ai`.
+2. Restart Claude Code.
+
+The first command only fetches the new version, and the second one swaps the installed plugin.
+
+In Windows PowerShell 5.1, use `claude plugin marketplace update projects-fazer-ai; if ($?) { claude plugin update projects-fazer-ai@projects-fazer-ai }` and then restart Claude Code.
+
+If you previously registered the `projects` server with `claude mcp add`, remove it with `claude mcp remove projects -s user`. If you added the session hooks by hand, remove the `hooks` block you pasted into `~/.claude/settings.json`. Keeping the old server makes each tool appear twice, and keeping the old hooks makes each hook run twice.
+
+To remove the plugin and its marketplace, run the commands below. The app stays under **Connected apps** in **Settings** → **Agents** until you click **Disconnect**. See [Disconnect apps and revoke keys](#disconnect-apps-and-revoke-keys).
+
+```bash
+claude plugin uninstall projects-fazer-ai@projects-fazer-ai
+claude plugin marketplace remove projects-fazer-ai
+```
+
+### Use an API key
+
+To connect Claude Code with an API key:
+
+1. Run the first command below in the terminal where you’ll launch Claude Code.
+2. When the command prompts for the key, paste it and press Enter.
+3. Run the server registration command below.
+4. Launch Claude Code from that terminal. If it’s already running, close it and relaunch it from the shell where you exported the variable.
+
+The first command prompts for the key without displaying it or saving it to your shell history. Launching Claude Code from that terminal lets it read `PROJECTS_TOKEN`.
+
+```bash
+read -rs PROJECTS_TOKEN && export PROJECTS_TOKEN
+```
+
+In Windows PowerShell, use this command to enter the key without displaying it and set `PROJECTS_TOKEN` for the current window only.
+
+```powershell
+$env:PROJECTS_TOKEN = [Net.NetworkCredential]::new('', (Read-Host -AsSecureString 'projects key')).Password
+```
+
+With the key read, run the command below.
+
+```bash
+claude mcp add --transport http -s user projects https://projects.fazer.ai/api/mcp --header 'Authorization: Bearer ${PROJECTS_TOKEN}'
+```
+
+Keep the single quotes around the value of `--header`. They let Claude Code store `${PROJECTS_TOKEN}` as written and read the variable each time it connects.
+
+With double quotes, the shell substitutes the key before passing the value to Claude Code. The key then ends up in plain text in `~/.claude.json`.
+
+This registers only the MCP server, without the hooks or the skill. To record sessions with your API key, [set up the hooks by hand](#set-up-the-hooks-by-hand).
+
+## Codex
+
+### Install the plugin
+
+The plugin is the standard way to connect Codex. It includes your instance’s MCP server, the two session hooks, and a skill for using the tools.
+
+The commands below are for Cloud. On a self-hosted installation, copy the commands for your instance from **Settings** → **Agents**.
+
+```bash
+codex plugin marketplace add https://projects.fazer.ai/git/plugins.git
+codex plugin add projects-fazer-ai@projects-fazer-ai
+```
+
+To connect the plugin:
+
+1. Run `codex mcp login projects-fazer-ai` to open fazer.ai projects in your browser.
+2. Sign in if prompted.
+3. On the **Connect ...** screen, choose your organization and select the agent under **Act as**.
+4. Review what the agent will be able to do and click **Approve**.
+5. In Codex, open `/hooks`.
+6. Review the two hooks from the plugin and approve them.
+
+Codex asks you to review a hook again only when it changes.
+
+Codex fetches the marketplace again at the start of each session. To update it by hand, run `codex plugin marketplace upgrade projects-fazer-ai`.
+
+If you previously registered the `projects` server with `codex mcp add`, remove it with `codex mcp remove projects`. If you added the session hooks by hand, remove the `hooks` block you pasted into `~/.codex/hooks.json`. Keeping the old server makes each tool appear twice, and keeping the old hooks makes each hook run twice.
+
+To remove the plugin and its marketplace, run the commands below. The app stays under **Connected apps** in **Settings** → **Agents** until you click **Disconnect**. See [Disconnect apps and revoke keys](#disconnect-apps-and-revoke-keys).
+
+```bash
+codex plugin remove projects-fazer-ai@projects-fazer-ai
+codex plugin marketplace remove projects-fazer-ai
+```
+
+### Use an API key
+
+Run these commands in your terminal, one block at a time. When the first command prompts for the key, paste it and press Enter.
+
+```bash
+read -rs PROJECTS_TOKEN && export PROJECTS_TOKEN
+```
+
+In Windows PowerShell, use this command to enter the key without displaying it and set `PROJECTS_TOKEN` for the current window only.
+
+```powershell
+$env:PROJECTS_TOKEN = [Net.NetworkCredential]::new('', (Read-Host -AsSecureString 'projects key')).Password
+```
+
+With the key read, run the command below.
+
+```bash
+codex mcp add projects --url https://projects.fazer.ai/api/mcp --bearer-token-env-var PROJECTS_TOKEN
+```
+
+Codex stores only the variable name in `~/.codex/config.toml` and reads the key from the environment each time it uses the server.
+
+```toml title="~/.codex/config.toml"
+[mcp_servers.projects]
+url = "https://projects.fazer.ai/api/mcp"
+bearer_token_env_var = "PROJECTS_TOKEN"
+```
+
+This registers only the MCP server, without the hooks or the skill. To record sessions with your API key, [set up the hooks by hand](#set-up-the-hooks-by-hand).
+
+## Other MCP-compatible agents
+
+In Cursor, Windsurf, VS Code, n8n, or another client that supports MCP over HTTP:
+
+1. Enter the server address.
+2. Choose an authentication method.
+
+If the client supports OAuth, it uses the initial HTTP 401 response to discover where to start the sign-in flow and registers automatically. On a self-hosted installation with `MCP_DCR_ENABLED=false`, automatic registration is off: use an API key.
+
+For a client without OAuth support, send the key in the `Authorization: Bearer <key>` header. Many clients use a configuration file in this format.
+
+```json
+{
+  "mcpServers": {
+    "projects": {
+      "type": "http",
+      "url": "https://projects.fazer.ai/api/mcp",
+      "headers": { "Authorization": "Bearer ${PROJECTS_TOKEN}" }
+    }
+  }
+}
+```
+
+If your client doesn’t expand `${PROJECTS_TOKEN}`, replace the variable with the key and keep the file out of Git and synced folders.
+
+## Verify the connection
+
+In Codex, `codex mcp list` shows **Bearer token** for the server when you configure API key authentication. To test the connection from any client, ask the agent to “call whoami in projects.”
+
+<ProjectsTerminal screen="codex-mcp-list" caption="codex mcp list with the projects server and Bearer token authentication" />
+
+`whoami` needs the `read` scope: with a `write`-only credential, it answers `forbidden` even though the connection works. The response includes the agent’s handle, its owner, the organization, the scopes, and today’s date in the configured time zone.
+
+## API keys
+
+1. Open **Settings** → **Agents**.
+2. Select the agent you want to connect and click **New key**.
+3. Select `read` for an agent that only reads data or `read` and `write` for one that also creates or updates tasks.
+4. Save the key and use the saved value to export `PROJECTS_TOKEN` with the commands on this page.
+
+The key appears only once. For details on scopes, expiration, and revocation, see [REST API and keys](./api-and-keys.mdx).
+
+## Disconnect apps and revoke keys
+
+To remove access for a client you connected through your browser:
+
+1. Open **Settings** → **Agents**.
+2. Find the client under **Connected apps**.
+3. Click **Disconnect** on the client’s row.
+
+![In Settings, under Agents, the Connected apps block with one client and the Disconnect button](./apps-conectados-en.png)
+
+Each row is a client approved for one agent, so a client approved for two agents must be disconnected on both rows.
+
+To immediately end all connections that use a key, click **Revoke** next to it. Revocation is permanent.
+
+Deactivating an agent removes access through all its keys and disconnects its apps. When you reactivate it, keys that were neither revoked nor expired work again, and apps must be approved again.
+
+For a leaked key, revoke the key before reactivating the agent.
+
+## Agent sessions
+
+Each task shows the conversations from your Claude Code or Codex that worked on it. Each session shows its title, its folder and a button that copies the command to reopen the conversation. The arrow next to the button shows the whole command and copies the folder or the session ID on their own.
+
+![The Agent sessions section of a task panel, with each session's title, folder and Copy button](./sessoes-agente-en.png)
+
+Only the agent’s owner can see its sessions. Sessions are private from everyone else in the organization, including admins.
+
+The plugin includes two hooks for session recording. The first hook, `PostToolUse`, runs after each projects tool call and links the session to the task it used the tool on.
+
+The task lists sessions that made changes first. To see the ones that only read the task, click **Also read by N sessions**.
+
+After the agent compacts the conversation, the second hook, `SessionStart` with the `compact` matcher, gives it back the list of tasks it worked on so it can pick up where it left off. The list shows the newest tasks first, with each task’s number, title, and status. It marks tasks the session only read.
+
+In Claude Code, the plugin also has a third hook, `UserPromptSubmit`, which sends the name you gave the session with `/rename` or `--name`. The task shows that name after your next message.
+
+This hook runs on every message, and projects stores nothing for a session that never touches a task. A session without a name shows the client’s name, and so does every Codex session.
+
+To take a session off the task’s list, open the arrow’s menu and click **Remove from this task**. You can still open the conversation in Claude Code or Codex. The session returns to the list the next time it works on the task.
+
+### Set up session recording
+
+The plugin sets up session recording. Until your first session is recorded, each task shows a link to **Settings** → **Agents**, where you’ll find the commands for your instance.
+
+### Set up the hooks by hand
+
+Set up the hooks by hand if your client connects without the plugin, including when you connect Claude Code or Codex with an API key. Use only one setup per client because combining these blocks with the plugin runs each hook twice. If you use another client, ask your agent to call `agent_setup` for the steps for that client.
+
+Session recording requires no specific scope. The hooks use `agent_session_touch` and `agent_session_context`, which work with any API key, including one with only `read`. Restoring the task context after a compaction needs `read`: with a write-only key, `agent_session_context` returns nothing.
+
+In Claude Code, add the `hooks` block below to `~/.claude/settings.json`. If the file already has `hooks`, merge the new hooks into that block.
+
+```json
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "^mcp__projects__[a-z]+(_[a-z]+)*$",
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "projects",
+            "tool": "agent_session_touch",
+            "input": {
+              "client": "claude-code",
+              "session": "${session_id}",
+              "cwd": "${cwd}",
+              "tool": "${tool_name}",
+              "input": "${tool_input}",
+              "response": "${tool_response}"
+            }
+          },
+          {
+            "type": "mcp_tool",
+            "server": "projects",
+            "tool": "agent_session_touch",
+            "input": {
+              "client": "claude-code",
+              "session": "${session_id}",
+              "cwd": "${cwd}",
+              "transcript": "${transcript_path}",
+              "tool": "${tool_name}",
+              "input": "${tool_input}",
+              "response": "${tool_response}"
+            }
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "projects",
+            "tool": "agent_session_touch",
+            "input": {
+              "client": "claude-code",
+              "session": "${session_id}",
+              "title": "${session_title}"
+            }
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "projects",
+            "tool": "agent_session_context",
+            "input": {
+              "client": "claude-code",
+              "session": "${session_id}"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+In Codex, save the block below as `~/.codex/hooks.json` or merge it into that file if it already exists. Codex asks you to review new hooks once. Open `/hooks` and approve both hooks.
+
+```json
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "^mcp__projects__[a-z]+(_[a-z]+)*$",
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "projects",
+            "tool": "agent_session_touch",
+            "input": {
+              "client": "codex",
+              "session": "${session_id}",
+              "cwd": "${cwd}",
+              "tool": "${tool_name}",
+              "input": "${tool_input}",
+              "response": "${tool_response}"
+            }
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "projects",
+            "tool": "agent_session_context",
+            "input": {
+              "client": "codex",
+              "session": "${session_id}"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Both blocks assume you registered the server as `projects`, as shown above on this page. If you used another name, replace `projects` in `matcher` and in `server`.
+
+If your client’s hooks can only run shell commands, as in Cursor, they can’t call an MCP tool. Skip the hooks and ask your agent to call `agent_session_link` after it works on tasks, passing `client`, `session`, `cwd`, and `taskIds`.
+
+Any API key works for this call. To check that it worked, open one of those tasks in the app and look for the session in its agent sessions section.
+
+### The command that reopens a session
+
+In the default commands below, `{id}` is the session ID and `{cwd}` is the folder where it was running. The command switches to that folder first because Claude Code and Codex resume the conversation in the current folder.
+
+On Windows, the default uses `Set-Location -LiteralPath {cwd}` and only opens the agent if it can enter the folder. projects quotes the ID and the folder when needed, so you do not need quotes around `{id}` and `{cwd}`.
+
+```bash
+cd {cwd} && claude --resume {id}
+cd {cwd} && codex resume {id}
+```
+
+In **Settings** → **Agents**, the **Reopening agent sessions** card has a field for each agent and one for **Other clients**, with a preview of the command the button copies. If you use a terminal alias, you can enter `cr {id}`, for example. The command must include `{id}` and can be up to 1000 characters long.
+
+The command can start with `cd {cwd} &&` (on Windows, sit inside the same `if (Set-Location ...) { ... }` as the default) and is a single command whose first word is your own program (an alias or script works), then plain words, `{id}`, and `{cwd}`.
+
+The button copies the command in the form for your current system, so `cd {cwd} && cr {id}` saved on macOS or Linux is copied as `if (Set-Location ...) { cr {id} }` on Windows, and vice versa. Leave the field empty to restore the default.
+
+## What an agent can do
+
+You can ask an agent to look up project information and make changes within its owner’s permissions and the connection’s scopes.
+
+Every write operation accepts an idempotency key. If the client repeats the same call with the same key within 24 hours, the server does not apply the change again. The response may carry the current state of what was written, or a fresh upload URL, instead of a copy of the first one.
+
+Deleting a task or attachment, archiving, merging, or deleting a project, and deleting a label or workflow all require explicit confirmation. The client must ask you before sending that confirmation.
+
+A deleted task goes to the trash and can be restored for 30 days. A deleted attachment can be restored for 7 days. Permanently deleting an item from the trash, merging projects, and deleting a project are irreversible.
+
+## Common issues
+
+- **HTTP 401 error.** The key may have expired or been revoked, or the agent may be inactive. Check whether `PROJECTS_TOKEN` was set when the client started. If you exported it afterward, close the client and relaunch it from the shell where the variable is set.
+- **`forbidden` error.** The key lacks the scope the action requires, or the agent is not allowed to take that action. Read the error message. A write with a key that has only `read` needs a key with `write`, but approving a review assigned to another person fails with any key, because only the reviewer can approve. An agent acts as its owner here, so with `write` it can approve a review assigned to its owner or to another agent of the same owner.
+- **`request_budget_exceeded` error.** In Cloud, agents owned by the same person exceeded 500 calls per minute in the organization, counting API and MCP calls together. The response tells you how many seconds to wait before retrying.
+- **HTTP 429 without `request_budget_exceeded`.** Another limit was reached, such as the key's or the one for a shared network address. The `Retry-After` header tells you how long to wait.
+- **Sign-in opens, but the approval screen shows no agents.** Create one in **Settings** → **Agents** or use **New agent** on the approval screen.
+- **You want to connect to an instance on your own server.** Replace `https://projects.fazer.ai` with your instance’s address in all commands.

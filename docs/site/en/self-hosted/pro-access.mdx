@@ -1,0 +1,47 @@
+---
+title: Access Pro
+description: Get the Pro credential and download the source to your server.
+editions: [Pro]
+---
+
+Your server will have access to the Pro image registry and a copy of the source at `~/fazer-ai-projects-pro`, where you'll run the install script. Access is for active members of the Lucas Moreira community.
+
+1. On `app.fazer.ai`, open the fazer.ai projects page and select **Pro**. In **With the guide**, go to **Pro credential** and click **Generate the credential**. The **Credential to install Pro** dialog opens.
+
+   ![The Credential to install Pro dialog, with the Image and Source code blocks](./credencial-pro-en.png)
+
+2. Under **Image**, click **Copy** on the first block and run the command on your server. Note the tag at the end of the image name in the second block. Use it as `vX.Y.Z` on the following pages.
+
+   It worked if you see `Login Succeeded`.
+
+3. On the server, go to your home directory with `cd ~`. Under **Source code**, click **Copy** on each of the three blocks and run them in order. Check the clone.
+
+   ```bash
+   ls ~/fazer-ai-projects-pro/deploy/projects.sh
+   ```
+
+   It worked if the command prints the script's path.
+
+Continue to [Install](./docker-compose.mdx). If sign-in fails, see [Troubleshooting](./troubleshooting.mdx).
+
+<details>
+<summary>Through the app.fazer.ai MCP</summary>
+
+Use the `mcp:write` scope on `https://app.fazer.ai/api/mcp` and call `reveal_product_access` with `product: "projects"` and `dry_run: false`. Without `dry_run: false`, you get a preview. The tool returns the same commands as the dialog.
+
+Pass the password directly to the server through `stdin` and keep it out of the conversation. Use `rotate_registry_credential` only if the password leaks. Rotation invalidates the old password on every server.
+
+</details>
+
+<details>
+<summary>Credentials and care</summary>
+
+You have two personal credentials, one for access to the registry image and one for read-only access to the source through Git. Use the same credentials on all your servers. Opening the dialog preserves your passwords and running installations.
+
+If `https://app.fazer.ai/git/projects-pro.git` has no credential helper, the first Git block sets `store` for that URL. It saves the password in plain text in `~/.git-credentials`.
+
+To use your system keychain, configure it first. The command preserves an existing helper.
+
+Keep the Pro code and images for your own use as a member and out of public repositories, public registries, gists, and screenshots. If you leave the community, your installation keeps running and access to new versions ends.
+
+</details>

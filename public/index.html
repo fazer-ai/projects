@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <link rel="icon" href="./favicon-light.png" media="(prefers-color-scheme: light)" />
+  <link rel="icon" href="./favicon-dark.png" media="(prefers-color-scheme: dark)" />
+  <!--
+    NOTE: Install metadata, see docs/pwa.md. The manifest link must stay on the application
+    origin (a cross-origin manifest voids its start_url and scope), so build.ts pins it back to
+    /manifest.webmanifest after the bundler points it at the CDN. The theme-color pair follows
+    --color-bg-secondary (the header's surface) per system scheme; the inline script below and
+    ThemeProvider overwrite both when the user forces a theme. tests/client/pwa-manifest.test.ts
+    holds these values to public/index.css.
+  -->
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./assets/pwa/apple-touch-icon.png" />
+  <meta name="theme-color" content="#151514" media="(prefers-color-scheme: dark)" />
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="fazer.ai projects" />
+  <!--
+    NOTE: the template's name (TEMPLATE_NAME in src/client/lib/brand.ts, spelled out here because
+    a static file cannot import it).
+  -->
+  <meta name="generator" content="fazer.ai fullstack" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <!--
+    NOTE: The @font-face rules are declared here, not in index.css, on purpose: Bun's CSS bundler
+    inlines every font it can resolve as a base64 data: URI (measured: the render-blocking
+    stylesheet went from 44 KB to 180 KB), while a <style> in the document is passed through
+    untouched. The files live in public/assets/fonts/ and are served by staticPlugin, so font-src
+    'self' covers them (the previous rules pointed at fonts.gstatic.com and were silently blocked
+    by the CSP in production). build.ts rewrites these references to BUN_PUBLIC_CDN_URL when one
+    is configured and fails on any reference it cannot reach, so keep them root-relative under
+    /assets/. Full story in docs/csp.md.
+  -->
+  <style>
+    @font-face {
+      font-family: "Inter";
+      font-style: normal;
+      font-weight: 100 900;
+      font-display: swap;
+      src: url("/assets/fonts/inter-variable.woff2") format("woff2");
+    }
+
+    @font-face {
+      font-family: "JetBrains Mono";
+      font-style: normal;
+      font-weight: 400 700;
+      font-display: swap;
+      src: url("/assets/fonts/jetbrains-mono-variable.woff2") format("woff2");
+    }
+  </style>
+  <title>fazer.ai projects</title>
+  <script>
+    (function () {
+      var stored;
+      try { stored = localStorage.getItem("@app:theme"); } catch (_) { }
+      var pref = stored === "light" || stored === "dark" || stored === "auto" ? stored : "auto";
+      var resolved = pref === "auto"
+        ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
+        : pref;
+      document.documentElement.dataset.theme = resolved;
+      var themeColor = resolved === "dark" ? "#151514" : "#ffffff";
+      var metas = document.querySelectorAll('meta[name="theme-color"]');
+      for (var i = 0; i < metas.length; i++) metas[i].setAttribute("content", themeColor);
+      var density;
+      try { density = localStorage.getItem("@app:density"); } catch (_) { }
+      density = density === "compact" || density === "comfortable" ? density : "compact";
+      document.documentElement.dataset.density = density;
+    })();
+  </script>
+</head>
+
+<body>
+  <div id="root"></div>
+  <script type="module" src="../src/client/frontend.tsx"></script>
+</body>
+
+</html>

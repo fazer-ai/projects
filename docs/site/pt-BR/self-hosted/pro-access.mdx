@@ -1,0 +1,47 @@
+---
+title: Acesso ao Pro
+description: Pegue a credencial do Pro e baixe o código no servidor.
+editions: [Pro]
+---
+
+Seu servidor terá acesso ao registry da imagem Pro e uma cópia do código em `~/fazer-ai-projects-pro`, de onde você roda o script de instalação. O acesso é para membros ativos da comunidade Lucas Moreira.
+
+1. Em `app.fazer.ai`, abra a página do fazer.ai projects e selecione **Pro**. No quadro **Pelo guia**, vá ao passo **Credencial do Pro** e clique em **Gerar a credencial**. A janela **Credencial para instalar o Pro** abre.
+
+   ![A janela Credencial para instalar o Pro, com os blocos Imagem e Código-fonte](./credencial-pro-pt.png)
+
+2. Na parte **Imagem**, use **Copiar** no primeiro bloco e rode o comando no servidor. Anote a tag no fim do endereço da imagem no segundo bloco. Ela é a `vX.Y.Z` das próximas páginas.
+
+   Deu certo se aparece `Login Succeeded`.
+
+3. No servidor, entre na sua pasta pessoal com `cd ~`. Na parte **Código-fonte**, use **Copiar** em cada um dos três blocos e rode-os na ordem. Confira o clone.
+
+   ```bash
+   ls ~/fazer-ai-projects-pro/deploy/projects.sh
+   ```
+
+   Deu certo se o comando imprime o caminho do script.
+
+Siga para [Instalar](./docker-compose.mdx). Se o login falhar, veja [Solução de problemas](./troubleshooting.mdx).
+
+<details>
+<summary>Pelo MCP do app.fazer.ai</summary>
+
+No MCP em `https://app.fazer.ai/api/mcp`, use o escopo `mcp:write` e chame `reveal_product_access` com `product: "projects"` e `dry_run: false`. Sem `dry_run: false`, você recebe só uma prévia. A ferramenta devolve os mesmos comandos da janela.
+
+Passe a senha direto ao servidor pelo `stdin` e mantenha-a fora da conversa. Use `rotate_registry_credential` só se a senha vazar. A troca invalida a senha anterior em todos os servidores.
+
+</details>
+
+<details>
+<summary>As credenciais e os cuidados</summary>
+
+Você tem duas credenciais individuais, uma do registry para a imagem e outra do Git para leitura do código. Use as mesmas credenciais em todos os seus servidores. Abrir a janela mantém as senhas e as instalações em uso.
+
+Se a URL `https://app.fazer.ai/git/projects-pro.git` estiver sem helper, o primeiro bloco do Git configura `store` só para ela. Ele guarda a senha em texto puro em `~/.git-credentials`.
+
+Para usar o chaveiro do sistema, configure-o antes. O comando preserva o helper existente.
+
+Mantenha o código e a imagem para uso como membro, fora de repositórios e registries públicos, gists e capturas de tela. Se você sair da comunidade, a instalação continua rodando e o acesso a novas versões acaba.
+
+</details>

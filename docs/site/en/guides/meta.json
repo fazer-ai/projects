@@ -1,0 +1,10 @@
+{
+  "title": "Guides",
+  "pages": [
+    "agents-and-mcp",
+    "api-and-keys",
+    "export",
+    "recurrence-and-reminders",
+    "bug-reports"
+  ]
+}

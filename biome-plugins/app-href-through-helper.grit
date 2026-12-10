@@ -1,0 +1,12 @@
+// fazer-ai/projects#649. An `href` of the app is a plain navigation out of the router, so it needs the
+// organization's slug that only `appHref` puts in (see `app-path-through-helper.grit`). A literal
+// `href="/..."` or `` href={`/...`} `` skips it.
+language js;
+
+JsxAttribute() as $attr where {
+    $attr <: r"^href=\{?[`'\"]/[\s\S]*",
+    register_diagnostic(
+        span = $attr,
+        message = "Build an `href` of the app with `appHref` from `src/client/lib/pageOrganization.ts`, which puts the organization's slug in it; a literal path skips it."
+    )
+}

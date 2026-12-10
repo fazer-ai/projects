@@ -1,0 +1,27 @@
+# NOTE: without this file `COPY . .` drags the host's node_modules into the
+# build stage, overwriting the Alpine install done one layer earlier with
+# host-platform binaries (a local `docker build` then ships a macOS Prisma
+# engine into a linux image). Everything listed here is either reinstalled,
+# regenerated or has no business in an image.
+node_modules
+generated
+dist
+logs
+tmp
+# NOTE: exports kept on the local disk with no bucket (EXPORTS_DIR default), private data.
+data
+coverage
+.git
+.github
+.forgejo
+.husky
+.claude
+.env
+.env.*
+!.env.example
+# NOTE: the deploy folder's own .env, created there by an install from a clone, holds the secrets.
+deploy/.env
+deploy/.env.*
+!deploy/.env.example
+*.log
+.DS_Store

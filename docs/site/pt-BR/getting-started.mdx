@@ -1,0 +1,117 @@
+---
+title: Primeiros passos
+editions: [Cloud]
+---
+
+## Criar a conta
+
+1. Acesse [projects.fazer.ai](https://projects.fazer.ai) e entre com sua conta do Google ou com e-mail e senha.
+2. Se você se cadastrar por e-mail, use o código de 6 dígitos que chegar à sua caixa de entrada para confirmar o endereço.
+3. Se você se cadastrou por um convite, volte ao convite depois de confirmar o e-mail e clique em **Aceitar convite**.
+
+![A tela de login, com e-mail e senha, o botão do Google e a chave de acesso](./login-pt.png)
+
+Se você criou a conta sem convite, você se torna dono de uma nova organização. Se você se cadastrou por um convite, entra na organização com o papel definido no convite e sem ganhar uma organização própria.
+
+Para configurar a verificação em duas etapas:
+
+1. Abra **Configurações** e vá até **Segurança**.
+2. Configure um app autenticador.
+3. Guarde os códigos de recuperação.
+
+A verificação em duas etapas protege o login com senha e só aparece em contas que têm senha. Uma conta que entra só com o Google pode definir uma senha na mesma seção. Ali você também pode configurar uma chave de acesso (passkey) para entrar sem senha.
+
+## O projeto Pessoal e o primeiro projeto
+
+Cada pessoa tem um projeto **Pessoal**, que só ela pode ver. Se você criar uma tarefa fora da página de um projeto sem escolher um projeto, ela fica no seu projeto **Pessoal**. Na página de um projeto, a tarefa nova vai para aquele projeto.
+
+Ao criar seu primeiro projeto, escolha quem pode acessá-lo. Um projeto público fica visível para toda a organização. Se for privado, o acesso fica limitado ao dono, aos membros escolhidos e a quem usa uma credencial com escopo admin da organização.
+
+![A janela Novo projeto, com o nome, a cor e a chave Projeto privado](./novo-projeto-pt.png)
+
+Só o projeto Pessoal fica fora do alcance das outras pessoas. Ele é visível apenas para o dono e para os agentes dele. Um subprojeto pode herdar o acesso do projeto ao qual pertence ou ficar restrito às pessoas escolhidas para ele.
+
+Quando um subprojeto herda o acesso, seu dono e seus membros também têm acesso, além de quem já tem acesso pelo projeto acima. Tirar alguém do projeto acima preserva o acesso dessa pessoa como dona ou membro do subprojeto. Mesmo restrito, o subprojeto continua visível para quem usa uma credencial com escopo admin da organização.
+
+## Tarefas
+
+Dê um título à tarefa e acrescente as informações que você precisa para acompanhar o trabalho.
+
+Aperte `n` para criar uma tarefa de qualquer tela. Escreva a data, o horário ou a repetição com palavras, como em `Pagar o DAS amanhã às 10h` ou `Revisar backups toda segunda`, e use `#` para o projeto e `@` para o responsável, ou `@eu` para você. O que for reconhecido aparece destacado, e o Backspace logo depois do destaque mantém o trecho como texto.
+
+- **Título** para identificar a tarefa.
+- **Descrição em Markdown**. Use `@handle` para mencionar alguém e `#número` para citar outra tarefa.
+- **Data de início e prazo**. Os dois são de dia inteiro ou os dois têm horário.
+- **Responsáveis**, que podem ser pessoas ou agentes.
+- **Labels** e **status**.
+- **Comentários** e **anexos**.
+- **Recorrência** e **lembretes**. Veja como configurar os dois no guia de [recorrência e lembretes](./guides/recurrence-and-reminders.mdx).
+
+![O painel de uma tarefa, com projeto, status, datas, responsáveis, etiquetas e as seções Revisão e Recorrência](./tarefa-pt.png)
+
+Para concluir uma tarefa, marque a caixa ao lado dela. Para reabrir a tarefa, desmarque a caixa.
+
+Se a tarefa espera a sua revisão, marcar a caixa aprova a revisão. A tarefa só é concluída se quem pediu escolheu isso, e com **Devolver para mim** ela continua aberta com essa pessoa.
+
+Se você apagar uma tarefa, ela vai para a **Lixeira**, de onde pode ser restaurada por 30 dias.
+
+## Hoje, próximos dias e as suas tarefas
+
+Use o menu lateral para acompanhar suas tarefas, seus pedidos de revisão e as tarefas que foram apagadas.
+
+- **Hoje** reúne suas tarefas que começam ou vencem até hoje, incluindo as atrasadas, e as que estão em andamento.
+- **Próximos 7 dias** mostra as tarefas dos próximos sete dias.
+- **Minhas tarefas** mostra as tarefas abertas pelas quais você é responsável e as que você ou um agente seu criou e estão abertas sem responsável.
+- **Revisões** reúne os pedidos de revisão que envolvem você e os que você fez.
+- **Lixeira** reúne as tarefas apagadas.
+
+![A página Hoje, com o menu lateral e os layouts Lista, Kanban e Gantt](./hoje-pt.png)
+
+Em qualquer quadro de tarefas, você pode escolher entre os layouts **Lista**, **Kanban** e **Gantt**.
+
+## Convidar o time
+
+Se você é dono ou admin da organização, envie o convite assim:
+
+1. Abra **Configurações**.
+2. Entre em **Organização**.
+3. Envie o convite por e-mail.
+
+![Em Configurações, na seção Organização, o bloco Convites com o e-mail e o papel da pessoa convidada](./convidar-pt.png)
+
+Um membro pede o convite a um dono ou admin. A pessoa convidada tem 7 dias para aceitar.
+
+O limite é de 2 membros no Free e 5 no Pro da comunidade Lucas Moreira. Confira os detalhes na seção de [planos](./index.mdx#planos).
+
+## Excluir a conta
+
+1. Abra **Configurações** e vá até **Perfil**.
+2. Clique em **Excluir minha conta**.
+3. Digite seu nome de usuário para confirmar e clique em **Agendar exclusão**.
+
+![Em Configurações, em Perfil, a janela Excluir sua conta?, que pede o nome de usuário para agendar a exclusão](./excluir-conta-pt.png)
+
+A conta será excluída 30 dias depois do pedido. Até lá, clique em **Cancelar exclusão** na mesma seção ou use o aviso com a data da exclusão que aparece em todas as páginas. Se você entrar de novo no app, a exclusão continua agendada.
+
+Você recebe um e-mail ao agendar, ao cancelar e perto da data, se o pedido continuar agendado. Na data marcada, seu nome, e-mail, formas de acesso, foto e preferências são apagados de vez. Suas tarefas e comentários em organizações com outras pessoas ficam com a autoria “conta excluída”.
+
+Se você é a única pessoa dona de uma organização com outros membros, o pedido é recusado até você tornar outra pessoa dona ou agendar a exclusão da organização. A seção **Excluir minha conta** lista essas organizações com links para as configurações de cada uma.
+
+Se você é a única pessoa de uma organização, ela é excluída junto com a sua conta. A tela e a confirmação mostram quais organizações serão excluídas.
+
+Se você é a única pessoa dona de uma organização suspensa, o pedido fica bloqueado e você precisa falar com o suporte. Se quiser guardar uma cópia dos seus dados, [exporte seus dados](./guides/export.mdx) antes de pedir a exclusão.
+
+## Atalhos de teclado
+
+| Tecla | O que faz |
+| --- | --- |
+| `n` | Abre uma nova tarefa. |
+| `/` | Coloca o foco na busca. |
+| `c` | Conclui ou reabre a tarefa da linha em foco, ou aprova a revisão quando ela espera por você. |
+| `Ctrl+B` ou `Cmd+B` no Mac | Recolhe ou abre o menu lateral. |
+
+Os atalhos funcionam quando o foco está fora de um campo de texto.
+
+## Próximo passo
+
+Para conectar o Claude Code, o Codex ou outro agente compatível com MCP ao fazer.ai projects, siga o guia de [Agentes e MCP](./guides/agents-and-mcp.mdx).

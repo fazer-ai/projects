@@ -1,0 +1,270 @@
+---
+title: Install with an AI agent
+description: Give an AI agent the steps to install fazer.ai projects on a server and verify each step before moving on.
+editions: [Free, Pro]
+---
+
+This walkthrough is for AI agents such as Claude Code, Codex, and Cursor that install fazer.ai projects on your server. Each step has a command and a check. The agent moves on only after the check passes.
+
+You can also follow this walkthrough yourself. The other pages in this guide explain each step in more detail.
+
+Paste the prompt from the fazer.ai projects page on `app.fazer.ai` into your agent, or ask it to “install fazer.ai projects on my server following https://docs.fazer.ai/docs/projects/self-hosted/agent.md”.
+
+## Rules
+
+- **Keep secrets out of the conversation.** The `/setup` token stays with the person (step 9). The script generates `POSTGRES_PASSWORD`, `JWT_SECRET`, and `ENCRYPTION_KEY` on the server and writes them directly to `.env`. Keep `.env` out of the output, avoid `cat .env`, and keep secret values out of your response. To check a variable, show only its name and whether it has a value.
+- **Pass the Pro registry password directly from MCP to `docker login --password-stdin` on the server.** Keep the password out of the command line, shell history, and your response.
+- **Let the person choose and enter their admin password.** Give them the `/setup` address so they can create the account in their browser and keep the password to themselves.
+- **Always pin the image to a `vX.Y.Z` version tag.** Avoid `latest`, `main`, and commit SHAs.
+- **Avoid destructive changes to an existing installation.** If the server already has a `~/projects` folder containing `.env` or a running `projects` Compose project, stop and ask the person. Keep all existing `.env` secrets and volumes intact. Never run `docker compose down -v` on an existing installation.
+- **Stop when a check fails.** Keep the current step and its original check. See [When a check fails](#when-a-check-fails).
+
+## What to ask before you begin
+
+Gather all of this information at once before connecting to the server.
+
+1. **SSH access.** Ask for the SSH host and username, such as `root@203.0.113.10` or an alias from `~/.ssh/config`. The user must be able to run `docker`, either as root or as a member of the `docker` group.
+2. **Domain.** Ask for the fazer.ai projects address, such as `projects.example.com`, and whether its DNS already points to the server.
+3. **HTTPS.** Ask whether to use the Caddy service included with the Compose configuration or an existing proxy such as nginx, Traefik, or Coolify. Caddy requires ports 80 and 443 to be free on the server.
+4. **Edition.** Ask whether to install Free or Pro. Pro is for members of the Lucas Moreira community and requires a connection to `app.fazer.ai` MCP in step 4.
+5. **Version.** Ask whether to install the latest release, which is the default, or a specific version.
+
+## Step 1. Check the server
+
+```bash
+ssh <host> 'docker version --format "{{.Server.Version}}" && docker compose version --short && command -v openssl curl'
+```
+
+**Check.** The command exits with status 0, reports Compose 2.24 or later, and prints the paths to `openssl` and `curl`. On Pro, also check `git` with `ssh <host> 'command -v git'`. If Docker is missing, ask the person before installing it using the official method at `https://docs.docker.com/engine/install/`.
+
+Also check whether an installation already exists.
+
+```bash
+ssh <host> 'test ! -e ~/projects && p=$(docker compose ls -a -q --filter name=projects) && test -z "$p" && v=$(docker volume ls -q --filter label=com.docker.compose.project=projects) && test -z "$v" && l=$(docker volume ls -q) && n=$(printf "%s\n" "$l" | grep -Ex "projects_(storage|postgres|caddy_data|caddy_config)" || true) && test -z "$n" && echo livre'
+```
+
+**Check.** The command prints `livre`. If it doesn't, stop and ask the person before taking action that could affect an existing installation. A listing that fails, a stopped project, or a leftover `projects_*` volume also keeps it from printing `livre`.
+
+## Step 2. Check the domain
+
+```bash
+dig +short A <domain>; dig +short AAAA <domain>
+```
+
+**Check.** Every address in both responses, IPv4 and IPv6, is one of the server's IPs, the one you use for SSH or one shown by `ssh <host> 'hostname -I'`. Either response may be empty.
+
+If HTTPS goes through the person's proxy or Cloudflare, confirm with the person whether the address belongs to the proxy. If there is no response, ask them to create the `A` (or `AAAA`) record and wait before starting step 7.
+
+## Step 3. Get the credential and the version
+
+For Pro, use MCP:
+
+1. Connect to the `app.fazer.ai` MCP at `https://app.fazer.ai/api/mcp` and wait for the person to sign in through their browser.
+2. Call `reveal_product_access` with `product: "projects"` and `dry_run: false`.
+3. If the person asked for a specific version, use their tag as `VERSION`, in the `vX.Y.Z` format. Otherwise, use the tag at the end of `registry.image`.
+
+Steps 4 and 5 check that the image and the source exist at that tag. Keep `registry` and `source` only for steps 4 and 5, and keep passwords out of the conversation. Never call `rotate_registry_credential`.
+
+If MCP is unavailable, ask the person to follow these steps:
+
+1. On the fazer.ai projects page at `app.fazer.ai`, open the **Pro credential** step and click **Generate the credential**.
+2. Run the **Image** and **Source code** commands from the **Credential to install Pro** window on the server yourself.
+3. Report the tag.
+
+For Free, the block checks the latest GitHub release.
+
+If the person asked for a specific version, use the tag they gave you in `vX.Y.Z` format.
+
+```bash
+curl -fsSL https://api.github.com/repos/fazer-ai/projects/releases/latest | grep -o '"tag_name": *"v[0-9.]*"'
+```
+
+**Check.** `VERSION` must be in `vX.Y.Z` format. Never use `latest`.
+
+For Pro, if you used MCP, check that the response contains `registry` and `source` with no `error`. If either part contains an `error`, stop and show the person the error with any credentials removed. Installation requires both parts.
+
+## Step 4. Pull the image
+
+For Pro, use `harbor.fazer.ai/projects-pro/projects` and send the registry password directly to the server through stdin. If the person already logged in, go straight to the pull.
+
+```bash
+printf '%s' '<registry.secret>' | ssh <host> "docker login harbor.fazer.ai -u '<registry.username>' --password-stdin"
+```
+
+For Free, the public image is `ghcr.io/fazer-ai/projects` and requires no login. For either edition, check the image and tag with a pull.
+
+```bash
+ssh <host> "docker pull <imagem>:<VERSION>"
+```
+
+**Check.** the pull exits with status 0. If you get `unauthorized`, Docker needs a login or the credential is wrong. If you get `not found`, the tag is wrong.
+
+## Step 5. Get the source
+
+For Pro, with Git on the server, run the three `source` commands in order, sending the password through stdin. The clone holds the install script, `deploy/projects.sh`, and the files of every release. If the person already cloned it, run only the last line.
+
+```bash
+ssh <host> '<source.gitHelperCommand>'
+printf 'url=%s\nusername=%s\npassword=%s\n\n' '<source.cloneUrl>' '<source.username>' '<source.secret>' | ssh <host> 'git credential approve'
+ssh <host> 'cd ~ && { test -d fazer-ai-projects-pro || git clone -q https://app.fazer.ai/git/projects-pro.git fazer-ai-projects-pro; } && git -C fazer-ai-projects-pro pull -q --ff-only && git -C fazer-ai-projects-pro fetch -q --tags && git -C fazer-ai-projects-pro rev-parse -q --verify "refs/tags/<VERSION>" && test -x fazer-ai-projects-pro/deploy/projects.sh && echo ok'
+```
+
+The second command builds `gitCredentialApproveCommand` through stdin and keeps the password off the server's command line.
+
+For Free, there is no clone: download the tag's script to `~/projects.sh`.
+
+```bash
+ssh <host> 'curl -fsSL https://raw.githubusercontent.com/fazer-ai/projects/<VERSION>/deploy/projects.sh -o ~/projects.sh.new && chmod +x ~/projects.sh.new && mv ~/projects.sh.new ~/projects.sh && echo ok'
+```
+
+**Check.** On Pro, the last command prints the tag's SHA and `ok`. Without the SHA, the tag does not exist in the source.
+
+On Free, the command prints `ok`. A `404` error from `curl` means the tag does not exist or predates the install script. Either way, stop and ask the person for another version.
+
+## Step 6. Check the ports
+
+With Caddy, ports 80 and 443 (TCP, and 443 over UDP too) must be free, so run the first command. Without Caddy, check the port the app will listen on (3000 by default) with the second one.
+
+```bash
+ssh <host> 'ss -Hltun "( sport = :80 or sport = :443 )"'
+ssh <host> 'ss -Hltn "( sport = :3000 )"'
+```
+
+**Check.** No lines for the ports this installation will use. If a port is taken, ask the person. With their own proxy, pick another free port and pass `--port <port>` in step 7 instead of stopping what is there.
+
+## Step 7. Install
+
+The `deploy/projects.sh` script checks again that no installation exists, downloads the release files to a temporary folder, and renames it to `~/projects` only at the end. It writes `.env` (mode 600) with the image, the version, the domain, and three new secrets generated on the server.
+
+The script pulls the image if it is missing, starts with `docker compose up -d --wait`, and checks `/api/health`. It stops at the first failure with an `error: ...` line.
+
+With Caddy, add `--caddy`. Without it, the app listens on `127.0.0.1:3000` (or the port given with `--port`).
+
+For Pro:
+
+```bash
+ssh <host> '~/fazer-ai-projects-pro/deploy/projects.sh install --version <VERSION> --domain <domain> --caddy'
+```
+
+For Free:
+
+```bash
+ssh <host> '~/projects.sh install --version <VERSION> --domain <domain> --caddy'
+```
+
+**Check.** The command exits with status 0 and prints the `/api/health` JSON with `"status":"ok"`, `"db":{"ok":true}`, and the version, then `==> installed`. Over SSH with no terminal, the script does not print the token: it shows the command that fetches it, which belongs to the person (step 9). Then check `.env` without showing values.
+
+```bash
+ssh <host> 'cd ~/projects && stat -c %a .env && grep -E "^PROJECTS_(IMAGE|VERSION)=" .env && for k in POSTGRES_PASSWORD JWT_SECRET ENCRYPTION_KEY; do grep -qE "^$k=[0-9a-f]{64}$" .env && echo "$k ok"; done && docker compose ps --format "{{.Service}} {{.Health}}"'
+```
+
+Expect `600`, the right image and version (never `latest`), the three `ok` lines, and `app` and `postgres` as `healthy` (with `caddy` running when it is enabled). Print nothing else from `.env`.
+
+## Step 8. Verify HTTPS and the proxy
+
+Caddy obtains the certificate on the first request, which can take a minute. To turn Caddy on after an install without `--caddy`, run `ssh <host> '~/fazer-ai-projects-pro/deploy/projects.sh https'` on Pro, or `ssh <host> '~/projects.sh https'` on Free.
+
+If the person uses their own proxy:
+
+1. Configure WebSocket, `X-Forwarded-For`, `TRUSTED_PROXY_HOPS`, and the request body limit as described in [HTTPS and reverse proxies](./https.mdx).
+2. For a proxy on the host, forward traffic to `127.0.0.1:3000` or the port given with `--port`. For a proxy in a container joined to the Compose network, forward traffic to `app:3000`.
+
+Run these checks from outside the server.
+
+```bash
+curl -fsS https://<domain>/api/health/ready
+curl -s -o /dev/null -w '%{http_code}\n' --http1.1 --max-time 5 \
+  -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
+  -H "Sec-WebSocket-Key: $(openssl rand -base64 16)" \
+  https://<domain>/api/realtime/echo
+head -c 7000000 /dev/zero | tr '\0' 'a' | curl -s -o /dev/null -w '%{http_code}\n' -X POST \
+  -H 'content-type: application/json' --data-binary @- https://<domain>/api/auth/login
+```
+
+**Check.** Expect `200` for the first request and `401` for the second, because the upgrade reached the app and the app turns away requests with no session. A `404` means the proxy dropped the upgrade.
+
+Expect `400` for the third because the 7 MB body got through the proxy and the app rejected it as invalid. A `413` is the proxy's limit, and any other status (`403`, `502`, a redirect) is a failure, because the request never reached the app.
+
+If Caddy has a certificate error, run `docker compose logs caddy`. The cause is usually DNS or a blocked port 80.
+
+## Step 9. First-time setup
+
+```bash
+ssh <host> 'cd ~/projects && docker compose logs app | grep -c "setup?token="'
+```
+
+**Check.** It prints a number above zero, which shows the token is in the log without bringing it into the conversation. The token works like a password until the account exists. It works once and changes if the app restarts before it is used.
+
+Give the person these steps to create the account:
+
+1. In your own terminal, run `cd ~/projects && docker compose logs app | grep -o 'setup?token=[A-Za-z0-9_-]*' | tail -1` over SSH to fetch the token.
+2. Open `https://<domain>/` followed by what the command printed (`setup?token=...`).
+3. Enter the optional organization name, the admin email address, and the password.
+4. Click “Create admin account”.
+
+See [First-time setup](./first-access.mdx).
+
+**Check after the person confirms they created the account.**
+
+```bash
+curl -fsS https://<domain>/api/auth/me | grep -o '"setupRequired":false'
+```
+
+The command should print `"setupRequired":false`.
+
+## Step 10. Report the results
+
+Give the person the following information and keep secrets out of the report.
+
+- The fazer.ai projects address and installed version.
+- The server path `~/projects`, where the installation files are stored, and the need to back up its `.env` file with the database because it contains secrets. See [Backup](./backup.mdx).
+- How to update the installation and which optional features still need setup, such as transactional email, Google sign-in, and attachments. See [Update](./updates.mdx), [Troubleshooting](./troubleshooting.mdx), and [Configuration](./configuration.mdx).
+
+## Afterwards: update, back up, and go back
+
+The same script keeps the installation going. An update backs up the database before it changes the version, and it refuses an edited `compose.yaml`. Ask the person before each one.
+
+On Pro:
+
+```bash
+ssh <host> 'git -C ~/fazer-ai-projects-pro pull -q --ff-only && ~/fazer-ai-projects-pro/deploy/projects.sh update --version <VERSION>'
+ssh <host> '~/fazer-ai-projects-pro/deploy/projects.sh backup'
+ssh <host> '~/fazer-ai-projects-pro/deploy/projects.sh check-backup <file.dump>'
+```
+
+On Free, the update first downloads the script of the new tag:
+
+```bash
+ssh <host> 'curl -fsSL https://raw.githubusercontent.com/fazer-ai/projects/<VERSION>/deploy/projects.sh -o ~/projects.sh.new && chmod +x ~/projects.sh.new && mv ~/projects.sh.new ~/projects.sh && ~/projects.sh update --version <VERSION>'
+ssh <host> '~/projects.sh backup'
+ssh <host> '~/projects.sh check-backup <file.dump>'
+```
+
+**Check.** The update ends with `updated from`, the backup with `backup:` and the dump's path, and `check-backup` with `the backup restores`.
+
+An installation made before the script (no `PROJECTS_IMAGE` in `.env`) refuses the update. For that installation:
+
+1. Back up with the script and proceed only if it succeeds.
+2. With the person's agreement, change the tag on the `image:` line of `compose.yaml`.
+3. Before starting it, follow the two checks of [Update](./updates.mdx) for that installation: `ACCOUNT_VERIFICATION` in the `app` service's `environment` list and, with no volume on `app` and no bucket, the exports and imports that live inside the container.
+4. Run `docker compose pull && docker compose up -d --wait`.
+
+See [Update](./updates.mdx).
+
+**Going back.** The script has no command for it.
+
+To go back to v1.24.0 or earlier, first run the account checks in [Go back to the previous version](./troubleshooting.mdx#go-back-to-the-previous-version). Continue only when its query, with the app stopped, ends with no error and lists no one. Otherwise, tell the person the way forward is a newer version.
+
+With the person's agreement:
+
+1. In the `.env` of `~/projects`, set `PROJECTS_VERSION` to the previous tag the `updated from` line showed. If the update changed the image, set `PROJECTS_IMAGE` to the image in parentheses.
+2. Run `docker compose up -d --wait` in that folder.
+
+The database keeps the newer version's migrations, and restoring the pre-update dump is a last resort ([Troubleshooting](./troubleshooting.mdx)).
+
+## When a check fails
+
+1. Stop at the current step.
+2. Read the full error message and look up the symptom in [Troubleshooting](./troubleshooting.mdx). Read the app log only through the token-free version that page shows.
+3. Fix only what the error identifies, then rerun the same step and check.
+4. If the fix calls for a destructive action covered by the rules, such as deleting a volume, generating a new secret, or stopping a service outside this installation, or if the same check fails twice, show the person the command, its output with secrets removed, and your proposed action. Wait for their response.

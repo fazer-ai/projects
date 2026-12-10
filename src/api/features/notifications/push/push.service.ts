@@ -1,0 +1,528 @@
+import { sendNotification } from "web-push";
+import type { Prisma } from "@/../generated/prisma/client";
+import { ACTIVE_USER_WHERE } from "@/api/features/core/principals/active-user";
+import { PUSH_SENDING } from "@/api/features/notifications/comment-retraction";
+import {
+  notificationPath,
+  recipientViewer,
+} from "@/api/features/notifications/notifications.service";
+import { pushEndpointAllowed } from "@/api/features/notifications/push/push.settings";
+import { pushText } from "@/api/features/notifications/push/push.text";
+import { excerptOf } from "@/api/features/tasks/comments/comments.service";
+import { visibleWhere } from "@/api/features/tasks/projects/projects.service";
+import { taskVisibleWhere } from "@/api/features/tasks/tasks/tasks.service";
+import { getLocaleFromHeader, inLocale, type Locale } from "@/api/lib/i18n";
+import logger from "@/api/lib/logger";
+import { isOrganizationSuspended } from "@/api/lib/organization-suspension";
+import prisma from "@/api/lib/prisma";
+import type { TransactionClient } from "@/api/lib/tx";
+import config from "@/config";
+import { notificationFragment } from "@/shared/deepLinks";
+import { organizationRoleOf } from "@/shared/organizations";
+
+// Web Push (fazer-ai/projects#705, docs/notifications.md, "Web Push"). A browser subscribes from
+// Settings → Notifications; the dispatcher writes a PUSH row for each event a person keeps on push
+// while they have a subscription, and the `notification_deliver` job sends it to every enabled
+// subscription of theirs. A PUSH row is the log of that delivery: `sentAt` once it was attempted,
+// `error` when nothing went out.
+
+export const NOTIFICATION_DELIVER_KIND = "notification_deliver";
+
+export function deliverDedupeKey(notificationId: bigint): string {
+  return `notification:${notificationId}`;
+}
+
+// NOTE: a push service's answers that say the subscription is gone for good (RFC 8030, section 7.3):
+// the browser unsubscribed, or the endpoint expired.
+const GONE_STATUSES = new Set([404, 410]);
+
+// NOTE: the deliveries that may fail in a row before the subscription stops being used.
+export const PUSH_MAX_FAILURES = 5;
+
+// NOTE: how long a push service keeps a push for a browser that is offline. A day: a reminder or a
+// mention older than that is in the Inbox, and arriving then would only be noise.
+export const PUSH_TTL_SECONDS = 24 * 60 * 60;
+
+// NOTE: how long one request to a push service may take. web-push has no default, so a service that
+// accepts the connection and never answers would hold the job past its claim TTL (docs/jobs.md);
+// with this bound and the browsers sent to at once, a run ends well inside it, and a request that
+// times out counts as a failure of that browser (Codex r2 on #758).
+export const PUSH_REQUEST_TIMEOUT_MS = 10_000;
+
+const TITLE_MAX = 120;
+const BODY_MAX = 240;
+
+export function pushChannelOn(): boolean {
+  return config.push !== null;
+}
+
+export interface PushRequest {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+}
+
+export interface PushSendOptions {
+  TTL: number;
+  timeout: number;
+  urgency: "normal" | "high";
+  vapidDetails: { subject: string; publicKey: string; privateKey: string };
+}
+
+// NOTE: the one place a push leaves the server, swapped in tests. Answers the push service's status;
+// a status that is not 2xx comes back as a thrown error carrying `statusCode`, as web-push throws it.
+export const pushTransport: {
+  send: (
+    subscription: PushRequest,
+    payload: string,
+    options: PushSendOptions,
+  ) => Promise<{ statusCode: number }>;
+} = {
+  send: (subscription, payload, options) =>
+    sendNotification(subscription, payload, options),
+};
+
+function statusOf(error: unknown): number | null {
+  if (error && typeof error === "object" && "statusCode" in error) {
+    const status = (error as { statusCode: unknown }).statusCode;
+    return typeof status === "number" ? status : null;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Subscriptions
+// ---------------------------------------------------------------------------------------------
+
+export class PushEndpointRefusedError extends Error {
+  constructor() {
+    super("push endpoint not allowed");
+    this.name = "PushEndpointRefusedError";
+  }
+}
+
+export class PushChannelOffError extends Error {
+  constructor() {
+    super("web push is not configured on this server");
+    this.name = "PushChannelOffError";
+  }
+}
+
+export interface SubscriptionInput {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  userAgent: string | null;
+  acceptLanguage: string | null;
+}
+
+// NOTE: One row per endpoint. The same browser signed in to another account moves to that account
+// (the push service knows a browser, not a person), and subscribing again revives a subscription the
+// failures had disabled, since the browser just proved it is there.
+export async function savePushSubscription(
+  tx: TransactionClient,
+  userId: bigint,
+  input: SubscriptionInput,
+): Promise<{ id: bigint }> {
+  const push = config.push;
+  if (!push) throw new PushChannelOffError();
+  if (!pushEndpointAllowed(input.endpoint, push)) {
+    throw new PushEndpointRefusedError();
+  }
+  const locale: Locale = getLocaleFromHeader(input.acceptLanguage);
+  const data = {
+    userId,
+    p256dh: input.p256dh,
+    auth: input.auth,
+    userAgent: input.userAgent,
+    locale,
+    failures: 0,
+    disabledAt: null,
+  };
+  return tx.pushSubscription.upsert({
+    where: { endpoint: input.endpoint },
+    create: { endpoint: input.endpoint, ...data },
+    update: data,
+    select: { id: true },
+  });
+}
+
+// NOTE: Only the caller's own: an endpoint someone else's browser holds is left alone, and answers the
+// same as one that does not exist.
+export async function deletePushSubscription(
+  tx: TransactionClient,
+  userId: bigint,
+  endpoint: string,
+): Promise<boolean> {
+  const { count } = await tx.pushSubscription.deleteMany({
+    where: { userId, endpoint },
+  });
+  return count > 0;
+}
+
+// NOTE: whether this endpoint is one of the caller's live subscriptions, which is how a browser
+// tells "push is on here" apart from "this browser once subscribed for someone else".
+export async function pushSubscriptionState(
+  userId: bigint,
+  endpoint: string | null,
+): Promise<{ subscribed: boolean; disabled: boolean }> {
+  if (!endpoint) return { subscribed: false, disabled: false };
+  const row = await prisma.pushSubscription.findFirst({
+    where: { userId, endpoint },
+    select: { disabledAt: true },
+  });
+  return { subscribed: row !== null, disabled: row?.disabledAt != null };
+}
+
+// NOTE: the people among `userIds` with at least one enabled subscription: only they get PUSH rows.
+export async function pushRecipients(
+  tx: TransactionClient,
+  userIds: readonly bigint[],
+): Promise<Set<bigint>> {
+  if (!pushChannelOn() || userIds.length === 0) return new Set();
+  const rows = await tx.pushSubscription.findMany({
+    where: { userId: { in: [...userIds] }, disabledAt: null },
+    distinct: ["userId"],
+    select: { userId: true },
+  });
+  return new Set(rows.map((row) => row.userId));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Delivery
+// ---------------------------------------------------------------------------------------------
+
+const DELIVERY_SELECT = {
+  id: true,
+  orgId: true,
+  userId: true,
+  channel: true,
+  kind: true,
+  dedupeKey: true,
+  entityType: true,
+  entityId: true,
+  entityNumber: true,
+  payload: true,
+  sentAt: true,
+  actor: { select: { handle: true, name: true } },
+} as const satisfies Prisma.NotificationSelect;
+
+type DeliveryRow = Prisma.NotificationGetPayload<{
+  select: typeof DELIVERY_SELECT;
+}>;
+
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object"
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function clip(text: string, max: number): string {
+  return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
+}
+
+// NOTE: why a PUSH row was not sent, or null when it may go: the person and the entity are checked
+// again now, since access can change while the job waits. The comment (deleted, or the mention
+// edited out of it) is checked under the row's lock, in `claimForSending`.
+async function reasonNotToSend(row: DeliveryRow): Promise<string | null> {
+  const person = await prisma.user.findFirst({
+    where: { id: row.userId, ...ACTIVE_USER_WHERE },
+    select: { id: true },
+  });
+  if (!person) return "recipient_inactive";
+  // NOTE: fazer-ai/projects#887. Nothing of a suspended organization reaches a member, a push neither:
+  // its title and excerpt are the organization's content. The row is closed, not delayed, and the
+  // browser's subscription stays, since it serves the person's other organizations (Codex r9 on #895).
+  if (await isOrganizationSuspended(row.orgId)) return "organization_suspended";
+  const role = await organizationRoleOf(prisma, row.orgId, row.userId);
+  if (role === null) return "not_a_member";
+  const viewer = recipientViewer(row.userId, role, row.orgId);
+  if (row.entityType === "TASK" && row.entityId !== null) {
+    const visible = await prisma.task.count({
+      where: { AND: [{ id: row.entityId }, taskVisibleWhere(viewer)] },
+    });
+    if (visible === 0) return "not_visible";
+  }
+  if (row.entityType === "PROJECT" && row.entityId !== null) {
+    const visible = await prisma.project.count({
+      where: { AND: [{ id: row.entityId }, visibleWhere(viewer)] },
+    });
+    if (visible === 0) return "not_visible";
+  }
+  return null;
+}
+
+// NOTE: the comment the push is about, checked under the row's lock (`claimForSending`): deleted, or
+// for a mention, no longer naming the person.
+async function commentReason(
+  tx: TransactionClient,
+  row: DeliveryRow,
+): Promise<string | { excerpt: string } | null> {
+  const commentId = record(row.payload).commentId;
+  if (typeof commentId !== "string" || !/^[0-9]+$/.test(commentId)) {
+    return null;
+  }
+  const comment = await tx.comment.findFirst({
+    where: { id: BigInt(commentId), deletedAt: null },
+    select: { mentionUserIds: true, body: true },
+  });
+  if (!comment) return "comment_deleted";
+  // NOTE: a mention edited out of the comment before its push went out: the edit retracted the web
+  // notification (comment-retraction.ts), and the push of a mention that no longer exists must not
+  // go either (Codex r1 on #758).
+  if (
+    row.kind === "mention" &&
+    !comment.mentionUserIds.some((id) => id === row.userId)
+  ) {
+    return "mention_removed";
+  }
+  // NOTE: the text as it is now: an edit that corrected or redacted the comment reaches the device
+  // corrected, whether or not the dispatcher has read the edit yet (Codex r8 and r9 on #758).
+  return { excerpt: excerptOf(comment.body) };
+}
+
+// NOTE: marks the row as being sent (`error = 'sending'`, `sentAt` still null) after the comment's
+// last check, under the row's lock. The retraction of a comment (comment-retraction.ts, `pushedOf`)
+// locks the same rows in the write that deletes the comment or edits the mention out, so the two
+// take turns: a retraction that comes first leaves a deleted comment or a removed mention for this
+// check to see, and one that comes after sees the push as handed out and reports it (Codex r5 on
+// #758). A run that dies after this mark runs again and sends again, as before.
+async function claimForSending(
+  row: DeliveryRow,
+  now: Date,
+): Promise<{ claimed: DeliveryRow } | "taken" | { skipped: string }> {
+  return prisma.$transaction(async (tx) => {
+    // NOTE: fazer-ai/projects#885. Nothing goes out about a hidden organization (its scheduled
+    // deletion started), whenever the push was written. The organization is locked first, in the
+    // hide's own order (organization, then its notifications), and `FOR KEY SHARE` waits on the
+    // hide's `FOR UPDATE` without conflicting with the organization's ordinary updates, so a claim that meets the hide in flight reads it committed. No row read here is
+    // no organization to send for either.
+    // NOTE: fazer-ai/projects#887 (Codex r35 on #895). The suspension is read here too: a suspension
+    // takes the organization's row `FOR UPDATE`, which this lock holds off until the commit, so one
+    // committed while this run waits for the notification row cannot be missed.
+    const [organization] = await tx.$queryRaw<
+      { deletedAt: Date | null; suspended: boolean }[]
+    >`
+      SELECT deleted_at AS "deletedAt", suspended_at IS NOT NULL AS "suspended"
+      FROM organizations
+      WHERE id = ${row.orgId}
+      FOR KEY SHARE
+    `;
+    const [locked] = await tx.$queryRaw<
+      { sentAt: Date | null; payload: Prisma.JsonValue }[]
+    >`
+      SELECT sent_at AS "sentAt", payload FROM notifications WHERE id = ${row.id} FOR UPDATE
+    `;
+    if (!locked || locked.sentAt !== null) return "taken" as const;
+    if (!organization || organization.deletedAt !== null) {
+      await tx.notification.updateMany({
+        where: { id: row.id, sentAt: null },
+        data: { sentAt: now, error: "organization_deleted" },
+      });
+      return { skipped: "organization_deleted" };
+    }
+    // NOTE: fazer-ai/projects#887 (Codex r26 on #895). A suspended organization's push closes here,
+    // the way the check before the claim does.
+    if (organization.suspended) {
+      await tx.notification.updateMany({
+        where: { id: row.id, sentAt: null },
+        data: { sentAt: now, error: "organization_suspended" },
+      });
+      return { skipped: "organization_suspended" };
+    }
+    const reason = await commentReason(tx, row);
+    if (typeof reason === "string") {
+      await tx.notification.updateMany({
+        where: { id: row.id, sentAt: null },
+        data: { sentAt: now, error: reason },
+      });
+      return { skipped: reason };
+    }
+    await tx.notification.updateMany({
+      where: { id: row.id, sentAt: null },
+      data: { error: PUSH_SENDING },
+    });
+    // NOTE: the payload as it is under the lock: an edit of the comment refreshes the excerpt of a
+    // push not handed out yet (`refreshExcerpt`), and that is the text that goes.
+    const payload =
+      reason && "excerpt" in record(locked.payload)
+        ? { ...record(locked.payload), excerpt: reason.excerpt }
+        : locked.payload;
+    return { claimed: { ...row, payload: payload as Prisma.JsonValue } };
+  });
+}
+
+// NOTE: the web notification of the same event for the same person, whose id is the push's `tag`
+// (so a push and the tab notification of fazer-ai/projects#186 collapse into one) and what a click
+// marks read. A person who keeps the event on push only has none.
+async function webTwinId(row: DeliveryRow): Promise<bigint | null> {
+  if (!row.dedupeKey.endsWith(":PUSH")) return null;
+  const twin = await prisma.notification.findUnique({
+    where: { dedupeKey: `${row.dedupeKey.slice(0, -":PUSH".length)}:WEB` },
+    select: { id: true },
+  });
+  return twin?.id ?? null;
+}
+
+export interface PushPayload {
+  title: string;
+  body: string;
+  // NOTE: an address of the app under the organization's slug (`/<slug>/t/12`), resolved against the
+  // worker's own origin: a path with no slug leads into organization 1 (docs/organizations.md, 4.3).
+  url: string;
+  tag: string;
+  // NOTE: the web notification a click marks read, null when the person has none.
+  notificationId: string | null;
+}
+
+export function pushPayloadOf(
+  row: DeliveryRow,
+  webId: bigint | null,
+  locale: Locale,
+  slug: string | null,
+): PushPayload {
+  const payload = record(row.payload);
+  const text = inLocale(locale, () =>
+    pushText({ kind: row.kind, payload, actor: row.actor }),
+  );
+  const entity =
+    row.entityType === "TASK" || row.entityType === "PROJECT"
+      ? row.entityNumber
+      : row.entityId;
+  const path =
+    notificationPath(
+      row.entityType,
+      entity,
+      notificationFragment(row.kind, row.entityType, payload),
+    ) ?? "/inbox";
+  const url = slug ? `/${slug}${path}` : path;
+  return {
+    title: clip(text.title, TITLE_MAX),
+    body: clip(text.body, BODY_MAX),
+    url,
+    tag: (webId ?? row.id).toString(),
+    notificationId: webId?.toString() ?? null,
+  };
+}
+
+export type DeliveryOutcome =
+  | { sent: number; gone: number; failed: number }
+  | { skipped: string };
+
+async function closeRow(id: bigint, now: Date, error: string | null) {
+  await prisma.notification.updateMany({
+    where: { id, sentAt: null },
+    data: { sentAt: now, error },
+  });
+}
+
+// NOTE: One attempt per subscription and no retry: a push that failed is not sent later (the
+// failure counts toward disabling that browser), and the event is in the Inbox anyway. A run that
+// dies between a send and the stamp runs again and sends again; the `tag` makes the browser show
+// that second push in the place of the first.
+export async function deliverPush(
+  notificationId: bigint,
+  now: Date,
+): Promise<DeliveryOutcome> {
+  const row = await prisma.notification.findUnique({
+    where: { id: notificationId },
+    select: DELIVERY_SELECT,
+  });
+  if (row?.channel !== "PUSH" || row.sentAt !== null) {
+    return { skipped: "nothing_to_send" };
+  }
+  const push = config.push;
+  if (!push) {
+    await closeRow(row.id, now, "push_off");
+    return { skipped: "push_off" };
+  }
+  const reason = await reasonNotToSend(row);
+  if (reason) {
+    await closeRow(row.id, now, reason);
+    return { skipped: reason };
+  }
+  const claim = await claimForSending(row, now);
+  if (claim === "taken") return { skipped: "nothing_to_send" };
+  if ("skipped" in claim) return claim;
+  const current = claim.claimed;
+  const subscriptions = await prisma.pushSubscription.findMany({
+    where: { userId: row.userId, disabledAt: null },
+    orderBy: { id: "asc" },
+  });
+  if (subscriptions.length === 0) {
+    await closeRow(row.id, now, "no_subscription");
+    return { skipped: "no_subscription" };
+  }
+  const webId = await webTwinId(row);
+  // NOTE: the organization's slug as it is when the push goes, never stored with the row: a slug
+  // changed since the event leads to the same organization by its current name.
+  const organization = await prisma.organization.findUnique({
+    where: { id: row.orgId },
+    select: { slug: true },
+  });
+  const slug = organization?.slug ?? null;
+  const outcomes = await Promise.all(
+    subscriptions.map(async (subscription) => {
+      const locale: Locale = subscription.locale === "en" ? "en" : "pt-BR";
+      const body = JSON.stringify(pushPayloadOf(current, webId, locale, slug));
+      let status: number | null;
+      try {
+        status = (
+          await pushTransport.send(
+            {
+              endpoint: subscription.endpoint,
+              keys: { p256dh: subscription.p256dh, auth: subscription.auth },
+            },
+            body,
+            {
+              TTL: PUSH_TTL_SECONDS,
+              timeout: PUSH_REQUEST_TIMEOUT_MS,
+              urgency: row.kind === "reminder" ? "high" : "normal",
+              vapidDetails: {
+                subject: push.subject,
+                publicKey: push.publicKey,
+                privateKey: push.privateKey,
+              },
+            },
+          )
+        ).statusCode;
+      } catch (error) {
+        status = statusOf(error);
+        if (status === null) {
+          logger.warn(
+            { err: error, subscriptionId: subscription.id.toString() },
+            "push: delivery failed",
+          );
+        }
+      }
+      if (status !== null && status >= 200 && status < 300) {
+        await prisma.pushSubscription.updateMany({
+          where: { id: subscription.id },
+          data: { failures: 0, lastSuccessAt: now },
+        });
+        return "sent" as const;
+      }
+      if (status !== null && GONE_STATUSES.has(status)) {
+        await prisma.pushSubscription.deleteMany({
+          where: { id: subscription.id },
+        });
+        return "gone" as const;
+      }
+      await prisma.$executeRaw`
+        UPDATE push_subscriptions
+        SET failures = failures + 1,
+            disabled_at = CASE WHEN failures + 1 >= ${PUSH_MAX_FAILURES} THEN ${now} ELSE disabled_at END
+        WHERE id = ${subscription.id}
+      `;
+      return "failed" as const;
+    }),
+  );
+  const sent = outcomes.filter((each) => each === "sent").length;
+  const gone = outcomes.filter((each) => each === "gone").length;
+  const failed = outcomes.filter((each) => each === "failed").length;
+  await closeRow(
+    row.id,
+    now,
+    sent > 0 ? null : gone > 0 && failed === 0 ? "gone" : "failed",
+  );
+  return { sent, gone, failed };
+}

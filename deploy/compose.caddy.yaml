@@ -1,0 +1,33 @@
+# Automatic HTTPS with Caddy, on top of compose.yaml. Turn it on with this line in `.env`:
+#
+#   COMPOSE_FILE=compose.yaml:compose.caddy.yaml
+#
+# and every `docker compose` command in the folder includes it. Needs DOMAIN in `.env`, a DNS record
+# of DOMAIN pointing at this server, and ports 80 and 443 open to the internet: Caddy gets and renews
+# the certificate from Let's Encrypt by itself.
+
+services:
+  app:
+    # NOTE: only Caddy reaches the app; nothing is published on the host.
+    ports: !reset []
+
+  caddy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

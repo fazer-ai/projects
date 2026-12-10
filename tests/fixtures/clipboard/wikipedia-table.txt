@@ -1,0 +1,22 @@
+City[a]	Country	UN 2025 population estimates[12]	City proper[b]	Urban area[13]	Metropolitan area[c]
+Definition	Population	Area
+(km2)	Density
+(/km2)	Population	Area
+(km2)	Density
+(/km2)	Population	Area
+(km2)	Density
+(/km2)
+Jakarta	Indonesia Indonesia	41,913,860	Special region	10,154,134	664	15,292
+[14]	33,756,000	3,546	9,519
+[d]	33,430,285	7,063	4,733
+[15]
+Dhaka	Bangladesh Bangladesh	36,585,479	Capital city	10,295,407	338	30,460
+[16][17]	19,134,000	619	30,911	36,585,479	2,570	14,236 [18]
+Tokyo	Japan Japan	33,412,512	Metropolis prefecture	13,515,271	2,191	6,169
+[19]	37,785,000	8,231	4,591
+[e]	37,274,000	13,452	2,771
+[20]
+Delhi	India India	30,222,405	National Capital Territory	16,753,235	1,484	11,289
+[21]	32,226,000	2,344	13,748
+[f]	29,000,000	3,483	8,326
+[22]

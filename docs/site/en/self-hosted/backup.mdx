@@ -1,0 +1,69 @@
+---
+title: Backup
+description: Back up the database and check that it restores.
+editions: [Free, Pro]
+---
+
+You'll have a database dump in `~/projects-backups` and a verified test restore.
+
+On Free, replace `~/fazer-ai-projects-pro/deploy/projects.sh` with `~/projects.sh`, the script downloaded at install. If you installed from a clone of the source, replace it with `~/fazer-ai-projects/deploy/projects.sh`.
+
+<ProjectsServerDiagram lang="en" />
+
+## Backup
+
+1. Back up the database on the server.
+
+   ```bash
+   ~/fazer-ai-projects-pro/deploy/projects.sh backup
+   ```
+
+   It worked if `backup:` appears with the path to the `.dump` file.
+
+2. Copy the `.dump` and a protected copy of `.env` off the server. You need `ENCRYPTION_KEY` from `.env` to read encrypted data after a restore.
+
+3. Replace the filename with the name of your dump and test the restore.
+
+   ```bash
+   ~/fazer-ai-projects-pro/deploy/projects.sh check-backup ~/projects-backups/projects-YYYY-MM-DD-HHMMSS-xxxxxx.dump
+   ```
+
+   It worked if you see `the backup restores` and the people and task counts match what you expect.
+
+   <ProjectsTerminal screen="check-backup" caption="The restore test: the last migration, the people and task counts and the backup restores" />
+
+If a command fails, see [Troubleshooting](./troubleshooting.mdx).
+
+<details>
+<summary>Daily backup</summary>
+
+Open `crontab -e` and add your edition's line to run the backup at 3 a.m.
+
+On Pro:
+
+```
+0 3 * * * $HOME/fazer-ai-projects-pro/deploy/projects.sh backup --dir $HOME/projects --backup-dir $HOME/projects-backups/diario >> $HOME/projects-backup.log 2>&1 && find $HOME/projects-backups/diario -name 'projects-*.dump' -mtime +14 -delete
+```
+
+On Free, with the script downloaded at install:
+
+```
+0 3 * * * $HOME/projects.sh backup --dir $HOME/projects --backup-dir $HOME/projects-backups/diario >> $HOME/projects-backup.log 2>&1 && find $HOME/projects-backups/diario -name 'projects-*.dump' -mtime +14 -delete
+```
+
+On Free installed from a clone, replace `$HOME/projects.sh` with `$HOME/fazer-ai-projects/deploy/projects.sh`.
+
+The daily dumps go to `~/projects-backups/diario`, apart from the backups made by hand and before each update. After a successful backup, the line deletes only there the dumps older than 14 days. Change `14` to the number of days you want to keep.
+
+For another installation on the same server, use a line with its own `--dir` and a backup folder of its own.
+
+</details>
+
+<details>
+<summary>What the dump leaves out</summary>
+
+If you use an S3 bucket, back up the attachments in the bucket or enable versioning. Without a bucket, the `storage` volume holds completed exports and files from imports you haven't applied yet.
+
+If `DATABASE_URL` points to an external database, the script stops with `DATABASE_URL points at another database server`. Back up that database separately.
+
+</details>

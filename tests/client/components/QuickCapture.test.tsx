@@ -1,0 +1,710 @@
+/// <reference lib="dom" />
+
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
+import "@/client/lib/i18n";
+import type {
+  QuickCaptureSubmission,
+  QuickCaptureSubmit,
+} from "@/client/components/QuickCapture";
+import { MeContext } from "@/client/contexts/MeContext";
+import {
+  QuickCaptureProvider,
+  useQuickCapture,
+} from "@/client/contexts/QuickCaptureContext";
+import type { Me } from "@/client/lib/tasks";
+import { deferred, installFakeApi, reply } from "../utils/fakeApi";
+
+const ZONE = "America/Sao_Paulo";
+
+function OpenButton() {
+  const quickCapture = useQuickCapture();
+  return (
+    <button type="button" onClick={quickCapture?.open}>
+      open capture
+    </button>
+  );
+}
+
+function renderCapture(onSubmit?: QuickCaptureSubmit, me?: Me) {
+  return render(
+    <MeContext.Provider
+      value={{
+        me,
+        timezone: ZONE,
+        refresh: async () => undefined,
+        meSettled: true,
+      }}
+    >
+      <QuickCaptureProvider onSubmit={onSubmit}>
+        <OpenButton />
+      </QuickCaptureProvider>
+    </MeContext.Provider>,
+  );
+}
+
+const PROJECTS = [
+  {
+    id: "1",
+    title: "Pessoal",
+    kind: "PERSONAL",
+    parentId: null,
+    archivedAt: null,
+    mergedIntoId: null,
+    sortOrder: 0,
+  },
+  {
+    id: "3",
+    title: "Financeiro",
+    kind: "STANDARD",
+    parentId: null,
+    archivedAt: null,
+    mergedIntoId: null,
+    sortOrder: 1,
+  },
+];
+const PERSON = (id: string, handle: string, name: string) => ({
+  id,
+  handle,
+  name,
+  kind: "HUMAN",
+  avatarUrl: null,
+  owner: null,
+});
+
+let restore: (() => void) | null = null;
+beforeEach(() => {
+  // NOTE: Wednesday 2026-12-09, 13:00 in São Paulo.
+  setSystemTime(new Date("2026-12-09T13:00:00-03:00"));
+  const api = installFakeApi({
+    "GET /api/v1/projects/tree": () => reply(200, { data: PROJECTS }),
+    "GET /api/v1/people": (call) =>
+      reply(200, {
+        data:
+          call.query.get("kind") === "AGENT"
+            ? []
+            : [PERSON("10", "lucas", "Lucas Moreira")],
+        total: 1,
+      }),
+  });
+  restore = api.restore;
+});
+afterEach(() => {
+  setSystemTime();
+  restore?.();
+  restore = null;
+});
+
+function line(
+  title: string,
+  extra: Partial<QuickCaptureSubmission> = {},
+): QuickCaptureSubmission {
+  return {
+    title,
+    projectId: null,
+    projectTitle: null,
+    date: null,
+    time: null,
+    timezone: ZONE,
+    recurrence: null,
+    assigneeIds: [],
+    ...extra,
+  };
+}
+
+const settle = () => act(async () => {});
+
+function pressN() {
+  act(() => {
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "n",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+}
+
+const input = () => screen.getByRole("combobox", { name: "Task title" });
+
+async function submit() {
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  });
+}
+
+describe("QuickCapture", () => {
+  afterEach(() => cleanup());
+
+  test("`n` opens it, focused on the title", () => {
+    renderCapture();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    pressN();
+    expect(
+      screen.getByRole("dialog", { name: "New task" }),
+    ).toBeInTheDocument();
+    expect(document.activeElement).toBe(input());
+  });
+
+  test("`n` typed in the field is text, not the shortcut", () => {
+    renderCapture();
+    pressN();
+    const event = new KeyboardEvent("keydown", {
+      key: "n",
+      bubbles: true,
+      cancelable: true,
+    });
+    input().dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  test("shows what the line will become as it is typed, and highlights what it read", async () => {
+    renderCapture();
+    fireEvent.click(screen.getByRole("button", { name: "open capture" }));
+    await settle();
+    fireEvent.change(input(), { target: { value: "Pagar DAS" } });
+    expect(
+      screen.getByRole("button", { name: "Date: Date" }),
+    ).toBeInTheDocument();
+    fireEvent.change(input(), {
+      target: { value: "Pay DAS tomorrow at 3pm #financeiro @lucas" },
+    });
+    expect(
+      screen.getByRole("button", { name: "Date: tomorrow 15:00" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Project: Financeiro" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Keep Lucas Moreira as text" }),
+    ).toBeInTheDocument();
+    const marks = [...document.querySelectorAll("mark")].map(
+      (mark) => mark.textContent,
+    );
+    expect(marks).toEqual(["tomorrow", "at 3pm", "#financeiro", "@lucas"]);
+  });
+
+  test("Enter hands what was read to the submit and closes", async () => {
+    const received: QuickCaptureSubmission[] = [];
+    renderCapture(async (submission) => {
+      received.push(submission);
+    });
+    pressN();
+    await settle();
+    fireEvent.change(input(), {
+      target: { value: "Pay DAS every monday at 9am #financeiro @lucas" },
+    });
+    await act(async () => {
+      fireEvent.submit(input());
+    });
+    expect(received).toEqual([
+      line("Pay DAS", {
+        projectId: "3",
+        projectTitle: "Financeiro",
+        date: "2026-12-14",
+        time: "09:00",
+        recurrence: "FREQ=WEEKLY;BYDAY=MO",
+        assigneeIds: ["10"],
+      }),
+    ]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test("Backspace right after a highlight keeps it as text instead of deleting", async () => {
+    const received: QuickCaptureSubmission[] = [];
+    renderCapture(async (submission) => {
+      received.push(submission);
+    });
+    pressN();
+    await settle();
+    const field = input() as HTMLInputElement;
+    fireEvent.change(field, { target: { value: "report standup daily" } });
+    field.setSelectionRange(field.value.length, field.value.length);
+    const event = new KeyboardEvent("keydown", {
+      key: "Backspace",
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      field.dispatchEvent(event);
+    });
+    expect(event.defaultPrevented).toBe(true);
+    expect(field).toHaveValue("report standup daily");
+    expect(document.querySelectorAll("mark")).toHaveLength(0);
+    await act(async () => {
+      fireEvent.submit(field);
+    });
+    expect(received).toEqual([line("report standup daily")]);
+  });
+
+  test("the × on a value read from the line gives those words back to the title", async () => {
+    const received: QuickCaptureSubmission[] = [];
+    renderCapture(async (submission) => {
+      received.push(submission);
+    });
+    pressN();
+    await settle();
+    fireEvent.change(input(), { target: { value: "Pay DAS tomorrow" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Keep “tomorrow” as text" }),
+    );
+    await act(async () => {
+      fireEvent.submit(input());
+    });
+    expect(received).toEqual([line("Pay DAS tomorrow")]);
+  });
+
+  test("a project picked by hand wins over the one the line names", async () => {
+    const received: QuickCaptureSubmission[] = [];
+    renderCapture(async (submission) => {
+      received.push(submission);
+    });
+    pressN();
+    await settle();
+    fireEvent.change(input(), { target: { value: "#financeiro boleto" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Project: Financeiro" }),
+    );
+    await settle();
+    fireEvent.click(await screen.findByRole("option", { name: /Personal/ }));
+    await settle();
+    await act(async () => {
+      fireEvent.submit(input());
+    });
+    expect(received).toEqual([line("#financeiro boleto")]);
+  });
+
+  test("typing # offers projects and Enter completes one", async () => {
+    renderCapture(async () => undefined);
+    pressN();
+    await settle();
+    const field = input() as HTMLInputElement;
+    fireEvent.change(field, { target: { value: "boleto #fin" } });
+    field.setSelectionRange(11, 11);
+    fireEvent.select(field);
+    expect(
+      screen.getByRole("option", { name: /Financeiro/ }),
+    ).toBeInTheDocument();
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(field).toHaveValue("boleto #Financeiro ");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  test("a project picked from the list stays that row when another shares its title", async () => {
+    restore?.();
+    const twin = { ...PROJECTS[1], id: "4", sortOrder: 2 };
+    restore = installFakeApi({
+      "GET /api/v1/projects/tree": () =>
+        reply(200, { data: [...PROJECTS, twin] }),
+      "GET /api/v1/people": () => reply(200, { data: [], total: 0 }),
+    }).restore;
+    const received: QuickCaptureSubmission[] = [];
+    renderCapture(async (submission) => {
+      received.push(submission);
+    });
+    pressN();
+    await settle();
+    const field = input() as HTMLInputElement;
+    fireEvent.change(field, { target: { value: "boleto #fin" } });
+    field.setSelectionRange(11, 11);
+    fireEvent.select(field);
+    expect(screen.getAllByRole("option", { name: /Financeiro/ })).toHaveLength(
+      2,
+    );
+    fireEvent.keyDown(field, { key: "ArrowDown" });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await act(async () => {
+      fireEvent.submit(field);
+    });
+    expect(received).toEqual([
+      line("boleto", { projectId: "4", projectTitle: "Financeiro" }),
+    ]);
+  });
+
+  test("Enter before the projects arrive sends nothing, and the next Enter sends what the chips show", async () => {
+    restore?.();
+    const tree = deferred();
+    restore = installFakeApi({
+      "GET /api/v1/projects/tree": async () => {
+        await tree.promise;
+        return reply(200, { data: PROJECTS });
+      },
+      "GET /api/v1/people": () => reply(200, { data: [], total: 0 }),
+    }).restore;
+    const received: QuickCaptureSubmission[] = [];
+    renderCapture(async (submission) => {
+      received.push(submission);
+    });
+    pressN();
+    fireEvent.change(input(), { target: { value: "boleto #financeiro" } });
+    await act(async () => {
+      fireEvent.submit(input());
+    });
+    expect(received).toEqual([]);
+    await act(async () => {
+      tree.resolve();
+    });
+    await settle();
+    expect(received).toEqual([]);
+    expect(
+      screen.getByRole("button", { name: "Project: Financeiro" }),
+    ).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.submit(input());
+    });
+    expect(received).toEqual([
+      line("boleto", { projectId: "3", projectTitle: "Financeiro" }),
+    ]);
+  });
+
+  test("`@eu` assigns the person creating the task, and the @ list offers them first as you", async () => {
+    const received: QuickCaptureSubmission[] = [];
+    const me = {
+      user: { id: "10", handle: "lucas", name: "Lucas Moreira" },
+    } as unknown as Me;
+    renderCapture(async (submission) => {
+      received.push(submission);
+    }, me);
+    pressN();
+    await settle();
+    const field = input() as HTMLInputElement;
+    fireEvent.change(field, { target: { value: "revisar @e" } });
+    field.setSelectionRange(10, 10);
+    fireEvent.select(field);
+    const [first] = screen.getAllByRole("option");
+    expect(first).toHaveTextContent("Lucas Moreira");
+    expect(first).toHaveTextContent("you");
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(field).toHaveValue("revisar @eu ");
+    await act(async () => {
+      fireEvent.submit(field);
+    });
+    expect(received).toEqual([line("revisar", { assigneeIds: ["10"] })]);
+  });
+
+  test("the person writing comes first in the @ list when it matches their own name", async () => {
+    restore?.();
+    restore = installFakeApi({
+      "GET /api/v1/projects/tree": () => reply(200, { data: PROJECTS }),
+      "GET /api/v1/people": (call) =>
+        reply(200, {
+          data:
+            call.query.get("kind") === "AGENT"
+              ? []
+              : [
+                  PERSON("12", "luana", "Luana Prado"),
+                  PERSON("10", "lucas", "Lucas Moreira"),
+                ],
+          total: 2,
+        }),
+    }).restore;
+    const me = {
+      user: { id: "10", handle: "lucas", name: "Lucas Moreira" },
+    } as unknown as Me;
+    renderCapture(undefined, me);
+    pressN();
+    await settle();
+    const field = input() as HTMLInputElement;
+    fireEvent.change(field, { target: { value: "revisar @lu" } });
+    field.setSelectionRange(11, 11);
+    fireEvent.select(field);
+    const options = screen.getAllByRole("option");
+    expect(options.map((o) => o.textContent)).toEqual([
+      expect.stringContaining("Lucas Moreira"),
+      expect.stringContaining("Luana Prado"),
+    ]);
+    // NOTE: their full name, spaces and all, finds them too.
+    fireEvent.change(field, { target: { value: "revisar @Lucas Mor" } });
+    field.setSelectionRange(18, 18);
+    fireEvent.select(field);
+    const [byName] = screen.getAllByRole("option");
+    expect(byName).toHaveTextContent("Lucas Moreira");
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(field).toHaveValue("revisar @lucas ");
+  });
+
+  test("the owner of an exact handle stays the default pick over the person writing", async () => {
+    restore?.();
+    restore = installFakeApi({
+      "GET /api/v1/projects/tree": () => reply(200, { data: PROJECTS }),
+      "GET /api/v1/people": (call) =>
+        reply(200, {
+          data:
+            call.query.get("kind") === "AGENT"
+              ? []
+              : [
+                  PERSON("10", "mariana", "Mariana Lopes"),
+                  PERSON("12", "ana", "Ana Prado"),
+                ],
+          total: 2,
+        }),
+    }).restore;
+    const me = {
+      user: { id: "10", handle: "mariana", name: "Mariana Lopes" },
+    } as unknown as Me;
+    renderCapture(undefined, me);
+    pressN();
+    await settle();
+    const field = input() as HTMLInputElement;
+    fireEvent.change(field, { target: { value: "revisar @ana" } });
+    field.setSelectionRange(12, 12);
+    fireEvent.select(field);
+    const [first] = screen.getAllByRole("option");
+    expect(first).toHaveTextContent("Ana Prado");
+  });
+
+  test("`@me` is not read as the person writing while the people list is missing", async () => {
+    restore?.();
+    restore = installFakeApi({
+      "GET /api/v1/projects/tree": () => reply(200, { data: PROJECTS }),
+      "GET /api/v1/people": () => reply(500, { error: "down" }),
+    }).restore;
+    const received: QuickCaptureSubmission[] = [];
+    const me = {
+      user: { id: "10", handle: "lucas", name: "Lucas Moreira" },
+    } as unknown as Me;
+    renderCapture(async (submission) => {
+      received.push(submission);
+    }, me);
+    pressN();
+    await settle();
+    const field = input() as HTMLInputElement;
+    fireEvent.change(field, { target: { value: "revisar @me" } });
+    await act(async () => {
+      fireEvent.submit(field);
+    });
+    expect(received).toEqual([line("revisar @me")]);
+  });
+
+  test("a kept-as-text piece is read again once its own letters are retyped", async () => {
+    const received: QuickCaptureSubmission[] = [];
+    renderCapture(async (submission) => {
+      received.push(submission);
+    });
+    pressN();
+    await settle();
+    const field = input() as HTMLInputElement;
+    fireEvent.change(field, { target: { value: "report daily" } });
+    field.setSelectionRange(12, 12);
+    fireEvent.keyDown(field, { key: "Backspace" });
+    expect(document.querySelectorAll("mark")).toHaveLength(0);
+    // NOTE: typing after it leaves it as text; deleting its last letter and typing it back reads it.
+    fireEvent.change(field, { target: { value: "report daily " } });
+    expect(document.querySelectorAll("mark")).toHaveLength(0);
+    fireEvent.change(field, { target: { value: "report daily" } });
+    fireEvent.change(field, { target: { value: "report dail" } });
+    fireEvent.change(field, { target: { value: "report daily" } });
+    expect(document.querySelectorAll("mark")).toHaveLength(1);
+    await act(async () => {
+      fireEvent.submit(field);
+    });
+    expect(received[0]?.title).toBe("report");
+    expect(received[0]?.recurrence).not.toBeNull();
+  });
+
+  test("Backspace that keeps a tag as text also closes its list, so Enter does not pick it back", async () => {
+    const received: QuickCaptureSubmission[] = [];
+    renderCapture(async (submission) => {
+      received.push(submission);
+    });
+    pressN();
+    await settle();
+    const field = input() as HTMLInputElement;
+    fireEvent.change(field, { target: { value: "boleto #Financeiro" } });
+    field.setSelectionRange(field.value.length, field.value.length);
+    fireEvent.select(field);
+    expect(screen.queryByRole("listbox")).not.toBeNull();
+    fireEvent.keyDown(field, { key: "Backspace" });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    fireEvent.keyDown(field, { key: "Enter" });
+    await act(async () => {
+      fireEvent.submit(field);
+    });
+    expect(received).toEqual([line("boleto #Financeiro")]);
+  });
+
+  test("a project picked from the list after a Backspace on the same tag is honored", async () => {
+    const received: QuickCaptureSubmission[] = [];
+    renderCapture(async (submission) => {
+      received.push(submission);
+    });
+    pressN();
+    await settle();
+    const field = input() as HTMLInputElement;
+    fireEvent.change(field, { target: { value: "boleto #Financeiro" } });
+    field.setSelectionRange(field.value.length, field.value.length);
+    fireEvent.keyDown(field, { key: "Backspace" });
+    expect(document.querySelectorAll("mark")).toHaveLength(0);
+    fireEvent.change(field, { target: { value: "boleto #fin" } });
+    field.setSelectionRange(11, 11);
+    fireEvent.select(field);
+    fireEvent.keyDown(field, { key: "Enter" });
+    await act(async () => {
+      fireEvent.submit(field);
+    });
+    expect(received).toEqual([
+      line("boleto", { projectId: "3", projectTitle: "Financeiro" }),
+    ]);
+  });
+
+  test("a # no visible project answers to is a word of the title", async () => {
+    const received: QuickCaptureSubmission[] = [];
+    renderCapture(async (submission) => {
+      received.push(submission);
+    });
+    pressN();
+    await settle();
+    fireEvent.change(input(), { target: { value: "boleto #payroll" } });
+    await act(async () => {
+      fireEvent.submit(input());
+    });
+    expect(received).toEqual([line("boleto #payroll")]);
+  });
+
+  test("a # two projects share is asked about, and the picker settles it", async () => {
+    restore?.();
+    const twin = { ...PROJECTS[1], id: "4", sortOrder: 2 };
+    restore = installFakeApi({
+      "GET /api/v1/projects/tree": () =>
+        reply(200, { data: [...PROJECTS, twin] }),
+      "GET /api/v1/people": () => reply(200, { data: [], total: 0 }),
+    }).restore;
+    const received: QuickCaptureSubmission[] = [];
+    renderCapture(async (submission) => {
+      received.push(submission);
+    });
+    pressN();
+    await settle();
+    fireEvent.change(input(), { target: { value: "boleto #financeiro" } });
+    await act(async () => {
+      fireEvent.submit(input());
+    });
+    expect(received).toEqual([]);
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "More than one project is called #financeiro",
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Project:/ }));
+    await settle();
+    const [, second] = await screen.findAllByRole("option", {
+      name: /Financeiro/,
+    });
+    fireEvent.click(second as HTMLElement);
+    await settle();
+    await act(async () => {
+      fireEvent.submit(input());
+    });
+    expect(received).toEqual([
+      line("boleto #financeiro", {
+        projectId: "4",
+        projectTitle: "Financeiro",
+      }),
+    ]);
+  });
+
+  test("a project list that failed to load does not send a # to this page's project", async () => {
+    restore?.();
+    restore = installFakeApi({
+      "GET /api/v1/projects/tree": () => reply(500, { error: "down" }),
+      "GET /api/v1/people": () => reply(200, { data: [], total: 0 }),
+    }).restore;
+    const received: QuickCaptureSubmission[] = [];
+    renderCapture(async (submission) => {
+      received.push(submission);
+    });
+    pressN();
+    fireEvent.change(input(), { target: { value: "boleto #financeiro" } });
+    await act(async () => {
+      fireEvent.submit(input());
+    });
+    await settle();
+    expect(received).toEqual([]);
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "Your projects did not load, so #financeiro could not be checked",
+    );
+  });
+
+  test("an empty title is refused in place", async () => {
+    const received: QuickCaptureSubmission[] = [];
+    renderCapture(async (submission) => {
+      received.push(submission);
+    });
+    pressN();
+    await settle();
+    fireEvent.change(input(), { target: { value: "tomorrow" } });
+    await submit();
+    expect(received).toEqual([]);
+    expect(input()).toHaveAccessibleDescription(
+      expect.stringContaining("Write what needs to be done."),
+    );
+  });
+
+  test("a failed submit keeps the dialog and the text", async () => {
+    renderCapture(async () => {
+      throw new Error("offline");
+    });
+    pressN();
+    fireEvent.change(input(), { target: { value: "Pagar DAS" } });
+    await submit();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(input()).toHaveValue("Pagar DAS");
+  });
+
+  test("without a submit wired, the button cannot pretend to save", () => {
+    renderCapture();
+    pressN();
+    fireEvent.change(input(), { target: { value: "Pagar DAS" } });
+    expect(screen.getByRole("button", { name: "Create" })).toBeDisabled();
+  });
+
+  test("closing with text asks before discarding it", () => {
+    renderCapture();
+    pressN();
+    fireEvent.change(input(), { target: { value: "Pagar DAS" } });
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(screen.getByText("Discard changes?")).toBeInTheDocument();
+  });
+
+  test("Cancel is disabled while a submission is pending, so a newer draft cannot be closed early", async () => {
+    // NOTE: `closeDisabled={busy}` only gates the modal's OWN close paths (Esc, the X, outside
+    // click); the footer's Cancel button called `requestClose()` directly, unconditionally. With a
+    // submission in flight, Cancel could still discard, reopen the form and let the user start a
+    // NEW draft; when the first request finally resolved, `modal.close()` closed that new draft with
+    // no confirmation and no warning (round 4 review).
+    const gate = deferred();
+    renderCapture(async () => {
+      await gate.promise;
+    });
+    pressN();
+    await settle();
+    fireEvent.change(input(), { target: { value: "Pagar DAS" } });
+    fireEvent.submit(input());
+
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+
+    await act(async () => gate.resolve());
+  });
+
+  test("reopening starts from a blank line", async () => {
+    renderCapture(async () => undefined);
+    pressN();
+    await settle();
+    fireEvent.change(input(), { target: { value: "Pagar DAS" } });
+    await submit();
+    pressN();
+    expect(input()).toHaveValue("");
+  });
+});

@@ -1,0 +1,117 @@
+---
+title: Getting started
+editions: [Cloud]
+---
+
+## Create your account
+
+1. Go to [projects.fazer.ai](https://projects.fazer.ai) and sign in with your Google account or with an email address and password.
+2. If you sign up by email, confirm your address using the 6-digit code sent to your inbox.
+3. If you signed up through an invitation, return to it after confirming your email and click **Accept invite**.
+
+![The login screen, with email and password, the Google button and the passkey](./login-en.png)
+
+If you created your account without an invitation, you become the owner of a new organization. If you signed up through an invitation, you join that organization with the role the invitation set and without getting an organization of your own.
+
+To set up two-step verification:
+
+1. Open **Settings** and go to **Security**.
+2. Set up an authenticator app.
+3. Save your recovery codes.
+
+Two-step verification protects password sign-in and appears only on accounts that have a password. An account that signs in only with Google can set a password in the same section. You can also set up a passkey there to sign in without a password.
+
+## Your Personal project and your first project
+
+Everyone has a **Personal** project that only they can see. If you create a task outside a project's page without choosing a project, it goes into your **Personal** project. On a project's page, a new task goes into that project.
+
+When you create your first project, choose who can access it. Everyone in the organization can see a public project. Only the owner, selected members, and anyone using a credential with organization admin scope can access a private project.
+
+![The New project dialog, with the name, the color and the Private project switch](./novo-projeto-en.png)
+
+Only the Personal project is out of reach of other people. It is visible to its owner and the owner's agents alone. A subproject can inherit access from its parent project or be restricted to the people you select for it.
+
+When a subproject inherits access, its owner and members also have access, alongside anyone with access through the parent project. Removing someone from the parent preserves their access as the subproject's owner or member. Even when restricted, the subproject stays visible to anyone using a credential with organization admin scope.
+
+## Tasks
+
+Give your task a title and add the details you need to track the work.
+
+Press `n` to create a task from any screen. Write the date, the time or the repetition in plain words, as in `Pay rent tomorrow at 10am` or `Check backups every monday`, and use `#` for the project and `@` for the assignee, or `@me` for yourself. What is recognized is highlighted, and Backspace right after a highlight keeps that part as text.
+
+- **Title** to identify the task.
+- **Markdown description**. Use `@handle` to mention someone and `#número` to reference another task.
+- **Start date and due date**. Both are all-day dates, or both include a time.
+- **Assignees** can be people or agents.
+- **Labels** and **Status**.
+- **Comments** and **Attachments**.
+- **Recurrence** and **Reminders**. Learn how to set up both in the guide to [recurrence and reminders](./guides/recurrence-and-reminders.mdx).
+
+![A task panel, with project, status, dates, assignees, labels and the Review and Recurrence sections](./tarefa-en.png)
+
+To complete a task, select the checkbox next to it. Clear the checkbox to reopen the task.
+
+If a task is waiting on your review, selecting the checkbox approves the review. The task is completed only if the person who requested the review chose that. With **Return it to me**, it stays open with them.
+
+If you delete a task, it moves to the **Trash**, where you can restore it for 30 days.
+
+## Today, the next 7 days, and your tasks
+
+Use the sidebar to track your tasks and review requests and find deleted tasks.
+
+- **Today** shows your tasks that start or are due today or earlier, including overdue tasks. It also shows your tasks that are in progress.
+- **Next 7 days** shows tasks for the next seven days.
+- **My tasks** shows open tasks assigned to you and open, unassigned tasks you or one of your agents created.
+- **Reviews** shows review requests that involve you, as well as requests you made.
+- **Trash** shows deleted tasks.
+
+![The Today page, with the sidebar and the List, Kanban and Gantt layouts](./hoje-en.png)
+
+On any task board, you can choose the **List**, **Kanban**, or **Gantt** layout.
+
+## Invite your team
+
+If you’re an organization owner or admin, follow these steps to send an invitation:
+
+1. Open **Settings**.
+2. Select **Organization**.
+3. Send the invitation by email.
+
+![In Settings, under Organization, the Invites block with the invited person's email and role](./convidar-en.png)
+
+A member asks an owner or admin to send the invitation. The recipient has 7 days to accept.
+
+Free allows up to 2 members. Pro through the Lucas Moreira community allows up to 5. See the [plans](./index.mdx#plans) section for details.
+
+## Delete your account
+
+1. Open **Settings** and go to **Profile**.
+2. Click **Delete my account**.
+3. Type your username to confirm and click **Schedule deletion**.
+
+![In Settings, under Profile, the Delete your account? dialog, which asks for your username to schedule the deletion](./excluir-conta-en.png)
+
+Your account will be deleted 30 days after you request deletion. Until then, click **Cancel deletion** in the same section or use the notice with the deletion date that appears on every page. If you sign in again, deletion stays scheduled.
+
+You get an email when you schedule deletion, when you cancel it, and close to the deletion date if it’s still scheduled. On that date, your name, email address, sign-in methods, photo, and preferences are permanently deleted. Your tasks and comments in organizations with other members stay and are attributed to “deleted account”.
+
+If you’re the only owner of an organization with other members, your request is denied until you make someone else an owner or schedule the organization for deletion. The **Delete my account** section lists those organizations and links to each organization’s settings.
+
+If you’re the only person in an organization, it’s deleted along with your account. The screen and the confirmation show which organizations will be deleted.
+
+If you’re the only owner of a suspended organization, your request is blocked and you’ll need to contact support. If you want to keep a copy of your data, [export your data](./guides/export.mdx) before requesting deletion.
+
+## Keyboard shortcuts
+
+| Key | What it does |
+| --- | --- |
+| `n` | Opens a new task. |
+| `/` | Focuses the search field. |
+| `c` | Completes or reopens the task in the focused row, or approves it when the row is waiting on your review. |
+| `Ctrl+B` or `Cmd+B` on Mac | Collapses or expands the sidebar. |
+
+Shortcuts work when focus is outside a text field.
+
+## Next step
+
+To connect Claude Code, Codex, or another MCP-compatible agent to fazer.ai projects, follow the [Agents and MCP](./guides/agents-and-mcp.mdx) guide.

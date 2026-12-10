@@ -1,0 +1,9 @@
+# Caddy for fazer.ai projects (compose.caddy.yaml). DOMAIN comes from `.env`.
+#
+# reverse_proxy already does what the app needs from a proxy: it upgrades the WebSocket of the live
+# updates, appends the client's address to X-Forwarded-For (the app reads one hop, TRUSTED_PROXY_HOPS=1)
+# and sets no limit on the request body.
+{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy app:3000
+}

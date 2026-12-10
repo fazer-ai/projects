@@ -1,0 +1,78 @@
+---
+title: Recurrence, reminders, and reviews
+editions: [Free, Pro, Cloud]
+---
+
+If you work with an agent, it can also set up recurrence, manage reminders, and route review requests through MCP or the API.
+
+## Repeating tasks
+
+A task needs a due date or a start date to repeat.
+
+To set up recurrence:
+
+1. Open the task panel.
+2. Go to **Recurrence** and click **Repeat**.
+3. Enter how often the task should repeat in the **Rule** field.
+4. Check that the upcoming dates fall on the days you expect before you save.
+
+![The Recurrence section of a task, with the every:30d! rule, the rule shortcuts and the next 5 dates](./recorrencia-en.png)
+
+The field accepts uppercase and lowercase rules. To remove the rule, click **Stop repeating**.
+
+| Rule | What it does |
+| --- | --- |
+| `daily` | Repeats the task every day. |
+| `weekly` | Repeats the task every week on the same day of the week as the task date. |
+| `weekly:sex` | Repeats the task every Friday. You can enter the day in Portuguese or English, with or without accents. For Friday, use `sex`, `sexta`, `fri`, or `friday`. |
+| `monthly` | Repeats the task every month on the same day of the month as the task date. If a month has no such day, the rule skips to the next month that has it. |
+| `monthly:10` | Repeats the task on the 10th of each month. A negative number counts backward from the end of the month. |
+| `monthly-last` | Repeats the task on the last day of each month, whether that's the 28th, 29th, 30th, or 31st. |
+| `yearly` | Repeats the task every year. |
+| `every:3d`, `every:2w` | Repeats the task every 3 days or every 2 weeks, respectively. |
+| iCalendar RRULE | Defines schedules such as the last Friday of every month. For that schedule, use `FREQ=MONTHLY;BYDAY=-1FR`. |
+
+Add `!` to the end of the rule to count the next interval from the day you complete the task. For example, use `every:30d!` to schedule the next filter change 30 days after the one you recorded. If you complete it before its due date, the next occurrence lands after the current due date, never on it.
+
+The suffix works only with simple intervals such as `daily!` and `every:30d!`. Rules that specify a fixed day, such as `weekly:sex!` or `monthly:10!`, do not support the suffix.
+
+## Completing a recurring task
+
+When you complete an occurrence, the task moves to the next date and stays open. In the task history, you can see each completed occurrence, who completed it, and when. If you set an occurrence count or an end date in the RRULE, the task closes when you complete the last occurrence.
+
+To move the task earlier or later one time, change the date of that occurrence. The change applies only to that occurrence. The next one follows the original rule.
+
+If you complete an occurrence by mistake, click **Undo** in the notice that appears immediately after completion to restore the previous date. **Reopen** appears only after the task closes.
+
+## Reminders
+
+In the **Reminders** section of the task panel, click **Add reminder**. You can set a reminder for yourself or for someone else who has access to the task.
+
+![The Reminders section of a task, with the reminder relative to the due date, the lead times and who gets it](./lembretes-en.png)
+
+By default, the reminder arrives as an in-app notification. Under **Settings**, in the **Notifications** section, each person chooses the channels their reminders arrive on. Anyone who has enabled browser push and kept it on for reminders also receives it in their browser.
+
+- **At a specific date and time.** Choose when you want the notification to arrive. The reminder fires once at the selected time.
+- **Relative to the due date or start date.** Choose the reference date and an offset, such as one hour before the due date. The reminder fires for every occurrence. On a recurring task, it follows the new date when the task advances.
+
+You can set up to 20 reminders per task. A relative reminder can fire up to one year before or after the reference date. The task panel shows when each reminder will fire and tells you if it can't fire, for example, if the task is closed, has no due date, or the scheduled time has already passed.
+
+## Requesting a review
+
+When you finish the work and need someone's approval:
+
+1. Click **Request review** in the task panel.
+2. Select a reviewer in **Who reviews it**.
+3. Choose **Complete the task** or **Return it to me** under **When approved**.
+
+![The Request review button open, with the list of people and agents, and the When approved option below it](./pedir-revisao-en.png)
+
+While you wait, the task stays open, leaves the lists and the count of your **Today** view, and appears for the reviewer. In **Today**, it shows in the section of requests waiting on others, below the lists. On the **Reviews** page, you can find requests under **Waiting on me** and **Waiting on others**.
+
+If the reviewer approves, the task closes or returns to you, depending on the option you chose. If they click **Ask for changes**, their request becomes a task comment and the task returns to you. For a recurring task, the review applies to that occurrence.
+
+While the review is pending, the reviewer receives a reminder every 2 business days. The person who requested the review receives a notification after 5 business days. For these notifications, business days run Monday through Friday and start at 9 in the morning in each person's time zone.
+
+If you requested the review, you can click **Nudge** to send the reviewer another notification.
+
+The reviewer gets at most one notification about the request per day on their own calendar, so **Nudge** is unavailable on the day of the request and on the day of an automatic reminder. A nudge restarts the 2-business-day count to the next reminder.

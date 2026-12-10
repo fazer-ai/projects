@@ -1,0 +1,95 @@
+---
+title: Configuração
+description: As variáveis do .env, as obrigatórias primeiro, com o padrão de cada uma.
+editions: [Free, Pro]
+---
+
+A configuração mora em `~/projects/.env`. Para mudar uma opção, edite a linha e rode `docker compose up -d` em `~/projects`. Uma linha comentada fica com o padrão do app, e o `.env.example` ao lado explica cada variável.
+
+## Obrigatórias
+
+| Variável | Para que serve |
+| --- | --- |
+| `PROJECTS_IMAGE` | A imagem: `ghcr.io/fazer-ai/projects` (Free) ou `harbor.fazer.ai/projects-pro/projects` (Pro). |
+| `PROJECTS_VERSION` | A tag da versão, `vX.Y.Z`, a mesma de onde a pasta `deploy/` foi baixada. Sem ela o compose não sobe. Nunca `latest`. |
+| `DOMAIN` | O endereço sem `https://`, como `projects.example.com`. O app fica em `https://DOMAIN`. |
+| `POSTGRES_PASSWORD` | Senha do PostgreSQL. O compose monta a `DATABASE_URL` com ela. |
+| `JWT_SECRET` | Assina o cookie de sessão. Trocar encerra todas as sessões. |
+| `ENCRYPTION_KEY` | Chave dos dados cifrados no banco. Trocar torna ilegível o que já foi cifrado. |
+
+O script de [Instalar](./docker-compose.mdx) preenche todas elas e gera os três segredos. Guarde uma cópia protegida do `.env` fora do servidor.
+
+## Endereço e portas
+
+| Variável | Padrão | Para que serve |
+| --- | --- | --- |
+| `PUBLIC_URL` | `https://DOMAIN` | O endereço completo, quando não é `https://DOMAIN` (um teste local em `http://localhost:3000`). |
+| `CORS_ORIGIN` | `DOMAIN` | O host de onde o WebSocket das atualizações ao vivo aceita conexão. |
+| `COMPOSE_FILE` | só `compose.yaml` | `compose.yaml:compose.caddy.yaml` liga o Caddy e o HTTPS automático. O script escreve essa linha com `--caddy` ou `projects.sh https`. Veja [HTTPS](./https.mdx). |
+| `COMPOSE_PROJECT_NAME` | o nome da pasta | O nome do projeto do Compose, que dá nome aos volumes. O script escreve essa linha. Não mude numa instalação que já roda, porque o Compose passaria a procurar outros volumes. |
+| `APP_BIND` | `127.0.0.1` | O endereço do host onde o app escuta, sem o Caddy. |
+| `APP_PORT` | `3000` | A porta do host onde o app escuta, sem o Caddy. |
+| `TRUSTED_PROXY_HOPS` | `1` | Quantos proxies acrescentam ao `X-Forwarded-For` antes do app: 1 para o Caddy ou um proxy seu. Use 2 com a Cloudflare na frente só se o servidor recusa conexões que não vêm dela e o seu proxy mantém o cabeçalho que ela envia. Veja [HTTPS](./https.mdx). |
+
+## Entrada e cadastro
+
+Em produção, defina `ACCOUNT_VERIFICATION` como `admin` para aprovar contas sem e-mail ou `email` para confirmar o endereço com um código de seis dígitos. A conta do `/setup`, quem entra com Google e quem aceita um convite já contam como verificados nos dois modos.
+
+![Admin, na seção Usuários: a aba Aguardando verificação e os botões Verificar e Recusar de uma conta pendente](./verificar-conta-pt.png)
+
+| Variável | Padrão | Para que serve |
+| --- | --- | --- |
+| `SETUP_TOKEN_REQUIRED` | `true` | Exige no `/setup` o token impresso no log. `false` só numa rede confiável. Veja [Primeiro acesso](./first-access.mdx). |
+| `SIGNUP_ENABLED` | `false` | `true` abre o cadastro com senha ou com Google, se configurado, para qualquer pessoa que passe pelas listas de domínio e e-mail. Com `ACCOUNT_VERIFICATION=admin`, as listas filtram quem pode pedir uma conta. Um administrador precisa aprovar as contas criadas com senha para liberar o acesso. Com `false`, o cadastro é por convite. |
+| `ALLOWED_SIGNUP_DOMAINS` | vazio | Domínios que podem criar conta, separados por vírgula. Só com as duas listas vazias qualquer endereço pode. |
+| `ALLOWED_SIGNUP_EMAILS` | vazio | Endereços que podem criar conta, somados aos domínios. Preenchida com os domínios vazios, só esses endereços podem. |
+| `GOOGLE_CLIENT_ID` | vazio | Login com Google. Um cliente OAuth do tipo **Aplicativo da Web** com `https://DOMAIN` nas origens JavaScript autorizadas. |
+| `GOOGLE_CLIENT_SECRET` | vazio | O segredo do cliente OAuth. Com ele, o login usa o fluxo de código e lê a foto da conta. |
+| `ACCOUNT_VERIFICATION` | nenhum, o `.env.example` traz `admin` | Obrigatória em produção. Com `admin`, uma conta criada com senha fica pendente até um administrador aprovar em **Admin**, na seção **Usuários**. Com `email`, a pessoa confirma o endereço com um código. O app exige e-mail transacional para subir nesse modo. |
+| `PASSWORD_LOGIN_ENABLED` | `true` | Permite entrar com senha. `false` deixa só Google e chaves de acesso, exige `GOOGLE_CLIENT_ID` e preserva as senhas guardadas. |
+| `EMAIL_CODE_LOGIN_ENABLED` | `false` | `true` oferece login por código enviado por e-mail, ao lado das opções de senha e Google. O app exige e-mail transacional para subir com essa opção. |
+
+## E-mail
+
+O e-mail transacional envia convites, códigos de cadastro e de login e a redefinição de senha. Sem ele, com `ACCOUNT_VERIFICATION=admin`, o app mostra o link de cada convite para você repassar.
+
+| Variável | Para que serve |
+| --- | --- |
+| `MAIL_FROM` | Remetente, num domínio verificado no provedor: `fazer.ai projects <no-reply@mail.example.com>`. |
+| `RESEND_API_KEY` | Chave da API do Resend. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` | Um servidor SMTP, em vez do Resend. `SMTP_SECURE` é `true` na porta 465 e `false` nas outras. |
+| `MAIL_REPLY_TO` | Endereço de resposta, opcional. |
+
+## Anexos
+
+Sem as quatro primeiras variáveis, os anexos ficam desligados e o app não guarda arquivo no banco nem no disco.
+
+| Variável | Para que serve |
+| --- | --- |
+| `ATTACHMENTS_S3_ENDPOINT` | O endpoint do bucket S3 compatível (R2, AWS, MinIO). |
+| `ATTACHMENTS_S3_BUCKET` | O nome do bucket, privado. |
+| `ATTACHMENTS_S3_ACCESS_KEY_ID`, `ATTACHMENTS_S3_SECRET_ACCESS_KEY` | A chave, com acesso só a esse bucket. |
+| `ATTACHMENTS_S3_REGION` | `auto` (R2) por padrão. Num bucket da AWS, a região dele. |
+| `ATTACHMENTS_MAX_BYTES` | Tamanho máximo de um arquivo. Padrão 100 MB. |
+| `ATTACHMENTS_INLINE_MAX_BYTES` | Tamanho máximo de um anexo enviado pelo MCP, em base64. Padrão 5 MB. |
+| `ATTACHMENTS_ORG_MAX_BYTES` | Teto do que uma organização guarda no bucket. Vazio é sem teto. |
+
+O navegador envia o arquivo direto ao bucket, então o bucket precisa de uma regra de CORS que permita `PUT` a partir de `https://DOMAIN`, com os cabeçalhos `content-type` e `x-amz-checksum-sha256`.
+
+## Outras
+
+| Variável | Padrão | Para que serve |
+| --- | --- | --- |
+| `UPDATE_CHECK_URL` | app.fazer.ai | O aviso de versão nova para o administrador. Veja [Atualizar](./updates.mdx#aviso-de-versão-nova). |
+| `PLUGIN_SLUG` | vazio, usa o host de `PUBLIC_URL` | Nome do plugin desta instância para Claude Code e Codex. Mantenha o nome depois que alguém instalar o plugin. Defina `PLUGIN_SLUG` antes de mudar `PUBLIC_URL`. |
+| `SUPPORT_EMAIL` | vazio | O endereço que os membros de uma organização suspensa recebem para pedir ajuda. |
+| `TERMS_URL`, `PRIVACY_URL` | vazio | Links para os termos de uso e a política de privacidade nas telas de entrada. |
+| `SENTRY_DSN` | vazio | Relatório de erros pelo protocolo do Sentry (Sentry, GlitchTip, Bugsink). |
+| `LOG_LEVEL` | `info` | Nível do log do app. |
+| `JOBS_ENABLED` | `true` | Lembretes, notificações e limpezas agendadas. Só `false` num app de teste contra uma cópia do banco. |
+| `IMPORT_MAX_TASKS`, `IMPORT_MAX_ARCHIVE_BYTES` | 50.000 e 5 GB | Limites de uma importação. |
+| `AGENTS_PER_PERSON_MAX` | `10` | Agentes ativos por pessoa. |
+| `AGENT_REQUESTS_PER_MIN_PER_PERSON` | vazio | Requisições por minuto dos agentes de uma pessoa. Vazio é sem limite. |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | vazio | Notificações push no navegador. Gere o par uma vez com `bunx web-push generate-vapid-keys` e guarde. |
+
+Um valor inválido numa variável que o app confere (endereço que não é `http(s)`, número fora do formato) impede o app de subir, com o nome da variável no log: `docker compose logs app`.

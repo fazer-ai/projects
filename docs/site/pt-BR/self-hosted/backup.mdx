@@ -1,0 +1,69 @@
+---
+title: Backup
+description: Faça backup do banco e confira que ele restaura.
+editions: [Free, Pro]
+---
+
+Você terá um dump do banco em `~/projects-backups` e uma restauração de teste conferida.
+
+No Free, troque `~/fazer-ai-projects-pro/deploy/projects.sh` por `~/projects.sh`, o script baixado na instalação. Se você instalou a partir de um clone do código, troque por `~/fazer-ai-projects/deploy/projects.sh`.
+
+<ProjectsServerDiagram lang="pt" />
+
+## Backup
+
+1. Faça o backup no servidor.
+
+   ```bash
+   ~/fazer-ai-projects-pro/deploy/projects.sh backup
+   ```
+
+   Deu certo se aparece `backup:` com o caminho do arquivo `.dump`.
+
+2. Copie o `.dump` e uma cópia protegida do `.env` para fora do servidor. Você precisa da `ENCRYPTION_KEY` do `.env` para ler os dados cifrados depois de restaurar.
+
+3. Troque o nome do arquivo pelo do seu dump e teste a restauração.
+
+   ```bash
+   ~/fazer-ai-projects-pro/deploy/projects.sh check-backup ~/projects-backups/projects-AAAA-MM-DD-HHMMSS-xxxxxx.dump
+   ```
+
+   Deu certo se aparece `the backup restores` e as contagens de pessoas e tarefas batem com o que você espera.
+
+   <ProjectsTerminal screen="check-backup" caption="O teste de restauração: a última migração, as contagens de pessoas e tarefas e a linha “the backup restores”" />
+
+Se um comando falhar, veja [Solução de problemas](./troubleshooting.mdx).
+
+<details>
+<summary>Backup todo dia</summary>
+
+Abra `crontab -e` e acrescente a linha da sua edição para rodar o backup às 3h.
+
+No Pro:
+
+```
+0 3 * * * $HOME/fazer-ai-projects-pro/deploy/projects.sh backup --dir $HOME/projects --backup-dir $HOME/projects-backups/diario >> $HOME/projects-backup.log 2>&1 && find $HOME/projects-backups/diario -name 'projects-*.dump' -mtime +14 -delete
+```
+
+No Free, com o script baixado na instalação:
+
+```
+0 3 * * * $HOME/projects.sh backup --dir $HOME/projects --backup-dir $HOME/projects-backups/diario >> $HOME/projects-backup.log 2>&1 && find $HOME/projects-backups/diario -name 'projects-*.dump' -mtime +14 -delete
+```
+
+No Free instalado de um clone, troque `$HOME/projects.sh` por `$HOME/fazer-ai-projects/deploy/projects.sh`.
+
+Os dumps do dia vão para `~/projects-backups/diario`, longe dos backups feitos à mão e antes de cada update. Depois de um backup que deu certo, a linha apaga só ali os dumps com mais de 14 dias. Troque o `14` pelo número de dias que você quer guardar.
+
+Para outra instalação no mesmo servidor, use uma linha com o `--dir` dela e uma pasta de backup só dela.
+
+</details>
+
+<details>
+<summary>O que fica fora do dump</summary>
+
+Se você usa um bucket S3, faça backup dos anexos no bucket ou ative o versionamento. Sem bucket, o volume `storage` guarda exportações prontas e arquivos de importações ainda não aplicadas.
+
+Se `DATABASE_URL` aponta para um banco externo, o script para com `DATABASE_URL points at another database server`. Faça o backup nesse banco.
+
+</details>

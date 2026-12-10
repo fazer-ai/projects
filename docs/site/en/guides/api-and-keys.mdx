@@ -1,0 +1,142 @@
+---
+title: REST API and API keys
+editions: [Free, Pro, Cloud]
+---
+
+Use the fazer.ai projects REST API to connect scripts, n8n workflows, or your own backend over HTTP. The API uses JSON and lives at `/api/v1` on your instance's address: `https://projects.fazer.ai` on Cloud, or your server's address on a self-hosted installation. The examples read that address from `PROJECTS_URL`.
+
+It supports the same operations as the app for tasks, projects, comments, labels, statuses, reminders, reviews, attachments, and notifications. The same rules apply in the app, the API, and MCP. An agent makes every call that uses an API key.
+
+## API keys
+
+A key grants access only to the organization you're in when you create it in the browser. To create the key and verify the organization before writing:
+
+1. If you belong to more than one organization, switch to the right one.
+2. In **Settings**, open **Agents** and select the agent that will use the API. You can also create an agent for the integration, such as `n8n`.
+3. Click **New key**, fill in the **Name**, select the scopes, and optionally set an expiration date. Then click **Create key**.
+4. Save the key in a password manager.
+5. Check the organization in the `GET /api/v1/me` response before writing.
+
+![An agent's New key dialog, with the name, the read, write and admin scopes and the expiration](./nova-chave-en.png)
+
+The key belongs to the agent, starts with `fzp_`, and appears only once, when you create it. The last step requires the `read` scope.
+
+- `read` lets you look up tasks, projects, and people.
+- `write` lets you create and update data.
+- `admin` is available only to organization owners and admins. A key with this scope expires within 7 days.
+
+An API key cannot create, list, or revoke keys over the REST API, including the key that authenticates the integration. These operations require a browser session in the app.
+
+Over MCP, a credential with the `admin` scope can only list the organization's agents and their keys' details (scopes, expiry, revocation and last use), without seeing a token or revoking one. That limit is about keys only: the `admin` scope reaches further and can even schedule the organization's deletion, as the block below explains.
+
+<details>
+<summary>Organization deletion over MCP</summary>
+
+When the agent's person owns the organization, a credential with the `admin` scope can also schedule the organization's deletion for 30 days later, with explicit confirmation, and cancel a scheduled deletion.
+
+Scheduling exists only on an installation with several organizations and never for organization 1, so the default self-hosted installation, which has a single organization, does not offer it. In `organization_deletion_get`, the `available` field says whether deletion can be scheduled there.
+
+</details>
+
+In a self-hosted installation, the server operator can also create a key from the terminal with `bun mint-agent-key`. To remove a key's access in the app:
+
+1. Return to **Settings** and open **Agents**.
+2. Click **Revoke** for that key.
+
+Revocation takes effect immediately.
+
+## Authentication
+
+Send the key in the `Authorization: Bearer <key>` header and call `GET /api/v1/me` to test access.
+
+First set your instance's address. On Cloud, use the command below. On a self-hosted installation, replace the address with your instance's.
+
+```bash
+PROJECTS_URL=https://projects.fazer.ai
+```
+
+Then read the key and test access. When the first command prompts you, paste the key and press Enter.
+
+The `curl` runs only with `PROJECTS_URL` already set. The header with the key reaches `curl` through a temporary shell file (`-H @<(...)`), so the key does not show in the machine's process list.
+
+```bash
+read -rs PROJECTS_API_KEY
+```
+
+With the key read, run the command below.
+
+```bash
+curl "${PROJECTS_URL:?}/api/v1/me" \
+  -H @<(printf 'Authorization: Bearer %s' "$PROJECTS_API_KEY")
+```
+
+The response identifies the agent associated with the key. The API returns IDs as strings.
+
+A revoked, expired, or nonexistent key returns `401` with the same error body in all three cases. A valid key that lacks the scope required for the operation returns `403`. Error responses use the format `{ "error": "mensagem" }`.
+
+## Rate limits
+
+Each API key defaults to 600 requests per minute. Self-hosted installations can change this limit through `API_KEY_RATE_LIMIT_PER_MIN`.
+
+Cloud also limits each person to 500 requests per minute in each organization. This total includes traffic from all API keys and MCP connections for that person's agents in the organization.
+
+If you exceed either limit, the API returns `429`. The `Retry-After` header tells you how many seconds to wait before retrying. For the per-person limit, the response body also gives that interval in `retryAfterSeconds`.
+
+## Idempotent writes
+
+Include the `Idempotency-Key` header in any write request you might need to retry. Each operation's API reference says whether it accepts the header, as writes on projects, tasks, comments, labels and statuses do. A route that does not, such as a photo upload, ignores the header and writes again on a retry.
+
+If a timeout or network outage prevents you from receiving the response, resend the same request with the same header value. Use a new value for each write, 1 to 128 characters long and valid for 24 hours. Each agent's API keys share that agent's set of idempotency keys within each organization.
+
+The API interprets `hoje`, `amanhã`, `today`, and `tomorrow` according to the caller's calendar. It also accepts an ISO timestamp with a time zone or a `YYYY-MM-DD` date for an all-day value.
+
+```bash
+IDEMPOTENCY_KEY=$(uuidgen)
+```
+
+Generate the key once, with the command below, before the write. After a timeout, run only the `curl` again, in the same terminal, so it sends the same key.
+
+```bash
+curl -X POST "${PROJECTS_URL:?}/api/v1/tasks" \
+  -H @<(printf 'Authorization: Bearer %s' "$PROJECTS_API_KEY") \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: ${IDEMPOTENCY_KEY:?}" \
+  -d '{"title": "Enviar o relatório", "dueAt": "amanhã"}'
+```
+
+| Case | Response |
+| --- | --- |
+| First request with this idempotency key | The operation returns its usual response. |
+| Same key, same method, path, parameters, and body | `Idempotent-Replayed: true`. No additional write occurs. |
+| Same key, different request | `422`. |
+| Same key, first request still running | `409`. |
+
+On a replay, the body may reflect the current state of the data written by the first request instead of repeating the original response. Access is checked again before the replay, so if the credential can no longer see the task or project, the retry gets `404`. That `404` does not mean the first write failed.
+
+## Sync with /changes
+
+Use the `/changes` feed to keep an integration in sync without polling each list, since it includes changes the agent has permission to see. Pass the cursor in `since` and use `since=0` to read from the beginning. The `limit` parameter sets the page size, with a default of 100 and a maximum of 500.
+
+To track a specific entity type, pass `entityType` with a value such as `TASK` or `PROJECT`. If the integration caches tasks, read the feed without `entityType`, because tasks also change through other event types: losing access to a project arrives as a `PROJECT` event, and a link between tasks as a `LINK` event.
+
+When an event has `redacted: true`, the agent has lost access:
+
+- On a `TASK` event, drop that task.
+- On a `PROJECT` event, drop the project and its tasks, because the feed does not send one event per task.
+
+When the agent gains access to a project, the feed does not replay the tasks already in it. Read that project's tasks and those of the sub-projects that inherit its access before continuing with the cursor.
+
+```bash
+curl -X GET "${PROJECTS_URL:?}/api/v1/changes?since=0&limit=100" \
+  -H @<(printf 'Authorization: Bearer %s' "$PROJECTS_API_KEY")
+```
+
+Save the `nextCursor` from every response, including empty pages, and pass it as `since` in your next request with the same filter. A cursor advances across every entity type, so read one feed without `entityType` or keep a separate cursor for each filter.
+
+An empty page can advance the cursor if changes occurred that the agent cannot see. An empty page never resets the cursor to zero. The feed includes only changes made at least 2 seconds ago.
+
+<ProjectsChangesDiagram lang="en" />
+
+## Full API reference
+
+Open **API Reference** from the documentation menu to find details for the operation you want to call.

@@ -1,0 +1,142 @@
+---
+title: API REST e chaves
+editions: [Free, Pro, Cloud]
+---
+
+Use a API REST do fazer.ai projects para integrar scripts, fluxos do n8n ou seu próprio back-end por HTTP. A API usa JSON e fica em `/api/v1` no endereço da instância: `https://projects.fazer.ai` na versão Cloud, ou o endereço do seu servidor numa instalação self-hosted. Os exemplos leem esse endereço de `PROJECTS_URL`.
+
+Ela cobre as operações da tela com tarefas, projetos, comentários, labels, status, lembretes, revisões, anexos e notificações. As mesmas regras valem na tela, na API e no MCP. Toda chamada com chave de API é feita por um agente.
+
+## A chave
+
+A chave abre só a organização em que você está no navegador. Para criar a chave e conferir a organização antes de gravar:
+
+1. Se você participa de mais de uma organização, troque para a organização certa.
+2. Em **Configurações**, abra **Agentes** e escolha o agente que vai usar a API. Você também pode criar um agente para a integração, por exemplo, `n8n`.
+3. Clique em **Nova chave**, preencha o **Nome**, selecione os escopos e, se quiser, defina uma data de expiração. Depois clique em **Criar chave**.
+4. Guarde o valor em um gerenciador de senhas.
+5. Confira a organização na resposta de `GET /api/v1/me` antes de gravar.
+
+![A janela Nova chave de um agente, com o nome, os escopos read, write e admin e a expiração](./nova-chave-pt.png)
+
+A chave pertence ao agente, começa com `fzp_` e aparece uma única vez, quando você a cria. A consulta do último passo exige o escopo `read`.
+
+- `read` permite consultar tarefas, projetos e pessoas.
+- `write` permite criar e alterar dados.
+- `admin` está disponível apenas para quem é dono ou admin da organização. Uma chave com esse escopo expira em no máximo 7 dias.
+
+Pela API REST, uma chave de API não cria, não lista e não revoga chaves, nem a própria chave que autentica a integração. Isso se faz pela tela, numa sessão do navegador.
+
+Pelo MCP, uma credencial com escopo `admin` só consulta os agentes da organização e os dados das chaves deles (escopos, validade, revogação e último uso), sem ver o token nem revogar. Esse limite vale só para as chaves: o escopo `admin` vai além delas e pode até agendar a exclusão da organização, como explica o bloco abaixo.
+
+<details>
+<summary>Exclusão da organização pelo MCP</summary>
+
+Se a pessoa dona do agente é dona da organização, a credencial com escopo `admin` também pode agendar a exclusão da organização para dali a 30 dias, com confirmação, e cancelar uma exclusão agendada.
+
+O agendamento só existe numa instalação com várias organizações e nunca para a organização 1, então ele não aparece na versão self-hosted padrão, que tem uma organização só. Em `organization_deletion_get`, o campo `available` diz se a exclusão pode ser agendada ali.
+
+</details>
+
+Numa instalação self-hosted, quem opera o servidor também pode criar a chave pelo terminal com `bun mint-agent-key`. Para cortar o acesso de uma chave pela tela:
+
+1. Volte a **Configurações** e abra **Agentes**.
+2. Clique em **Revogar** na chave.
+
+A revogação tem efeito imediato.
+
+## Autenticação
+
+Envie a chave no cabeçalho `Authorization: Bearer <chave>` e use `GET /api/v1/me` para testar o acesso.
+
+Primeiro defina o endereço da instância. Na versão Cloud, use o comando abaixo. Numa instalação self-hosted, troque o endereço pelo da sua instância.
+
+```bash
+PROJECTS_URL=https://projects.fazer.ai
+```
+
+Depois leia a chave e teste o acesso. Quando o primeiro comando pedir, cole a chave e tecle Enter.
+
+O `curl` só roda com `PROJECTS_URL` já definido. O cabeçalho com a chave entra no `curl` por um arquivo temporário do shell (`-H @<(...)`), então a chave não aparece na lista de processos da máquina.
+
+```bash
+read -rs PROJECTS_API_KEY
+```
+
+Com a chave lida, rode o comando abaixo.
+
+```bash
+curl "${PROJECTS_URL:?}/api/v1/me" \
+  -H @<(printf 'Authorization: Bearer %s' "$PROJECTS_API_KEY")
+```
+
+A resposta identifica o agente associado à chave. Os IDs nas respostas da API vêm como texto.
+
+Se a chave estiver revogada, expirada ou for inexistente, a API retorna `401` com o mesmo corpo de erro nos três casos. Se a chave for válida e faltar o escopo exigido pela operação, o retorno é `403`. As respostas de erro seguem o formato `{ "error": "mensagem" }`.
+
+## Limites
+
+Cada chave de API tem um limite de 600 requisições por minuto, o padrão de `API_KEY_RATE_LIMIT_PER_MIN`, que uma instalação self-hosted pode mudar.
+
+Na versão Cloud, também se aplica um limite de 500 requisições por minuto por pessoa em cada organização. Esse total soma o tráfego de todas as chaves de API e conexões MCP dos agentes da pessoa naquela organização.
+
+Se você exceder um dos limites, a API responde `429`. O cabeçalho `Retry-After` indica quantos segundos esperar para tentar de novo. No limite por pessoa, o corpo da resposta também informa esse intervalo em `retryAfterSeconds`.
+
+## Escritas idempotentes
+
+Inclua o cabeçalho `Idempotency-Key` em uma escrita que você pode precisar repetir. A referência de cada operação diz se ela aceita o cabeçalho, como aceitam as escritas de projetos, tarefas, comentários, labels e status. Uma rota que não o aceita, como o envio de foto, ignora o cabeçalho e grava de novo numa repetição.
+
+Se um timeout ou uma queda de rede impedir que você receba a resposta, envie a mesma requisição com o mesmo valor no cabeçalho. Use um valor novo para cada escrita, com 1 a 128 caracteres e validade de 24 horas. As chaves de API de um mesmo agente compartilham o espaço de chaves de idempotência dele em cada organização.
+
+A API interpreta `hoje`, `amanhã`, `today` e `tomorrow` no calendário de quem chama. Ela também aceita um instante ISO com fuso ou uma data no formato `YYYY-MM-DD` para um dia inteiro.
+
+```bash
+IDEMPOTENCY_KEY=$(uuidgen)
+```
+
+Gere a chave uma vez, com o comando abaixo, antes da escrita. Depois de um timeout, rode de novo só o `curl`, no mesmo terminal, para que ele mande a mesma chave.
+
+```bash
+curl -X POST "${PROJECTS_URL:?}/api/v1/tasks" \
+  -H @<(printf 'Authorization: Bearer %s' "$PROJECTS_API_KEY") \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: ${IDEMPOTENCY_KEY:?}" \
+  -d '{"title": "Enviar o relatório", "dueAt": "amanhã"}'
+```
+
+| Caso | Resposta |
+| --- | --- |
+| Primeira chamada com essa chave de idempotência | Resposta normal da operação. |
+| Mesma chave, mesmo método, caminho, parâmetros e corpo | `Idempotent-Replayed: true`, sem gravar de novo. |
+| Mesma chave, requisição diferente | `422`. |
+| Mesma chave, primeira chamada ainda em execução | `409`. |
+
+Na repetição, o corpo pode trazer o estado atual do que a primeira chamada gravou, não uma cópia da resposta original. O acesso é conferido de novo antes da repetição: se a credencial já não vê a tarefa ou o projeto, a nova tentativa recebe `404`, e esse `404` não quer dizer que a primeira gravação falhou.
+
+## Sincronizar com /changes
+
+Para manter uma integração sincronizada sem consultar periodicamente cada lista, leia o feed de `/changes`, que reúne as mudanças que o agente tem permissão para ver. Passe o cursor em `since` e use `since=0` para ler desde o começo. O parâmetro `limit` define quantas mudanças pedir por página, com padrão de 100 e máximo de 500.
+
+Para acompanhar um tipo de entidade, passe `entityType` com um valor como `TASK` ou `PROJECT`. Se a integração guarda tarefas, leia o feed sem `entityType`, porque uma tarefa muda também por eventos de outros tipos: a perda de acesso a um projeto chega como evento `PROJECT`, e um vínculo entre tarefas chega como evento `LINK`.
+
+Quando um evento traz `redacted: true`, o agente perdeu acesso:
+
+- Num evento `TASK`, apague aquela tarefa.
+- Num evento `PROJECT`, apague o projeto e as tarefas dele, porque o feed não manda um evento por tarefa.
+
+Quando o agente ganha acesso a um projeto, o feed não repete as tarefas que já existiam nele. Leia as tarefas desse projeto e dos subprojetos que herdam o acesso antes de seguir com o cursor.
+
+```bash
+curl -X GET "${PROJECTS_URL:?}/api/v1/changes?since=0&limit=100" \
+  -H @<(printf 'Authorization: Bearer %s' "$PROJECTS_API_KEY")
+```
+
+Guarde o `nextCursor` de toda resposta, inclusive de uma página vazia, e envie esse valor em `since` na próxima chamada com o mesmo filtro. Um cursor avança sobre todos os tipos de entidade, então leia um feed sem `entityType` ou guarde um cursor separado para cada filtro.
+
+Uma página vazia pode avançar o cursor, quando houve mudanças que o agente não pode ver, e nunca o leva de volta ao zero. O feed só inclui mudanças feitas há pelo menos 2 segundos.
+
+<ProjectsChangesDiagram lang="pt" />
+
+## Referência completa
+
+Abra **Referência da API** no menu desta documentação para consultar os detalhes da operação que você quer chamar.

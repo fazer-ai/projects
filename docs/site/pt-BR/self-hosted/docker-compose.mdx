@@ -1,0 +1,66 @@
+---
+title: Instalar
+description: Instale o fazer.ai projects com um comando e confira que ele respondeu.
+editions: [Free, Pro]
+---
+
+Você terá o app, o banco e o Caddy rodando em `~/projects`, com os segredos no `.env` e um endereço para criar a conta de administrador.
+
+## Antes
+
+- No Pro, faça o login no registry e o clone do código em [Acesso ao Pro](./pro-access.mdx).
+- No Free, a tag `vX.Y.Z` é a da [última release](https://github.com/fazer-ai/projects/releases/latest) no GitHub.
+- Aponte o DNS do domínio para o servidor.
+- Abra as portas 80 e 443 para a internet.
+
+## Rodar o script
+
+1. Troque `vX.Y.Z` pela tag e `projects.example.com` pelo seu domínio, sem `https://`. No Pro, a tag está na janela **Credencial para instalar o Pro**. Rode no servidor o comando da sua edição.
+
+   No Pro:
+
+   ```bash
+   ~/fazer-ai-projects-pro/deploy/projects.sh install --version vX.Y.Z --domain projects.example.com --caddy
+   ```
+
+   No Free, baixe o script da tag para `~/projects.sh` e rode a instalação:
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/fazer-ai/projects/vX.Y.Z/deploy/projects.sh -o ~/projects.sh.new && chmod +x ~/projects.sh.new && mv ~/projects.sh.new ~/projects.sh &&
+     ~/projects.sh install --version vX.Y.Z --domain projects.example.com --caddy
+   ```
+
+   Deu certo se aparece `==> installed` e, em seguida, `Create the administrator account at:` com o endereço. Quando a saída não é um terminal, o script mostra no lugar dele o comando que busca o endereço. Guarde um ou outro para o [Primeiro acesso](./first-access.mdx).
+
+   <ProjectsTerminal screen="install" caption="O fim da instalação: a resposta do /api/health, ==> installed e o endereço para criar a conta de administrador" />
+
+2. Confira o endereço público no primeiro passo de [Com o Caddy](./https.mdx#com-o-caddy).
+
+Se o script parar com `error: ...`, a linha indica a causa. Os arquivos de instalação são preparados em uma pasta temporária para evitar uma cópia incompleta. Veja [Solução de problemas](./troubleshooting.mdx).
+
+<details>
+<summary>O que o script faz</summary>
+
+O script verifica se `~/projects`, o projeto Compose `projects` ou seus volumes já existem. Se encontrar um deles, para. Ele lê os quatro arquivos de `deploy/` da tag pedida e prepara tudo em uma pasta temporária, que renomeia para `~/projects` ao terminar de gravar os arquivos.
+
+O script cria o `.env` a partir de `.env.example`, com permissões `600` e três segredos novos, `POSTGRES_PASSWORD`, `JWT_SECRET` e `ENCRYPTION_KEY`. Ele baixa a imagem se precisar, sobe os serviços com `docker compose up -d --wait` e confere `/api/health`.
+
+Guarde uma cópia protegida do `.env` fora do servidor. Perder `ENCRYPTION_KEY` torna ilegíveis os dados cifrados com ela.
+
+</details>
+
+<details>
+<summary>Sem o Caddy, outra pasta, outra porta</summary>
+
+Sem `--caddy`, o app escuta em `127.0.0.1:3000` no servidor. Veja como usar [seu próprio proxy](./https.mdx#com-o-seu-proxy).
+
+Use `--dir` para outra pasta e outro nome de projeto Compose, `--port` para mudar a porta do host sem Caddy, ou `--no-start` para gravar os arquivos sem subir os serviços.
+
+</details>
+
+<details>
+<summary>No Free, nas outras páginas</summary>
+
+Nas outras páginas, troque `~/fazer-ai-projects-pro/deploy/projects.sh` por `~/projects.sh`. Se você instalou o Free a partir de um clone do código ([Código-fonte e imagem própria](./source-code.mdx)), troque por `~/fazer-ai-projects/deploy/projects.sh`.
+
+</details>

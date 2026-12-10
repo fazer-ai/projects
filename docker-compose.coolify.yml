@@ -1,0 +1,89 @@
+version: '3'
+
+services:
+  projects:
+    # NOTE: this edition's image, always at a release tag: PROJECTS_VERSION is required, never `latest`.
+    image: 'ghcr.io/fazer-ai/projects:${PROJECTS_VERSION:?set PROJECTS_VERSION to a release tag such as v1.24.0}'
+    pull_policy: always
+    volumes:
+      - 'storage:/app/storage'
+    environment:
+      - SERVICE_URL_PROJECTS
+      - NODE_ENV=production
+      - PORT=${PORT:-3000}
+      - PUBLIC_URL=${SERVICE_URL_PROJECTS}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+      - JWT_SECRET=${SERVICE_PASSWORD_64_JWTSECRET}
+      - ENCRYPTION_KEY=${SERVICE_PASSWORD_64_ENCRYPTIONKEY}
+      - CORS_ORIGIN=${CORS_ORIGIN:-*}
+      - CDN_URL=${SERVICE_URL_PROJECTS}
+      - DATABASE_HOST=${DATABASE_HOST:-postgres}
+      - DATABASE_PORT=${DATABASE_PORT:-5432}
+      - DATABASE_USER=${SERVICE_USER_DBUSER}
+      - DATABASE_PASSWORD=${SERVICE_PASSWORD_64_DBPASSWORD}
+      - DATABASE_NAME=${DATABASE_NAME:-projects_db}
+      # Bare on purpose (fazer-ai/projects#951): unset reaches the app unset, which asks the edition's
+      # own source for the new-version notice; set it empty in Coolify to turn the notice off.
+      - UPDATE_CHECK_URL
+      - PLUGIN_SLUG=${PLUGIN_SLUG:-}
+      - SUPPORT_EMAIL=${SUPPORT_EMAIL:-}
+      - BUG_REPORTS_ENABLED=${BUG_REPORTS_ENABLED:-false}
+      # Sign-in (fazer-ai/projects#1032, docs/self-hosting.md): email and password, Google optional.
+      # ACCOUNT_VERIFICATION has no default: email mails a code at sign-up and needs mail below,
+      # admin creates the account pending until an administrator verifies it in Admin > Users.
+      # PASSWORD_LOGIN_ENABLED=false leaves Google only.
+      # EMAIL_CODE_LOGIN_ENABLED=true adds the sign-in by a code mailed to the address (needs mail).
+      - ACCOUNT_VERIFICATION=${ACCOUNT_VERIFICATION:?}
+      - PASSWORD_LOGIN_ENABLED=${PASSWORD_LOGIN_ENABLED:-true}
+      - EMAIL_CODE_LOGIN_ENABLED=${EMAIL_CODE_LOGIN_ENABLED:-false}
+      - SIGNUP_ENABLED=${SIGNUP_ENABLED:-false}
+      - ALLOWED_SIGNUP_DOMAINS=${ALLOWED_SIGNUP_DOMAINS:-}
+      - ALLOWED_SIGNUP_EMAILS=${ALLOWED_SIGNUP_EMAILS:-}
+      - MAIL_PROVIDER=${MAIL_PROVIDER:-}
+      - MAIL_FROM=${MAIL_FROM:-}
+      - RESEND_API_KEY=${RESEND_API_KEY:-}
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-}
+      - SMTP_SECURE=${SMTP_SECURE:-}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
+      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}
+      - UPDATE_CHECK_TTL_MS=${UPDATE_CHECK_TTL_MS:-}
+      - EXPORTS_DIR=${EXPORTS_DIR:-/app/storage/exports}
+      - 'DATABASE_URL=postgres://${SERVICE_USER_DBUSER}:${SERVICE_PASSWORD_64_DBPASSWORD}@${DATABASE_HOST:-postgres}:${DATABASE_PORT:-5432}/${DATABASE_NAME:-projects_db}'
+    command:
+      - sh
+      - '-c'
+      - 'bun prisma migrate deploy && exec bun src/index.ts'
+    restart: always
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'wget -qO- http://localhost:3000/api/health'
+      interval: 20s
+      timeout: 10s
+      retries: 5
+    depends_on:
+      postgres:
+        condition: service_healthy
+  postgres:
+    image: 'postgres:18-alpine'
+    restart: always
+    volumes:
+      - 'postgres:/var/lib/postgresql'
+    environment:
+      - POSTGRES_DB=${DATABASE_NAME:-projects_db}
+      - POSTGRES_USER=${SERVICE_USER_DBUSER}
+      - POSTGRES_PASSWORD=${SERVICE_PASSWORD_64_DBPASSWORD}
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'pg_isready -h localhost -p 5432 -U $${POSTGRES_USER} -d $${POSTGRES_DB}'
+      interval: 20s
+      timeout: 20s
+      retries: 10
+
+volumes:
+  storage:
+  postgres:

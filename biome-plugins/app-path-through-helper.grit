@@ -1,0 +1,26 @@
+// fazer-ai/projects#649. An address of the app that leaves the router (a full navigation, a new tab, a
+// plain anchor, a link to copy or share) carries the organization's slug, and only `appHref` and
+// `appUrl` in `src/client/lib/pageOrganization.ts` know how to put it there. A literal path handed
+// to `window.location`, `window.open` or an `href` would skip the slug, and the page would land in
+// another organization or in none. Router paths (`navigate`, `<Link to>`) stay literal: the router
+// runs with the slug as its basename.
+language js;
+
+or {
+    `window.location.assign($arg)`,
+    `window.location.replace($arg)`,
+    `window.location.href = $arg`,
+    `location.assign($arg)`,
+    `location.replace($arg)`,
+    `location.href = $arg`,
+    `window.open($arg)`,
+    `window.open($arg, $...)`
+} where {
+    // NOTE: a string or a template literal that starts with `/`, read by its text: the node kinds do
+    // not match inside a code snippet's metavariable.
+    $arg <: r"^[`'\"]/[\s\S]*",
+    register_diagnostic(
+        span = $arg,
+        message = "Build an address of the app with `appHref` (or `appUrl`) from `src/client/lib/pageOrganization.ts`, which puts the organization's slug in it; a literal path skips it."
+    )
+}

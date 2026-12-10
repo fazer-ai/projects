@@ -1,0 +1,319 @@
+import { CloudOff, TriangleAlert } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Badge } from "@/client/components/Badge";
+import { Button } from "@/client/components/Button";
+import { Modal, useModalController } from "@/client/components/Modal";
+import { useMe } from "@/client/contexts/MeContext";
+import {
+  DEPENDENCY_FAILED,
+  dismissWrite,
+  MAY_HAVE_LANDED,
+  type QueuedWrite,
+  realIdOf,
+  redoWrite,
+  useQueuedWrites,
+  VERSION_UNKNOWN,
+} from "@/client/lib/offlineQueue";
+import { calendarDateIn, taskDate, timeLabel } from "@/client/lib/taskDates";
+import { newKey } from "@/client/lib/tasks";
+
+// NOTE: fazer-ai/projects#434. What the offline write queue shows: a mark on the task row or the
+// comment a write changed (waiting, or not saved), and one dialog listing what was not saved, with
+// the server's value beside the person's and the choice to keep theirs or send it again.
+
+// NOTE: the dialog is mounted with each banner (the layout's, and the task panel's over it); a mark
+// anywhere opens the newest one, and the one below takes over when that one goes (Codex r54 on
+// #438).
+const openers: (() => void)[] = [];
+
+export function openQueuedWrites() {
+  openers[openers.length - 1]?.();
+}
+
+export function QueuedMark({
+  taskId,
+  commentId,
+}: {
+  taskId?: string;
+  commentId?: string;
+}) {
+  const { t } = useTranslation();
+  const writes = useQueuedWrites().filter((write) =>
+    commentId !== undefined
+      ? write.kind === "comment" && write.local.id === commentId
+      : write.kind !== "comment" &&
+        write.taskId !== null &&
+        taskId !== undefined &&
+        // NOTE: a created task's edits carry its temporary id; its row, once saved, the real one
+        // (Codex r5 on #438).
+        realIdOf(write.taskId) === realIdOf(taskId),
+  );
+  if (writes.length === 0) return null;
+  if (writes.some((write) => write.state === "failed"))
+    return (
+      <button
+        type="button"
+        onClick={openQueuedWrites}
+        className="inline-flex items-center"
+      >
+        <Badge variant="error">
+          <TriangleAlert className="mr-1 h-3 w-3" aria-hidden="true" />
+          {t("offline.queue.notSaved", "Not saved")}
+        </Badge>
+      </button>
+    );
+  return (
+    <Badge variant="warning">
+      <CloudOff className="mr-1 h-3 w-3" aria-hidden="true" />
+      {t("offline.queue.waiting", "Waiting to sync")}
+    </Badge>
+  );
+}
+
+const FIELDS = [
+  "title",
+  "description",
+  "priority",
+  "dueAt",
+  "startAt",
+  "statusId",
+  "labelIds",
+  "assigneeIds",
+] as const;
+
+// NOTE: a date as the task panel's date fields show it, digits only: the day alone for a whole-day
+// task (a bare date the queue sent, Postpone's, is one), taken in the task's own zone; the day and the
+// time on the viewer's clock otherwise (fazer-ai/projects#465).
+function numericDate(date: string, locale: string): string {
+  return new Intl.DateTimeFormat(locale, {
+    timeZone: "UTC",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(new Date(`${date}T12:00:00Z`));
+}
+
+function shownDate(
+  task: Record<string, unknown>,
+  value: string,
+  locale: string,
+  timeZone: string,
+): string {
+  if (task.allDay === true) {
+    const zone = typeof task.timezone === "string" ? task.timezone : timeZone;
+    return numericDate(
+      taskDate(value, { allDay: true, timezone: zone }, timeZone),
+      locale,
+    );
+  }
+  return `${numericDate(calendarDateIn(value, timeZone), locale)} ${timeLabel(value, locale, timeZone)}`;
+}
+
+function shown(
+  task: Record<string, unknown> | undefined,
+  field: string,
+  locale: string,
+  timeZone: string,
+) {
+  if (!task) return "";
+  if (field === "statusId")
+    return String((task.status as { name?: string } | null)?.name ?? "");
+  if (field === "labelIds")
+    return ((task.labels as { title?: string }[]) ?? [])
+      .map((label) => label.title)
+      .join(", ");
+  if (field === "assigneeIds")
+    return ((task.assignees as { name?: string; handle?: string }[]) ?? [])
+      .map((person) => person.name ?? person.handle)
+      .join(", ");
+  const value = task[field];
+  if ((field === "dueAt" || field === "startAt") && typeof value === "string")
+    return shownDate(task, value, locale, timeZone);
+  return value === null || value === undefined ? "" : String(value);
+}
+
+function FailedWrite({ write }: { write: QueuedWrite }) {
+  const { t, i18n } = useTranslation();
+  const { timezone } = useMe();
+  // NOTE: a dismissal the store refused leaves the write in place, and says so (Codex r60 on #438).
+  const [dismissFailed, setDismissFailed] = useState(false);
+  // NOTE: and a retry the device could not keep (Codex r98 on #438).
+  const [retryFailed, setRetryFailed] = useState(false);
+  const title = String(write.local.title ?? write.local.body ?? "");
+  const conflict = write.failure?.status === 409;
+  // NOTE: the panel edits labels and people with `add…`/`remove…`: those show as the set they change
+  // (Codex r6 on #438).
+  const sent = new Set(
+    Object.keys(write.body).map((key) =>
+      /^(add|remove)LabelIds$/.test(key)
+        ? "labelIds"
+        : /^(add|remove)AssigneeIds$/.test(key)
+          ? "assigneeIds"
+          : key,
+    ),
+  );
+  const fields =
+    write.kind === "patch" ? FIELDS.filter((field) => sent.has(field)) : [];
+  const labels: Record<(typeof FIELDS)[number], string> = {
+    title: t("offline.queue.field.title", "Title"),
+    description: t("offline.queue.field.description", "Description"),
+    priority: t("offline.queue.field.priority", "Priority"),
+    dueAt: t("offline.queue.field.dueAt", "Due"),
+    startAt: t("offline.queue.field.startAt", "Start"),
+    statusId: t("offline.queue.field.status", "Status"),
+    labelIds: t("offline.queue.field.labels", "Labels"),
+    assigneeIds: t("offline.queue.field.assignees", "Assignees"),
+  };
+  const label = {
+    create: t("offline.queue.kind.create", "New task"),
+    complete: t("offline.queue.kind.complete", "Completed"),
+    reopen: t("offline.queue.kind.reopen", "Reopened"),
+    comment: t("offline.queue.kind.comment", "Comment"),
+    patch: t("offline.queue.kind.patch", "Edit"),
+  }[write.kind];
+  return (
+    <li className="space-y-2 rounded-md border border-border p-3">
+      <p className="text-sm">
+        <span className="font-medium text-text-primary">{label}</span>
+        {": "}
+        <span className="break-words text-text-secondary">{title}</span>
+      </p>
+      <p className="text-xs text-error">
+        {conflict
+          ? t(
+              "offline.queue.conflict",
+              "Someone changed this task on the server before your edit arrived.",
+            )
+          : write.failure?.status === DEPENDENCY_FAILED
+            ? t(
+                "offline.queue.dependencyFailed",
+                "Not sent: an earlier change to this task was not saved.",
+              )
+            : write.failure?.status === MAY_HAVE_LANDED
+              ? t(
+                  "offline.queue.mayHaveLanded",
+                  "Not sent again: it went out once with no answer, too long ago to be sure it was not saved. Check before doing it again.",
+                )
+              : write.failure?.status === VERSION_UNKNOWN
+                ? t(
+                    "offline.queue.versionUnknown",
+                    "Not sent: the version this edit was made on is no longer known. Save it again to send it on the task as it is now.",
+                  )
+                : (write.failure?.message ??
+                  t(
+                    "offline.queue.refused",
+                    "The server did not accept this change.",
+                  ))}
+      </p>
+      {conflict && fields.length > 0 && (
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="text-left text-text-muted">
+              <th className="pr-2 font-normal" />
+              <th className="pr-2 font-normal">
+                {t("offline.queue.server", "On the server")}
+              </th>
+              <th className="font-normal">
+                {t("offline.queue.yours", "Yours")}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {fields.map((field) => (
+              <tr key={field} className="align-top">
+                <td className="pr-2 text-text-muted">{labels[field]}</td>
+                <td className="pr-2 break-words text-text-primary">
+                  {shown(
+                    write.failure?.current,
+                    field,
+                    i18n.language,
+                    timezone,
+                  )}
+                </td>
+                <td className="break-words text-text-primary">
+                  {shown(write.local, field, i18n.language, timezone)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {dismissFailed ? (
+        <p role="alert" className="text-xs text-error">
+          {t(
+            "offline.queue.dismissFailed",
+            "Could not discard it on this device. Try again.",
+          )}
+        </p>
+      ) : null}
+      {retryFailed ? (
+        <p role="alert" className="text-xs text-error">
+          {t(
+            "offline.queue.retryFailed",
+            "Could not save it on this device. Try again.",
+          )}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => {
+            setDismissFailed(false);
+            dismissWrite(write.key).catch(() => setDismissFailed(true));
+          }}
+        >
+          {conflict
+            ? t("offline.queue.keepServer", "Keep the server's")
+            : t("offline.queue.dismiss", "Dismiss")}
+        </Button>
+        <Button
+          size="sm"
+          onClick={() => {
+            setRetryFailed(false);
+            redoWrite(write.key, newKey()).catch(() => setRetryFailed(true));
+          }}
+        >
+          {conflict
+            ? t("offline.queue.saveMine", "Save mine")
+            : t("offline.queue.retry", "Try again")}
+        </Button>
+      </div>
+    </li>
+  );
+}
+
+export function QueuedWritesDialog() {
+  const { t } = useTranslation();
+  const failed = useQueuedWrites().filter((write) => write.state === "failed");
+  const modal = useModalController();
+  const { open } = modal;
+  useEffect(() => {
+    const mine = () => open();
+    openers.push(mine);
+    return () => {
+      const at = openers.indexOf(mine);
+      if (at !== -1) openers.splice(at, 1);
+    };
+  }, [open]);
+  return (
+    <Modal
+      modal={modal}
+      title={t("offline.queue.title", "Changes not saved")}
+      size="md"
+    >
+      {failed.length === 0 ? (
+        <p className="text-sm text-text-secondary">
+          {t("offline.queue.none", "Everything made offline was saved.")}
+        </p>
+      ) : (
+        <ul className="space-y-3">
+          {failed.map((write) => (
+            <FailedWrite key={write.key} write={write} />
+          ))}
+        </ul>
+      )}
+    </Modal>
+  );
+}

@@ -1,0 +1,111 @@
+---
+title: "Tutorial: self-hosted do zero num VPS"
+description: "Instale o fazer.ai projects em uma VPS Ubuntu e configure o domínio, o HTTPS e o backup diário."
+editions: [Free, Pro]
+---
+
+Ao terminar, você terá o fazer.ai projects no seu domínio com HTTPS, o banco de dados no servidor e um backup diário. Os passos valem para qualquer VPS com Ubuntu.
+
+## O que você precisa
+
+- Um domínio em que você possa criar registros DNS.
+- Uma VPS com Ubuntu 24.04 LTS, 2 vCPUs e 2 GB de memória para um time. O Pro pede x86_64 (amd64), e o Free roda em amd64 ou ARM64.
+- Para o Pro, a [credencial do Pro](./pro-access.mdx).
+- Um computador com terminal e `ssh`.
+
+## Contratar a VPS
+
+Você pode usar qualquer provedor. Escolha Ubuntu 24.04 LTS como sistema operacional e anote o IP público da VPS. Se você ainda não tem provedor, uma opção é a <a href="https://www.hostg.xyz/SHKU1" rel="sponsored noopener">Hostinger</a>.
+
+<details>
+<summary>Na Hostinger</summary>
+
+1. No hPanel, abra **VPS** e escolha o servidor.
+2. Na barra lateral, abra **Sistema operacional**. Mudar ou reinstalar o sistema apaga todos os dados da VPS, então faça isso só em uma VPS nova. Em **Mude seu Sistema Operacional**, escolha **SO puro** e Ubuntu 24.04, e clique em **Mudar SO**.
+3. Na **Visão geral** do servidor, confira o IP para SSH, o usuário e a porta. Se você não tem `ssh` no computador, use o terminal no navegador nessa mesma tela.
+
+</details>
+
+## Entrar no servidor
+
+No terminal do seu computador, troque `<usuário>`, `<ip>` e `<porta>` pelos dados de SSH que o provedor mostra para a VPS e rode o comando. A porta padrão é 22.
+
+```bash
+ssh -p <porta> <usuário>@<ip>
+```
+
+Use a senha ou a chave que você definiu ao contratar a VPS. Rode os comandos de preparação e instalação no servidor como `root`. Se entrou com outro usuário, rode `sudo -i` antes.
+
+## Preparar o servidor
+
+1. Atualize o sistema.
+
+   ```bash
+   apt update && apt upgrade -y
+   ```
+
+2. Configure 2 GB de swap, recomendado em um servidor com 2 GB de memória.
+
+   ```bash
+   fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile && \
+     { grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab; }
+   ```
+
+   Deu certo se `swapon --show` lista `/swapfile`.
+
+3. Configure o firewall com `ufw` para liberar o SSH e as portas 80 e 443. Troque `<porta>` pela porta de SSH que você usou para entrar.
+
+   ```bash
+   ufw allow <porta>/tcp && ufw allow 80/tcp && ufw allow 443/tcp && ufw --force enable
+   ```
+
+   Deu certo se uma segunda conexão `ssh`, aberta em outro terminal, entra no servidor. Só feche a primeira depois disso. Se o provedor tem um firewall no painel, libere as portas 80 e 443 nele também.
+
+## Instalar o Docker
+
+1. Instale o Docker no servidor.
+
+   ```bash
+   curl -fsSL https://get.docker.com | sh
+   ```
+
+2. Confira a versão do Docker Compose.
+
+   ```bash
+   docker compose version
+   ```
+
+   Deu certo se a versão é 2.24 ou superior.
+
+## Apontar o domínio
+
+1. No painel do seu DNS, crie um registro `A` para o subdomínio que você vai usar, como `projects.example.com`, apontando para o IPv4 público da VPS. Se a VPS tem IPv6, crie também um registro `AAAA` para o mesmo subdomínio apontando para o IPv6 da VPS.
+2. No terminal do seu computador, troque `projects.example.com` pelo seu subdomínio e confira o registro `A`.
+
+   ```bash
+   dig +short A projects.example.com
+   ```
+
+   Deu certo se a resposta é o IPv4 público da VPS. A propagação pode levar alguns minutos.
+
+3. Confira também o registro `AAAA`, mesmo que você não tenha criado um.
+
+   ```bash
+   dig +short AAAA projects.example.com
+   ```
+
+   Deu certo se a resposta é o IPv6 público da VPS, ou vazia numa VPS só com IPv4. Um endereço que não é da VPS é um registro antigo para apagar.
+
+## Instalar o fazer.ai projects
+
+1. No Pro, siga [Acesso ao Pro](./pro-access.mdx) para entrar no registry e clonar o código.
+2. Siga [Instalar](./docker-compose.mdx) e use `--caddy` para ativar o HTTPS.
+3. Siga [Primeiro acesso](./first-access.mdx) para criar a conta de administrador.
+
+## Backup diário
+
+Na página [Backup](./backup.mdx), copie a linha da seção **Backup todo dia** para o `crontab -e` no servidor. Ela roda o backup às 3h e apaga os dumps antigos depois de um backup bem-sucedido. Siga também os passos 2 e 3 da mesma página: copie o dump e uma cópia protegida do `.env` para fora do servidor e teste a restauração.
+
+## Depois
+
+Para instalar uma versão nova, veja [Atualizar](./updates.mdx). Se algum comando falhar, consulte [Solução de problemas](./troubleshooting.mdx).

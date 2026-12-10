@@ -1,0 +1,47 @@
+---
+title: Primeiro acesso
+description: Crie a conta de administrador da instalação.
+editions: [Free, Pro]
+---
+
+Você vai criar a conta de administrador e conferir que consegue entrar com ela.
+
+1. Abra no navegador o endereço que a instalação imprimiu. Se perdeu o endereço ou se o app reiniciou, rode o comando abaixo. Abra `https://projects.example.com/`, com o seu domínio, seguido do texto que o comando imprimir.
+
+   ```bash
+   cd ~/projects && docker compose logs app | grep -o 'setup?token=[A-Za-z0-9_-]*' | tail -1
+   ```
+
+   Deu certo se abre **Crie a conta de admin** com o **Token de configuração** preenchido.
+
+   ![A tela Crie a conta de admin, com o token de configuração preenchido](./primeiro-acesso-pt.png)
+
+2. Preencha **Nome da organização**, **Endereço**, **E-mail**, **Senha** e **Confirmar Senha**. **Endereço** é o trecho da organização na URL e se preenche a partir do nome. Use pelo menos oito caracteres na senha e clique em **Criar conta de administrador**.
+
+   Deu certo se você entra no app.
+
+3. Saia e entre de novo com o mesmo e-mail e a mesma senha.
+
+   Deu certo se o app abre com a sua conta.
+
+Convide seu time pelo app. Se o token falhar, veja [Solução de problemas](./troubleshooting.mdx).
+
+<details>
+<summary>Sobre o token</summary>
+
+O token vale para um uso e muda a cada reinício do app enquanto a primeira conta ainda não existir. Use `SETUP_TOKEN_REQUIRED=false` para dispensar o token apenas em uma rede confiável.
+
+</details>
+
+<details>
+<summary>Google, outro administrador e convites</summary>
+
+Defina `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` para mostrar **Continuar com o Google**. Use um cliente OAuth do tipo **Aplicativo da Web** com o endereço público nas origens JavaScript autorizadas.
+
+Para dar a outra pessoa o papel de administrador da instalação, rode `docker compose exec app bun set-admin EMAIL` em `~/projects`, trocando `EMAIL` pelo e-mail da conta.
+
+O padrão `SIGNUP_ENABLED=false` deixa o cadastro por convite. Sem e-mail transacional, o app mostra o link para você repassar e a conta do convite já nasce verificada. Com `ACCOUNT_VERIFICATION=admin`, contas criadas com senha fora de convite esperam aprovação em **Admin** → **Usuários**.
+
+O login com senha funciona sem e-mail transacional. Para usar **Esqueceu a senha?**, você precisa desse serviço. Veja [Configuração](./configuration.mdx).
+
+</details>

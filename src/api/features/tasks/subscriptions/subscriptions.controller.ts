@@ -1,0 +1,313 @@
+import { Elysia } from "elysia";
+import { viewerOf } from "@/api/features/tasks/projects/projects.service";
+import {
+  authorizeProjectSubscription,
+  listProjectSubscribers,
+  listTaskSubscribers,
+  subscribeToProject,
+  subscribeToTask,
+  unsubscribeFromProject,
+  unsubscribeFromTask,
+} from "@/api/features/tasks/subscriptions/subscriptions.service";
+import {
+  IdParam,
+  projectRef,
+  taskPathId,
+  taskRef,
+  taskWrite,
+} from "@/api/features/tasks/tasks/tasks.http";
+import {
+  actorOf,
+  authorizeTasks,
+  type TaskActor,
+  TaskNotFoundError,
+} from "@/api/features/tasks/tasks/tasks.service";
+import { authPlugin } from "@/api/lib/auth";
+import { translate } from "@/api/lib/i18n";
+import {
+  doc,
+  docText,
+  errors,
+  idempotencyKeyHeader,
+  jsonResponse,
+  successResponses,
+} from "@/api/lib/openapi";
+
+async function authorizedTask(actor: TaskActor, raw: string): Promise<bigint> {
+  const id = await taskPathId(actor.viewer.orgId, raw);
+  await authorizeTasks(actor.viewer, [id]);
+  return id;
+}
+
+// NOTE: Who follows a task, and the caller's own subscription. The automatic ones are written by
+// the task and comment services: the creator (AUTHOR), each person assigned (ASSIGNEE), each
+// comment author (COMMENTER) and each person mentioned in the description or a comment
+// (MENTIONED).
+export const subscriptionsController = new Elysia({
+  prefix: "/v1",
+  tags: ["Tasks"],
+})
+  .use(authPlugin)
+  .get(
+    "/tasks/:id/subscribers",
+    async ({ requirePrincipal, params, set }) => {
+      const principal = await requirePrincipal();
+      const id = await taskRef(principal.orgId, params.id);
+      const subscribers =
+        id === null ? null : await listTaskSubscribers(viewerOf(principal), id);
+      if (!subscribers) {
+        set.status = 404;
+        return { error: translate("errors.taskNotFound", "Task not found") };
+      }
+      return { data: subscribers };
+    },
+    {
+      requireScope: "read",
+      params: IdParam,
+      detail: {
+        ...doc(
+          docText(
+            "openapi.subscriptions.listATaskSSubscribers.summary",
+            "List a task's subscribers",
+          ),
+          docText(
+            "openapi.subscriptions.listATaskSSubscribers.description",
+            "Lists active subscribers to the task, oldest subscription first. These subscribers are notified when a new comment is posted.",
+          ),
+        ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.subscriptions.theTaskSSubscribers",
+              "Returns subscribers in `data`. Each subscription has `{ user: { id, handle, name, kind }, reason, reasons, createdAt }`. The `reasons` array lists the reasons in the order they were acquired (`AUTHOR`, `ASSIGNEE`, `COMMENTER`, `MENTIONED` or `MANUAL`), and `reason` is the most recent one.",
+            ),
+          ),
+        }),
+      },
+      response: errors(401, 403, 404, 503),
+    },
+  )
+  .put(
+    "/tasks/:id/subscription",
+    async ({ requirePrincipal, params, body, set, headers, request }) => {
+      const principal = await requirePrincipal();
+      const actor = actorOf(principal);
+      return taskWrite(
+        { principal, request, headers, body, set },
+        200,
+        () => authorizedTask(actor, params.id),
+        (tx, id) => subscribeToTask(id, actor, tx),
+      );
+    },
+    {
+      requireScope: "write",
+      params: IdParam,
+      detail: {
+        ...doc(
+          docText(
+            "openapi.subscriptions.subscribeToATask.summary",
+            "Subscribe to a task",
+          ),
+          docText(
+            "openapi.subscriptions.subscribeToATask.description",
+            "Adds `MANUAL` as a reason for the caller to follow the task, preserving any existing reasons. Repeating the request has no additional effect.",
+          ),
+        ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.subscriptions.subscribeToATask.response",
+              "Returns the caller’s subscription. Each subscription has `{ user: { id, handle, name, kind }, reason, reasons, createdAt }`. The `reasons` array lists the reasons in the order they were acquired (`AUTHOR`, `ASSIGNEE`, `COMMENTER`, `MENTIONED` or `MANUAL`), and `reason` is the most recent one.",
+            ),
+          ),
+        }),
+        ...idempotencyKeyHeader(),
+      },
+      response: errors(401, 403, 404, 409, 422, 503),
+    },
+  )
+  .delete(
+    "/tasks/:id/subscription",
+    async ({ requirePrincipal, params, body, set, headers, request }) => {
+      const principal = await requirePrincipal();
+      const actor = actorOf(principal);
+      return taskWrite(
+        { principal, request, headers, body, set },
+        200,
+        () => authorizedTask(actor, params.id),
+        async (tx, id) => {
+          await unsubscribeFromTask(id, actor, tx);
+          return { success: true as const };
+        },
+      );
+    },
+    {
+      requireScope: "write",
+      params: IdParam,
+      detail: {
+        ...doc(
+          docText(
+            "openapi.subscriptions.unsubscribeFromATask.summary",
+            "Unsubscribe from a task",
+          ),
+          docText(
+            "openapi.subscriptions.unsubscribeFromATask.description",
+            "Unsubscribes the caller from the task regardless of why they were subscribed. A later assignment, mention or comment can subscribe them again.",
+          ),
+        ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.subscriptions.theCallerIsNoLonger",
+              "The caller is no longer subscribed.",
+            ),
+          ),
+        }),
+        ...idempotencyKeyHeader(),
+      },
+      response: errors(401, 403, 404, 409, 422, 503),
+    },
+  );
+
+async function authorizedProject(
+  actor: TaskActor,
+  raw: string,
+): Promise<bigint> {
+  const id = await projectRef(actor.viewer.orgId, raw);
+  if (id === null) throw new TaskNotFoundError("project");
+  await authorizeProjectSubscription(actor.viewer, id);
+  return id;
+}
+
+// NOTE: fazer-ai/projects#26. Who follows a project's comment thread, and the caller's own
+// subscription to it. The automatic ones are written by a comment on the project: its author
+// (COMMENTER) and each person it mentions (MENTIONED).
+export const projectSubscriptionsController = new Elysia({
+  prefix: "/v1",
+  tags: ["Projects"],
+})
+  .use(authPlugin)
+  .get(
+    "/projects/:id/subscribers",
+    async ({ requirePrincipal, params, set }) => {
+      const principal = await requirePrincipal();
+      const id = await projectRef(principal.orgId, params.id);
+      const subscribers =
+        id === null
+          ? null
+          : await listProjectSubscribers(viewerOf(principal), id);
+      if (!subscribers) {
+        set.status = 404;
+        return {
+          error: translate("errors.projectNotFound", "Project not found"),
+        };
+      }
+      return { data: subscribers };
+    },
+    {
+      requireScope: "read",
+      params: IdParam,
+      detail: {
+        ...doc(
+          docText(
+            "openapi.subscriptions.listAProjectSSubscribers.summary",
+            "List a project's subscribers",
+          ),
+          docText(
+            "openapi.subscriptions.listAProjectSSubscribers.description",
+            "Lists the active users who receive notifications about new project comments, ordered from the oldest subscription to the newest.",
+          ),
+        ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.subscriptions.theProjectSSubscribers",
+              "Returns subscribers in `data`. Each subscription has `{ user: { id, handle, name, kind }, reason, reasons, createdAt }`. The `reasons` array lists the reasons in the order they were acquired (`COMMENTER`, `MENTIONED` or `MANUAL`), and `reason` is the most recent one.",
+            ),
+          ),
+        }),
+      },
+      response: errors(401, 403, 404, 503),
+    },
+  )
+  .put(
+    "/projects/:id/subscription",
+    async ({ requirePrincipal, params, body, set, headers, request }) => {
+      const principal = await requirePrincipal();
+      const actor = actorOf(principal);
+      return taskWrite(
+        { principal, request, headers, body, set },
+        200,
+        () => authorizedProject(actor, params.id),
+        (tx, id) => subscribeToProject(id, actor, tx),
+      );
+    },
+    {
+      requireScope: "write",
+      params: IdParam,
+      detail: {
+        ...doc(
+          docText(
+            "openapi.subscriptions.subscribeToAProject.summary",
+            "Subscribe to a project",
+          ),
+          docText(
+            "openapi.subscriptions.subscribeToAProject.description",
+            "Subscribes the caller to project comments by adding the `MANUAL` reason alongside any existing reasons. Repeating the request is idempotent.",
+          ),
+        ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.subscriptions.subscribeToAProject.response",
+              "Returns the caller’s subscription. Each subscription has `{ user: { id, handle, name, kind }, reason, reasons, createdAt }`. The `reasons` array lists the reasons in the order they were acquired (`COMMENTER`, `MENTIONED` or `MANUAL`), and `reason` is the most recent one.",
+            ),
+          ),
+        }),
+        ...idempotencyKeyHeader(),
+      },
+      response: errors(401, 403, 404, 409, 422, 503),
+    },
+  )
+  .delete(
+    "/projects/:id/subscription",
+    async ({ requirePrincipal, params, body, set, headers, request }) => {
+      const principal = await requirePrincipal();
+      const actor = actorOf(principal);
+      return taskWrite(
+        { principal, request, headers, body, set },
+        200,
+        () => authorizedProject(actor, params.id),
+        async (tx, id) => {
+          await unsubscribeFromProject(id, actor, tx);
+          return { success: true as const };
+        },
+      );
+    },
+    {
+      requireScope: "write",
+      params: IdParam,
+      detail: {
+        ...doc(
+          docText(
+            "openapi.subscriptions.unsubscribeFromAProject.summary",
+            "Unsubscribe from a project",
+          ),
+          docText(
+            "openapi.subscriptions.unsubscribeFromAProject.description",
+            "Unsubscribes the caller from project comments regardless of the subscription reason. A later comment or mention subscribes the caller again.",
+          ),
+        ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.subscriptions.theCallerIsNoLonger",
+              "The caller is no longer subscribed.",
+            ),
+          ),
+        }),
+        ...idempotencyKeyHeader(),
+      },
+      response: errors(401, 403, 404, 409, 422, 503),
+    },
+  );

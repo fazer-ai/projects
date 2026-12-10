@@ -1,0 +1,388 @@
+import { describe, expect, test } from "bun:test";
+import {
+  buildPluginFiles,
+  pluginTreeKey,
+  pluginVersion,
+} from "@/api/features/agent-plugin/plugin-files";
+import { agentSetupFor } from "@/shared/agent-setup";
+
+// NOTE: fazer-ai/projects#1034 (docs/agent-plugin.md). The repo the instance serves.
+
+const INPUT = {
+  slug: "projects-fazer-ai",
+  publicUrl: "https://projects.fazer.ai",
+};
+const parse = (files: Record<string, string>, path: string) =>
+  JSON.parse(files[path] ?? "null");
+
+describe("buildPluginFiles", () => {
+  test("one marketplace per client at the root, each pointing at its own plugin", () => {
+    const files = buildPluginFiles(INPUT);
+    const claude = parse(files, ".claude-plugin/marketplace.json");
+    expect(claude.name).toBe("projects-fazer-ai");
+    expect(claude.plugins).toEqual([
+      expect.objectContaining({
+        name: "projects-fazer-ai",
+        source: "./plugins/claude-code",
+      }),
+    ]);
+    const codex = parse(files, ".agents/plugins/marketplace.json");
+    expect(codex.name).toBe("projects-fazer-ai");
+    expect(codex.plugins[0].source).toEqual({
+      source: "local",
+      path: "./plugins/codex",
+    });
+  });
+
+  test("the bundled server is the instance's public MCP address, with no secret anywhere", () => {
+    const files = buildPluginFiles(INPUT);
+    expect(parse(files, "plugins/claude-code/.mcp.json")).toEqual({
+      mcpServers: {
+        "projects-fazer-ai": {
+          type: "http",
+          url: "https://projects.fazer.ai/api/mcp",
+        },
+      },
+    });
+    expect(parse(files, "plugins/codex/.mcp.json")).toEqual({
+      mcpServers: {
+        "projects-fazer-ai": { url: "https://projects.fazer.ai/api/mcp" },
+      },
+    });
+    const all = Object.values(files).join("\n");
+    expect(all).not.toMatch(/fzp_|PROJECTS_TOKEN|Bearer|bearer_token/);
+  });
+
+  test("each client's hooks name the server and the tools its own way, with the client as a literal", () => {
+    const files = buildPluginFiles(INPUT);
+    const claude = parse(files, "plugins/claude-code/hooks/hooks.json").hooks;
+    expect(claude.PostToolUse[0].matcher).toBe(
+      "^mcp__plugin_projects-fazer-ai_projects-fazer-ai__[a-z]+(_[a-z]+)*$",
+    );
+    expect(claude.PostToolUse[0].hooks[0]).toMatchObject({
+      type: "mcp_tool",
+      server: "plugin:projects-fazer-ai:projects-fazer-ai",
+      tool: "agent_session_touch",
+      input: {
+        client: "claude-code",
+        session: `\${session_id}`,
+        tool: `\${tool_name}`,
+      },
+    });
+    // NOTE: fazer-ai/projects#1121: the first hook keeps the arguments every server accepts, and a
+    // second one adds the transcript, whose folder names the launch directory: a server from before
+    // refuses it, and only that hook fails.
+    expect(claude.PostToolUse[0].hooks[0].input.transcript).toBeUndefined();
+    expect(claude.PostToolUse[0].hooks[1]).toEqual({
+      ...claude.PostToolUse[0].hooks[0],
+      input: {
+        ...claude.PostToolUse[0].hooks[0].input,
+        transcript: `\${transcript_path}`,
+      },
+    });
+    expect(claude.SessionStart[0]).toMatchObject({ matcher: "compact" });
+    expect(claude.SessionStart[0].hooks[0]).toMatchObject({
+      server: "plugin:projects-fazer-ai:projects-fazer-ai",
+      tool: "agent_session_context",
+    });
+    const codex = parse(files, "plugins/codex/hooks/hooks.json").hooks;
+    expect(codex.PostToolUse[0].matcher).toBe(
+      "^mcp__projects_fazer_ai__[a-z]+(_[a-z]+)*$",
+    );
+    expect(codex.PostToolUse[0].hooks[0]).toMatchObject({
+      server: "projects-fazer-ai",
+      input: { client: "codex" },
+    });
+    // NOTE: Codex's cwd never follows a cd (measured on 0.171.0), and its transcript sits in a dated
+    // folder that names no directory.
+    expect(codex.PostToolUse[0].hooks).toHaveLength(1);
+    expect(codex.PostToolUse[0].hooks[0].input.transcript).toBeUndefined();
+    // NOTE: the title of #1042 reaches only UserPromptSubmit, and only Claude Code sends one.
+    expect(claude.UserPromptSubmit[0].matcher).toBeUndefined();
+    expect(claude.UserPromptSubmit[0].hooks[0]).toEqual({
+      type: "mcp_tool",
+      server: "plugin:projects-fazer-ai:projects-fazer-ai",
+      tool: "agent_session_touch",
+      input: {
+        client: "claude-code",
+        session: `\${session_id}`,
+        title: `\${session_title}`,
+      },
+    });
+    expect(codex.UserPromptSubmit).toBeUndefined();
+  });
+
+  test("the skill ships in both plugins and names the instance", () => {
+    const files = buildPluginFiles(INPUT);
+    for (const client of ["claude-code", "codex"]) {
+      const skill = files[`plugins/${client}/skills/projects/SKILL.md`] ?? "";
+      expect(skill.startsWith("---\nname: projects\n")).toBe(true);
+      expect(skill).toContain("https://projects.fazer.ai/<slug>/t/<id>");
+      // NOTE: only task_update takes ifUpdatedAt, and a forbidden is read, not assumed to be the scope.
+      expect(skill).toContain("No other tool takes `ifUpdatedAt`");
+      expect(skill).not.toContain("this credential is read only");
+    }
+  });
+
+  test("the same inputs give the same bytes, and the version follows the content", () => {
+    const a = buildPluginFiles(INPUT);
+    expect(buildPluginFiles(INPUT)).toEqual(a);
+    const other = buildPluginFiles({
+      ...INPUT,
+      publicUrl: "https://projects.example.org",
+    });
+    const version = (f: Record<string, string>) =>
+      parse(f, "plugins/claude-code/.claude-plugin/plugin.json").version;
+    expect(version(a)).toMatch(/^1\.0\.0-h[0-9a-f]{12}$/);
+    expect(version(other)).not.toBe(version(a));
+    expect(pluginTreeKey(other)).not.toBe(pluginTreeKey(a));
+    expect(parse(a, ".claude-plugin/marketplace.json").plugins[0].version).toBe(
+      version(a),
+    );
+  });
+
+  // NOTE: fazer-ai/projects#1059. A release that changes only the manifest moves the version too.
+  test("the manifest is part of the version", () => {
+    const body = { "hooks/hooks.json": "{}" };
+    const manifest = (description: string) => (version: string) =>
+      JSON.stringify({ name: "p", version, description });
+    expect(pluginVersion(body, "plugin.json", manifest("one"))).not.toBe(
+      pluginVersion(body, "plugin.json", manifest("two")),
+    );
+  });
+
+  // NOTE: semver 2.0.0, item 9: a numeric pre-release identifier has no leading zero. Twelve hex
+  // digits can all be digits, so the version always starts its identifier with a letter.
+  test("every version is valid semver, whatever digits the hash has", () => {
+    const semver =
+      /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)$/;
+    // NOTE: a fixed tree whose hash is all digits with a leading zero, the case that broke the old
+    // format (Codex r13 on #1060: no search on every run).
+    expect(pluginTreeKey({ f: "4304", m: "" })).toBe("062218049980");
+    const v = pluginVersion({ f: "4304" }, "m", (version) => version);
+    expect(v).toBe("1.0.0-h062218049980");
+    expect(v).toMatch(semver);
+  });
+});
+
+describe("agentSetupFor", () => {
+  const ctx = {
+    origin: "https://projects.fazer.ai",
+    slug: "projects-fazer-ai",
+    clientRegistration: true,
+    scopes: ["read", "write"],
+  };
+
+  test("Claude Code and Codex install the plugin, in order, and end with the check", () => {
+    const claude = agentSetupFor("claude-code", ctx);
+    expect(claude.plugin).toEqual({
+      slug: "projects-fazer-ai",
+      gitUrl: "https://projects.fazer.ai/git/plugins.git",
+    });
+    expect(claude.steps.map((s) => s.command).filter(Boolean)).toEqual([
+      "claude plugin marketplace add https://projects.fazer.ai/git/plugins.git",
+      "claude plugin install projects-fazer-ai@projects-fazer-ai",
+      "/mcp",
+      "claude plugin marketplace update projects-fazer-ai && claude plugin update projects-fazer-ai@projects-fazer-ai",
+    ]);
+    const codex = agentSetupFor("codex", ctx);
+    expect(codex.steps.map((s) => s.text).join(" ")).toContain("/hooks");
+    expect(codex.check).toContain("task_agent_sessions");
+  });
+
+  test("never tells anyone to bypass the Codex hook review", () => {
+    for (const client of [
+      "claude-code",
+      "codex",
+      "other-hooks",
+      "no-hooks",
+    ] as const) {
+      const setup = agentSetupFor(client, ctx);
+      for (const step of setup.steps) {
+        expect(step.command ?? "").not.toContain(
+          "--dangerously-bypass-hook-trust",
+        );
+      }
+    }
+  });
+
+  test("a client without plugins gets the hooks to add, one without hooks the link tool", () => {
+    expect(agentSetupFor("other-hooks", ctx).plugin).toBeNull();
+    expect(agentSetupFor("other-hooks", ctx).steps[1]?.text).toContain(
+      "agent_session_touch",
+    );
+    expect(agentSetupFor("no-hooks", ctx).steps[1]?.text).toContain(
+      "agent_session_link",
+    );
+  });
+
+  // NOTE: Codex r1 on #1058.
+  test("a trailing slash on the public URL never doubles the slash of an address", () => {
+    const slashed = { ...ctx, origin: "https://projects.fazer.ai/" };
+    for (const client of ["other-hooks", "no-hooks"] as const) {
+      const text = agentSetupFor(client, slashed).steps[0]?.text ?? "";
+      expect(text).toContain("https://projects.fazer.ai/api/mcp");
+      expect(text).not.toContain("//api");
+    }
+    expect(agentSetupFor("codex", slashed).plugin?.gitUrl).toBe(
+      "https://projects.fazer.ai/git/plugins.git",
+    );
+  });
+
+  test("with client registration off, every client goes by an API key and no plugin", () => {
+    const off = { ...ctx, clientRegistration: false };
+    for (const client of [
+      "claude-code",
+      "codex",
+      "other-hooks",
+      "no-hooks",
+    ] as const) {
+      const setup = agentSetupFor(client, off);
+      expect(setup.plugin).toBeNull();
+      const all = setup.steps
+        .map((s) => `${s.text} ${s.command ?? ""}`)
+        .join(" ");
+      expect(all).toContain("Create key");
+      expect(all).not.toContain("plugin marketplace");
+      expect(all).not.toContain("signing in through the browser");
+    }
+    expect(
+      agentSetupFor("claude-code", off).steps.map((s) => s.command),
+    ).toContain(
+      `claude mcp add --transport http -s user projects https://projects.fazer.ai/api/mcp --header 'Authorization: Bearer \${PROJECTS_TOKEN}'`,
+    );
+    expect(agentSetupFor("codex", off).steps.map((s) => s.command)).toContain(
+      "codex mcp add projects --url https://projects.fazer.ai/api/mcp --bearer-token-env-var PROJECTS_TOKEN",
+    );
+  });
+
+  // NOTE: fazer-ai/projects#1059 (the verifier's s3): with the browser sign-in on, a client that cannot
+  // open a browser still gets a way in, by an API key.
+  test("with client registration on, every client also carries the key path", () => {
+    for (const client of [
+      "claude-code",
+      "codex",
+      "other-hooks",
+      "no-hooks",
+    ] as const) {
+      const setup = agentSetupFor(client, ctx);
+      const off = agentSetupFor(client, { ...ctx, clientRegistration: false });
+      expect(setup.keyPath?.text).toContain("cannot sign in through a browser");
+      // NOTE: Codex r8 on #1060: a plugin client first removes a plugin it already installed.
+      const steps = [...(setup.keyPath?.steps ?? [])];
+      if (client === "claude-code" || client === "codex") {
+        const [remove] = steps.splice(1, 1);
+        expect(remove?.text).toContain("remove it before registering");
+        expect(remove?.command).toBe(
+          client === "claude-code"
+            ? `claude plugin uninstall ${ctx.slug}@${ctx.slug}`
+            : `codex plugin remove ${ctx.slug}@${ctx.slug}`,
+        );
+      }
+      // NOTE: Codex r15 on #1060: the sign-in off removes the plugin first too.
+      expect(steps.map((s) => s.command)).toEqual(
+        (client === "claude-code" || client === "codex"
+          ? off.steps.filter((_, i) => i !== 1)
+          : off.steps
+        ).map((s) => s.command),
+      );
+      if (client === "claude-code" || client === "codex")
+        expect(off.steps[1]?.text).toContain("remove it before registering");
+      const first = steps[0];
+      expect(first?.text.startsWith("Create an API key")).toBe(true);
+      expect(first?.text).not.toContain("browser sign-in is off");
+      if (client === "claude-code" || client === "codex") {
+        expect(first?.windowsCommand).toContain("Read-Host -AsSecureString");
+      } else {
+        // NOTE: Codex r11 on #1060: a hosted client has no terminal, so no shell to read the key in.
+        expect(first?.command).toBeUndefined();
+        expect(steps[1]?.text).toContain("Authorization: Bearer <key>");
+      }
+      expect(off.keyPath).toBeUndefined();
+    }
+  });
+
+  // NOTE: fazer-ai/projects#1059: recording a session takes no scope, so a read-only agent is never
+  // told to get write for it.
+  test("recording sessions never asks for the write scope", () => {
+    const readOnly = { ...ctx, scopes: ["read"] };
+    for (const client of ["other-hooks", "no-hooks"] as const) {
+      const all = agentSetupFor(client, readOnly)
+        .steps.map((s) => s.text)
+        .join(" ");
+      expect(all).not.toContain("write scope");
+    }
+    expect(agentSetupFor("no-hooks", readOnly).steps[1]?.text).toContain(
+      "any scope",
+    );
+    const keyed = agentSetupFor("codex", {
+      ...readOnly,
+      clientRegistration: false,
+    });
+    expect(keyed.steps[0]?.text).toContain(
+      "recording its sessions needs neither",
+    );
+  });
+
+  test("a client whose hooks only run commands falls back to agent_session_link", () => {
+    const setup = agentSetupFor("other-hooks", ctx);
+    expect(setup.steps[2]?.text).toContain("shell commands");
+    expect(setup.steps[2]?.text).toContain("agent_session_link");
+    expect(setup.check).toContain("agent_session_link");
+    const off = agentSetupFor("other-hooks", {
+      ...ctx,
+      clientRegistration: false,
+    });
+    expect(off.steps.at(-1)?.text).toContain("shell commands");
+  });
+
+  test("the key and the manual update have a Windows PowerShell form", () => {
+    const off = agentSetupFor("claude-code", {
+      ...ctx,
+      clientRegistration: false,
+    });
+    expect(off.steps[0]?.command).toBe(
+      "read -rs PROJECTS_TOKEN && export PROJECTS_TOKEN",
+    );
+    expect(off.steps[0]?.windowsCommand).toContain("Read-Host -AsSecureString");
+    expect(off.steps[0]?.windowsCommand).not.toContain("&&");
+    const update = agentSetupFor("claude-code", ctx).steps.find((s) =>
+      s.command?.includes("marketplace update"),
+    );
+    expect(update?.windowsCommand).toBe(
+      "claude plugin marketplace update projects-fazer-ai; if ($?) { claude plugin update projects-fazer-ai@projects-fazer-ai }",
+    );
+  });
+
+  test("the Claude Code install step says what the title hook sends", () => {
+    const install = agentSetupFor("claude-code", ctx).steps.find((s) =>
+      s.command?.includes("plugin install"),
+    );
+    expect(install?.text).toContain("never the message");
+  });
+
+  // NOTE: Codex r2 on #1058.
+  test("a write-only credential gets a check it can run, by the person in the app", () => {
+    const writeOnly = { ...ctx, scopes: ["write"] };
+    for (const client of [
+      "claude-code",
+      "codex",
+      "other-hooks",
+      "no-hooks",
+    ] as const) {
+      const check = agentSetupFor(client, writeOnly).check;
+      expect(check).not.toContain("task_agent_sessions");
+      expect(check).toContain("open that task in the app");
+    }
+    expect(agentSetupFor("codex", ctx).check).toContain("task_agent_sessions");
+  });
+
+  test("the key path says to launch the client from the terminal that read the key", () => {
+    const off = { ...ctx, clientRegistration: false };
+    for (const client of ["claude-code", "codex"] as const) {
+      expect(agentSetupFor(client, off).steps[0]?.text).toContain(
+        "launched again from that terminal",
+      );
+    }
+  });
+});

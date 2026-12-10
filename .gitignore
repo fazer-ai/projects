@@ -1,0 +1,53 @@
+# dependencies (bun install)
+node_modules
+
+# output
+out
+dist
+*.tgz
+
+# code coverage
+coverage
+*.lcov
+
+# logs
+logs
+_.log
+report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
+
+# dotenv environment variable files
+.env
+.env.development.local
+.env.test.local
+.env.production.local
+.env.local
+# NOTE: an installation made in deploy/ keeps its .env there, and the script writes it through a
+# temporary .env.XXXXXX beside it (fazer-ai/projects#1074).
+deploy/.env.*
+!deploy/.env.example
+
+# caches
+.eslintcache
+.cache
+*.tsbuildinfo
+
+# IntelliJ based IDEs
+.idea
+
+# Finder (MacOS) folder config
+.DS_Store
+
+tmp/*
+!tmp/.keep
+
+/generated/prisma
+/generated/dependency-notices.json
+
+# Wrangler local state
+.wrangler
+
+.claude/scheduled_tasks.lock
+.playwright-mcp/
+
+# NOTE: fazer-ai/projects#677. EXPORTS_DIR by default: exports spooled or kept locally.
+/data/

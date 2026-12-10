@@ -1,0 +1,469 @@
+import { type FormEvent, useId, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Button } from "@/client/components/Button";
+import {
+  Modal,
+  type ModalController,
+  useOnModalOpen,
+} from "@/client/components/Modal";
+import {
+  AssigneesField,
+  Avatar,
+  agentOf,
+  DateField,
+  OptionGlyph,
+  ProjectField,
+  type QuickAddDateValue,
+  RecurrenceField,
+} from "@/client/components/quickAdd/QuickAddFields";
+import {
+  QuickAddInput,
+  type QuickAddQuery,
+  type QuickAddSuggestion,
+  rankByQuery,
+} from "@/client/components/quickAdd/QuickAddInput";
+import { useQuickAddSources } from "@/client/components/quickAdd/useQuickAddSources";
+import { useSignedInId } from "@/client/contexts/AuthContext";
+import { useMe } from "@/client/contexts/MeContext";
+import { todayIn, wallTimeIn } from "@/client/lib/taskDates";
+import {
+  fold,
+  parseQuickAdd,
+  type QuickAddKind,
+  type QuickAddMatch,
+  type QuickAddRange,
+  quickAddProblem,
+  SELF_ALIASES,
+  shiftRejections,
+} from "@/shared/quick-add";
+import { TASK_TITLE_MAX_LENGTH } from "@/shared/text-limits";
+
+// The global quick add (`n`, fazer-ai/projects#1075): one line read as it is typed into a title, a
+// date and time, a repetition, a project and assignees, with a picker for each under it. What the
+// line MEANS is `parseQuickAdd`'s job (src/shared/quick-add.ts); this is the form around it, and
+// the rule that a field set by hand wins over the line.
+
+// NOTE: what the form hands over once the line and the pickers agree: dates on the person's
+// calendar, which the submit turns into the API's shapes.
+export interface QuickCaptureSubmission {
+  title: string;
+  // null is the personal project.
+  projectId: string | null;
+  projectTitle: string | null;
+  date: string | null;
+  time: string | null;
+  timezone: string;
+  recurrence: string | null;
+  assigneeIds: string[];
+}
+
+// NOTE: resolves once the task exists; rejects to keep the form open with the text intact (the
+// caller says what went wrong, usually with a toast).
+export type QuickCaptureSubmit = (
+  submission: QuickCaptureSubmission,
+) => Promise<void>;
+
+// NOTE: the project a capture goes to instead of the personal one: the one the current page shows.
+export interface QuickCaptureTarget {
+  id: string;
+  title: string;
+}
+
+// NOTE: `undefined` is "not set by hand", so the line decides; `null` is set by hand to nothing.
+interface Manual {
+  date?: QuickAddDateValue | null;
+  recurrence?: string | null;
+  projectId?: string | null;
+}
+
+export function QuickCapture({
+  modal,
+  onSubmit,
+  target = null,
+}: {
+  modal: ModalController;
+  target?: QuickCaptureTarget | null;
+  onSubmit?: QuickCaptureSubmit;
+}) {
+  const { t, i18n } = useTranslation();
+  const { timezone, me } = useMe();
+  const signedInId = useSignedInId();
+  const formId = useId();
+  const [text, setText] = useState("");
+  const [ignored, setIgnored] = useState<QuickAddRange[]>([]);
+  const [manual, setManual] = useState<Manual>({});
+  const [added, setAdded] = useState<string[]>([]);
+  const [attempted, setAttempted] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [pinned, setPinned] = useState<{ text: string; id: string }[]>([]);
+  const [now, setNow] = useState(() => new Date());
+  const sources = useQuickAddSources(modal.isOpen);
+  // NOTE: `@eu`/`@me` are read only once the people list has said no one owns those handles: before
+  // it arrives (or when it failed) a teammate's `@me` would be taken for the person writing.
+  const selfId =
+    sources.ready && !sources.peopleFailed
+      ? (me?.user.id ?? signedInId ?? undefined)
+      : undefined;
+
+  useOnModalOpen(modal, () => {
+    setText("");
+    setIgnored([]);
+    setManual({});
+    setAdded([]);
+    setPinned([]);
+    setAttempted(false);
+    setBusy(false);
+    setNow(new Date());
+  });
+
+  const locale = i18n.language.toLowerCase().startsWith("pt") ? "pt" : "en";
+  const today = todayIn(timezone, now);
+  const skip = useMemo(() => {
+    const kinds = new Set<QuickAddKind>();
+    if (manual.date !== undefined) {
+      kinds.add("date");
+      kinds.add("time");
+    }
+    if (manual.recurrence !== undefined) kinds.add("recurrence");
+    if (manual.projectId !== undefined) kinds.add("project");
+    return kinds;
+  }, [manual]);
+  const draft = parseQuickAdd(text, {
+    today,
+    now: wallTimeIn(now, timezone),
+    locale,
+    projects: sources.projects,
+    people: sources.people,
+    ignored,
+    skip,
+    pinnedProjects: pinned,
+    selfId,
+  });
+
+  const recurrence =
+    manual.recurrence !== undefined ? manual.recurrence : draft.recurrence;
+  let date: QuickAddDateValue | null =
+    manual.date !== undefined
+      ? manual.date
+      : draft.date
+        ? { date: draft.date, time: draft.time }
+        : null;
+  // NOTE: a repetition needs a day to start from (the API refuses a rule on a task without a
+  // date); one picked by hand with no date starts today.
+  if (recurrence !== null && date === null) date = { date: today, time: null };
+  const projectId =
+    manual.projectId !== undefined
+      ? manual.projectId
+      : (draft.projectId ?? target?.id ?? null);
+  const assigneeIds = [...new Set([...draft.assigneeIds, ...added])];
+  const detectedPeople = new Set(draft.assigneeIds);
+
+  // NOTE: a rejection holds that stretch of the line, like a link removed in a document editor:
+  // editing its own letters (or retyping the words) reads them again.
+  const reject = (matches: readonly QuickAddMatch[]) =>
+    setIgnored((current) => [
+      ...current,
+      ...matches.map(({ start, end }) => ({ start, end })),
+    ]);
+  const edit = (next: string) => {
+    setIgnored((current) => shiftRejections(text, next, current));
+    setText(next);
+  };
+  const matchesOf = (...kinds: QuickAddKind[]) =>
+    draft.matches.filter((match) => kinds.includes(match.kind));
+  const quoted = (matches: readonly QuickAddMatch[]) =>
+    matches.map((match) => `“${match.text}”`).join(" ");
+  const keepLabel = (matches: readonly QuickAddMatch[]) =>
+    t("quickCapture.fields.keepAsText", "Keep {{text}} as text", {
+      text: quoted(matches),
+    });
+
+  const suggest = (query: QuickAddQuery): QuickAddSuggestion[] => {
+    if (query.sigil === "#") {
+      return rankByQuery(sources.projectOptions, query.text, (option) => [
+        option.title,
+      ]).map((option) => ({
+        id: option.id,
+        insert: `#${option.title}`,
+        label: option.title,
+        hint: option.path.length > 0 ? option.path.join(" / ") : undefined,
+        leading: <OptionGlyph option={option} />,
+      }));
+    }
+    const ranked = rankByQuery(
+      [...sources.personById.values()],
+      query.text,
+      (p) => [p.handle, p.name ?? ""],
+    );
+    const rows: QuickAddSuggestion[] = ranked.map((person) => ({
+      id: person.id,
+      insert: `@${person.handle}`,
+      label: person.name ?? person.handle,
+      hint: `@${person.handle}`,
+      leading: <Avatar person={person} />,
+      trailing:
+        person.id === selfId
+          ? t("quickCapture.suggestions.you", "you")
+          : agentOf(person, t),
+    }));
+    if (!selfId) return rows;
+    // NOTE: whoever is writing goes first when the query reads as `@eu`/`@me` (and no one has that
+    // handle) or matches their own name; the alias is what the pick inserts.
+    const q = fold(query.text).trim();
+    const taken = new Set(
+      [...sources.personById.values()].map((p) => fold(p.handle)),
+    );
+    const alias = SELF_ALIASES.find(
+      (a) => q !== "" && a.startsWith(q) && !taken.has(a),
+    );
+    const own = rows.find((row) => row.id === selfId);
+    const others = rows.filter((row) => row.id !== selfId);
+    // NOTE: the owner of the exact handle typed stays the default pick: "@ana" never turns into
+    // the writer's own handle on Enter.
+    const exact = ranked.find((p) => fold(p.handle) === q);
+    if (exact && exact.id !== selfId) {
+      return [
+        ...rows.filter((row) => row.id === exact.id),
+        ...rows.filter((row) => row.id !== exact.id),
+      ];
+    }
+    if (alias) {
+      const self = sources.personById.get(selfId);
+      const name = self?.name ?? me?.user.name ?? me?.user.handle ?? alias;
+      return [
+        {
+          id: selfId,
+          insert: `@${alias}`,
+          label: name,
+          hint: `@${alias}`,
+          leading: self ? <Avatar person={self} /> : undefined,
+          trailing: t("quickCapture.suggestions.you", "you"),
+        },
+        ...others,
+      ];
+    }
+    return own ? [own, ...others] : rows;
+  };
+
+  // NOTE: a `#Tag` that names no project the person can see is a word of the title (the issue's
+  // rule: only what they see is read). Two cases are asked about instead of falling back to this
+  // page's project: a title two projects share, and a project list that failed to load, where an
+  // unknown tag may be a real project the line meant.
+  const blockingTag =
+    manual.projectId !== undefined || !draft.unresolvedTag
+      ? null
+      : draft.unresolvedTag.shared
+        ? { text: draft.unresolvedTag.text, why: "shared" as const }
+        : sources.projectsFailed
+          ? { text: draft.unresolvedTag.text, why: "failed" as const }
+          : null;
+  const problem = quickAddProblem(draft) ?? (blockingTag ? "project" : null);
+  const errorMessage =
+    attempted && problem === "empty"
+      ? t("quickCapture.errors.empty", "Write what needs to be done.")
+      : attempted && problem === "tooLong"
+        ? t(
+            "quickCapture.errors.tooLong",
+            "Keep it under {{max}} characters.",
+            { max: TASK_TITLE_MAX_LENGTH },
+          )
+        : attempted && blockingTag?.why === "shared"
+          ? t(
+              "quickCapture.errors.sharedProject",
+              "More than one project is called {{tag}}. Choose which one in the project field.",
+              { tag: blockingTag.text },
+            )
+          : attempted && blockingTag?.why === "failed"
+            ? t(
+                "quickCapture.errors.projectsFailed",
+                "Your projects did not load, so {{tag}} could not be checked. Choose the project in the project field.",
+                { tag: blockingTag.text },
+              )
+            : undefined;
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setAttempted(true);
+    // NOTE: nothing is sent before the projects and people arrive: the line is read against them,
+    // and what it reads shows in the chips before the person confirms it with the next Enter.
+    if (problem || !onSubmit || busy || !sources.ready) return;
+    setBusy(true);
+    try {
+      await onSubmit({
+        title: draft.title,
+        projectId,
+        projectTitle:
+          sources.projectOptions.find((option) => option.id === projectId)
+            ?.title ??
+          (projectId === target?.id ? (target?.title ?? null) : null),
+        date: date?.date ?? null,
+        time: date?.time ?? null,
+        timezone,
+        recurrence,
+        assigneeIds,
+      });
+      modal.close();
+    } catch {
+      setBusy(false);
+    }
+  };
+
+  const dateMatches = matchesOf("date", "time");
+  const recurrenceMatches = matchesOf("recurrence");
+  const projectMatches = matchesOf("project");
+  const fromLine = (matches: readonly QuickAddMatch[], set: boolean) =>
+    set && matches.length > 0;
+
+  return (
+    <Modal
+      modal={modal}
+      title={t("quickCapture.title", "New task")}
+      description={
+        target
+          ? t(
+              "quickCapture.descriptionProjectWords",
+              "It goes to {{project}}. Write the date, the time or the repetition in plain words, # for another project and @ for a person.",
+              { project: target.title },
+            )
+          : t(
+              "quickCapture.descriptionPersonalWords",
+              "It goes to your Personal project. Write the date, the time or the repetition in plain words, # for a project and @ for a person.",
+            )
+      }
+      unsavedChanges={text.trim() !== ""}
+      closeDisabled={busy}
+      footer={({ requestClose }) => (
+        <div className="flex justify-end gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={busy}
+            onClick={() => requestClose()}
+          >
+            {t("common.cancel", "Cancel")}
+          </Button>
+          <Button
+            type="submit"
+            form={formId}
+            size="sm"
+            loading={busy || !sources.ready}
+            disabled={!onSubmit}
+          >
+            {t("quickCapture.submit", "Create")}
+          </Button>
+        </div>
+      )}
+    >
+      <form id={formId} onSubmit={submit} noValidate>
+        <QuickAddInput
+          value={text}
+          onChange={edit}
+          matches={draft.matches}
+          onReject={(match) => reject([match])}
+          suggest={suggest}
+          onPick={(suggestion, query) => {
+            // NOTE: a pick is the person's latest word on that field: for a project it lifts a
+            // choice made in the picker.
+            if (query.sigil !== "#") return;
+            setManual(({ projectId: _, ...rest }) => rest);
+            // NOTE: the latest pick of a text replaces an earlier one, so re-picking a shared
+            // title after removing the tag goes to the row chosen last.
+            setPinned((current) => [
+              ...current.filter(
+                (pin) => fold(pin.text) !== fold(suggestion.insert),
+              ),
+              { text: suggestion.insert, id: suggestion.id },
+            ]);
+          }}
+          label={t("quickCapture.label", "Task title")}
+          placeholder={t(
+            "quickCapture.placeholderWords",
+            "Pay the DAS tomorrow at 10am #Finance",
+          )}
+          errorMessage={errorMessage}
+          disabled={busy}
+        />
+        {/* NOTE: what the task will be created with, updated as the line is typed: a reading the
+            person disagrees with shows here before it becomes a task. */}
+        <div
+          aria-live="polite"
+          className="mt-3 flex flex-wrap items-center gap-1.5"
+        >
+          <ProjectField
+            projectId={projectId}
+            fallbackTitle={
+              projectId !== null && projectId === target?.id
+                ? target.title
+                : undefined
+            }
+            sources={sources}
+            onPick={(id) =>
+              setManual((current) => ({
+                ...current,
+                projectId: id === sources.personalId ? null : id,
+              }))
+            }
+            onClear={
+              fromLine(projectMatches, manual.projectId === undefined)
+                ? () => reject(projectMatches)
+                : undefined
+            }
+            clearLabel={keepLabel(projectMatches)}
+          />
+          <DateField
+            value={date}
+            today={today}
+            locale={i18n.language}
+            onPick={(value) =>
+              setManual((current) => ({ ...current, date: value }))
+            }
+            onClear={
+              fromLine(dateMatches, manual.date === undefined)
+                ? () => reject(dateMatches)
+                : undefined
+            }
+            clearLabel={keepLabel(dateMatches)}
+          />
+          <RecurrenceField
+            value={recurrence}
+            locale={i18n.language}
+            onPick={(value) =>
+              setManual((current) => ({ ...current, recurrence: value }))
+            }
+            onClear={
+              fromLine(recurrenceMatches, manual.recurrence === undefined)
+                ? () => reject(recurrenceMatches)
+                : undefined
+            }
+            clearLabel={keepLabel(recurrenceMatches)}
+          />
+          <AssigneesField
+            assigneeIds={assigneeIds}
+            sources={sources}
+            detected={detectedPeople}
+            onRejectDetected={(personId) =>
+              reject(
+                matchesOf("assignee").filter((match) => match.id === personId),
+              )
+            }
+            onChange={(ids) => {
+              // NOTE: a person read from the line and unticked in the picker gives the words back
+              // to the title, the same as their ×.
+              const dropped = draft.assigneeIds.filter(
+                (id) => !ids.includes(id),
+              );
+              if (dropped.length > 0) {
+                reject(
+                  matchesOf("assignee").filter((match) =>
+                    dropped.includes(match.id ?? ""),
+                  ),
+                );
+              }
+              setAdded(ids.filter((id) => !draft.assigneeIds.includes(id)));
+            }}
+          />
+        </div>
+      </form>
+    </Modal>
+  );
+}

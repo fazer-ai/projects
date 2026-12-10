@@ -1,0 +1,82 @@
+---
+title: Report a problem
+description: Learn how to report a problem in fazer.ai projects and follow the response.
+editions: [Free, Pro, Cloud]
+---
+
+To contact the team that runs the instance:
+
+1. In fazer.ai projects, open your avatar menu.
+2. Click **Report a problem**.
+
+The floating panel opens over the screen you're reporting. The report belongs to the organization in the page address.
+
+On a self-hosted Free or Pro instance, reports are stored in the instance's database and no data is sent to fazer.ai. On Cloud, the fazer.ai team runs the instance.
+
+Reporting is off by default in Free, Pro, and Cloud. The instance operator can turn it on with `BUG_REPORTS_ENABLED=true`. While it's off, the menu item, the **Reports** tab, and the reporting sections in Admin are hidden.
+
+## What is sent
+
+1. Describe the problem and attach PNG, JPEG, WebP, or GIF images if you like.
+2. If you want to include a screenshot of the page, click **Capture screen** and draw boxes over anything you want to hide before sending it.
+3. Clear the checkboxes for any optional items you want to leave out.
+
+![The Report a problem panel, with the description, the Capture screen and Attach image buttons and the list of what is sent](./relatar-problema-en.png)
+
+The panel lists the context you can send with the report. The page is shown as a route pattern, with IDs left out.
+
+The context also includes the app version, language, theme, density, window size, whether you're in the installed app or a browser, which browser you're using, your time zone, and recent errors. Errors include failed requests, identified by route pattern, and exceptions.
+
+1. Click **See exactly what will be sent** to review the record the server saves, field by field.
+2. To collapse the panel into a pill in the corner of the screen, click **Minimize (the draft is kept)**.
+
+The server adds the reporter's account, the page's organization, the source (the app or an MCP client), the status, and the time. The request's IP address and user agent are always left out of the record.
+
+Your draft is saved for your account in that browser.
+
+## After you send it
+
+Click **See my reports** in the confirmation message or follow these steps:
+
+1. Open **Settings**.
+2. Open the **Reports** tab.
+
+![In Settings, under Reports, the list of your reports with each one's status](./relatos-en.png)
+
+The tab shows only the reports you made in that organization. You can check the status, exchange text and images with the team, or permanently delete the report, its images, and the conversation. A dot appears in the user menu and on the tab when the team replies or changes the status.
+
+The statuses are **New**, **Triaged**, **Accepted**, **Fixed, awaiting release**, **Resolved**, **Duplicate**, and **Not a bug**. When a report moves to **Resolved**, you get an email with the version that fixed it.
+
+If it's **Fixed, awaiting release**, it moves to **Resolved** when the next version goes live, and the email goes out then. The limit is 10 reports per hour per person in each organization and 30 replies per hour.
+
+## For the instance operator
+
+1. With an account that has the instance operator role, open **Admin**.
+2. Open **Reported problems**.
+
+![In Admin, under Reported problems, the status filters and the list of reports with each one's organization](./admin-relatos-en.png)
+
+The paginated list includes reports from every organization and shows the organization in each row. You can filter by status or by **New replies**.
+
+To filter the list to a report's organization:
+
+1. Open the report's details.
+2. Click **Show only its reports**.
+
+In the report's details, you can also talk to the reporter, write an internal note that only the instance operator can see, and set the status, issue link, and fix version.
+
+To set up report destinations:
+
+1. Open **Admin**.
+2. Open **Report destinations**.
+3. Set up the destinations you want to use. You can set up a list of up to 20 email addresses, a signed webhook, and a tracker in Forgejo or GitHub.
+
+The webhook signing secret is shown when you create the webhook, and you can rotate it. Email and the webhook receive each new report. Each destination has a test button.
+
+The tracker receives only the issue you write from a report and confirm. If the text still contains the reporter's email address, issue creation is rejected.
+
+## Over MCP
+
+A connected agent can use `bug_report_create` to report a problem. The tool shows a preview and saves the report only after confirmation. The report belongs to the organization associated with the agent's key.
+
+The agent's owner is recorded as the reporter, and the agent appears as the MCP client. The agent can also list, read, reply to, and delete that person's reports. Operator tools are available only to the instance operator.

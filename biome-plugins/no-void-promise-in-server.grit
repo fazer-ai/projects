@@ -1,0 +1,19 @@
+// Flags a promise discarded with `void` in server code. Work a request starts
+// without awaiting it (a signup email, a last-login stamp) must go through
+// `background()` from `src/api/lib/shutdown.ts`, so a graceful shutdown waits
+// for it instead of exiting under an email the response already reported as
+// sent (docs/self-hosting.md).
+//
+// Scope (configured in `biome.jsonc`): `src/api/**` and `src/index.ts`, minus
+// `src/api/lib/shutdown.ts`, which starts the shutdown itself that way.
+//
+// Suppress with `// biome-ignore lint/plugin/no-void-promise-in-server: <reason>`
+// for work that must not hold a shutdown.
+language js;
+
+`void $expr` where {
+    register_diagnostic(
+        span = $expr,
+        message = "A promise discarded with `void` in server code is cut off by a graceful shutdown. Wrap it in `background(...)` from `@/api/lib/shutdown` so the shutdown waits for it (docs/self-hosting.md)."
+    )
+}

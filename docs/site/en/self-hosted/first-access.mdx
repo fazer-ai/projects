@@ -1,0 +1,47 @@
+---
+title: First-time setup
+description: Create the installation's administrator account.
+editions: [Free, Pro]
+---
+
+You'll create the administrator account and verify that you can sign in.
+
+1. Open the link printed by the install command. If you lost it or the app restarted, run the command below. Open `https://projects.example.com/` with your own domain, followed by the text the command prints.
+
+   ```bash
+   cd ~/projects && docker compose logs app | grep -o 'setup?token=[A-Za-z0-9_-]*' | tail -1
+   ```
+
+   It worked if **Create the admin account** opens with **Setup token** filled in.
+
+   ![The Create the admin account screen, with the setup token filled in](./primeiro-acesso-en.png)
+
+2. Fill in **Organization name**, **Address**, **Email**, **Password**, and **Confirm Password**. **Address** is the organization's part of the URL and fills in from the name. Use at least eight characters for the password, then click **Create admin account**.
+
+   It worked if you enter the app.
+
+3. Sign out and sign in again with the same email and password.
+
+   It worked if the app opens with your account.
+
+Invite your team from the app. If the token fails, see [Troubleshooting](./troubleshooting.mdx).
+
+<details>
+<summary>About the token</summary>
+
+The token works once and changes each time the app restarts before the first account exists. Use `SETUP_TOKEN_REQUIRED=false` to skip the token only on a trusted network.
+
+</details>
+
+<details>
+<summary>Google, another administrator, and invites</summary>
+
+Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` to show **Continue with Google**. Use a **Web application** OAuth client and add the public address to its authorized JavaScript origins.
+
+To give someone else the installation administrator role, run `docker compose exec app bun set-admin EMAIL` in `~/projects`, substituting their account email for `EMAIL`.
+
+The default `SIGNUP_ENABLED=false` limits sign-up to invitations. Without transactional email, the app shows an invite link you can share, and the invited account starts verified. With `ACCOUNT_VERIFICATION=admin`, password accounts created without an invite await approval under **Admin** → **Users**.
+
+Password sign-in works without transactional email. You need that service to use **Forgot password?**. See [Configuration](./configuration.mdx).
+
+</details>

@@ -1,0 +1,132 @@
+---
+title: Exportar seus dados
+description: Saiba como pedir e baixar um zip com os dados da sua organização ou do seu Pessoal.
+editions: [Free, Pro, Cloud]
+---
+
+No fazer.ai projects, você pode exportar a organização inteira se for dono ou admin, ou exportar seu próprio Pessoal. Em ambos os casos, você recebe um arquivo zip.
+
+## Onde fica
+
+1. Em cada organização de que você participa, abra **Configurações**.
+2. Clique em **Exportar e importar**. O endereço da página termina em `/settings/export-import`.
+3. Na seção **Exportar**, se você é dono ou admin, escolha entre **Organização** e **Meu Pessoal** em **O que exportar**.
+
+![Em Configurações, a página Exportar e importar, com a escolha entre Organização e Meu Pessoal e o botão Pedir exportação](./exportar-pt.png)
+
+A opção **Organização** já vem marcada. Se você é membro, essa escolha não aparece e o pedido é sempre do seu Pessoal.
+
+Dono ou admin vê os dois tipos no mesmo histórico, com a etiqueta **Organização** ou **Pessoal** em cada item, e o membro vê só as exportações do próprio Pessoal.
+
+## Exportar a organização
+
+Se você é dono ou admin, pode exportar todos os projetos compartilhados, inclusive os privados. O zip reúne tarefas, comentários, vínculos entre tarefas, recorrências, fluxos de trabalho, etiquetas, visões salvas compartilhadas e ícones de projetos.
+
+Ficam de fora o Pessoal de cada pessoa, as visões salvas pessoais, as notificações, as fotos das pessoas, o histórico de atividade, as chaves de API e qualquer segredo.
+
+Para pedir a exportação da organização:
+
+1. Em **O que exportar**, marque **Organização**.
+2. A caixa **Incluir anexos** vem marcada ao lado do botão **Pedir exportação**. Desmarque-a para gerar o zip sem os arquivos originais dos anexos.
+3. Clique em **Pedir exportação**.
+
+A tela avisa que o zip da organização deixa de fora o Pessoal de cada pessoa e que só cada pessoa pode exportar o próprio Pessoal.
+
+Se já houver uma exportação do mesmo tipo em andamento, você recebe o mesmo pedido. Cada exportação concluída gera um zip completo, mesmo quando você pede duas seguidas.
+
+## Exportar o seu Pessoal
+
+1. Se você é dono ou admin, marque **Meu Pessoal**.
+2. Deixe **Incluir anexos** marcada se quiser os arquivos originais.
+3. Se você é dono ou admin, clique em **Pedir exportação** após escolher o que exportar. Se é membro, basta clicar em **Pedir exportação**.
+
+O zip reúne as tarefas do seu Pessoal naquela organização, os comentários, suas visões salvas e os anexos que você escolheu incluir. Só você pode ver e baixar o zip, mesmo que outra pessoa seja dona ou admin da organização.
+
+Você também pode usar essa exportação para atender a um pedido de acesso aos próprios dados pela LGPD, para o que você guarda no produto.
+
+## Pedir que cada pessoa exporte o próprio Pessoal
+
+1. Se você é dono ou admin, marque **Organização** em **O que exportar**.
+2. Clique em **Pedir que os membros exportem o Pessoal**. Só donos e admins veem o bloco com esse botão.
+3. Confira quantas pessoas vão receber o pedido e confirme o envio.
+
+![A confirmação Enviar o pedido, com quantas pessoas vão receber](./pedir-membros-pt.png)
+
+Cada pessoa ativa na organização, inclusive você, recebe uma notificação no app e um e-mail. Agentes ficam fora do envio.
+
+O link abre esta página com **Meu Pessoal** já marcado. Quem recebe só precisa clicar em **Pedir exportação**.
+
+O bloco mostra quando o último pedido foi enviado, quem pediu e quantas pessoas já exportaram, como em “12 de 30 já exportaram”. A contagem inclui quem concluiu uma exportação do próprio Pessoal depois do pedido. O bloco nunca mostra quem exportou ou quem ainda falta.
+
+Você pode fazer outro pedido 24 horas depois do último. Até lá, o botão fica desativado e a tela mostra quando você pode pedir de novo.
+
+Quando um dono agenda a exclusão da organização, o pedido é enviado automaticamente com a data da exclusão, porque o Pessoal de cada pessoa é excluído junto com a organização.
+
+Para enviar o pedido e ver a contagem, use `personal_export_request_send` e `personal_export_request_get` pelo MCP ou `POST /api/v1/exports/personal-requests` e `GET /api/v1/exports/personal-requests` pela API, sempre com uma chave de dono ou admin com o escopo `admin`.
+
+## Acompanhar e baixar
+
+Um job monta o zip em segundo plano, então você pode fechar a página. Quando o zip fica pronto, quem pediu recebe um e-mail com o link para a página de exportação do app.
+
+Se o e-mail for encaminhado, quem o receber ainda precisa entrar no app com acesso à exportação para baixar o arquivo. Se a instância estiver sem e-mail configurado, acompanhe o estado pela lista da página, que se atualiza sozinha.
+
+A lista mostra quem pediu a exportação e, quando o zip está pronto, o tamanho e até quando ele fica disponível. Com sua sessão aberta, clique em **Baixar zip**.
+
+![A lista de exportações com um zip pronto, quem pediu, o tamanho, até quando fica disponível e o botão Baixar zip](./exportacoes-pt.png)
+
+Você tem 7 dias para baixar, contados a partir de quando o zip ficou pronto. Depois disso, a exportação sai da lista e você precisa pedir outra.
+
+| Estado | O que significa |
+| --- | --- |
+| Na fila | O pedido aguarda o início do preparo. |
+| Em preparo | O zip está sendo montado. |
+| Pronta | O zip está disponível para baixar. |
+| Falhou | O zip não pôde ser preparado. A lista mostra o motivo. |
+| Cancelada | O pedido foi cancelado. |
+| Expirada | O prazo para baixar o zip acabou. |
+
+A exportação pode falhar quando quem pediu saiu da organização, perdeu o papel de dono ou admin ou usou uma chave que foi revogada.
+
+Se a exportação falhar:
+
+1. Confira o motivo na lista.
+2. Depois de resolver o motivo, peça a exportação de novo.
+
+Para interromper um pedido, clique em **Cancelar exportação** enquanto ele estiver **Na fila** ou **Em preparo**.
+
+## O que vem no zip
+
+O nome começa com `projects-`, seguido do endereço da organização, de `organization` ou `personal` e da data em UTC. O nome termina em `.zip`.
+
+- `manifest.json` registra de onde veio a exportação, quando ela foi feita, quantos registros há de cada tipo e o SHA-256 de cada arquivo.
+- `schema.json` descreve o formato dos dados para você poder validá-los sem internet.
+- A pasta `data` traz um arquivo `.jsonl` por tipo de registro. É o formato que uma versão futura usará para importar os dados do zip em outra organização ou instância.
+- A pasta `csv` traz um arquivo `.csv` por tipo de registro, para leitura em planilhas.
+- A pasta `attachments` traz os arquivos originais dos anexos quando você inclui essa opção.
+- A pasta `icons` guarda os ícones de projetos da exportação da organização.
+
+Os CSVs usam UTF-8 e separam os campos por vírgula. O Google Sheets e o LibreOffice abrem esses arquivos direto. O Excel em português espera ponto e vírgula ao abrir o arquivo com um duplo clique.
+
+Para abrir o CSV no Excel:
+
+1. Abra **Dados**.
+2. Clique em **Obter dados** e escolha **De Texto/CSV**.
+3. Selecione vírgula como delimitador.
+
+Se uma célula começar com `=`, `+`, `-` ou `@`, o CSV acrescenta um apóstrofo no início para a planilha não executar uma fórmula escrita numa tarefa.
+
+## Pelo agente ou pela API
+
+Pelo MCP, use `export_start` para pedir, `exports_list` para listar e `export_get` para consultar uma exportação. Pela API, use `POST /api/v1/exports` para pedir e `GET /api/v1/exports/{id}/download` para baixar.
+
+Para exportar a organização, use uma chave de um dono ou admin com o escopo `admin`. Para exportar o Pessoal, use o escopo `write`. Quando seu agente pede uma exportação do Pessoal, o zip contém o seu Pessoal e o registro mostra o agente como quem pediu.
+
+Veja como conectar um agente e configurar as chaves no [guia de agentes e MCP](./agents-and-mcp.mdx) e no [guia da API](./api-and-keys.mdx).
+
+## Em uma instância própria
+
+Se você opera uma instância self-hosted e configurou o bucket de anexos com as variáveis `ATTACHMENTS_S3_*`, o zip fica nesse bucket. Sem bucket, o zip fica no disco do servidor, em `EXPORTS_DIR`, cujo padrão é `./data/exports`.
+
+Monte um volume nesse diretório para preservar as exportações prontas quando trocar o contêiner. A tela avisa sobre esse risco quando os arquivos ficam no disco. Se você roda várias réplicas, use o bucket.
+
+Se o operador da instância suspender uma organização, os pedidos e os downloads ficam indisponíveis até que ela seja reativada.

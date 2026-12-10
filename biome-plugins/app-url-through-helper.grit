@@ -1,0 +1,12 @@
+// fazer-ai/projects#649. An absolute address of the app is `appUrl` from
+// `src/client/lib/pageOrganization.ts`, never `window.location.origin` glued to a path, which would
+// leave the organization's slug out (see `app-path-through-helper.grit`).
+language js;
+
+JsTemplateExpression() as $tpl where {
+    $tpl <: r"^`\$\{window\.location\.origin\}[\s\S]*",
+    register_diagnostic(
+        span = $tpl,
+        message = "Build an absolute address of the app with `appUrl` from `src/client/lib/pageOrganization.ts`; `window.location.origin` plus a path leaves the organization's slug out."
+    )
+}
