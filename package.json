@@ -115,7 +115,7 @@
     "workbox-routing": "^7.4.1"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.9",
+    "@biomejs/biome": "^2.6.10",
     "@cloudflare/workers-types": "^5.20261207.1",
     "@happy-dom/global-registrator": "^21.0.4",
     "@mdx-js/mdx": "3.1.1",
