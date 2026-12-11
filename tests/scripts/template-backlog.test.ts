@@ -73,15 +73,14 @@ describe("parseTemplateRepo", () => {
     ).toBeNull();
   });
 
-  test("the template's own package.json names the Forgejo repository", () => {
+  // NOTE: fazer-ai/projects#1160. Each edition's package.json names its own repository (the derivation
+  // rewrites the Free's to GitHub), so the edition-neutral part is that the backlog check reads it
+  // back to the same address; only the master is held to the Forgejo one.
+  test("the template's own package.json names a repository the backlog check reads", () => {
     const template = parseTemplateRepo(repository.url);
-    expect(template).toEqual({
-      forge: "forgejo",
-      host: "git.fazer.ai",
-      slug: "fazer-ai/projects",
-    });
+    expect(template).not.toBeNull();
     expect(templateWebUrl(template as NonNullable<typeof template>)).toBe(
-      "https://git.fazer.ai/fazer-ai/projects",
+      repository.url.replace(/\.git$/, ""),
     );
   });
 });

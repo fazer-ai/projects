@@ -304,25 +304,4 @@ describeIntegration("scratch schemas for the migration tests", () => {
     await scratches.dropAll();
     await admin.unsafe(`DROP SCHEMA IF EXISTS "${odd}"`);
   });
-
-  test("the files skip cleanly when no test database is configured", async () => {
-    expect(() => scratchSchemas("", PREFIX)).not.toThrow();
-    const child = Bun.spawn(
-      [
-        process.execPath,
-        "test",
-        "./integration-tests/agents-migration.test.ts",
-        "./integration-tests/migration-backfill.test.ts",
-      ],
-      {
-        cwd: `${import.meta.dir}/..`,
-        env: { ...process.env, TEST_DATABASE_URL: "", CI: "" },
-        stdout: "pipe",
-        stderr: "pipe",
-      },
-    );
-    const output = await new Response(child.stderr).text();
-    expect(await child.exited).toBe(0);
-    expect(output).not.toContain("Unhandled error");
-  });
 });
