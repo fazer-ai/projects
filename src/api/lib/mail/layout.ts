@@ -101,6 +101,17 @@ function assetBaseUrl(): string {
   return config.publicUrl.replace(/\/$/, "");
 }
 
+// NOTE: #1168, the button fills the column up to this width, centered.
+export const BUTTON_MAX_WIDTH = 360;
+// NOTE: the HTML button's height (12px padding around a 20px line) and
+// radius, which the Outlook VML button repeats: VML takes the radius as a share
+// of half the shape's shorter side (arcsize), here half the height.
+const BUTTON_HEIGHT = 44;
+const BUTTON_RADIUS = 8;
+export const BUTTON_ARCSIZE = Math.round(
+  (BUTTON_RADIUS / (BUTTON_HEIGHT / 2)) * 100,
+);
+
 const light = EMAIL_THEME.light;
 const dark = EMAIL_THEME.dark;
 
@@ -122,9 +133,15 @@ function renderBlockHtml(block: EmailBlock): string {
           "If the button doesn't work, copy this link into your browser:",
         ),
       );
-      // NOTE: a table-cell button, the one shape that renders as a button in
-      // Outlook for Windows too (it ignores padding and radius on <a>).
-      return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px;"><tr><td align="center" bgcolor="${light["accent-solid"]}" style="border-radius:8px;background:${light["accent-solid"]};"><a href="${url}" target="_blank" rel="noopener" style="display:inline-block;padding:12px 24px;font-family:${FONT_STACK};font-size:15px;line-height:20px;font-weight:600;color:${light["accent-foreground"]};text-decoration:none;border-radius:8px;">${escapeHtml(block.label)}</a></td></tr></table><p class="bf-muted" style="margin:0 0 16px;font-size:12px;line-height:18px;color:${light["text-muted"]};">${fallback}<br><a href="${url}" target="_blank" rel="noopener" class="bf-link" style="color:${light.accent};word-break:break-all;">${url}</a></p>`;
+      // NOTE: a table-cell button, the column's width up to 360px, centered (#1168):
+      // `align` and auto margins place it, max-width caps it. Outlook for Windows
+      // ignores max-width and makes only the <a>'s text clickable, so it gets its
+      // own button instead: a VML rounded rectangle of 360px carrying the
+      // href, whose whole colored shape is the link. Each client sees one of the
+      // two through the MSO conditionals.
+      const color = light["accent-solid"];
+      const label = escapeHtml(block.label);
+      return `<!--[if mso]><table role="presentation" align="center" width="${BUTTON_MAX_WIDTH}" cellpadding="0" cellspacing="0" border="0"><tr><td style="padding:8px 0 24px;"><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="${url}" style="height:${BUTTON_HEIGHT}px;v-text-anchor:middle;width:${BUTTON_MAX_WIDTH}px;" arcsize="${BUTTON_ARCSIZE}%" strokecolor="${color}" fillcolor="${color}"><w:anchorlock/><center style="color:${light["accent-foreground"]};font-family:${FONT_STACK};font-size:15px;line-height:20px;font-weight:600;">${label}</center></v:roundrect></td></tr></table><![endif]--><!--[if !mso]><!--><table role="presentation" align="center" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:${BUTTON_MAX_WIDTH}px;margin:8px auto 24px;"><tr><td align="center" bgcolor="${color}" style="border-radius:${BUTTON_RADIUS}px;background:${color};"><a href="${url}" target="_blank" rel="noopener" style="display:block;text-align:center;padding:12px 24px;font-family:${FONT_STACK};font-size:15px;line-height:20px;font-weight:600;color:${light["accent-foreground"]};text-decoration:none;border-radius:${BUTTON_RADIUS}px;">${label}</a></td></tr></table><!--<![endif]--><p class="bf-muted" style="margin:0 0 16px;font-size:12px;line-height:18px;color:${light["text-muted"]};">${fallback}<br><a href="${url}" target="_blank" rel="noopener" class="bf-link" style="color:${light.accent};word-break:break-all;">${url}</a></p>`;
     }
   }
 }
