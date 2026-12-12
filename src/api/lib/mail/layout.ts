@@ -98,7 +98,7 @@ function assertHttpUrl(url: string): string {
 }
 
 function assetBaseUrl(): string {
-  return (config.cdnUrl || config.publicUrl).replace(/\/$/, "");
+  return config.publicUrl.replace(/\/$/, "");
 }
 
 const light = EMAIL_THEME.light;

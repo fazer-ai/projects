@@ -32,9 +32,8 @@
     stylesheet went from 44 KB to 180 KB), while a <style> in the document is passed through
     untouched. The files live in public/assets/fonts/ and are served by staticPlugin, so font-src
     'self' covers them (the previous rules pointed at fonts.gstatic.com and were silently blocked
-    by the CSP in production). build.ts rewrites these references to BUN_PUBLIC_CDN_URL when one
-    is configured and fails on any reference it cannot reach, so keep them root-relative under
-    /assets/. Full story in docs/csp.md.
+    by the CSP in production). Keep them root-relative under /assets/, on the app's origin.
+    Full story in docs/csp.md.
   -->
   <style>
     @font-face {

@@ -1,14 +1,12 @@
-// NOTE: Bun's bundler names every build output `<name>-<hash>.<ext>`, so a hashed name never
-// changes content and can be cached for good. Everything else under the static root can change
-// between deploys without its name changing.
-const HASHED_ASSET_PATTERN = /-[a-z0-9]{8,}\.[\w]+$/i;
+import { BUILD_ASSETS_PATH } from "@/shared/build-assets";
 
-// NOTE: build.ts copies public/assets/ verbatim, so nothing under /assets/ is a build output,
-// whatever its name looks like. The shape alone is not enough: `inter-variable.woff2` has eight
-// letters after its dash and would be cached for a year under a name the next deploy can reuse.
-// The CDN worker (workers/cdn) applies the same rule; tests/workers/cdn.test.ts holds the two
-// together.
-const VERBATIM_PREFIX = "/assets/";
+// NOTE: Bun's bundler names every build output `<name>-<hash>.<ext>`, and build.ts puts all of them
+// under /assets/build/ (src/shared/build-assets.ts), so a file there never changes content and can
+// be cached for good. Everything else under the static root can change between deploys without its
+// name changing: build.ts copies public/assets/ verbatim under /assets/, where the shape alone is not
+// proof (`inter-variable.woff2` has eight letters after its dash and would be cached for a year under
+// a name the next deploy can reuse).
+const HASHED_ASSET_PATTERN = /-[a-z0-9]{8,}\.[\w]+$/i;
 
 // NOTE: The file types the static root actually serves. A path whose last segment ends in one of
 // these is a request for a file, never for an SPA route, so when the file does not exist the
@@ -81,7 +79,7 @@ export function cacheControlFor(path: string): string | undefined {
   if (path === "/" || path.endsWith(".html") || REVALIDATED_PATHS.has(path))
     return DOCUMENT_CACHE_CONTROL;
   if (!isStaticAssetPath(path)) return undefined;
-  return HASHED_ASSET_PATTERN.test(path) && !path.startsWith(VERBATIM_PREFIX)
+  return path.startsWith(BUILD_ASSETS_PATH) && HASHED_ASSET_PATTERN.test(path)
     ? "public, max-age=31536000, immutable"
     : "public, max-age=86400";
 }

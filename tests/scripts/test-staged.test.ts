@@ -961,7 +961,6 @@ describe("generated path expressions", () => {
 describe("this repository's scripts and their tests", () => {
   test.each([
     ["scripts/lib/pwa-build.ts", "tests/scripts/pwa-build.test.ts"],
-    ["scripts/lib/cdn-assets.ts", "tests/scripts/cdn-assets.test.ts"],
     [
       "scripts/lib/template-backlog.ts",
       "tests/scripts/template-backlog.test.ts",

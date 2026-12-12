@@ -1,5 +1,6 @@
 // NOTE: The PWA steps of build.ts, kept as pure functions so tests/scripts/pwa-build.test.ts can
 // pin them without running a build. See docs/pwa.md.
+import { BUILD_ASSETS_DIR } from "../../src/shared/build-assets";
 
 export const APP_MANIFEST_PATH = "/manifest.webmanifest";
 export const SHELL_URL = "/index.html";
@@ -9,12 +10,11 @@ export const BUILD_ID_META = "app-build";
 const MANIFEST_LINK_HREF =
   /(<link\b[^>]*\brel="manifest"[^>]*\bhref=")([^"]*)(")/;
 
-// NOTE: The bundler treats the manifest link like any asset: it emits a hashed copy and points the
-// link at it under publicPath, which is the CDN when BUN_PUBLIC_CDN_URL is set. start_url, scope
-// and id resolve against the manifest's own URL, and browsers drop a start_url that is not
-// same-origin with the document, so a manifest on the CDN installs an app that opens wherever it
-// was installed from, or not at all. The built page points back at the copy the app serves, under
-// a name that does not change between deploys.
+// NOTE: The bundler treats the manifest link like any asset: it emits a hashed copy under
+// assets/build/ and points the link at it. start_url, scope and id resolve against the manifest's own
+// URL, and a CDN worker in front of /assets/ (docs/cdn-r2-setup.md) must never be the one answering
+// it. The built page points back at the copy the app serves, under a name that does not change
+// between deploys.
 export function pinManifestToAppOrigin(html: string): {
   html: string;
   bundledHref: string | null;
@@ -47,19 +47,23 @@ export interface PrecacheEntry {
 // when SENTRY_DSN is set. Precached, every install would download it, reporting on or off.
 export const ERROR_REPORTING_SDK_PREFIX = "error-reporting-";
 
+const BUILT = `^(?:${BUILD_ASSETS_DIR}/)?`;
 const NOT_PRECACHED = [
-  /^highlight-worker-[a-z0-9]+\.js$/,
-  new RegExp(`^${ERROR_REPORTING_SDK_PREFIX}[^/]*\\.js$`),
+  new RegExp(`${BUILT}highlight-worker-[a-z0-9]+\\.js$`),
+  new RegExp(`${BUILT}${ERROR_REPORTING_SDK_PREFIX}[^/]*\\.js$`),
   /^sw\.js$/,
-  /^manifest[^/]*\.webmanifest$/,
+  new RegExp(`${BUILT}manifest[^/]*\\.webmanifest$`),
   /^assets\/pwa\//,
-  /^apple-touch-icon[^/]*\.png$/,
+  new RegExp(`${BUILT}apple-touch-icon[^/]*\\.png$`),
   /\.map$/,
 ];
 
-// NOTE: Same shape as HASHED_ASSET_PATTERN in src/api/lib/static-cache.ts, and the same exception:
-// public/assets/ is copied verbatim, so a name there that merely looks hashed is not proof.
-const HASHED_NAME = /-[a-z0-9]{8,}\.[\w]+$/i;
+// NOTE: every file under assets/build/ is a hashed build output (src/shared/build-assets.ts), and
+// nothing else is: public/assets/ is copied verbatim, so a name there that merely looks hashed is not
+// proof.
+function isHashedBuildFile(file: string): boolean {
+  return file.startsWith(`${BUILD_ASSETS_DIR}/`);
+}
 
 function contentRevision(content: Uint8Array): string {
   return new Bun.CryptoHasher("sha256")
@@ -69,34 +73,21 @@ function contentRevision(content: Uint8Array): string {
 }
 
 // NOTE: Every URL here is the one the page itself requests, because the precache only answers an
-// exact match: the document on the app origin, everything else under the CDN when one is set
-// (bundles through publicPath, /assets/ through getAssetUrl and the font url() rewrite). Anything
-// that is not a hashed bundle carries a hash of its bytes, so an edited font or logo changes the
-// worker and reaches users on the next update.
-//
-// With a CDN, every entry carries a revision, hashed bundles included. Workbox fetches an entry
-// with no revision with `cache: "default"`, which may reuse the browser's HTTP cache, and the page
-// already loaded those bundles through <script> and <link> without CORS, so the cached copy has no
-// Access-Control-Allow-Origin. The worker's CORS request then fails on it and the install fails
-// with it: measured on a fresh profile against a cross-origin CDN, no worker ever registered. A
-// revision makes Workbox fetch with `cache: "reload"`, which goes to the network with an Origin
-// header. Same-origin bundles keep a null revision, since there the cached copy is valid.
-export function buildPrecacheManifest(
-  files: BuiltFile[],
-  cdnUrl: string | undefined,
-): PrecacheEntry[] {
-  const base = (cdnUrl ?? "").replace(/\/$/, "");
+// exact match. Everything is on the app's origin (a CDN, when there is one, sits in front of it under
+// /assets/, docs/cdn-r2-setup.md). Anything that is not a hashed build file carries a hash of its
+// bytes, so an edited font or logo changes the worker and reaches users on the next update.
+export function buildPrecacheManifest(files: BuiltFile[]): PrecacheEntry[] {
   return files
     .filter((file) => !NOT_PRECACHED.some((pattern) => pattern.test(file.path)))
     .map((file) => {
       if (file.path === "index.html") {
         return { url: SHELL_URL, revision: contentRevision(file.content) };
       }
-      const hashed =
-        HASHED_NAME.test(file.path) && !file.path.startsWith("assets/");
       return {
-        url: `${base}/${file.path}`,
-        revision: hashed && !base ? null : contentRevision(file.content),
+        url: `/${file.path}`,
+        revision: isHashedBuildFile(file.path)
+          ? null
+          : contentRevision(file.content),
       };
     })
     .sort((a, b) => a.url.localeCompare(b.url));

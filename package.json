@@ -14,6 +14,7 @@
     "dev": "bun --hot src/index.ts",
     "dev:smoke": "bun scripts/dev-smoke.ts",
     "smoke:prod": "SMOKE_ENV=production bun scripts/dev-smoke.ts",
+    "cdn:upload": "bun scripts/cdn-upload.ts",
     "start": "NODE_ENV=production bun src/index.ts",
     "build": "bun run build.ts",
     "test": "bun run test:ci && bun run test:layout",

@@ -81,18 +81,24 @@ const DEV_PROBES: Probe[] = [
 // deploy removed, and a plain file under /assets/, both of which used to come back as the shell.
 async function productionProbes(baseUrl: string): Promise<Probe[]> {
   const html = await (await fetch(`${baseUrl}/`)).text();
-  const bundle = html.match(/src="[^"]*\/(index-[a-z0-9]+\.js)"/i)?.[1];
-  const stylesheet = html.match(/href="[^"]*\/(index-[a-z0-9]+\.css)"/i)?.[1];
+  // NOTE: every hashed file is under /assets/build/ on the app's own origin (fazer-ai/projects#1163,
+  // docs/cdn-r2-setup.md), which is what a CDN worker in front of the app serves from its bucket.
+  const bundle = html.match(
+    /src="(\/assets\/build\/index-[a-z0-9]+\.js)"/i,
+  )?.[1];
+  const stylesheet = html.match(
+    /href="(\/assets\/build\/index-[a-z0-9]+\.css)"/i,
+  )?.[1];
   if (!bundle || !stylesheet) {
     throw new Error(
-      "could not find the hashed bundle and stylesheet in the served document",
+      "could not find the hashed bundle and stylesheet under /assets/build/ in the served document",
     );
   }
   // NOTE: the highlighter's worker under the hashed name build.ts handed the bundle
   // (fazer-ai/projects#304).
   const highlightWorker = (
-    await (await fetch(`${baseUrl}/${bundle}`)).text()
-  ).match(/highlight-worker-[a-z0-9]+\.js/)?.[0];
+    await (await fetch(`${baseUrl}${bundle}`)).text()
+  ).match(/\/assets\/build\/highlight-worker-[a-z0-9]+\.js/)?.[0];
   if (!highlightWorker) {
     throw new Error("could not find the highlighter's worker in the bundle");
   }
@@ -118,7 +124,7 @@ async function productionProbes(baseUrl: string): Promise<Probe[]> {
       status: 200,
       contentType: /^text\/html/,
       cacheControl: "no-cache",
-      // NOTE: pinned to the app origin by build.ts even when a CDN is set (docs/pwa.md).
+      // NOTE: pinned to a fixed name on the app origin by build.ts (docs/pwa.md).
       body: /<link rel="manifest" href="\/manifest\.webmanifest"/,
     },
     {
@@ -136,13 +142,13 @@ async function productionProbes(baseUrl: string): Promise<Probe[]> {
       cacheControl: "no-cache",
     },
     {
-      path: `/${bundle}`,
+      path: bundle,
       status: 200,
       contentType: /javascript/,
       cacheControl: immutable,
     },
     {
-      path: `/${highlightWorker}`,
+      path: highlightWorker,
       status: 200,
       contentType: /javascript/,
       cacheControl: immutable,
@@ -150,7 +156,7 @@ async function productionProbes(baseUrl: string): Promise<Probe[]> {
     },
     { path: "/highlight-worker.js", ...missing },
     {
-      path: `/${stylesheet}`,
+      path: stylesheet,
       status: 200,
       contentType: /^text\/css/,
       cacheControl: immutable,
@@ -191,7 +197,7 @@ async function productionProbes(baseUrl: string): Promise<Probe[]> {
       status: 200,
       contentType: /^image\/png/,
     })),
-    { path: "/index-deadbeef1234.js", ...missing },
+    { path: "/assets/build/index-deadbeef1234.js", ...missing },
     { path: "/assets/does-not-exist.png", ...missing },
     { path: "/api/health", status: 200, contentType: /^application\/json/ },
     { path: "/api/nope", status: 404, contentType: /^application\/json/ },

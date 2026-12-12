@@ -39,7 +39,7 @@ A doc that was summarized here before opens with an "In short" carrying its load
 - [`docs/pagination.md`](docs/pagination.md): tables paged by number. Read before adding a table or a list that can grow.
 - [`docs/pwa.md`](docs/pwa.md): installable app, service worker and the connection screen. Read before touching `build.ts`, `/sw.js` or code splitting.
 - [`docs/frontend-env-vars.md`](docs/frontend-env-vars.md): how a `BUN_PUBLIC_*` variable reaches the browser.
-- [`docs/cdn-r2-setup.md`](docs/cdn-r2-setup.md): Cloudflare R2 for CDN-served frontend assets.
+- [`docs/cdn-r2-setup.md`](docs/cdn-r2-setup.md): the optional CDN, a worker on the app's own host in front of `/assets/build/`, filled by `bun cdn:upload`. Read before touching where the build writes a file or its cache policy.
 - [`docs/realtime.md`](docs/realtime.md): WebSocket patterns and two Elysia gotchas. Skim before any WebSocket edit.
 - [`docs/docs-site.md`](docs/docs-site.md): the product guides in `docs/site/` and `bun docs:check`. Read before changing a guide or a route a guide cites.
 - [`docs/i18n.md`](docs/i18n.md): `t()` versus `translate()`, the lint plugins and extract versus check. Read when adding user-facing text.
@@ -131,7 +131,7 @@ Colors are CSS variables in `public/index.css`, each defined for both themes, wi
 - `real-module-tests/`: third suite, its own process, for a module that a page-level stub elsewhere replaces but that also needs a test against its own real implementation (from before stubs were scoped to their file) (e.g. `useGoogleSignIn`, stubbed by `LoginPage.test.tsx`/`SetupPage.test.tsx`); deliberately **outside** the test root, see [`docs/testing.md`](docs/testing.md)
 - `biome-plugins/`: `.grit` lint rules enforcing template conventions (page container, modal always-render, i18n key shapes)
 - `docs/`: subsystem docs, indexed above
-- `workers/`: optional Cloudflare Worker for CDN asset serving
+- `workers/`: the optional CDN worker (`workers/cdn`, [`docs/cdn-r2-setup.md`](docs/cdn-r2-setup.md))
 - `build.ts`: Custom build script with Tailwind plugin
 
 ## Encryption

@@ -4,12 +4,6 @@
 // no `process` global, so a bare read throws `ReferenceError`. Centralizing
 // the access keeps the try/catch in one spot and lets the rest of the
 // codebase consume typed exports.
-let cdnUrl = "";
-try {
-  cdnUrl = (process.env.BUN_PUBLIC_CDN_URL || "").replace(/\/$/, "");
-} catch {}
-
-export const CDN_URL = cdnUrl;
 
 // NOTE: app identity for the UI (the About page). Inlined by `define` in build.ts
 // from package.json, or from BUN_PUBLIC_APP_* when CI stamps a build. Both are

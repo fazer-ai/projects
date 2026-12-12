@@ -1,6 +1,5 @@
 import type { ToastAction, TranslatableText } from "@/client/components/Toast";
 import { isNetworkFailing } from "@/client/lib/connectivity";
-import { CDN_URL } from "@/client/lib/env";
 import {
   onRecordedFailure,
   type RecentError,
@@ -80,15 +79,7 @@ const FRAME_URL =
   /((?:[a-z][a-z0-9+.-]*-extension|https?|blob):\/\/[^\s()]+?)(?::\d+){1,2}(?:\)|\s|$)/i;
 
 export function ownOrigins(): string[] {
-  const origins = [window.location.origin];
-  if (CDN_URL) {
-    try {
-      origins.push(new URL(CDN_URL).origin);
-    } catch {
-      // NOTE: a malformed CDN URL serves nothing; the app's origin is enough.
-    }
-  }
-  return origins;
+  return [window.location.origin];
 }
 
 // NOTE: an extension's URL (chrome-extension://, moz-extension://, safari-web-extension://) has the

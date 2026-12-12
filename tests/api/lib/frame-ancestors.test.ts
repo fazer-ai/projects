@@ -10,7 +10,6 @@ const OTHER = "https://evil.example.com";
 
 const baseOpts = {
   inlineScriptHashes: [] as string[],
-  cdnOrigin: null as string | null,
   googleOAuthEnabled: false,
   isDev: false,
 };

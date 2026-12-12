@@ -85,7 +85,7 @@ An exception also carries `eventId` when error reporting is on (`docs/error-repo
 When an error of ours reaches the person, the app offers to report it. `src/client/lib/reportSuggestion.ts` judges what was just recorded among the recent errors, and the bug report provider is its host (whether reporting is on, whether the panel is open or a draft is in progress, the page's route, the toast).
 
 - **A mutation (POST, PUT, PATCH, DELETE) answered with 500**: the error toast the page raises for it gets a "Report problem" action (`ToastProvider` asks `claimRequestSuggestion` for every error toast raised without an action). A page that shows the error some other way raises no toast, so after 1.5 s the suggestion raises its own error toast with the action.
-- **An uncaught exception whose top stack frame is ours** (the app's origin or `BUN_PUBLIC_CDN_URL`'s. With no stack, the file the browser named): a toast of its own.
+- **An uncaught exception whose top stack frame is ours** (the app's origin, which a CDN shares, [`cdn-r2-setup.md`](cdn-r2-setup.md). With no stack, the file the browser named): a toast of its own.
 
 Left alone: a GET with 500, any other status (4xx is the person's to fix and the page's toast says why. 429 and 503 are the rate limit and a deploy. 502 and 504 come from the proxy), a request with no answer and any exception while requests are failing (`connectivity.ts` judges the connection), a frame from an extension (its origin is opaque, never ours) or a third-party script, "Script error." with no origin, the `ResizeObserver` loop, an aborted request, a fetch with no answer, and a dynamic import that did not load.
 

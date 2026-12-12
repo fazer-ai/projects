@@ -39,33 +39,8 @@ async function loadInlineScriptHashes(): Promise<string[]> {
   }
 }
 
-function getCdnOrigin(): string | null {
-  if (!config.cdnUrl) return null;
-  let cdnOrigin: string;
-  try {
-    cdnOrigin = new URL(config.cdnUrl).origin;
-  } catch {
-    if (config.env === "production") {
-      throw new Error(
-        `CSP: invalid CDN_URL "${config.cdnUrl}". Expected an absolute URL so CSP can allow the CDN origin.`,
-      );
-    }
-    return null;
-  }
-  // NOTE: Normalize both sides via URL so a trailing slash or path in
-  // PUBLIC_URL does not cause a false mismatch against the CDN origin.
-  let publicOrigin: string;
-  try {
-    publicOrigin = new URL(config.publicUrl).origin;
-  } catch {
-    return cdnOrigin;
-  }
-  return cdnOrigin === publicOrigin ? null : cdnOrigin;
-}
-
 export interface CspBuildOptions {
   inlineScriptHashes: string[];
-  cdnOrigin: string | null;
   googleOAuthEnabled: boolean;
   isDev: boolean;
   // NOTE: The attachments bucket's origin (fazer-ai/projects#210), when the feature is on: the browser
@@ -83,7 +58,6 @@ export interface CspBuildOptions {
 export function buildCspDirectives(
   opts: CspBuildOptions,
 ): Record<string, string[]> {
-  const cdn = opts.cdnOrigin ? [opts.cdnOrigin] : [];
   const gsi = opts.googleOAuthEnabled ? [GSI_ORIGIN] : [];
   const bucket = opts.attachmentsOrigin ? [opts.attachmentsOrigin] : [];
   // NOTE: In dev, allow 'unsafe-inline'/'unsafe-eval' in script-src so the
@@ -98,27 +72,18 @@ export function buildCspDirectives(
       "'self'",
       ...devScriptUnsafe,
       ...opts.inlineScriptHashes,
-      ...cdn,
       ...gsi,
     ],
-    styleSrc: ["'self'", "'unsafe-inline'", ...cdn, ...gsi],
+    styleSrc: ["'self'", "'unsafe-inline'", ...gsi],
     // NOTE: `blob:` for a picture the browser holds and never sent anywhere: the profile photo
     // picked for the crop is drawn from an object URL (fazer-ai/projects#208, part 2). Only this
     // document can mint one of its own, and an `<img>` runs no script.
-    imgSrc: [
-      "'self'",
-      "data:",
-      "blob:",
-      ...cdn,
-      ...GOOGLE_PICTURE_ORIGINS,
-      ...bucket,
-    ],
-    fontSrc: ["'self'", "data:", ...cdn],
+    imgSrc: ["'self'", "data:", "blob:", ...GOOGLE_PICTURE_ORIGINS, ...bucket],
+    fontSrc: ["'self'", "data:"],
     // NOTE: Same-origin WebSocket upgrades (`ws:` in dev, `wss:` in prod)
     // are covered by `'self'` per CSP3 in all evergreen browsers.
     connectSrc: [
       "'self'",
-      ...cdn,
       ...gsi,
       ...bucket,
       ...(opts.errorReportingOrigin ? [opts.errorReportingOrigin] : []),
@@ -129,9 +94,10 @@ export function buildCspDirectives(
     // NOTE: The viewer's audio and video, streamed from the bucket's exact origin (#294). Left out with
     // no bucket, where `default-src 'self'` already covers it.
     ...(bucket.length > 0 ? { mediaSrc: ["'self'", ...bucket] } : {}),
-    // NOTE: Never the CDN for either. build.ts pins the manifest link back to the app origin,
-    // since a cross-origin manifest voids its start_url and scope, and a service worker must be
-    // same-origin to control the app at all. See docs/pwa.md.
+    // NOTE: build.ts pins the manifest link back to the app origin, since a cross-origin manifest
+    // voids its start_url and scope, and a service worker must be same-origin to control the app at
+    // all. See docs/pwa.md. A CDN, when there is one, is in front of the same origin
+    // (docs/cdn-r2-setup.md), so no directive names it.
     manifestSrc: ["'self'"],
     workerSrc: ["'self'"],
     frameAncestors: ["'self'", ...(opts.frameAncestors ?? [])],
@@ -139,11 +105,9 @@ export function buildCspDirectives(
 }
 
 const inlineScriptHashes = await loadInlineScriptHashes();
-const cdnOrigin = getCdnOrigin();
 
 export const cspDirectives = buildCspDirectives({
   inlineScriptHashes,
-  cdnOrigin,
   attachmentsOrigin: config.attachments
     ? new URL(config.attachments.endpoint).origin
     : null,

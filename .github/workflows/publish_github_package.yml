@@ -23,87 +23,11 @@ env:
   IMAGE: ghcr.io/${{ github.repository }}
 
 jobs:
-  # NOTE: this job always runs, and decides in its steps whether there is anything to do (no R2 bucket
-  # configured: every step is skipped and the job still succeeds). A job-level `if` here would end it
-  # skipped, and `build` below needs it.
-  upload-assets:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        if: vars.R2_BUCKET_NAME != ''
-        uses: actions/checkout@v7
-
-      - name: Setup Bun
-        if: vars.R2_BUCKET_NAME != ''
-        uses: oven-sh/setup-bun@v2
-
-      - name: Install dependencies
-        if: vars.R2_BUCKET_NAME != ''
-        run: bun install --frozen-lockfile
-
-      # NOTE: build.ts inlines the package version into the bundle, so the bundle hashes depend on it.
-      # This must stamp exactly as the image build below does, or the image's HTML points at bundles
-      # nobody uploaded. A manual run on a tag that is not a version (`snapshot`) keeps package.json's
-      # own version instead of failing in `npm version`, which would skip every publishing job after it.
-      # A release with such a tag still fails here, before anything is pushed.
-      - name: Update package.json version
-        if: vars.R2_BUCKET_NAME != '' && startsWith(github.ref, 'refs/tags/')
-        run: |
-          TAG_VERSION=${GITHUB_REF#refs/tags/}
-          if ! printf '%s' "$TAG_VERSION" | grep -Eq '^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?$'; then
-            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-              echo "$TAG_VERSION is not a version: a manual run keeps package.json's own"
-              exit 0
-            fi
-            echo "$TAG_VERSION is not a version tag (vX.Y.Z, or vX.Y.Z-rc.1): nothing is stamped"
-            exit 1
-          fi
-          echo "Updating package.json version to $TAG_VERSION"
-          npm version "$TAG_VERSION" --no-git-tag-version
-
-      - name: Generate Prisma client
-        if: vars.R2_BUCKET_NAME != ''
-        run: bun prisma generate
-        env:
-          DATABASE_URL: 'postgres://localhost:5432/dummy'
-
-      - name: Build frontend assets
-        if: vars.R2_BUCKET_NAME != ''
-        run: bun run build
-        env:
-          NODE_ENV: production
-          BUN_PUBLIC_CDN_URL: ${{ secrets.BUN_PUBLIC_CDN_URL }}
-          # NOTE: optional repository variables; empty falls back to package.json (see
-          # docs/frontend-env-vars.md). The image build below receives the same ones.
-          BUN_PUBLIC_APP_NAME: ${{ vars.BUN_PUBLIC_APP_NAME }}
-          BUN_PUBLIC_APP_VERSION: ${{ vars.BUN_PUBLIC_APP_VERSION }}
-
-      - name: Upload assets to R2
-        if: vars.R2_BUCKET_NAME != ''
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          set -eo pipefail
-          echo "📦 Uploading assets from dist/ to R2..."
-          cd dist
-          find . -type f | while IFS= read -r file; do
-            key="${file#./}"
-            echo "Uploading $key"
-            bunx wrangler r2 object put "${{ vars.R2_BUCKET_NAME }}/$key" --file "$file" --remote
-          done
-          echo "✅ All assets uploaded"
-
-      - name: Deploy CDN Worker
-        if: vars.R2_BUCKET_NAME != '' && vars.CDN_WORKER_DISABLED != 'true'
-        run: bunx wrangler deploy
-        working-directory: workers/cdn
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-
+  # NOTE: fazer-ai/projects#1163. No CDN upload here: the image names no CDN, and an operator who
+  # wants one runs `bun cdn:upload` from the image against their own bucket (docs/cdn-r2-setup.md).
+  # With no job before it, `build` stamps the version first and is where a tag that is not a
+  # version stops, before anything is pushed.
   build:
-    needs: upload-assets
     strategy:
       fail-fast: false
       matrix:
@@ -156,7 +80,6 @@ jobs:
           file: Dockerfile
           platforms: ${{ matrix.platform }}
           build-args: |
-            BUN_PUBLIC_CDN_URL=${{ secrets.BUN_PUBLIC_CDN_URL }}
             BUN_PUBLIC_APP_NAME=${{ vars.BUN_PUBLIC_APP_NAME }}
             BUN_PUBLIC_APP_VERSION=${{ vars.BUN_PUBLIC_APP_VERSION }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true

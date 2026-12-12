@@ -27,7 +27,6 @@ function framedApp(frameAncestors: string[]) {
         securityHeaderOptions({
           directives: buildCspDirectives({
             inlineScriptHashes: [],
-            cdnOrigin: null,
             googleOAuthEnabled: true,
             isDev: false,
             frameAncestors,

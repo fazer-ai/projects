@@ -21,9 +21,11 @@ describe("cacheControlFor", () => {
   test.each([
     ["/", "no-cache"],
     ["/index.html", "no-cache"],
-    ["/index-7e0bwj53.js", IMMUTABLE],
-    ["/index-nc9hezq1.css", IMMUTABLE],
-    ["/favicon-dark-kqzj48tr.png", IMMUTABLE],
+    // NOTE: fazer-ai/projects#1163. Every hashed build file is under /assets/build/, and only there.
+    ["/assets/build/index-7e0bwj53.js", IMMUTABLE],
+    ["/assets/build/index-nc9hezq1.css", IMMUTABLE],
+    ["/assets/build/favicon-dark-kqzj48tr.png", IMMUTABLE],
+    ["/index-7e0bwj53.js", DAY],
     ["/assets/logo.png", DAY],
     ["/assets/fonts/inter.woff2", DAY],
     ["/assets/fonts/inter-variable.woff2", DAY],
@@ -36,7 +38,7 @@ describe("cacheControlFor", () => {
     ["/manifest.webmanifest", "no-cache"],
     // NOTE: the highlighter's worker as development builds it (fazer-ai/projects#304).
     ["/highlight-worker.js", "no-cache"],
-    ["/highlight-worker-6wdq7mzk.js", IMMUTABLE],
+    ["/assets/build/highlight-worker-6wdq7mzk.js", IMMUTABLE],
     ["/assets/pwa/icon-512.png", DAY],
   ])("%s → %s", (path, expected) => {
     expect(cacheControlFor(path)).toBe(expected);
@@ -70,7 +72,7 @@ describe("what the application answers itself is never a file", () => {
   test("a path that only starts like them still is", () => {
     expect(isStaticAssetPath("/apiary.js")).toBe(true);
     expect(isStaticAssetPath("/assets/api/logo.png")).toBe(true);
-    expect(cacheControlFor("/api-abcdefgh.js")).toBe(IMMUTABLE);
+    expect(cacheControlFor("/api-abcdefgh.js")).toBe(DAY);
   });
 });
 
@@ -137,9 +139,12 @@ describe("applyStaticCacheControl", () => {
 
   const app = new Elysia()
     .onAfterHandle(applyStaticCacheControl)
-    .get("/index-7e0bwj53.js", pluginLike)
+    .get("/assets/build/index-7e0bwj53.js", pluginLike)
     .get("/assets/logo.png", pluginLike)
-    .get("/index-a1b2c3d4e5.js", () => new Response(null, { status: 304 }))
+    .get(
+      "/assets/build/index-a1b2c3d4e5.js",
+      () => new Response(null, { status: 304 }),
+    )
     .get("/index-abcdefgh1234.js", ({ set }) => {
       set.status = 404;
       return "Not Found";
@@ -158,7 +163,7 @@ describe("applyStaticCacheControl", () => {
     app.handle(new Request(`http://localhost${path}`));
 
   test("overrides the plugin's own header so a hashed bundle becomes immutable", async () => {
-    const res = await get("/index-7e0bwj53.js");
+    const res = await get("/assets/build/index-7e0bwj53.js");
     expect(res.headers.get("cache-control")).toBe(IMMUTABLE);
   });
 
@@ -173,7 +178,7 @@ describe("applyStaticCacheControl", () => {
   });
 
   test("a 304 revalidating a file carries its policy", async () => {
-    const res = await get("/index-a1b2c3d4e5.js");
+    const res = await get("/assets/build/index-a1b2c3d4e5.js");
     expect(res.status).toBe(304);
     expect(res.headers.get("cache-control")).toBe(IMMUTABLE);
   });

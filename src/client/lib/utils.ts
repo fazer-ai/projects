@@ -139,16 +139,13 @@ export function loadErrorMessage(
   return fallback ?? t("common.loadError", "Could not load data.");
 }
 
-import { CDN_URL } from "@/client/lib/env";
-
 export function getAssetUrl(path: string): string {
   if (/^https?:\/\//i.test(path)) {
     throw new Error(
-      `getAssetUrl received an absolute URL (${path}). Pass a bare asset path; useThemedAsset already applies the CDN prefix.`,
+      `getAssetUrl received an absolute URL (${path}). Pass a bare asset path.`,
     );
   }
-  if (!CDN_URL) return path;
-  return `${CDN_URL}${path.startsWith("/") ? path : `/${path}`}`;
+  return path;
 }
 
 // What a screen shows for a failed request, from its status, the `{ error }` the API wrote (if any)

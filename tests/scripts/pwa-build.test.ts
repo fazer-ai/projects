@@ -49,103 +49,82 @@ describe("pinManifestToAppOrigin", () => {
 describe("buildPrecacheManifest", () => {
   const files = [
     file("index.html", "<html>v1</html>"),
-    file("index-ftrvqnks.js"),
-    file("index-10jpp5wf.css"),
-    file("favicon-dark-kqzj48tr.png"),
+    file("assets/build/index-ftrvqnks.js"),
+    file("assets/build/index-10jpp5wf.css"),
+    file("assets/build/favicon-dark-kqzj48tr.png"),
     file("assets/fonts/inter-variable.woff2", "font bytes"),
     file("assets/logo.png", "logo bytes"),
     file("sw.js"),
     file("manifest.webmanifest"),
-    file("apple-touch-icon-w0f9gn0h.png"),
+    file("assets/build/apple-touch-icon-w0f9gn0h.png"),
     file("assets/pwa/icon-512.png"),
-    file("index-ftrvqnks.js.map"),
+    file("assets/build/index-ftrvqnks.js.map"),
   ];
 
-  test("serves the shell from the app origin and everything else from the CDN", () => {
-    const urls = buildPrecacheManifest(files, "https://cdn.example.com/").map(
-      (entry) => entry.url,
-    );
+  // NOTE: fazer-ai/projects#1163. Everything on the app's origin, the build's files under
+  // /assets/build/ (a CDN, when there is one, is a worker in front of that path).
+  test("uses the root-relative URLs the page requests", () => {
+    const urls = buildPrecacheManifest(files).map((e) => e.url);
     expect(urls).toContain(SHELL_URL);
-    expect(urls).toContain("https://cdn.example.com/index-ftrvqnks.js");
-    expect(urls).toContain(
-      "https://cdn.example.com/assets/fonts/inter-variable.woff2",
-    );
-  });
-
-  test("uses root-relative URLs without a CDN", () => {
-    const urls = buildPrecacheManifest(files, undefined).map((e) => e.url);
-    expect(urls).toContain("/index-ftrvqnks.js");
+    expect(urls).toContain("/assets/build/index-ftrvqnks.js");
     expect(urls).toContain("/assets/logo.png");
+    expect(urls.every((url) => url.startsWith("/"))).toBe(true);
   });
 
   // NOTE: the worker, the manifest and install icons are fetched outside the page and must come
   // fresh from the network; a source map is never loaded by a user.
   test("leaves out what the offline app never loads", () => {
-    const urls = buildPrecacheManifest(files, undefined).map((e) => e.url);
+    const urls = buildPrecacheManifest(files).map((e) => e.url);
     for (const absent of [
       "/sw.js",
       "/manifest.webmanifest",
-      "/apple-touch-icon-w0f9gn0h.png",
+      "/assets/build/apple-touch-icon-w0f9gn0h.png",
       "/assets/pwa/icon-512.png",
-      "/index-ftrvqnks.js.map",
+      "/assets/build/index-ftrvqnks.js.map",
     ]) {
       expect(urls).not.toContain(absent);
     }
   });
 
-  test("a hashed bundle is its own revision; anything else carries a content hash", () => {
+  test("a build file is its own revision; anything else carries a content hash", () => {
     const byUrl = new Map(
-      buildPrecacheManifest(files, undefined).map((e) => [e.url, e.revision]),
+      buildPrecacheManifest(files).map((e) => [e.url, e.revision]),
     );
-    expect(byUrl.get("/index-ftrvqnks.js")).toBeNull();
+    expect(byUrl.get("/assets/build/index-ftrvqnks.js")).toBeNull();
     expect(byUrl.get(SHELL_URL)).toMatch(/^[0-9a-f]{16}$/);
     expect(byUrl.get("/assets/logo.png")).toMatch(/^[0-9a-f]{16}$/);
   });
 
-  // NOTE: Workbox fetches a null-revision entry with `cache: "default"`, reusing the copy the page
-  // loaded without CORS, and the install fails on it (measured against a cross-origin CDN).
-  test("every entry carries a revision when served from a CDN", () => {
-    for (const entry of buildPrecacheManifest(
-      files,
-      "https://cdn.example.com",
-    )) {
-      expect(entry.revision).toMatch(/^[0-9a-f]{16}$/);
-    }
-  });
-
   // NOTE: fazer-ai/projects#304, the holdout verifier on #324. The highlighter's worker loads when a
   // code block or file first needs colors; precaching it downloaded it on the sign-in page.
-  test("the highlighter's worker is not precached, with or without a CDN", () => {
-    for (const cdn of [undefined, "https://cdn.example.com"]) {
-      expect(
-        buildPrecacheManifest([file("highlight-worker-6wdq7mzk.js")], cdn),
-      ).toEqual([]);
-    }
+  test("the highlighter's worker is not precached", () => {
+    expect(
+      buildPrecacheManifest([
+        file("assets/build/highlight-worker-6wdq7mzk.js"),
+      ]),
+    ).toEqual([]);
   });
 
   // NOTE: the page imports it only when SENTRY_DSN is set; precached, every worker install would
   // download it, reporting on or off (docs/error-reporting.md).
-  test("leaves out the error-reporting SDK, with or without a CDN", () => {
-    for (const cdn of [undefined, "https://cdn.example.com"]) {
-      expect(
-        buildPrecacheManifest([file("error-reporting-hc4fcfnt.js")], cdn),
-      ).toEqual([]);
-    }
+  test("leaves out the error-reporting SDK", () => {
+    expect(
+      buildPrecacheManifest([file("assets/build/error-reporting-hc4fcfnt.js")]),
+    ).toEqual([]);
   });
 
   // NOTE: public/assets/ is copied verbatim, so a name that looks hashed is not proof, the same
   // exception static-cache.ts makes. Without a revision an edited font would never be refetched.
-  test("a hashed-looking name under assets/ still gets a revision", () => {
-    const [entry] = buildPrecacheManifest(
-      [file("assets/fonts/jetbrains-mono-variable.woff2")],
-      undefined,
-    );
+  test("a hashed-looking name outside assets/build/ still gets a revision", () => {
+    const [entry] = buildPrecacheManifest([
+      file("assets/fonts/jetbrains-mono-variable.woff2"),
+    ]);
     expect(entry?.revision).toMatch(/^[0-9a-f]{16}$/);
   });
 
   test("a changed document changes its revision", () => {
     const revision = (html: string) =>
-      buildPrecacheManifest([file("index.html", html)], undefined)[0]?.revision;
+      buildPrecacheManifest([file("index.html", html)])[0]?.revision;
     expect(revision("<html>v1</html>")).not.toBe(revision("<html>v2</html>"));
   });
 });

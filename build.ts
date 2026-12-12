@@ -5,10 +5,6 @@ import { cp, readdir, rename, rm } from "fs/promises";
 import path from "path";
 import pkg from "./package.json" with { type: "json" };
 import {
-  findNonAbsoluteUrls,
-  rewriteAssetUrlsForCdn,
-} from "./scripts/lib/cdn-assets";
-import {
   collectDependencyNotices,
   DEPENDENCY_NOTICES_FILE,
 } from "./scripts/lib/dependency-notices";
@@ -23,6 +19,7 @@ import {
   stampBuildId,
   versionManifestIcons,
 } from "./scripts/lib/pwa-build";
+import { BUILD_ASSETS_DIR } from "./src/shared/build-assets";
 
 // NOTE: only the two fields the UI shows are inlined. Importing package.json from
 // a client module instead would put the WHOLE file — scripts, every dependency
@@ -45,7 +42,6 @@ Common Options:
   --format <format>        Output format: esm|cjs|iife
   --splitting              Enable code splitting
   --packages <type>        Package handling: bundle|external
-  --public-path <path>     Public path for assets
   --env <mode>             Environment handling: inline|disable|prefix*
   --conditions <list>      Package.json export conditions (comma separated)
   --external <list>        External packages (comma separated)
@@ -137,6 +133,28 @@ console.log("\n🚀 Starting build process...\n");
 const cliConfig = parseArgs();
 const outdir = (cliConfig.outdir as string) || path.join(process.cwd(), "dist");
 
+// NOTE: fazer-ai/projects#1163. Every hashed file of the build goes to dist/assets/build/ and is
+// requested at /assets/build/ (src/shared/build-assets.ts), on the app's own origin, which is what
+// lets a CDN worker in front of the app serve that path from a bucket (docs/cdn-r2-setup.md). The
+// directory must hold nothing but build output, so a public/assets/build/ would be copied over it.
+if ("publicPath" in cliConfig) {
+  console.error(
+    "❌ --public-path is not supported: assets are always requested from the app's origin under /assets/build/ (docs/cdn-r2-setup.md).",
+  );
+  process.exit(1);
+}
+if (existsSync(path.join(process.cwd(), "public", BUILD_ASSETS_DIR))) {
+  console.error(
+    `❌ public/${BUILD_ASSETS_DIR}/ exists, but that directory is reserved for the build's hashed files (docs/cdn-r2-setup.md).`,
+  );
+  process.exit(1);
+}
+if (process.env.BUN_PUBLIC_CDN_URL) {
+  console.warn(
+    "⚠️  BUN_PUBLIC_CDN_URL is ignored: assets are served from the app's origin, and a CDN goes in front of it (docs/cdn-r2-setup.md).\n",
+  );
+}
+
 if (existsSync(outdir)) {
   console.log(`🗑️ Cleaning previous build at ${outdir}`);
   await rm(outdir, { recursive: true, force: true });
@@ -163,13 +181,13 @@ if (entrypoints.length === 0) {
 }
 
 // NOTE: the syntax highlighter's worker (fazer-ai/projects#304), bundled on its own because Bun's
-// bundler does not follow `new Worker(...)`. The page's bundle gets its hashed name, always on the app's
-// origin and never under the CDN: a worker script must be same-origin, and `worker-src` is `'self'`.
-// A classic script (iife), which every browser that runs the app can start as a worker.
+// bundler does not follow `new Worker(...)`. The page's bundle gets its hashed name, on the app's
+// origin: a worker script must be same-origin, and `worker-src` is `'self'`. A classic script
+// (iife), which every browser that runs the app can start as a worker.
 const highlightWorker = await Bun.build({
   entrypoints: [path.join(process.cwd(), "src", "client", "lib", "highlight.worker.ts")],
   outdir,
-  naming: "highlight-worker-[hash].[ext]",
+  naming: `${BUILD_ASSETS_DIR}/highlight-worker-[hash].[ext]`,
   target: "browser",
   format: "iife",
   minify: true,
@@ -182,14 +200,12 @@ if (!highlightWorker.success || !highlightWorkerOutput) {
   for (const log of highlightWorker.logs) console.error(log);
   process.exit(1);
 }
-const highlightWorkerUrl = `/${path.basename(highlightWorkerOutput.path)}`;
+const highlightWorkerUrl = `/${path.relative(outdir, highlightWorkerOutput.path).split(path.sep).join("/")}`;
 console.log(
   `🎨 Built ${highlightWorkerUrl.slice(1)}, ${formatFileSize(highlightWorkerOutput.size)}\n`,
 );
 
-const publicPath = process.env.BUN_PUBLIC_CDN_URL
-  ? `${process.env.BUN_PUBLIC_CDN_URL.replace(/\/$/, "")}/`
-  : "/";
+const publicPath = "/";
 
 // NOTE: The browser error-reporting SDK is built on its own, before the app, and the app only gets
 // its URL (docs/error-reporting.md). Bundled into the app it cost every page load about 116 KB of
@@ -205,7 +221,7 @@ const sdkResult = await Bun.build({
   target: "browser",
   format: "esm",
   sourcemap: "none",
-  naming: { entry: `${ERROR_REPORTING_SDK_PREFIX}[hash].[ext]` },
+  naming: { entry: `${BUILD_ASSETS_DIR}/${ERROR_REPORTING_SDK_PREFIX}[hash].[ext]` },
   define: { "process.env.NODE_ENV": JSON.stringify("production") },
 });
 if (!sdkResult.success || sdkResult.outputs.length !== 1) {
@@ -213,7 +229,7 @@ if (!sdkResult.success || sdkResult.outputs.length !== 1) {
   for (const log of sdkResult.logs) console.error(log);
   process.exit(1);
 }
-const errorReportingSdkUrl = `${publicPath}${path.basename(sdkResult.outputs[0]?.path ?? "")}`;
+const errorReportingSdkUrl = `${publicPath}${path.relative(outdir, sdkResult.outputs[0]?.path ?? "").split(path.sep).join("/")}`;
 
 const result = await Bun.build({
   entrypoints,
@@ -229,14 +245,11 @@ const result = await Bun.build({
   publicPath,
   naming: {
     entry: "[dir]/[name]-[hash].[ext]",
-    chunk: "[name]-[hash].[ext]",
-    asset: "[name]-[hash].[ext]",
+    chunk: `${BUILD_ASSETS_DIR}/[name]-[hash].[ext]`,
+    asset: `${BUILD_ASSETS_DIR}/[name]-[hash].[ext]`,
   },
   define: {
     "process.env.NODE_ENV": JSON.stringify("production"),
-    "process.env.BUN_PUBLIC_CDN_URL": JSON.stringify(
-      process.env.BUN_PUBLIC_CDN_URL || "",
-    ),
     "process.env.BUN_PUBLIC_APP_NAME": JSON.stringify(APP_NAME),
     "process.env.BUN_PUBLIC_APP_VERSION": JSON.stringify(APP_VERSION),
     __HIGHLIGHT_WORKER_URL__: JSON.stringify(highlightWorkerUrl),
@@ -281,31 +294,6 @@ for (const output of result.outputs) {
   }
 }
 
-const cdnUrl = process.env.BUN_PUBLIC_CDN_URL?.replace(/\/$/, "");
-if (cdnUrl) {
-  const htmlPath = path.join(outdir, "index.html");
-  const html = await Bun.file(htmlPath).text();
-  const { html: rewrittenHtml, rewritten } = rewriteAssetUrlsForCdn(
-    html,
-    cdnUrl,
-  );
-  if (rewritten > 0) {
-    await Bun.write(htmlPath, rewrittenHtml);
-    console.log(
-      `🌐 Pointed ${rewritten} url() reference(s) in index.html at the CDN\n`,
-    );
-  }
-  // NOTE: Anything still relative is an asset the CDN rewrite did not reach, so
-  // it would be served from the application origin while everything else moves.
-  // Fail by name instead of shipping the inconsistency.
-  const missed = findNonAbsoluteUrls(rewrittenHtml);
-  if (missed.length > 0) {
-    throw new Error(
-      `index.html still points at the application origin for: ${missed.join(", ")}`,
-    );
-  }
-}
-
 const assetsSource = path.join(process.cwd(), "public", "assets");
 const assetsDest = path.join(outdir, "assets");
 
@@ -328,7 +316,7 @@ if (existsSync(assetsSource)) {
     );
   }
   await Bun.write(htmlPath, html);
-  await rm(path.join(outdir, path.basename(new URL(bundledHref, "http://x/").pathname)), {
+  await rm(path.join(outdir, new URL(bundledHref, "http://x/").pathname), {
     force: true,
   });
   const manifest = versionManifestIcons(
@@ -356,7 +344,7 @@ if (existsSync(assetsSource)) {
   const stamped = stampBuildId(await Bun.file(htmlPath).text(), buildId);
   await Bun.write(htmlPath, stamped);
   htmlFile.content = new TextEncoder().encode(stamped);
-  const precache = buildPrecacheManifest(files, cdnUrl);
+  const precache = buildPrecacheManifest(files);
   if (!precache.some((entry) => entry.url === SHELL_URL)) {
     throw new Error(`the precache list has no ${SHELL_URL}; the app could not open offline`);
   }
@@ -365,7 +353,7 @@ if (existsSync(assetsSource)) {
       precache.some((entry) =>
         file.path === "index.html"
           ? entry.url === SHELL_URL
-          : entry.url.endsWith(`/${file.path}`),
+          : entry.url === `/${file.path}`,
       ),
     )
     .reduce((total, file) => total + file.content.byteLength, 0);

@@ -39,7 +39,6 @@ const {
   DATABASE_URL,
   MIGRATION_DATABASE_URL,
   RLS_BYPASS_ACCEPTED,
-  CDN_URL,
   FRAME_ANCESTORS,
   GOOGLE_CLIENT_ID,
   GOOGLE_CLIENT_SECRET,
@@ -579,7 +578,6 @@ const config = {
       300_000,
     ),
   },
-  cdnUrl: CDN_URL ?? "",
   // NOTE: the origins allowed to show the app in an iframe besides its own (the collab). Empty keeps
   // `frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN`; set, the CSP lists them and the
   // X-Frame-Options header is dropped, since it cannot name another origin. See src/api/lib/csp.ts.

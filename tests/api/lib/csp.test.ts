@@ -47,7 +47,6 @@ describe("extractInlineScriptHashes", () => {
 
 const baseOpts = {
   inlineScriptHashes: [] as string[],
-  cdnOrigin: null as string | null,
   googleOAuthEnabled: false,
   isDev: false,
 };
@@ -105,7 +104,7 @@ describe("buildCspDirectives", () => {
     expect(d.scriptSrc).not.toContain(origin);
   });
 
-  test("baseline without hashes or CDN uses only self/data:", () => {
+  test("baseline without hashes uses only self/data:", () => {
     const d = buildCspDirectives(baseOpts);
     expect(d.scriptSrc).toEqual(["'self'"]);
     expect(d.styleSrc).toEqual(["'self'", "'unsafe-inline'"]);
@@ -124,13 +123,11 @@ describe("buildCspDirectives", () => {
   });
 
   // NOTE: a cross-origin manifest voids its start_url and scope, and a service worker can only
-  // control its own origin, so neither directive may ever name the CDN. See docs/pwa.md.
-  test("manifest and worker stay on the app origin, CDN or not", () => {
-    for (const cdnOrigin of [null, "https://cdn.example.com"]) {
-      const d = buildCspDirectives({ ...baseOpts, cdnOrigin });
-      expect(d.manifestSrc).toEqual(["'self'"]);
-      expect(d.workerSrc).toEqual(["'self'"]);
-    }
+  // control its own origin. See docs/pwa.md.
+  test("manifest and worker stay on the app origin", () => {
+    const d = buildCspDirectives(baseOpts);
+    expect(d.manifestSrc).toEqual(["'self'"]);
+    expect(d.workerSrc).toEqual(["'self'"]);
   });
 
   test("inline script hashes appear only in scriptSrc", () => {
@@ -141,34 +138,6 @@ describe("buildCspDirectives", () => {
     expect(d.scriptSrc).toEqual(["'self'", "'sha256-abc'", "'sha256-def'"]);
     expect(d.styleSrc).not.toContain("'sha256-abc'");
     expect(d.imgSrc).not.toContain("'sha256-abc'");
-  });
-
-  test("CDN origin is added to every asset-loading directive", () => {
-    const d = buildCspDirectives({
-      ...baseOpts,
-      cdnOrigin: "https://cdn.example.com",
-    });
-    // NOTE: Regression guard for the original omission in styleSrc/fontSrc —
-    // build.ts applies publicPath to every bundled asset (JS/CSS/fonts), so
-    // each directive that governs an asset load must allow the CDN origin.
-    expect(d.scriptSrc).toContain("https://cdn.example.com");
-    expect(d.styleSrc).toContain("https://cdn.example.com");
-    expect(d.imgSrc).toContain("https://cdn.example.com");
-    expect(d.fontSrc).toContain("https://cdn.example.com");
-    expect(d.connectSrc).toContain("https://cdn.example.com");
-  });
-
-  test("hashes and CDN compose without interfering", () => {
-    const d = buildCspDirectives({
-      ...baseOpts,
-      inlineScriptHashes: ["'sha256-x'"],
-      cdnOrigin: "https://cdn.example.com",
-    });
-    expect(d.scriptSrc).toEqual([
-      "'self'",
-      "'sha256-x'",
-      "https://cdn.example.com",
-    ]);
   });
 
   test("dev mode adds 'unsafe-inline' and 'unsafe-eval' to script-src", () => {
@@ -270,10 +239,7 @@ describe("declared fonts against the production font-src", () => {
     // Guard against the extraction silently matching nothing and passing.
     expect(urls.length).toBeGreaterThan(0);
 
-    const fontSrc = buildCspDirectives({
-      ...baseOpts,
-      cdnOrigin: "https://cdn.example.com",
-    }).fontSrc;
+    const fontSrc = buildCspDirectives(baseOpts).fontSrc;
 
     for (const { file, url } of urls) {
       const needed = requirementFor(url);
@@ -287,7 +253,6 @@ describe("declared fonts against the production font-src", () => {
 describe("buildCspDirectives error reporting origin", () => {
   const base = {
     inlineScriptHashes: [],
-    cdnOrigin: null,
     googleOAuthEnabled: false,
     isDev: false,
   };

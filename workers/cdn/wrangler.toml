@@ -1,9 +1,15 @@
+# NOTE: the CDN worker of docs/cdn-r2-setup.md, as an example to copy: set the worker's name, the
+# bucket `bun cdn:upload` fills and the app's host, which must be proxied by Cloudflare. Deploy with
+# `bunx wrangler deploy -c workers/cdn/wrangler.toml`, with a token that can edit Workers and the
+# zone's Workers routes.
 name = "my-app-cdn"
 main = "src/index.ts"
 compatibility_date = "2025-01-01"
 
-[vars]
-ALLOWED_ORIGINS = "http://localhost:3000"
+# NOTE: only the build's hashed files. The worker passes anything it does not find to the app.
+routes = [
+  { pattern = "app.example.com/assets/build/*", zone_name = "example.com" },
+]
 
 [[r2_buckets]]
 binding = "ASSETS"
