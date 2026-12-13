@@ -48,13 +48,23 @@ When a new version comes out, users with the `ADMIN` role see a banner and a mar
 
 To turn it off:
 
-1. In `.env` in `~/projects`, keep one `UPDATE_CHECK_URL=` line with no value: uncomment the one the file has or add it, and delete any other `UPDATE_CHECK_URL` line that holds an address. Run the command from that directory.
+1. In `~/projects`, check whether the script made your installation:
+
+   ```bash
+   grep -c '^PROJECTS_IMAGE=' .env
+   ```
+
+   If it prints `1`, the `app` reads `.env`. Keep one `UPDATE_CHECK_URL=` line with no value in it: uncomment the one the file has or add it, and delete any other `UPDATE_CHECK_URL` line that holds an address.
+
+   If it prints `0`, your installation predates the script, and the `app` service of its `compose.yaml` lists its own `environment`. Set `UPDATE_CHECK_URL: ""` under it, replacing any `UPDATE_CHECK_URL` entry already there. If `app` has no volume, finish the pending imports now and, unless you use an S3 bucket, download the ready exports too, because the next step recreates the container and deletes those files (see **Installation made before the script** below).
+
+2. Run the command from the same directory.
 
    ```bash
    docker compose up -d
    ```
 
-   It worked if `docker compose exec app printenv UPDATE_CHECK_URL` prints an empty line. No check leaves the server from then on. If the command prints nothing at all, your installation predates the script and the `app` service of its `compose.yaml` lists its own `environment`: add `UPDATE_CHECK_URL: ""` under it. If `app` has no volume and you use no S3 bucket, download the ready exports and finish the pending imports first, because recreating the container deletes them (see **Installation made before the script** below). Then run `docker compose up -d` again.
+   It worked if `docker compose exec app printenv UPDATE_CHECK_URL` prints an empty line. No check leaves the server from then on.
 
 <details>
 <summary>What the update does</summary>
@@ -84,7 +94,7 @@ For the app to start, `ACCOUNT_VERIFICATION` must show as `set` and, with `email
 
 After starting it, click **Forgot password?** on the sign-in screen, request a reset for your email and check that the message arrives.
 
-If `app` has no volume and you do not use an S3 bucket, ready exports and pending import files live inside the container and are gone when it is replaced. Download the exports and finish the imports first.
+If `app` has no volume, pending import files live inside the container and are gone when it is replaced, even with an S3 bucket. Without a bucket the ready exports do too. Finish the imports and download the exports first.
 
 For later updates, add `EXPORTS_DIR: /app/storage/exports` and the volume `storage:/app/storage` to `app`, declaring `storage:` under `volumes:` at the end of the file, as in the script's `compose.yaml`.
 

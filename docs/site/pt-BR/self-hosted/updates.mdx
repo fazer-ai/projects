@@ -48,13 +48,23 @@ Quando sai uma versão nova, quem tem o papel `ADMIN` vê o banner e uma marca n
 
 Para desligar:
 
-1. No `.env` em `~/projects`, deixe uma linha `UPDATE_CHECK_URL=`, sem valor: descomente a que vem no arquivo ou acrescente uma, e apague qualquer outra linha `UPDATE_CHECK_URL` com endereço. Rode o comando nessa pasta.
+1. Em `~/projects`, confira se a sua instalação foi feita pelo script:
+
+   ```bash
+   grep -c '^PROJECTS_IMAGE=' .env
+   ```
+
+   Se imprimir `1`, o `app` lê o `.env`. Deixe nele uma linha `UPDATE_CHECK_URL=`, sem valor: descomente a que vem no arquivo ou acrescente uma, e apague qualquer outra linha `UPDATE_CHECK_URL` com endereço.
+
+   Se imprimir `0`, sua instalação é anterior ao script, e o serviço `app` do `compose.yaml` dela lista o próprio `environment`. Ponha ali `UPDATE_CHECK_URL: ""`, no lugar de qualquer entrada `UPDATE_CHECK_URL` que já exista. Se o `app` não tem volume, termine as importações pendentes agora e, se você não usa bucket S3, baixe também as exportações prontas, porque o próximo passo recria o contêiner e apaga esses arquivos (veja **Instalação feita antes do script** abaixo).
+
+2. Rode o comando na mesma pasta.
 
    ```bash
    docker compose up -d
    ```
 
-   Deu certo se `docker compose exec app printenv UPDATE_CHECK_URL` imprime uma linha vazia. Nenhuma consulta sai do servidor a partir daí. Se o comando não imprimir nada, sua instalação é anterior ao script e o serviço `app` do `compose.yaml` dela lista o próprio `environment`: acrescente `UPDATE_CHECK_URL: ""` ali. Se o `app` não tem volume e você não usa bucket S3, baixe as exportações prontas e termine as importações pendentes antes, porque recriar o contêiner apaga esses arquivos (veja **Instalação feita antes do script** abaixo). Depois rode `docker compose up -d` de novo.
+   Deu certo se `docker compose exec app printenv UPDATE_CHECK_URL` imprime uma linha vazia. Nenhuma consulta sai do servidor a partir daí.
 
 <details>
 <summary>O que o update faz</summary>
@@ -84,7 +94,7 @@ Para o app subir, `ACCOUNT_VERIFICATION` tem que aparecer como `definido` e, com
 
 Depois de subir, clique em **Esqueceu a senha?** na tela de login, peça a redefinição para o seu e-mail e confira que a mensagem chega.
 
-Se o `app` não tem volume e você não usa bucket S3, as exportações prontas e os arquivos de importação pendentes ficam dentro do contêiner e somem quando ele é trocado. Baixe as exportações e termine as importações antes.
+Se o `app` não tem volume, os arquivos de importação pendentes ficam dentro do contêiner e somem quando ele é trocado, mesmo com bucket S3. Sem bucket, as exportações prontas também. Termine as importações e baixe as exportações antes.
 
 Para os próximos updates, acrescente ao `app` a variável `EXPORTS_DIR: /app/storage/exports` e o volume `storage:/app/storage`, declarando `storage:` em `volumes:` no fim do arquivo, como no `compose.yaml` do script.
 
