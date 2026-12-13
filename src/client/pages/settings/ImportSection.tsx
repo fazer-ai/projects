@@ -1,9 +1,10 @@
-import { Upload } from "lucide-react";
+import { FileArchive, Upload } from "lucide-react";
 import {
   createContext,
   useCallback,
   useContext,
   useEffect,
+  useId,
   useRef,
   useState,
 } from "react";
@@ -49,6 +50,7 @@ import { ApiError } from "@/client/lib/tasks";
 import { useBeforeUnload } from "@/client/lib/unsavedGuard";
 import {
   apiErrorMessage,
+  cn,
   errorMessage,
   formatDateTime,
   generateId,
@@ -520,6 +522,8 @@ function UploadForm({
   const { t, i18n } = useTranslation();
   const { showToast } = useToast();
   const input = useRef<HTMLInputElement>(null);
+  const fieldLabelId = useId();
+  const fileNameId = useId();
   const [file, setFile] = useState<File | null>(null);
   const [withoutFiles, setWithoutFiles] = useState(false);
   const [sending, setSending] = useState<number | null>(null);
@@ -581,41 +585,63 @@ function UploadForm({
 
   return (
     <div className="flex w-full flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm">
-          <span className="font-medium text-text-primary">
-            {t("imports.fileLabel", "Exported zip")}
-          </span>
-          <input
-            ref={input}
-            type="file"
-            accept=".zip,application/zip"
+      {/* NOTE: fazer-ai/projects#1136: the browser's file input cut its own button short on a phone,
+          so the field is our button plus the chosen file's name, and the switch takes its own line. */}
+      <div className="flex min-w-0 flex-col gap-1 text-sm">
+        <span id={fieldLabelId} className="font-medium text-text-primary">
+          {t("imports.fileLabel", "Exported zip")}
+        </span>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => input.current?.click()}
             disabled={sending !== null}
-            onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-            className="text-sm text-text-secondary file:mr-3 file:rounded-md file:border file:border-border file:bg-bg-primary file:px-3 file:py-1.5 file:text-sm file:text-text-primary"
-          />
-        </label>
-        <SwitchField
-          checked={withoutFiles}
-          onCheckedChange={setWithoutFiles}
-          label={t(
-            "imports.withoutFiles",
-            "Import without attachments and project icons",
+            aria-describedby={`${fieldLabelId} ${fileNameId}`}
+          >
+            <FileArchive className="size-4" aria-hidden="true" />
+            {t("imports.chooseFile", "Choose file")}
+          </Button>
+          <span
+            id={fileNameId}
+            className={cn("min-w-0 break-all", {
+              "text-text-primary": !!file,
+              "text-text-muted": !file,
+            })}
+          >
+            {file ? file.name : t("imports.noFile", "No file chosen")}
+          </span>
+          {file && sending === null && (
+            <span className="text-text-muted">
+              {formatBytes(file.size, i18n.language)}
+            </span>
           )}
+        </div>
+        <input
+          ref={input}
+          type="file"
+          accept=".zip,application/zip"
           disabled={sending !== null}
+          onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+          className="hidden"
+          aria-labelledby={fieldLabelId}
         />
       </div>
+      <SwitchField
+        checked={withoutFiles}
+        onCheckedChange={setWithoutFiles}
+        label={t(
+          "imports.withoutFiles",
+          "Import without attachments and project icons",
+        )}
+        disabled={sending !== null}
+      />
       <div className="flex flex-wrap items-center justify-end gap-3">
         {sending !== null && (
           <span className="text-sm text-text-muted" role="status">
             {t("imports.sending", "Sending {{percent}}%", {
               percent: Math.round(sending * 100),
             })}
-          </span>
-        )}
-        {file && sending === null && (
-          <span className="text-sm text-text-muted">
-            {formatBytes(file.size, i18n.language)}
           </span>
         )}
         <Button

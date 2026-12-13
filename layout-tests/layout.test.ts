@@ -2616,6 +2616,97 @@ describeIntegration("no control is painted over on the app's pages", () => {
     120_000,
   );
 
+  // NOTE: fazer-ai/projects#1136. The import's file field was the browser's own input on a row it
+  // shared with the "without files" switch: at 390px the switch took the row and left the input 7px
+  // wide, and its button read "Choose fil". The field must show its whole button and the chosen
+  // file's whole name, and the switch and the send button must each sit below the field.
+  test.skipIf(!browserInstalled)(
+    "the import's file field keeps its button and file name whole, with the switch and the send button below it, from 320px to a desktop",
+    async () => {
+      const { cookieValue } = await seeded();
+      // NOTE: no hyphen, space or dot before the extension: a name the browser cannot break on its
+      // own is the one that ran past the field.
+      const name =
+        "fazeraiprojectsexport20261212organizationwithattachments.zip";
+      for (const viewport of [
+        { width: 320, height: 700 },
+        { width: 360, height: 740 },
+        { width: 390, height: 844 },
+        { width: 1280, height: 800 },
+      ]) {
+        const label = `${viewport.width}x${viewport.height}`;
+        const context = await browser.newContext({ viewport, locale: "en-US" });
+        try {
+          await context.addCookies([
+            { name: "projects_auth_token", value: cookieValue, url: origin },
+          ]);
+          await context.route(
+            (url) => url.origin !== new URL(origin).origin,
+            (route) => route.abort(),
+          );
+          const page = await context.newPage();
+          await page.goto(`${origin}/org/settings/export-import`);
+          const choose = page.getByRole("button", { name: "Choose file" });
+          await choose.waitFor({ timeout: 15_000 });
+          await choose.scrollIntoViewIfNeeded();
+          const empty = page.getByText("No file chosen", { exact: true });
+          expect(await empty.isVisible(), label).toBe(true);
+          await page
+            .locator('input[type="file"][accept*="zip"]')
+            .setInputFiles({
+              name,
+              mimeType: "application/zip",
+              buffer: Buffer.from("PK"),
+            });
+          const chosen = page.getByText(name, { exact: true });
+          await chosen.waitFor({ timeout: 5_000 });
+          // NOTE: the runs list below the form loads on its own, so every box is read in one frame.
+          await page
+            .locator(".animate-pulse")
+            .first()
+            .waitFor({ state: "detached", timeout: 15_000 });
+          const m = await page.evaluate((fileName) => {
+            const buttons = [...document.querySelectorAll("button")];
+            const byText = (text: string) =>
+              buttons.find((b) => b.textContent?.trim() === text);
+            const choose = byText("Choose file");
+            const send = byText("Send file");
+            const toggle = [
+              ...document.querySelectorAll('button[role="switch"]'),
+            ].pop();
+            const chosen = [...document.querySelectorAll("span")].find(
+              (s) => s.textContent === fileName,
+            );
+            if (!choose || !send || !toggle || !chosen) return null;
+            const rect = (el: Element) => el.getBoundingClientRect();
+            const field = Math.max(rect(choose).bottom, rect(chosen).bottom);
+            return {
+              buttonWhole: choose.scrollWidth <= choose.clientWidth + 1,
+              nameWhole:
+                chosen.scrollWidth <= chosen.clientWidth + 1 &&
+                rect(chosen).right <= document.documentElement.clientWidth,
+              switchBelowField: rect(toggle).top >= field,
+              sendBelowSwitch: rect(send).top >= rect(toggle).bottom,
+              noSideScroll:
+                document.documentElement.scrollWidth <=
+                document.documentElement.clientWidth,
+            };
+          }, name);
+          expect(m, label).toEqual({
+            buttonWhole: true,
+            nameWhole: true,
+            switchBelowField: true,
+            sendBelowSwitch: true,
+            noSideScroll: true,
+          });
+        } finally {
+          await context.close();
+        }
+      }
+    },
+    120_000,
+  );
+
   // NOTE: fazer-ai/projects#237. More labels than the picker's list shows at once. Labels are not
   // emptied between tests (only `users` is), so each run names its own.
   async function seededTask() {
