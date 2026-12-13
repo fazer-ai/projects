@@ -40,3 +40,7 @@ The root cause lives in the Bun runtime (the static `routes` table has unconditi
 3. Fetch **both** `/api/health` and `/api/missing`. The carve-out can only go when the first returns JSON **and** the second returns the guard's 404. Either one coming back as HTML means Bun's table is still winning
 
 Only when both probes pass: remove the `serve.routes` carve-out from `src/app.ts`, drop this section, and keep a regression test that asserts a missing `/api/*` path answers 404 JSON. Issue/PR status is not a reliable gate, only the runtime check is.
+
+## Hooks and the request body
+
+Elysia reads the source of every hook to decide what each route under it parses. A hook that hands its whole context on (`.onError((context) => helper(context))`, or a rest element like `({ error, ...rest })`) makes it parse the body of every route, and a route that reads the raw `Request` itself (`/api/mcp`, the agent plugin's git route, the photo and import uploads) then gets an empty stream (fullstack-master#809, #1173: on the hub every MCP call answered 400 "Parse error: Invalid JSON"). So every hook destructures the fields it uses, and a named handler such as `logAccess` or `applyStaticCacheControl` does the same in its own signature. `biome-plugins/no-hook-whole-context.grit` refuses an inline hook with a bare or rest parameter in `src/api` and `src/app.ts`, `tests/api/app-body-inference.test.ts` pins that the root app infers no body, and `integration-tests/raw-body.test.ts` sends an MCP call through the root app and expects it answered.

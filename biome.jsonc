@@ -175,6 +175,10 @@
       "plugins": ["./biome-plugins/no-void-promise-in-server.grit"]
     },
     {
+      "includes": ["src/api/**/*.ts", "src/app.ts"],
+      "plugins": ["./biome-plugins/no-hook-whole-context.grit"]
+    },
+    {
       "includes": ["src/client/pages/*.tsx"],
       "plugins": ["./biome-plugins/require-page-container.grit"]
     },

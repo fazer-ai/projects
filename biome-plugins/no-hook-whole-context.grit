@@ -1,0 +1,42 @@
+// Refuses an Elysia hook (`onError`, `onRequest`, `onAfterResponse`, `derive`, `resolve` and the
+// other lifecycle hooks) whose callback takes the whole context: a bare parameter (`(context) =>`,
+// `ctx =>`, `(ctx: Context) =>`) or a destructuring with a rest element (`({ error, ...rest }) =>`).
+// Elysia reads a hook's source to decide what every route under it parses, and a context that
+// escapes the hook (handed to a helper, or caught by a rest element) makes it parse the body of
+// every route, so a route that reads the raw `Request` (`/api/mcp`, a webhook that checks a
+// signature over the raw body) gets an empty stream (fazer-ai/projects#1173, from fullstack-master#809, measured on the hub's `/api/mcp`:
+// "Parse error: Invalid JSON" on every call). A bare parameter that only reads fields
+// (`context.error`) does not trigger it today, but it is one edit away from doing so, and the rule
+// cannot tell the two apart, so it refuses both: destructure what the hook uses.
+//
+// A hook passed by reference (`.onAfterHandle(applyStaticCacheControl)`) is not seen; Elysia reads
+// that function's source too, so its parameter is destructured the same way.
+// tests/api/app-body-inference.test.ts and integration-tests/raw-body.test.ts measure the effect.
+//
+// GritQL notes: the two-argument shape is tried first because a lone `$fn` also matches a whole
+// argument list, and a regex with a capture group counts as a variable, so none is grouped.
+language js;
+
+or {
+    `$target.$hook($_, $fn)` as $call,
+    `$target.$hook($fn)` as $call
+} where {
+    not $target <: `Promise`,
+    $hook <: or { `onRequest`, `onParse`, `onTransform`, `onBeforeHandle`, `onAfterHandle`, `onMapResponse`, `mapResponse`, `onAfterResponse`, `onError`, `derive`, `resolve` },
+    $fn <: or {
+        `($ctx) => $_`,
+        `$ctx => $_`,
+        `async $ctx => $_`,
+        `async ($ctx) => $_`,
+        `function ($ctx) { $_ }`,
+        `async function ($ctx) { $_ }`,
+        `function $_($ctx) { $_ }`,
+        `async function $_($ctx) { $_ }`
+    },
+    or {
+        $ctx <: r"[A-Za-z_][A-Za-z0-9_]*",
+        $ctx <: r"[A-Za-z_][A-Za-z0-9_]*\s*:[^=]*",
+        $ctx <: r"\{[^{}]*\.\.\.[^{}]*\}[^{}]*"
+    },
+    register_diagnostic(span = $call, message = "This hook takes the whole context. Elysia reads the hook's source, and a context that escapes it makes every route parse its body, which leaves a route that reads the raw Request with an empty stream. Destructure what the hook uses (docs/routing.md, section `Hooks and the request body`).")
+}
