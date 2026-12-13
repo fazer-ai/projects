@@ -294,6 +294,10 @@ describeIntegration("the MCP transport through the real app", () => {
     expect(initResult.instructions).toContain("whoami");
     expect(initResult.instructions).toContain("confirmation_required");
     expect(initResult.instructions).not.toMatch(/irreversible/i);
+    // NOTE: the instructions reach a client with no skill loaded, so they carry how to cite a task.
+    expect(initResult.instructions).toContain(
+      "cite a task of this organization as `#123`",
+    );
 
     const listed = await rpc(key.token, "tools/list");
     expect(listed.status).toBe(200);

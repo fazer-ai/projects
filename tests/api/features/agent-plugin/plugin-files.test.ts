@@ -121,7 +121,20 @@ describe("buildPluginFiles", () => {
       // NOTE: only task_update takes ifUpdatedAt, and a forbidden is read, not assumed to be the scope.
       expect(skill).toContain("No other tool takes `ifUpdatedAt`");
       expect(skill).not.toContain("this credential is read only");
+      // NOTE: an agent that built a link from the REST path (`/tasks/1694`) wrote one that opens
+      // nothing, so a task in text is cited by its number and the app draws it.
+      expect(skill).toContain("Cite a task of this organization as `#123`");
+      expect(skill).toContain("compare `mentionedHandles`");
+      expect(skill).toContain("Read `completedAt`, not `doneAt`");
     }
+  });
+
+  test("the skill names no team, person or instance of ours", () => {
+    const files = buildPluginFiles(INPUT);
+    const skill = files["plugins/claude-code/skills/projects/SKILL.md"] ?? "";
+    expect(skill).not.toMatch(
+      /fazerai\.com|vaultwarden|vw-agentes|@lucas|@gabriel/i,
+    );
   });
 
   test("the same inputs give the same bytes, and the version follows the content", () => {

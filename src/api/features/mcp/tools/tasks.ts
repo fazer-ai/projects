@@ -226,7 +226,7 @@ const TASK_GET = defineTool({
 
 const TASK_CREATE = defineTool({
   name: "task_create",
-  description: `Create a task. Without projectId the task lands in the personal project of your owner (the person this key works for), authored by you. statusId must be a status of the project's workflow (GET /api/v1/statuses?projectId=) and defaults to its default status. Assignees by id and/or handle (@lucas or lucas), labels by id and/or title (existing labels only; labels_list shows them). recurrence is a spec such as daily, weekly:sex, monthly-last, every:30d or a raw RRULE (it needs a date on the task). ${DATES_NOTE} Pass idempotencyKey if you might retry. Returns { created }, the task as task_get shows it.`,
+  description: `Create a task. Without projectId the task lands in the personal project of your owner (the person this key works for), authored by you. statusId must be a status of the project's workflow (GET /api/v1/statuses?projectId=) and defaults to its default status. Assignees by id and/or handle (@ana or ana), labels by id and/or title (existing labels only; labels_list shows them). recurrence is a spec such as daily, weekly:sex, monthly-last, every:30d or a raw RRULE (it needs a date on the task). ${DATES_NOTE} Pass idempotencyKey if you might retry. Returns { created }, the task as task_get shows it.`,
   mode: "write",
   scope: "write",
   input: Type.Object({

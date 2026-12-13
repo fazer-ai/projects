@@ -34,18 +34,24 @@ If the tools are missing or a call fails, say so in one sentence with the fix an
 
 Lists come compact (no description, people by handle). Call \`task_get\` only for the task you need to read, never for every row of a list.
 
+- **Showing the day**: what waits on the person's review (\`awaitingReview\`) comes first, since someone is stuck on each one. What they asked of others only when they ask.
+- **"What did someone deliver this week"** is \`person_tasks\` with \`view: completed\`, keeping only the rows whose \`completedAt\` is on or after the start of the week in the person's timezone: \`completed\` alone is the last 7 days, which on a Monday is last week. Read \`completedAt\`, not \`doneAt\`, since a recurring task that rolled stays open.
+- **Listing notifications is not reading them.** \`notifications_read\` only when the person asks, or for what was dealt with in this conversation: the Inbox is where they see what is left.
+
 ## Writing
 
+- **Vague request, confirm first.** When the person did not say the title, project or date plainly, show what you will use and wait. A clear request goes straight through. Set a priority only when they signal urgency.
 - **Idempotency on every write.** One \`idempotencyKey\` per intended operation, resent unchanged on any retry of that operation.
 - **Dates.** \`today\` and \`tomorrow\` resolve on the server; any other day you turn into \`YYYY-MM-DD\` from \`today\`, which is the whole day. When the person names a time ("Friday at 3pm"), send an ISO timestamp with the offset of the zone they mean: the one they name, or else their own. \`whoami\` gives the timezone and \`today\` of the agent you act as, which can differ from the person's, so when they mean their own time and you do not already know their zone from this conversation, ask which it is before writing, and count a relative day ("tomorrow at 3pm") on that zone's calendar, not from \`whoami.today\`. When the two zones differ and you cannot tell which day it is in theirs, ask for the date itself. When the intended calendar is not yours, send an explicit \`YYYY-MM-DD\` for a whole day too, never \`today\` or \`tomorrow\`, which resolve on yours. For a task in another zone than yours, also pass that zone as \`timezone\` (an IANA name) to \`task_create\`, and pass the intended zone to \`task_recurrence_set\` for every timed recurrence, even yours, since it defaults to the task's: the offset fixes only the first instant, and a recurring time keeps its clock across daylight saving only in its own zone. For example, Friday at 3pm in São Paulo is \`2026-12-04T15:00:00-03:00\`. A bare date drops the time. Both dates of a task are whole days or both exact times. Rescheduling "to the 25th" means the 25th of the current due date's month.
 - **Project.** Pick it from \`projects_tree\` and pass its id. Without one the task goes to the personal project. Ask when two projects fit; never invent one.
 - **People and labels by handle and title.** \`assigneeHandles\` replaces everyone; \`addAssigneeHandles\`/\`removeAssigneeHandles\` edit the list. An unknown handle is refused and nothing is written.
 - **Edit a task over what you read**: \`task_update\` takes the \`updatedAt\` you read as \`ifUpdatedAt\`; when it answers \`conflict\` with \`current\`, someone changed the task meanwhile, so redo the change over \`current\`. No other tool takes \`ifUpdatedAt\`.
-- **Handing work back is a review, not a completion.** When a task someone else created is done, \`task_review_request\` with them as approver, with \`onApprove\` \`complete\` or \`return\` on purpose. Approve or request changes only when the person says so for that task.
-- **Comment what the work produced** (links, decisions) before completing. Mention people with \`@handle\`: a bare name notifies no one.
+- **Handing work back is a review, not a completion.** When a task someone else created is done, \`task_review_request\` with them as approver, with \`onApprove\` \`complete\` or \`return\` on purpose. Approve, request changes or \`task_review_nudge\` only when the person says so for that task. When changes were requested, read the comment, do the work and ask the same approver again: never complete it yourself.
+- **Comment what the work produced** (links, decisions) before completing. Mention people with \`@handle\`: a bare name notifies no one. After writing, compare \`mentionedHandles\` with the handles you meant to mention (it is lowercase, and a handle inside code is not a mention): say which one did not resolve.
+- **Cite a task of this organization as \`#123\` and a project as \`##12\`** in descriptions, comments and notes: the app draws each with its title. Never write an address of the app by hand there. A number belongs to its organization, so a link the person gave to another organization's task stays the link they gave. When one task comes out of another (a review that becomes a publication, an investigation that becomes a fix), also \`task_link\` them.
 - **Checklists**: \`task_checklist_toggle\` flips one box; compare the state you read with the request before calling it.
 - **Attachments**: \`attachment_upload_begin\` with the exact size in bytes, run the returned upload command, then \`attachment_upload_complete\`. Never paste a download link into a comment: it expires.
-- **Destructive tools** (\`task_delete\`, \`task_purge\`, \`attachment_delete\`, \`project_archive\`, \`project_merge\`) need \`confirm: true\`: show what goes and whether it comes back, and send it only after the person confirms in this conversation.
+- **Destructive tools** (\`task_delete\`, \`task_purge\`, \`attachment_delete\`, \`project_archive\`, \`project_merge\`) need \`confirm: true\`: show what goes and whether it comes back, and send it only after the person confirms in this conversation. \`comment_delete\` asks for no \`confirm\` and has no undo: only when the person asks, showing the comment first.
 - **Check the answer of every write** (\`created\`, or \`before\`/\`after\`) instead of reading again; say when nothing changed.
 
 ## Sessions
@@ -54,6 +60,6 @@ With this plugin installed, every call to a task links this conversation to it, 
 
 ## Output
 
-List tasks as \`#id title (project, due)\`, grouped as the view returned them. A task opens at ${origin}/<slug>/t/<id>, with the \`organization.slug\` of \`whoami\`: a number belongs to its organization, so a link without the slug can open another task. Do not paste JSON into the conversation.
+List tasks as \`#id title (project, due)\`, grouped as the view returned them. In this conversation, a task opens at ${origin}/<slug>/t/<id>, with the \`organization.slug\` of \`whoami\`: a number belongs to its organization, so a link without the slug can open another task. Do not paste JSON into the conversation.
 `;
 }

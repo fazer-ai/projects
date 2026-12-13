@@ -80,7 +80,7 @@ const commentNotFound = () => new CommentNotFoundError();
 const ProjectIdArg = IdArg('The project\'s id: 123, "123" or "#123".');
 const projectNotFound = () => new TaskNotFoundError("project");
 const ReplyToArg = IdArg(
-  'The comment to answer (fazer-ai/projects#458): 123, "123" or "#123". A reply to a reply joins the same thread.',
+  'The comment to answer: 123, "123" or "#123". A reply to a reply joins the same thread.',
 );
 
 interface PreparedComment {
