@@ -1,6 +1,7 @@
 import {
   type AgentSetupClient,
   claudeCodeSetup,
+  claudeHookServer,
   codexSetup,
   KEY_READ_COMMAND,
   pluginGitUrl,
@@ -194,7 +195,7 @@ export function agentSetupFor(
           command: c.install,
         },
         {
-          text: `Restart Claude Code, run /mcp, pick the server plugin:${slug}:${slug} and choose Authenticate. The browser opens ${origin}, where you pick which of your agents the client acts as.`,
+          text: `Restart Claude Code, run /mcp, pick the server ${claudeHookServer(slug)} and choose Authenticate. The browser opens ${origin}, where you pick which of your agents the client acts as.`,
           command: c.signIn,
         },
         {

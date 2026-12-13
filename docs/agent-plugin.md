@@ -28,9 +28,9 @@ There are two plugins, not one, because the hooks differ: the client's name is a
 
 ## The slug
 
-One slug names the marketplace, the plugin and the bundled MCP server (`src/shared/agent-plugin.ts`). `PLUGIN_SLUG` sets it; empty, it comes from `PUBLIC_URL`'s host and port, prefixed with `projects-` when the host does not start with it: `projects.fazer.ai` is `projects-fazer-ai`, `projects.example.org` is `projects-example-org`, `example.com` is `projects-example-com`. So two instances on different hosts usually differ, and a person can install both side by side. The derivation is not one to one: a dot and a hyphen both become a hyphen, and the `projects-` prefix is only added when missing, so `example.com` and `projects.example.com` are both `projects-example-com`, as are `my-app.com` and `my.app.com`. An operator whose people use another instance with such a host sets `PLUGIN_SLUG` to a name of its own before anyone installs the plugin, since the slug cannot change afterwards (below). Lowercase letters and digits in words split by single hyphens, at most 64 characters; anything else refuses the boot naming `PLUGIN_SLUG`.
+One slug names the marketplace, the plugin and, in Codex, the bundled MCP server (`src/shared/agent-plugin.ts`). In Claude Code the server is a fixed `projects` (`CLAUDE_PLUGIN_SERVER`, fazer-ai/projects#1183): Claude Code already puts the plugin's name in front of it, so the slug twice (`plugin:projects-fazerai-com:projects-fazerai-com`) only repeated itself, while Codex has no plugin prefix and a fixed name there would give two instances the same tools. `PLUGIN_SLUG` sets it; empty, it comes from `PUBLIC_URL`'s host and port, prefixed with `projects-` when the host does not start with it: `projects.fazer.ai` is `projects-fazer-ai`, `projects.example.org` is `projects-example-org`, `example.com` is `projects-example-com`. So two instances on different hosts usually differ, and a person can install both side by side. The derivation is not one to one: a dot and a hyphen both become a hyphen, and the `projects-` prefix is only added when missing, so `example.com` and `projects.example.com` are both `projects-example-com`, as are `my-app.com` and `my.app.com`. An operator whose people use another instance with such a host sets `PLUGIN_SLUG` to a name of its own before anyone installs the plugin, since the slug cannot change afterwards (below). Lowercase letters and digits in words split by single hyphens, at most 64 characters; anything else refuses the boot naming `PLUGIN_SLUG`.
 
-**The slug is permanent once people install the plugin.** It is Claude Code's `enabledPlugins` key (`<plugin>@<marketplace>`) and the prefix of every tool name in both clients, so a new slug is a new plugin that everyone adds again. Moving `PUBLIC_URL` with `PLUGIN_SLUG` empty changes it too, so an instance that moves sets `PLUGIN_SLUG` to the old value first.
+**The slug is permanent once people install the plugin.** Renaming the bundled server is also felt by everyone who installed it: #1183 moved Claude Code's from the slug to `projects`, so on that update a permission or hook naming the old tools stopped matching and the server asked for the browser sign-in again, while `enabledPlugins` and the marketplace stayed. It is Claude Code's `enabledPlugins` key (`<plugin>@<marketplace>`) and the prefix of every tool name in both clients, so a new slug is a new plugin that everyone adds again. Moving `PUBLIC_URL` with `PLUGIN_SLUG` empty changes it too, so an instance that moves sets `PLUGIN_SLUG` to the old value first.
 
 ## Measured
 
@@ -38,8 +38,8 @@ On Claude Code 2.1.335 and codex-cli 0.171.0, installing from a local fixture an
 
 | | Claude Code | Codex |
 | --- | --- | --- |
-| a bundled server's tool name | `mcp__plugin_<slug>_<slug>__<tool>`, hyphens kept | `mcp__<slug with _ for ->__<tool>`, no plugin prefix |
-| the hook's `server` | `plugin:<slug>:<slug>` | `<slug>` |
+| a bundled server's tool name | `mcp__plugin_<slug>_projects__<tool>`, hyphens kept | `mcp__<slug with _ for ->__<tool>`, no plugin prefix |
+| the hook's `server` | `plugin:<slug>:projects` | `<slug>` |
 | `.mcp.json` entry | needs `type: "http"`, an entry with `url` alone is skipped | `url` alone |
 | add from a git URL | `claude plugin marketplace add <https url>` | `codex plugin marketplace add <https url>` |
 | sign in | `/mcp`, pick the server, Authenticate (the OAuth of `docs/mcp.md`, no key) | `codex mcp login <slug>` (opens the browser) |

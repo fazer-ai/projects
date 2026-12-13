@@ -19,7 +19,11 @@ import {
 } from "@/client/lib/mcp-clients";
 import { appHref, pageOrganizationSlug } from "@/client/lib/pageOrganization";
 import { cn } from "@/client/lib/utils";
-import { claudeCodeSetup, codexSetup } from "@/shared/agent-plugin";
+import {
+  claudeCodeSetup,
+  claudeHookServer,
+  codexSetup,
+} from "@/shared/agent-plugin";
 
 // NOTE: the client this person uses, a per-viewer convenience, so browser storage is its home; every
 // read and write is guarded because storage can be missing or throw (private windows, blocked site
@@ -162,8 +166,8 @@ function PluginSteps({
           <li>
             {t(
               "mcp.plugin.claudeSignIn",
-              "Restart Claude Code, run /mcp, pick plugin:{{slug}}:{{slug}} and choose Authenticate: the browser opens here, and you choose which agent it acts as.",
-              { slug },
+              "Restart Claude Code, run /mcp, pick {{server}} and choose Authenticate: the browser opens here, and you choose which agent it acts as.",
+              { server: claudeHookServer(slug) },
             )}
           </li>
           <li>

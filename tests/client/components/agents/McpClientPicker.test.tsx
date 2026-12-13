@@ -246,7 +246,7 @@ describe("McpClientPicker", () => {
         screen.getByText(`claude plugin install ${SLUG}@${SLUG}`),
       ).toBeInTheDocument();
       expect(
-        screen.getByText(new RegExp(`pick plugin:${SLUG}:${SLUG}`)),
+        screen.getByText(new RegExp(`pick plugin:${SLUG}:projects `)),
       ).toBeInTheDocument();
       expect(
         screen.getByText(/choose Turn on auto-update/),
@@ -458,9 +458,7 @@ describe("McpClientPicker", () => {
       expect(copied).toContain(
         "claude plugin marketplace add https://projects.example.com/git/plugins.git\nclaude plugin install projects-example-com@projects-example-com",
       );
-      expect(copied).toContain(
-        "plugin:projects-example-com:projects-example-com",
-      );
+      expect(copied).toContain("plugin:projects-example-com:projects ");
       expect(copied).toContain("call whoami");
       expect(copied).toContain("which organization you are connected as");
       // NOTE: with no organization in the address there is none to compare.
@@ -479,7 +477,7 @@ describe("McpClientPicker", () => {
         copied.indexOf("call whoami"),
       );
       expect(copied).toContain(
-        "mcp__plugin_projects-example-com_projects-example-com__whoami",
+        "mcp__plugin_projects-example-com_projects__whoami",
       );
       expect(copied).not.toContain("PostToolUse");
       // NOTE: the restart itself reopens this conversation (Codex r23 and r24 on #1060).

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { projectsSkill } from "@/api/features/agent-plugin/skill";
 import {
+  CLAUDE_PLUGIN_SERVER,
   claudeHookServer,
   claudeToolPrefix,
   codexHookServer,
@@ -158,7 +159,7 @@ export function buildPluginFiles({
   // skipped), signing in through the OAuth flow the URL advertises, so no key is ever written.
   const claudeBody: PluginFiles = {
     ".mcp.json": json({
-      mcpServers: { [slug]: { type: "http", url: mcpUrl } },
+      mcpServers: { [CLAUDE_PLUGIN_SERVER]: { type: "http", url: mcpUrl } },
     }),
     "hooks/hooks.json": json(
       hooksFile("claude-code", claudeHookServer(slug), claudeToolPrefix(slug)),

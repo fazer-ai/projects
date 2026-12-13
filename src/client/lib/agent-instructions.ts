@@ -2,6 +2,7 @@ import type { TFunction } from "i18next";
 import type { McpInstallSnippet } from "@/client/lib/mcp-clients";
 import {
   claudeCodeSetup,
+  claudeHookServer,
   claudeToolPrefix,
   codexSetup,
   codexToolPrefix,
@@ -148,8 +149,8 @@ export function agentInstructions(
       `${t("agentInstructions.claudeInstallPlugin", "Install this instance's plugin, which brings the server and the hooks that record your sessions on the tasks. Tell me first that, with each message I send in any session, its hooks send the server the session's id and name, never the message:")}\n\n${fence(`${plugin.addMarketplace}\n${plugin.install}`)}`,
       t(
         "agentInstructions.claudeSignIn",
-        'Ask me to restart Claude Code in the same folder with {{command}}, which reopens this conversation, then run /mcp, pick plugin:{{slug}}:{{slug}} and choose Authenticate: I sign in through the browser and pick which agent you act as. Then I send you "continue".',
-        { slug: pluginSlug, command: resumeCommand },
+        'Ask me to restart Claude Code in the same folder with {{command}}, which reopens this conversation, then run /mcp, pick {{server}} and choose Authenticate: I sign in through the browser and pick which agent you act as. Then I send you "continue".',
+        { server: claudeHookServer(pluginSlug), command: resumeCommand },
       ),
     );
   } else if (plugin && client === "codex") {

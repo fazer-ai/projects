@@ -38,7 +38,7 @@ describe("buildPluginFiles", () => {
     const files = buildPluginFiles(INPUT);
     expect(parse(files, "plugins/claude-code/.mcp.json")).toEqual({
       mcpServers: {
-        "projects-fazer-ai": {
+        projects: {
           type: "http",
           url: "https://projects.fazer.ai/api/mcp",
         },
@@ -57,11 +57,11 @@ describe("buildPluginFiles", () => {
     const files = buildPluginFiles(INPUT);
     const claude = parse(files, "plugins/claude-code/hooks/hooks.json").hooks;
     expect(claude.PostToolUse[0].matcher).toBe(
-      "^mcp__plugin_projects-fazer-ai_projects-fazer-ai__[a-z]+(_[a-z]+)*$",
+      "^mcp__plugin_projects-fazer-ai_projects__[a-z]+(_[a-z]+)*$",
     );
     expect(claude.PostToolUse[0].hooks[0]).toMatchObject({
       type: "mcp_tool",
-      server: "plugin:projects-fazer-ai:projects-fazer-ai",
+      server: "plugin:projects-fazer-ai:projects",
       tool: "agent_session_touch",
       input: {
         client: "claude-code",
@@ -82,7 +82,7 @@ describe("buildPluginFiles", () => {
     });
     expect(claude.SessionStart[0]).toMatchObject({ matcher: "compact" });
     expect(claude.SessionStart[0].hooks[0]).toMatchObject({
-      server: "plugin:projects-fazer-ai:projects-fazer-ai",
+      server: "plugin:projects-fazer-ai:projects",
       tool: "agent_session_context",
     });
     const codex = parse(files, "plugins/codex/hooks/hooks.json").hooks;
@@ -101,7 +101,7 @@ describe("buildPluginFiles", () => {
     expect(claude.UserPromptSubmit[0].matcher).toBeUndefined();
     expect(claude.UserPromptSubmit[0].hooks[0]).toEqual({
       type: "mcp_tool",
-      server: "plugin:projects-fazer-ai:projects-fazer-ai",
+      server: "plugin:projects-fazer-ai:projects",
       tool: "agent_session_touch",
       input: {
         client: "claude-code",
@@ -198,6 +198,10 @@ describe("agentSetupFor", () => {
       "/mcp",
       "claude plugin marketplace update projects-fazer-ai && claude plugin update projects-fazer-ai@projects-fazer-ai",
     ]);
+    // NOTE: the server to pick in /mcp is the plugin's `projects`, not the slug twice (#1183).
+    expect(claude.steps.map((s) => s.text).join(" ")).toContain(
+      "pick the server plugin:projects-fazer-ai:projects and",
+    );
     const codex = agentSetupFor("codex", ctx);
     expect(codex.steps.map((s) => s.text).join(" ")).toContain("/hooks");
     expect(codex.check).toContain("task_agent_sessions");

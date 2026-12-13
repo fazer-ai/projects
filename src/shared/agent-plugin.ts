@@ -5,9 +5,10 @@
 
 export const PLUGIN_GIT_PATH = "/git/plugins.git";
 
-// NOTE: one slug names the marketplace, the plugin and the bundled MCP server. Lowercase words split
-// by single hyphens: it is the `enabledPlugins` key (`<plugin>@<marketplace>`) in Claude Code and the
-// tool prefix in both clients, so it is permanent once people install it.
+// NOTE: one slug names the marketplace, the plugin and, in Codex, the bundled MCP server (Claude Code's
+// is `CLAUDE_PLUGIN_SERVER`). Lowercase words split by single hyphens: it is the `enabledPlugins` key
+// (`<plugin>@<marketplace>`) in Claude Code and part of the tool prefix in both clients, so it is
+// permanent once people install it.
 export const PLUGIN_SLUG_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 export const PLUGIN_SLUG_MAX = 64;
 
@@ -40,12 +41,18 @@ export function pluginSlugFromUrl(publicUrl: string): string {
 // hyphens and prefixes the plugin (`mcp__plugin_<plugin>_<server>__<tool>`, hook server
 // `plugin:<plugin>:<server>`); Codex turns hyphens into underscores and has no plugin prefix
 // (`mcp__<server>__<tool>`, hook server `<server>`).
+//
+// NOTE: fazer-ai/projects#1183. In Claude Code the plugin already tells two instances apart, so its
+// server is a fixed `projects` (`plugin:projects-fazerai-com:projects`, not the slug twice). Codex has
+// no plugin prefix, so its server keeps the slug, or two instances would share every tool name.
+export const CLAUDE_PLUGIN_SERVER = "projects";
+
 export function claudeToolPrefix(slug: string): string {
-  return `mcp__plugin_${slug}_${slug}__`;
+  return `mcp__plugin_${slug}_${CLAUDE_PLUGIN_SERVER}__`;
 }
 
 export function claudeHookServer(slug: string): string {
-  return `plugin:${slug}:${slug}`;
+  return `plugin:${slug}:${CLAUDE_PLUGIN_SERVER}`;
 }
 
 export function codexToolPrefix(slug: string): string {

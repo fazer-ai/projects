@@ -75,12 +75,12 @@ describe("parsePluginSlug", () => {
 
 describe("how each client names the bundled server", () => {
   // NOTE: measured on Claude Code 2.1.335 and codex-cli 0.171.0 (docs/agent-plugin.md).
-  test("Claude Code keeps the hyphens and prefixes the plugin", () => {
+  test("Claude Code keeps the hyphens, prefixes the plugin and names the server projects", () => {
     expect(claudeToolPrefix("projects-fazer-ai")).toBe(
-      "mcp__plugin_projects-fazer-ai_projects-fazer-ai__",
+      "mcp__plugin_projects-fazer-ai_projects__",
     );
     expect(claudeHookServer("projects-fazer-ai")).toBe(
-      "plugin:projects-fazer-ai:projects-fazer-ai",
+      "plugin:projects-fazer-ai:projects",
     );
   });
 
@@ -96,15 +96,16 @@ describe("how each client names the bundled server", () => {
       toolMatcher(claudeToolPrefix("projects-fazer-ai")),
     );
     expect(
+      matcher.test("mcp__plugin_projects-fazer-ai_projects__task_get"),
+    ).toBe(true);
+    expect(matcher.test("mcp__plugin_projects-fazer-ai_projects__whoami")).toBe(
+      true,
+    );
+    expect(
+      matcher.test("mcp__plugin_projects-example-org_projects__task_get"),
+    ).toBe(false);
+    expect(
       matcher.test("mcp__plugin_projects-fazer-ai_projects-fazer-ai__task_get"),
-    ).toBe(true);
-    expect(
-      matcher.test("mcp__plugin_projects-fazer-ai_projects-fazer-ai__whoami"),
-    ).toBe(true);
-    expect(
-      matcher.test(
-        "mcp__plugin_projects-example-org_projects-example-org__task_get",
-      ),
     ).toBe(false);
     expect(matcher.test("mcp__projects__task_get")).toBe(false);
   });
