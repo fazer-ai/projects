@@ -20,8 +20,9 @@
 // the list stays at the five shapes the test proves are needed. `$ctx` can hold the whole parameter
 // list (`ctx, contentType` of `onParse`), which is why the first regex accepts what follows a comma.
 // A rest element is always the last of its pattern, so a top-level rest is one whose `}` closes the
-// destructuring, with only comments, a type or a plain next parameter after it. That keeps a rest
-// inside a nested field allowed in any position (`({ set: { ...headers }, error })`).
+// destructuring, with only comments, a type or a plain next parameter after it, and comments may also
+// sit between the dots and the name (`... /* rest */ rest`). That keeps a rest inside a nested field
+// allowed in any position (`({ set: { ...headers }, error })`).
 //
 // `.on` is also the method of every event emitter (a pg client, a PDF stream), so it counts only for
 // a request event, quoted or in a static template literal (`.on("start", (app) => ...)` gets the
@@ -37,17 +38,21 @@
 // options object of `.guard()` or `.group()` counts like the hook itself, as a property or as a
 // method, but only at the top of that object: an `error` deep in a schema gets a validation issue,
 // not a context. The method form is matched by a regex because Grit does not parse a lone object
-// method, so its key list repeats `lifecycle_key()` (fullstack-master#819, #822
-// and #826, here #1176).
+// method, so its key list repeats `lifecycle_key()` (fullstack-master#819, #822,
+// #826 and #831, here #1176 and #1178).
 //
 // Known gaps, left on purpose because the rule reads syntax and will not close every spelling: a
 // parameter type the regex cannot read (`(ctx?: T)`, a type with a function signature, a default
 // with parentheses inside the destructuring), options or an array wrapped in `as const` or
 // `satisfies`, a quoted or computed key (`"beforeHandle"`, `["beforeHandle"]`), the options-first
 // `.on({ as: "global" }, "error", cb)`, an explicit type argument (`.mapDerive<T>(...)`),
-// `.parser("name", cb)`, and a hook that comes from `.macro()` and is turned on through `.guard()`
-// or the options of `.group()`. tests/api/app-body-inference.test.ts is the real guard: it reads
-// the root app, the API instance and every route's own hooks (fullstack-master#826).
+// `.parser("name", cb)`, a hook that comes from `.macro()` and is turned on through `.guard()`
+// or the options of `.group()`, a hook in the options of a route itself (`.post(path, handler,
+// { beforeHandle })`, `.route(...)`), and a rebinding the emitter exemption does not read (a
+// constructor parameter, a loop variable, a destructured local, `export default function`), which
+// leaves the exemption on where it should be off. tests/api/app-body-inference.test.ts is the real
+// guard: it reads the root app, the API instance and every route's own hooks (fullstack-master#826). The rule is
+// frozen since fullstack-master#831: a new spelling it misses goes on this list, not into the rule.
 language js;
 
 pattern whole_context_callback() {
@@ -70,7 +75,7 @@ pattern hook_callback() {
 pattern context_regex() {
     or {
         r"[A-Za-z_$][A-Za-z0-9_$]*\s*(?::[^,=]*)?(?:,[\s\S]*)?",
-        r"\{[\s\S]*\.\.\.\s*[A-Za-z_$][A-Za-z0-9_$]*(?:\s|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/|//[^\n]*\n)*\}\s*(?::[\s\S]*|,[^{}]*)?"
+        r"\{[\s\S]*\.\.\.(?:\s|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/|//[^\n]*\n)*[A-Za-z_$][A-Za-z0-9_$]*(?:\s|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/|//[^\n]*\n)*\}\s*(?::[\s\S]*|,[^{}]*)?"
     }
 }
 
@@ -80,7 +85,7 @@ pattern lifecycle_property() {
             $key <: lifecycle_key(),
             $value <: hook_callback()
         },
-        r"(?:async\s+)?(?:parse|transform|beforeHandle|afterHandle|mapResponse|afterResponse|error|derive|resolve)\s*\(\s*(?:[A-Za-z_$][A-Za-z0-9_$]*\s*(?::[^,=)]*)?(?:,[^)]*)?|\{[^)]*\.\.\.\s*[A-Za-z_$][A-Za-z0-9_$]*(?:\s|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/|//[^\n]*\n)*\}\s*(?::[^)]*|,[^{})]*)?)\)[\s\S]*"
+        r"(?:async\s+)?(?:parse|transform|beforeHandle|afterHandle|mapResponse|afterResponse|error|derive|resolve)\s*\(\s*(?:[A-Za-z_$][A-Za-z0-9_$]*\s*(?::[^,=)]*)?(?:,[^)]*)?|\{[^)]*\.\.\.(?:\s|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/|//[^\n]*\n)*[A-Za-z_$][A-Za-z0-9_$]*(?:\s|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/|//[^\n]*\n)*\}\s*(?::[^)]*|,[^{})]*)?)\)[\s\S]*"
     }
 }
 

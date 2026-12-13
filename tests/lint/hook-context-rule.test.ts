@@ -298,6 +298,40 @@ const SAMPLES: Record<string, [string, number]> = {
     ),
     1,
   ],
+  "rest-comment-before-name.ts": [
+    app(
+      ".onError(({ error, ... /* remaining */ rest }) => { h(error); h(rest); })",
+    ),
+    1,
+  ],
+  "rest-line-comment-before-name.ts": [
+    app(
+      ".onError(({ error, ... // remaining\n rest }) => { h(error); h(rest); })",
+    ),
+    1,
+  ],
+  "rest-alone-comments-around.ts": [
+    app(
+      ".onError(({ /* all */ ... /* of it */ rest /* here */ }) => { h(rest); })",
+    ),
+    1,
+  ],
+  "guard-method-rest-comment-before-name.ts": [
+    app(
+      ".guard({ beforeHandle({ set, ... /* remaining */ rest }) { h(set); h(rest); } })",
+    ),
+    1,
+  ],
+  "group-method-rest-comment-before-name.ts": [
+    app(
+      '.group("/x", { beforeHandle({ set, ... /* remaining */ rest }) { h(set); h(rest); } }, (g) => g)',
+    ),
+    1,
+  ],
+  "dots-only-in-comment.ts": [
+    app(".onError(({ error /* ... the rest */ }) => { h(error); })"),
+    0,
+  ],
   "event-emitter-on.ts": [
     `${HEAD}const c = { on: (_e: string, _f: unknown) => c };\nc.on("error", (err) => h(err));\nc.on("data", (chunk: Uint8Array) => h(chunk));\n`,
     0,
