@@ -1,5 +1,6 @@
-// Refuses an Elysia hook (`onError`, `onRequest`, `onAfterResponse`, `derive`, `resolve` and the
-// other lifecycle hooks) whose callback takes the whole context: a bare parameter (`(context) =>`,
+// Refuses an Elysia hook (`onError`, `onRequest`, `onAfterResponse`, `derive`, `resolve`,
+// `mapDerive`, `mapResolve`, `.on("<event>", ...)` and the other lifecycle hooks, a callback inside
+// an array too) whose callback takes the whole context: a bare parameter (`(context) =>`,
 // `ctx =>`, `(ctx: Context) =>`) or a destructuring with a rest element (`({ error, ...rest }) =>`).
 // Elysia reads a hook's source to decide what every route under it parses, and a context that
 // escapes the hook (handed to a helper, or caught by a rest element) makes it parse the body of
@@ -13,30 +14,126 @@
 // that function's source too, so its parameter is destructured the same way.
 // tests/api/app-body-inference.test.ts and integration-tests/raw-body.test.ts measure the effect.
 //
-// GritQL notes: the two-argument shape is tried first because a lone `$fn` also matches a whole
-// argument list, and a regex with a capture group counts as a variable, so none is grouped.
+// GritQL notes: the two-argument shape is tried first because a lone `$arg` also matches a whole
+// argument list, and a regex with a capture group counts as a variable, so every group is `(?:`. A
+// shape without `async`, or a named `function`, also matches the async and the anonymous forms, so
+// the list stays at the five shapes the test proves are needed. `$ctx` can hold the whole parameter
+// list (`ctx, contentType` of `onParse`), which is why the first regex accepts what follows a comma.
+// A rest element is always the last of its pattern, so a top-level rest is one whose `}` closes the
+// destructuring, with only comments, a type or a plain next parameter after it. That keeps a rest
+// inside a nested field allowed in any position (`({ set: { ...headers }, error })`).
+//
+// `.on` is also the method of every event emitter (a pg client, a PDF stream), so it counts only for
+// a request event, quoted or in a static template literal (`.on("start", (app) => ...)` gets the
+// app, not a context), and not on an emitter declared at the top of the module (`const`, `let` or
+// `var`, exported or not, typed or not) with an initializer, when neither its type nor its
+// initializer names `Elysia`, and no function or block around the call binds the same name again
+// (a parameter or a local). Everything else counts: an Elysia chain, a name declared from
+// `new Elysia` (now or later), an imported instance, the parameter of a `.group` callback, and also
+// a listener on an emitter declared inside a function or received as a parameter. The test pins that
+// price, and the way out is to destructure or to pass a named function. The rebinding check reads
+// the whole function or block, so a same-named binding in a nested callback also cancels the
+// exemption (the safe side), and a name bound by a destructured parameter is not read. A lifecycle key of the
+// options object of `.guard()` or `.group()` counts like the hook itself, as a property or as a
+// method, but only at the top of that object: an `error` deep in a schema gets a validation issue,
+// not a context. The method form is matched by a regex because Grit does not parse a lone object
+// method, so its key list repeats `lifecycle_key()` (fullstack-master#819, #822
+// and #826, here #1176).
+//
+// Known gaps, left on purpose because the rule reads syntax and will not close every spelling: a
+// parameter type the regex cannot read (`(ctx?: T)`, a type with a function signature, a default
+// with parentheses inside the destructuring), options or an array wrapped in `as const` or
+// `satisfies`, a quoted or computed key (`"beforeHandle"`, `["beforeHandle"]`), the options-first
+// `.on({ as: "global" }, "error", cb)`, an explicit type argument (`.mapDerive<T>(...)`),
+// `.parser("name", cb)`, and a hook that comes from `.macro()` and is turned on through `.guard()`
+// or the options of `.group()`. tests/api/app-body-inference.test.ts is the real guard: it reads
+// the root app, the API instance and every route's own hooks (fullstack-master#826).
 language js;
 
+pattern whole_context_callback() {
+    $fn where {
+        $fn <: or {
+            `($ctx) => $_`,
+            `($ctx): $_ => $_`,
+            `$ctx => $_`,
+            `function $_($ctx) { $_ }`,
+            `function $_($ctx): $_ { $_ }`
+        },
+        $ctx <: context_regex()
+    }
+}
+
+pattern hook_callback() {
+    or { whole_context_callback(), `[$items]` where { $items <: some whole_context_callback() } }
+}
+
+pattern context_regex() {
+    or {
+        r"[A-Za-z_$][A-Za-z0-9_$]*\s*(?::[^,=]*)?(?:,[\s\S]*)?",
+        r"\{[\s\S]*\.\.\.\s*[A-Za-z_$][A-Za-z0-9_$]*(?:\s|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/|//[^\n]*\n)*\}\s*(?::[\s\S]*|,[^{}]*)?"
+    }
+}
+
+pattern lifecycle_property() {
+    or {
+        `$key: $value` where {
+            $key <: lifecycle_key(),
+            $value <: hook_callback()
+        },
+        r"(?:async\s+)?(?:parse|transform|beforeHandle|afterHandle|mapResponse|afterResponse|error|derive|resolve)\s*\(\s*(?:[A-Za-z_$][A-Za-z0-9_$]*\s*(?::[^,=)]*)?(?:,[^)]*)?|\{[^)]*\.\.\.\s*[A-Za-z_$][A-Za-z0-9_$]*(?:\s|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/|//[^\n]*\n)*\}\s*(?::[^)]*|,[^{})]*)?)\)[\s\S]*"
+    }
+}
+
+pattern emitter_declarators($name) {
+    JsVariableDeclaration(declarators = $declarators) where {
+        $declarators <: some JsVariableDeclarator(id = $name, initializer = JsInitializerClause()) as $declaration where { not $declaration <: contains `Elysia` }
+    }
+}
+
+pattern top_level_emitter($name) {
+    or {
+        JsVariableStatement(declaration = emitter_declarators($name)),
+        JsExport(export_clause = JsVariableDeclarationClause(declaration = emitter_declarators($name)))
+    }
+}
+
+pattern rebinding_scope($name) {
+    $scope where {
+        $scope <: or { JsArrowFunctionExpression(), JsFunctionDeclaration(), JsFunctionExpression(), JsMethodObjectMember(), JsMethodClassMember(), JsBlockStatement() },
+        $scope <: contains or { JsVariableDeclarator(id = $name), JsFormalParameter(binding = $name), JsArrowFunctionExpression(parameters = $name) }
+    }
+}
+
+pattern lifecycle_key() {
+    or { `parse`, `transform`, `beforeHandle`, `afterHandle`, `mapResponse`, `afterResponse`, `error`, `derive`, `resolve` }
+}
+
 or {
-    `$target.$hook($_, $fn)` as $call,
-    `$target.$hook($fn)` as $call
-} where {
-    not $target <: `Promise`,
-    $hook <: or { `onRequest`, `onParse`, `onTransform`, `onBeforeHandle`, `onAfterHandle`, `onMapResponse`, `mapResponse`, `onAfterResponse`, `onError`, `derive`, `resolve` },
-    $fn <: or {
-        `($ctx) => $_`,
-        `$ctx => $_`,
-        `async $ctx => $_`,
-        `async ($ctx) => $_`,
-        `function ($ctx) { $_ }`,
-        `async function ($ctx) { $_ }`,
-        `function $_($ctx) { $_ }`,
-        `async function $_($ctx) { $_ }`
+    or {
+        `$target.$hook($first, $arg)` as $call,
+        `$target.$hook($arg)` as $call
+    } where {
+        not $target <: `Promise`,
+        or {
+            $hook <: or { `onRequest`, `onParse`, `onTransform`, `onBeforeHandle`, `onAfterHandle`, `onMapResponse`, `mapResponse`, `onAfterResponse`, `onError`, `derive`, `resolve`, `mapDerive`, `mapResolve` },
+            and {
+                $hook <: `on`,
+                $first <: r"[\x22\x27\x60](?:request|parse|transform|beforeHandle|afterHandle|mapResponse|afterResponse|error|derive|resolve)[\x22\x27\x60]",
+                not and {
+                    $call <: within JsModule(items = $items) where { $items <: some top_level_emitter($target) },
+                    not $call <: within rebinding_scope($target)
+                }
+            }
+        },
+        $arg <: hook_callback(),
+        register_diagnostic(span = $call, message = "This hook takes the whole context. Elysia reads the hook's source, and a context that escapes it makes every route parse its body, which leaves a route that reads the raw Request with an empty stream. Destructure what the hook uses (docs/routing.md, section `Hooks and the request body`).")
     },
     or {
-        $ctx <: r"[A-Za-z_][A-Za-z0-9_]*",
-        $ctx <: r"[A-Za-z_][A-Za-z0-9_]*\s*:[^=]*",
-        $ctx <: r"\{[^{}]*\.\.\.[^{}]*\}[^{}]*"
-    },
-    register_diagnostic(span = $call, message = "This hook takes the whole context. Elysia reads the hook's source, and a context that escapes it makes every route parse its body, which leaves a route that reads the raw Request with an empty stream. Destructure what the hook uses (docs/routing.md, section `Hooks and the request body`).")
+        `$target.guard({ $props }, $_)` as $call,
+        `$target.guard({ $props })` as $call,
+        `$target.group($_, { $props }, $_)` as $call
+    } where {
+        $props <: some lifecycle_property(),
+        register_diagnostic(span = $call, message = "This hook takes the whole context. Elysia reads the hook's source, and a context that escapes it makes every route parse its body, which leaves a route that reads the raw Request with an empty stream. Destructure what the hook uses (docs/routing.md, section `Hooks and the request body`).")
+    }
 }

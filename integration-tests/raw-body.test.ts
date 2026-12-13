@@ -17,13 +17,13 @@ import {
 // its stream unread even then, so this test goes red only when that option is gone AND a hook leaks
 // the context (measured: 500 with both, 200 with either alone). The first wall is
 // tests/api/app-body-inference.test.ts, which pins that the root app infers no body. Called through
-// the root app, not a test instance, because the hooks that break it are the root app's, and with
-// the body as exact bytes rather than through `mcpRequest`, so a route that re-serialized a parsed
-// body would not pass either.
+// the root app, not a test instance, because the hooks that break it are the root app's. The odd
+// spacing of the body is not a byte check: a route that parsed the body and serialized it again would
+// answer the same, so this proves the body reaches the transport readable, not byte for byte.
 describeIntegration(
   "a route that reads the raw request, through the root app",
   () => {
-    test("receives the body intact: an MCP call is answered, not refused as invalid JSON", async () => {
+    test("receives a readable body: an MCP call is answered, not refused as invalid JSON", async () => {
       const person = await createHuman({
         email: "raw-body@example.com",
         handle: "rawbody",
