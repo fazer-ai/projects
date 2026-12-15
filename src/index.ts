@@ -99,6 +99,8 @@ if (config.env === "production") {
 
 logger.info("Loaded config %s", loggableConfig({ ...config, port }));
 
+if (config.proxyHopsNotice) logger.warn(config.proxyHopsNotice);
+
 // NOTE: Resolve first-run setup state once at boot (logs the setup URL/token
 // when no users exist). Called explicitly here rather than via app.onStart so
 // `bun --hot` reloads don't re-run it and regenerate the token. Tolerant of a

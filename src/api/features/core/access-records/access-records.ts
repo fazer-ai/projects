@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 import type { Principal } from "@/api/lib/auth";
-import { resolveClientIp } from "@/api/lib/clientIp";
+import { canonicalAddress, resolveClientIp } from "@/api/lib/clientIp";
 import logger from "@/api/lib/logger";
 import {
   runInOrganization,
@@ -38,6 +38,9 @@ type PeerServer = {
 // NOTE: the client's address as the rate limiters read it (`resolveClientIp`), plus its source port
 // when that address IS the socket peer: then the port is the client's own. Behind a proxy the address
 // comes from X-Forwarded-For and no header carries the client's source port reliably, so it is null.
+// The resolver hands back one spelling (fazer-ai/projects#1188): Bun reports an IPv4 client on a
+// dual-stack socket as `::ffff:203.0.113.5`, and the record keeps `203.0.113.5`, the form an order
+// names and the export prints, so the peer is compared in that same spelling.
 export function accessAddress(
   request: Request,
   server: unknown,
@@ -47,21 +50,14 @@ export function accessAddress(
     request,
     peer: peer?.address,
     trustProxy: config.trustProxy,
-    hops: config.trustedProxyHops,
+    trusted: config.trustedProxies,
+    legacyHops: config.legacyProxyHops,
   });
   const port =
-    peer?.address === ip && typeof peer.port === "number" ? peer.port : null;
-  return { ip: unmapIPv4(ip), port };
-}
-
-// NOTE: Bun reports an IPv4 client on a dual-stack socket as `::ffff:203.0.113.5` (measured on the
-// listening server of the integration test). The record keeps the IPv4 address itself, the form an
-// order names and the export prints.
-function unmapIPv4(ip: string): string {
-  const lower = ip.toLowerCase();
-  if (!lower.startsWith("::ffff:")) return ip;
-  const inner = ip.slice(7);
-  return isIP(inner) === 4 ? inner : ip;
+    canonicalAddress(peer?.address) === ip && typeof peer?.port === "number"
+      ? peer.port
+      : null;
+  return { ip, port };
 }
 
 // NOTE: a session is its token (hashed: the key lives in memory, but a token is a credential), an API

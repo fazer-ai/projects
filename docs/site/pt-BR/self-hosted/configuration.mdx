@@ -29,7 +29,7 @@ O script de [Instalar](./docker-compose.mdx) preenche todas elas e gera os três
 | `COMPOSE_PROJECT_NAME` | o nome da pasta | O nome do projeto do Compose, que dá nome aos volumes. O script escreve essa linha. Não mude numa instalação que já roda, porque o Compose passaria a procurar outros volumes. |
 | `APP_BIND` | `127.0.0.1` | O endereço do host onde o app escuta, sem o Caddy. |
 | `APP_PORT` | `3000` | A porta do host onde o app escuta, sem o Caddy. |
-| `TRUSTED_PROXY_HOPS` | `1` | Quantos proxies acrescentam ao `X-Forwarded-For` antes do app: 1 para o Caddy ou um proxy seu. Use 2 com a Cloudflare na frente só se o servidor recusa conexões que não vêm dela e o seu proxy mantém o cabeçalho que ela envia. Veja [HTTPS](./https.mdx). |
+| `TRUSTED_PROXIES` | `private` | Os proxies cujo `X-Forwarded-For` o app aceita: endereços, faixas CIDR e a palavra `private`, separados por vírgula. `private` cobre o Caddy ou um proxy no mesmo servidor. Com a Cloudflare na frente, use `private` seguido das [faixas da Cloudflare](https://www.cloudflare.com/ips/), e faça o seu proxy manter o cabeçalho que ela envia. `TRUSTED_PROXY_HOPS`, a contagem antiga, ainda funciona sozinha e é ignorada quando esta está definida. Veja [HTTPS](./https.mdx). |
 
 ## Entrada e cadastro
 

@@ -4,8 +4,11 @@ import {
   AUTH_USER_SELECT,
   clearTwoFactor,
   isLoginBlocked,
-  verifyPassword,
 } from "@/api/features/auth/auth.service";
+import {
+  accountSubject,
+  checkPasswordWithinBudget,
+} from "@/api/features/auth/password-budget.service";
 import { signActionToken, verifyActionToken } from "@/api/lib/action-token";
 import type { AuthUser } from "@/api/lib/auth";
 import { decryptJson, encryptJson } from "@/api/lib/crypto";
@@ -53,6 +56,7 @@ export class TwoFactorError extends Error {
     readonly code:
       | "noPassword"
       | "wrongPassword"
+      | "passwordLimited"
       | "alreadyEnabled"
       | "notEnabled"
       | "noEnrollment"
@@ -232,9 +236,16 @@ async function requirePassword(userId: bigint, password: string) {
     select: { passwordHash: true },
   });
   if (!row?.passwordHash) throw new TwoFactorError("noPassword");
-  if (!(await verifyPassword(password, row.passwordHash))) {
-    throw new TwoFactorError("wrongPassword");
-  }
+  // NOTE: fazer-ai/projects#1188 (fullstack-master#807). The password asked here is guessable like a
+  // login, so it spends the same per-account budget: a stolen session cannot guess it here instead, and
+  // an account over budget is refused even with the right one.
+  const check = await checkPasswordWithinBudget(
+    accountSubject(userId, row.passwordHash),
+    password,
+    row.passwordHash,
+  );
+  if (check === "limited") throw new TwoFactorError("passwordLimited");
+  if (check !== "ok") throw new TwoFactorError("wrongPassword");
   return row.passwordHash;
 }
 

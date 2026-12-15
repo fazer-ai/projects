@@ -2083,19 +2083,20 @@
             }
           },
           "429": {
-            "description": "Too many requests: a budget is exhausted. Every /api path is under RATE_LIMIT_PER_MIN per client IP, or USER_RATE_LIMIT_PER_MIN per person for a verified session, or API_KEY_RATE_LIMIT_PER_MIN per key for a valid API key; the credential endpoint (POST /auth/google) carries a second, tighter STRICT_RATE_LIMIT_PER_MIN budget per IP on top of it. Answered by the rate limiter before the route runs.",
+            "description": "Too many requests: a budget is exhausted. Every /api path is under a per-IP budget, or a per-person one for a verified session, or a per-key one for a valid API key, and the credential routes carry a tighter per-IP budget on top. Here the account also has a budget of wrong passwords (20 in an hour, 100 in a day), which refuses even the right one until the window rolls.",
             "content": {
               "application/json": {
                 "schema": {
+                  "description": "Too many requests: a budget is exhausted. Every /api path is under a per-IP budget, or a per-person one for a verified session, or a per-key one for a valid API key, and the credential routes carry a tighter per-IP budget on top. Here the account also has a budget of wrong passwords (20 in an hour, 100 in a day), which refuses even the right one until the window rolls.",
                   "type": "object",
+                  "required": [
+                    "error"
+                  ],
                   "properties": {
                     "error": {
                       "type": "string"
                     }
-                  },
-                  "required": [
-                    "error"
-                  ]
+                  }
                 }
               }
             }
@@ -4872,19 +4873,20 @@
             }
           },
           "429": {
-            "description": "Too many requests: a budget is exhausted. Every /api path is under RATE_LIMIT_PER_MIN per client IP, or USER_RATE_LIMIT_PER_MIN per person for a verified session, or API_KEY_RATE_LIMIT_PER_MIN per key for a valid API key; the credential endpoint (POST /auth/google) carries a second, tighter STRICT_RATE_LIMIT_PER_MIN budget per IP on top of it. Answered by the rate limiter before the route runs.",
+            "description": "Too many requests: a budget is exhausted. Every /api path is under a per-IP budget, or a per-person one for a verified session, or a per-key one for a valid API key, and the credential routes carry a tighter per-IP budget on top. Here the account also has a budget of wrong passwords (20 in an hour, 100 in a day), which refuses even the right one until the window rolls.",
             "content": {
               "application/json": {
                 "schema": {
+                  "description": "Too many requests: a budget is exhausted. Every /api path is under a per-IP budget, or a per-person one for a verified session, or a per-key one for a valid API key, and the credential routes carry a tighter per-IP budget on top. Here the account also has a budget of wrong passwords (20 in an hour, 100 in a day), which refuses even the right one until the window rolls.",
                   "type": "object",
+                  "required": [
+                    "error"
+                  ],
                   "properties": {
                     "error": {
                       "type": "string"
                     }
-                  },
-                  "required": [
-                    "error"
-                  ]
+                  }
                 }
               }
             }
@@ -5299,19 +5301,20 @@
             }
           },
           "429": {
-            "description": "Too many requests: a budget is exhausted. Every /api path is under RATE_LIMIT_PER_MIN per client IP, or USER_RATE_LIMIT_PER_MIN per person for a verified session, or API_KEY_RATE_LIMIT_PER_MIN per key for a valid API key; the credential endpoint (POST /auth/google) carries a second, tighter STRICT_RATE_LIMIT_PER_MIN budget per IP on top of it. Answered by the rate limiter before the route runs.",
+            "description": "Too many requests: a budget is exhausted. Every /api path is under a per-IP budget, or a per-person one for a verified session, or a per-key one for a valid API key, and the credential routes carry a tighter per-IP budget on top. Here the account also has a budget of wrong passwords (20 in an hour, 100 in a day), which refuses even the right one until the window rolls.",
             "content": {
               "application/json": {
                 "schema": {
+                  "description": "Too many requests: a budget is exhausted. Every /api path is under a per-IP budget, or a per-person one for a verified session, or a per-key one for a valid API key, and the credential routes carry a tighter per-IP budget on top. Here the account also has a budget of wrong passwords (20 in an hour, 100 in a day), which refuses even the right one until the window rolls.",
                   "type": "object",
+                  "required": [
+                    "error"
+                  ],
                   "properties": {
                     "error": {
                       "type": "string"
                     }
-                  },
-                  "required": [
-                    "error"
-                  ]
+                  }
                 }
               }
             }
@@ -5518,19 +5521,20 @@
             }
           },
           "429": {
-            "description": "Too many requests: a budget is exhausted. Every /api path is under RATE_LIMIT_PER_MIN per client IP, or USER_RATE_LIMIT_PER_MIN per person for a verified session, or API_KEY_RATE_LIMIT_PER_MIN per key for a valid API key; the credential endpoint (POST /auth/google) carries a second, tighter STRICT_RATE_LIMIT_PER_MIN budget per IP on top of it. Answered by the rate limiter before the route runs.",
+            "description": "Too many requests: a budget is exhausted. Every /api path is under a per-IP budget, or a per-person one for a verified session, or a per-key one for a valid API key, and the credential routes carry a tighter per-IP budget on top. Here the account also has a budget of wrong passwords (20 in an hour, 100 in a day), which refuses even the right one until the window rolls.",
             "content": {
               "application/json": {
                 "schema": {
+                  "description": "Too many requests: a budget is exhausted. Every /api path is under a per-IP budget, or a per-person one for a verified session, or a per-key one for a valid API key, and the credential routes carry a tighter per-IP budget on top. Here the account also has a budget of wrong passwords (20 in an hour, 100 in a day), which refuses even the right one until the window rolls.",
                   "type": "object",
+                  "required": [
+                    "error"
+                  ],
                   "properties": {
                     "error": {
                       "type": "string"
                     }
-                  },
-                  "required": [
-                    "error"
-                  ]
+                  }
                 }
               }
             }
@@ -6170,19 +6174,20 @@
             }
           },
           "429": {
-            "description": "Too many requests: a budget is exhausted. Every /api path is under RATE_LIMIT_PER_MIN per client IP, or USER_RATE_LIMIT_PER_MIN per person for a verified session, or API_KEY_RATE_LIMIT_PER_MIN per key for a valid API key; the credential endpoint (POST /auth/google) carries a second, tighter STRICT_RATE_LIMIT_PER_MIN budget per IP on top of it. Answered by the rate limiter before the route runs.",
+            "description": "Too many requests: a budget is exhausted. Every /api path is under a per-IP budget, or a per-person one for a verified session, or a per-key one for a valid API key, and the credential routes carry a tighter per-IP budget on top. Here the account also has a budget of wrong passwords (20 in an hour, 100 in a day), which refuses even the right one until the window rolls.",
             "content": {
               "application/json": {
                 "schema": {
+                  "description": "Too many requests: a budget is exhausted. Every /api path is under a per-IP budget, or a per-person one for a verified session, or a per-key one for a valid API key, and the credential routes carry a tighter per-IP budget on top. Here the account also has a budget of wrong passwords (20 in an hour, 100 in a day), which refuses even the right one until the window rolls.",
                   "type": "object",
+                  "required": [
+                    "error"
+                  ],
                   "properties": {
                     "error": {
                       "type": "string"
                     }
-                  },
-                  "required": [
-                    "error"
-                  ]
+                  }
                 }
               }
             }

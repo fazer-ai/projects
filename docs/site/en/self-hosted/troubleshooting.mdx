@@ -284,7 +284,11 @@ Increase the proxy's request body limit. See the settings in [HTTPS](./https.mdx
 <details>
 <summary>How to fix</summary>
 
-Check that your proxy appends the client IP to `X-Forwarded-For` and that `TRUSTED_PROXY_HOPS` matches the number of proxies. See [HTTPS](./https.mdx).
+Check that your proxy appends the client IP to `X-Forwarded-For` and that `TRUSTED_PROXIES` lists every proxy in front of the app (Cloudflare's ranges included, when it is in front). See [HTTPS](./https.mdx).
+
+A `429` on one account that persists from another network, past the minute, is the limit on wrong passwords: 20 in an hour or 100 in a day refuse even the right password until the window passes.
+
+Google or a passkey still sign the person in, and a new password set by the email reset ends the wait. A `429` that clears after a minute, or only on one network, is the limit per IP above.
 
 </details>
 

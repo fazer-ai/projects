@@ -1,15 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import Elysia, { t } from "elysia";
 import { DefaultContext } from "elysia-rate-limit";
+import { parseTrustedProxies } from "@/api/lib/clientIp";
 import {
   apiKeyRateLimitMiddleware,
   bearerVerifyRateLimitMiddleware,
+  createClientKey,
   isCredentialRequest,
   isLocalReadinessProbe,
   rateLimitMiddleware,
   strictRateLimitMiddleware,
 } from "@/api/middlewares/rateLimit";
 import config from "@/config";
+import { withNativeResponse } from "@/tests/utils/native-response";
 import {
   mockApiKeyFindUnique,
   setupPrismaMock,
@@ -356,6 +359,88 @@ describe("the strict budget must be below the global one", () => {
     expect(stderr).toContain('TRUST_PROXY must be "auto", "true" or "false"');
   });
 
+  // fazer-ai/projects#1188 (fullstack-master#802). TRUSTED_PROXY_HOPS was replaced by the trusted list, but an
+  // installation that only has the count keeps it: swapping the image must not change who shares a
+  // bucket, nor stop the boot. Each case resolves a real request through the booted config, so "boots"
+  // also means "resolves right".
+  test("the hop count keeps working alone, is ignored beside the list, and refuses only an invalid value", async () => {
+    const boot = async (env: Record<string, string>) => {
+      const proc = Bun.spawn(
+        [
+          "bun",
+          "--eval",
+          `const { default: config } = await import("./src/config.ts");
+const { resolveClientIp } = await import("./src/api/lib/clientIp.ts");
+const request = new Request("http://localhost/", { headers: { "x-forwarded-for": "203.0.113.77, 198.51.100.17, 192.0.2.12" } });
+console.log(JSON.stringify({ key: resolveClientIp({ request, peer: "10.42.1.7", trustProxy: config.trustProxy, trusted: config.trustedProxies, legacyHops: config.legacyProxyHops }), notice: config.proxyHopsNotice ?? null }));`,
+        ],
+        {
+          env: {
+            ...process.env,
+            NODE_ENV: "development",
+            TRUST_PROXY: "auto",
+            TRUSTED_PROXY_HOPS: "",
+            TRUSTED_PROXIES: "",
+            ...env,
+          },
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      const [exitCode, stdout, stderr] = await Promise.all([
+        proc.exited,
+        new Response(proc.stdout).text(),
+        new Response(proc.stderr).text(),
+      ]);
+      const last = stdout.trim().split("\n").at(-1) ?? "";
+      return {
+        exitCode,
+        stderr,
+        result: exitCode === 0 ? JSON.parse(last) : undefined,
+      };
+    };
+
+    // NOTE: two proxies in front, as Cloudflare plus the origin proxy: the client is two in.
+    const twoHops = await boot({ TRUSTED_PROXY_HOPS: "2" });
+    expect(twoHops.exitCode).toBe(0);
+    expect(twoHops.result.key).toBe("198.51.100.17");
+    expect(twoHops.result.notice).toContain(
+      'TRUSTED_PROXY_HOPS="2" still decides the client',
+    );
+    expect(twoHops.result.notice).toContain("Move to TRUSTED_PROXIES");
+
+    const oneHop = await boot({ TRUSTED_PROXY_HOPS: "1" });
+    expect(oneHop.result.key).toBe("192.0.2.12");
+    expect(oneHop.result.notice).toContain("Move to TRUSTED_PROXIES");
+
+    // NOTE: beside the list the count is ignored, and the notice names the setting that counted.
+    const beside = await boot({
+      TRUSTED_PROXY_HOPS: "2",
+      TRUSTED_PROXIES: "private,192.0.2.0/24",
+    });
+    expect(beside.exitCode).toBe(0);
+    expect(beside.result.key).toBe("198.51.100.17");
+    expect(beside.result.notice).toBe(
+      'TRUSTED_PROXY_HOPS="2" is ignored: TRUSTED_PROXIES="private,192.0.2.0/24" decides which proxies are believed. Remove TRUSTED_PROXY_HOPS once rolling back to a version that reads it is no longer needed.',
+    );
+
+    const neither = await boot({});
+    expect(neither.result).toEqual({ key: "192.0.2.12", notice: null });
+
+    for (const hops of ["0", "-1", "abc", "2.5"]) {
+      const { exitCode, stderr } = await boot({ TRUSTED_PROXY_HOPS: hops });
+      expect(`${hops}: ${exitCode}`).toBe(`${hops}: 1`);
+      expect(stderr).toContain(
+        "TRUSTED_PROXY_HOPS must be a positive whole number",
+      );
+    }
+    const { exitCode, stderr } = await boot({ TRUSTED_PROXIES: "10.0.0.0/40" });
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain(
+      "TRUSTED_PROXIES must list addresses or CIDR ranges",
+    );
+  });
+
   test("a budget below the global one boots", async () => {
     const { exitCode } = await load("300", "10");
     expect(exitCode).toBe(0);
@@ -642,6 +727,102 @@ describe("the local readiness probe", () => {
     } finally {
       await server.stop();
       g.Response = saved;
+    }
+  });
+});
+
+// fazer-ai/projects#1188 (fullstack-master#802) over a real socket, since the peer is what decides
+// whether the header is believed and app.handle() has none. The loopback peer is a trusted proxy by
+// default, and the list adds Cloudflare's range, so the same client keeps its budget whichever path it
+// came by.
+describe("the limiter keys on the resolved client", () => {
+  const pinConfig = (trusted: string) => {
+    const saved = {
+      trustedProxies: config.trustedProxies,
+      trustProxy: config.trustProxy,
+      legacyProxyHops: config.legacyProxyHops,
+    };
+    const pinned = config as {
+      trustedProxies: typeof saved.trustedProxies;
+      trustProxy: typeof saved.trustProxy;
+      legacyProxyHops: typeof saved.legacyProxyHops;
+    };
+    pinned.legacyProxyHops = undefined;
+    pinned.trustedProxies = parseTrustedProxies(trusted);
+    pinned.trustProxy = "auto";
+    return () => Object.assign(pinned, saved);
+  };
+
+  test("one client is one bucket through Cloudflare or not, another client has its own", async () => {
+    const restore = pinConfig("private 173.245.48.0/20");
+    try {
+      await withNativeResponse(async () => {
+        const server = new Elysia()
+          .use(rateLimitMiddleware(2, new DefaultContext()))
+          .get("/api/other", () => ({ ok: true }))
+          .listen({ port: 0, hostname: "127.0.0.1" });
+        try {
+          const base = `http://127.0.0.1:${server.server?.port}`;
+          const out: number[] = [];
+          for (const chain of [
+            "203.0.113.1, 198.51.100.17",
+            "203.0.113.2, ::ffff:198.51.100.17, 173.245.50.9",
+            "203.0.113.3, 198.51.100.17",
+            "198.51.100.18",
+          ]) {
+            const response = await Bun.fetch(`${base}/api/other`, {
+              headers: { "x-forwarded-for": chain },
+            });
+            out.push(response.status);
+          }
+          expect(out).toEqual([200, 200, 429, 200]);
+        } finally {
+          await server.stop();
+        }
+      });
+    } finally {
+      restore();
+    }
+  });
+
+  // NOTE: every limiter keyed by IP calls the generator, and the in-container readiness probe arrives
+  // from loopback every few seconds: sampling either way would decide the private-majority warning by
+  // itself.
+  test("the watch samples a request once and leaves direct health checks out", () => {
+    const restore = pinConfig("private");
+    try {
+      const recorded: string[] = [];
+      const key = createClientKey({
+        record: (address) => recorded.push(address),
+      });
+      const server = {
+        requestIP: () => ({ address: "::ffff:127.0.0.1" }),
+      };
+      const page = new Request("http://localhost/api/other", {
+        headers: { "x-forwarded-for": "10.42.1.7" },
+      });
+      expect(key(page, server)).toBe("10.42.1.7");
+      expect(key(page, server)).toBe("10.42.1.7");
+      for (const path of ["/api/health/ready", "/api/health", "/api/health/"]) {
+        expect(key(new Request(`http://localhost${path}`), server)).toBe(
+          "127.0.0.1",
+        );
+      }
+      // NOTE: a kubelet probe arrives from the node's address, straight at the app.
+      const node = { requestIP: () => ({ address: "10.0.0.5" }) };
+      expect(key(new Request("http://localhost/api/health/ready"), node)).toBe(
+        "10.0.0.5",
+      );
+      // NOTE: the same path from a client is traffic like any other.
+      key(
+        new Request("http://localhost/api/health", {
+          headers: { "x-forwarded-for": "203.0.113.9" },
+        }),
+        server,
+      );
+      expect(recorded).toEqual(["10.42.1.7", "203.0.113.9"]);
+    } finally {
+      restore();
     }
   });
 });

@@ -44,7 +44,7 @@ It worked if you see `401`. A `404` means the proxy failed to forward the upgrad
 
 - Forward the WebSocket upgrade on `/api/realtime/echo` so changes appear without a reload.
 - Append the client's IP address to `X-Forwarded-For` for rate limiting.
-- Set `TRUSTED_PROXY_HOPS=1` for one proxy. Use `2` only with Cloudflare in front, where your proxy rejects direct traffic and preserves Cloudflare's header.
+- Keep `TRUSTED_PROXIES` at its default, `private`, for a proxy on the same server. With Cloudflare in front, add [Cloudflare's ranges](https://www.cloudflare.com/ips/) after `private`, and make your proxy preserve Cloudflare's header (in Caddy, `trusted_proxies` with the same ranges). Don't set `TRUSTED_PROXY_HOPS=2`: the list ignores it.
 - Allow request bodies large enough for photos up to 5 MB, base64-encoded MCP attachments over 6 MB, and imports up to 128 MB without a bucket. In nginx, set `client_max_body_size 130m`.
 
 </details>

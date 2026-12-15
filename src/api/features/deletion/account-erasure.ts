@@ -14,6 +14,7 @@
 // `integration-tests/account-erasure.test.ts` reads the catalog and fails naming a column that is not
 // in it, so a new table cannot keep a deleted account's data unnoticed.
 
+import { clearAccountFailures } from "@/api/features/auth/password-budget.service";
 import { cancelJob } from "@/api/features/core/jobs/jobs.service";
 import {
   type Replaced,
@@ -689,6 +690,7 @@ export async function eraseAccount(
   await tx.twoFactorRecoveryCode.deleteMany({ where: { userId: personId } });
   await tx.twoFactorChallenge.deleteMany({ where: { userId: personId } });
   await tx.passwordResetCode.deleteMany({ where: { userId: personId } });
+  await clearAccountFailures(tx, personId);
   if (person.email)
     await tx.signupCode.deleteMany({ where: { email: person.email } });
   await tx.apiKey.deleteMany({

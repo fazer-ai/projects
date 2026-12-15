@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
 import { createGoogleUser } from "@/api/features/auth/auth.service";
+import { accountSubject } from "@/api/features/auth/password-budget.service";
 import {
   ACCOUNT_DELETION_OBJECTS_KIND,
   deleteAccountObjects,
@@ -523,6 +524,10 @@ describeIntegration("account erasure at the due date", () => {
       select: { id: true, mentionUserIds: true },
     });
     expect(describedTask.mentionUserIds).toEqual([ana.id]);
+    // NOTE: fazer-ai/projects#1188. A wrong password of hers, counted under her id with no foreign key.
+    await prisma.passwordFailure.create({
+      data: { subject: accountSubject(ana.id, null) },
+    });
     await prisma.notification.create({
       data: {
         orgId: biaOrg,

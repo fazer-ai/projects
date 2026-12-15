@@ -2083,19 +2083,20 @@
             }
           },
           "429": {
-            "description": "Requisições demais. Um dos limites foi atingido. Cada caminho sob /api está sujeito a RATE_LIMIT_PER_MIN por IP do cliente, a USER_RATE_LIMIT_PER_MIN por pessoa para uma sessão verificada ou a API_KEY_RATE_LIMIT_PER_MIN por chave de API válida. O endpoint de credenciais (POST /auth/google) também está sujeito ao limite adicional mais restrito STRICT_RATE_LIMIT_PER_MIN por IP. O limitador de requisições envia a resposta antes da execução da rota.",
+            "description": "Muitas requisições: um limite se esgotou. Todo caminho de /api tem um limite por IP, ou por pessoa numa sessão verificada, ou por chave numa chave de API válida, e as rotas de credencial têm um limite por IP mais apertado por cima. Aqui a conta também tem um limite de senhas erradas (20 em uma hora, 100 em um dia), que recusa até a senha certa até a janela andar.",
             "content": {
               "application/json": {
                 "schema": {
+                  "description": "Muitas requisições: um limite se esgotou. Todo caminho de /api tem um limite por IP, ou por pessoa numa sessão verificada, ou por chave numa chave de API válida, e as rotas de credencial têm um limite por IP mais apertado por cima. Aqui a conta também tem um limite de senhas erradas (20 em uma hora, 100 em um dia), que recusa até a senha certa até a janela andar.",
                   "type": "object",
+                  "required": [
+                    "error"
+                  ],
                   "properties": {
                     "error": {
                       "type": "string"
                     }
-                  },
-                  "required": [
-                    "error"
-                  ]
+                  }
                 }
               }
             }
@@ -4872,19 +4873,20 @@
             }
           },
           "429": {
-            "description": "Requisições demais. Um dos limites foi atingido. Cada caminho sob /api está sujeito a RATE_LIMIT_PER_MIN por IP do cliente, a USER_RATE_LIMIT_PER_MIN por pessoa para uma sessão verificada ou a API_KEY_RATE_LIMIT_PER_MIN por chave de API válida. O endpoint de credenciais (POST /auth/google) também está sujeito ao limite adicional mais restrito STRICT_RATE_LIMIT_PER_MIN por IP. O limitador de requisições envia a resposta antes da execução da rota.",
+            "description": "Muitas requisições: um limite se esgotou. Todo caminho de /api tem um limite por IP, ou por pessoa numa sessão verificada, ou por chave numa chave de API válida, e as rotas de credencial têm um limite por IP mais apertado por cima. Aqui a conta também tem um limite de senhas erradas (20 em uma hora, 100 em um dia), que recusa até a senha certa até a janela andar.",
             "content": {
               "application/json": {
                 "schema": {
+                  "description": "Muitas requisições: um limite se esgotou. Todo caminho de /api tem um limite por IP, ou por pessoa numa sessão verificada, ou por chave numa chave de API válida, e as rotas de credencial têm um limite por IP mais apertado por cima. Aqui a conta também tem um limite de senhas erradas (20 em uma hora, 100 em um dia), que recusa até a senha certa até a janela andar.",
                   "type": "object",
+                  "required": [
+                    "error"
+                  ],
                   "properties": {
                     "error": {
                       "type": "string"
                     }
-                  },
-                  "required": [
-                    "error"
-                  ]
+                  }
                 }
               }
             }
@@ -5299,19 +5301,20 @@
             }
           },
           "429": {
-            "description": "Requisições demais. Um dos limites foi atingido. Cada caminho sob /api está sujeito a RATE_LIMIT_PER_MIN por IP do cliente, a USER_RATE_LIMIT_PER_MIN por pessoa para uma sessão verificada ou a API_KEY_RATE_LIMIT_PER_MIN por chave de API válida. O endpoint de credenciais (POST /auth/google) também está sujeito ao limite adicional mais restrito STRICT_RATE_LIMIT_PER_MIN por IP. O limitador de requisições envia a resposta antes da execução da rota.",
+            "description": "Muitas requisições: um limite se esgotou. Todo caminho de /api tem um limite por IP, ou por pessoa numa sessão verificada, ou por chave numa chave de API válida, e as rotas de credencial têm um limite por IP mais apertado por cima. Aqui a conta também tem um limite de senhas erradas (20 em uma hora, 100 em um dia), que recusa até a senha certa até a janela andar.",
             "content": {
               "application/json": {
                 "schema": {
+                  "description": "Muitas requisições: um limite se esgotou. Todo caminho de /api tem um limite por IP, ou por pessoa numa sessão verificada, ou por chave numa chave de API válida, e as rotas de credencial têm um limite por IP mais apertado por cima. Aqui a conta também tem um limite de senhas erradas (20 em uma hora, 100 em um dia), que recusa até a senha certa até a janela andar.",
                   "type": "object",
+                  "required": [
+                    "error"
+                  ],
                   "properties": {
                     "error": {
                       "type": "string"
                     }
-                  },
-                  "required": [
-                    "error"
-                  ]
+                  }
                 }
               }
             }
@@ -5518,19 +5521,20 @@
             }
           },
           "429": {
-            "description": "Requisições demais. Um dos limites foi atingido. Cada caminho sob /api está sujeito a RATE_LIMIT_PER_MIN por IP do cliente, a USER_RATE_LIMIT_PER_MIN por pessoa para uma sessão verificada ou a API_KEY_RATE_LIMIT_PER_MIN por chave de API válida. O endpoint de credenciais (POST /auth/google) também está sujeito ao limite adicional mais restrito STRICT_RATE_LIMIT_PER_MIN por IP. O limitador de requisições envia a resposta antes da execução da rota.",
+            "description": "Muitas requisições: um limite se esgotou. Todo caminho de /api tem um limite por IP, ou por pessoa numa sessão verificada, ou por chave numa chave de API válida, e as rotas de credencial têm um limite por IP mais apertado por cima. Aqui a conta também tem um limite de senhas erradas (20 em uma hora, 100 em um dia), que recusa até a senha certa até a janela andar.",
             "content": {
               "application/json": {
                 "schema": {
+                  "description": "Muitas requisições: um limite se esgotou. Todo caminho de /api tem um limite por IP, ou por pessoa numa sessão verificada, ou por chave numa chave de API válida, e as rotas de credencial têm um limite por IP mais apertado por cima. Aqui a conta também tem um limite de senhas erradas (20 em uma hora, 100 em um dia), que recusa até a senha certa até a janela andar.",
                   "type": "object",
+                  "required": [
+                    "error"
+                  ],
                   "properties": {
                     "error": {
                       "type": "string"
                     }
-                  },
-                  "required": [
-                    "error"
-                  ]
+                  }
                 }
               }
             }
@@ -6170,19 +6174,20 @@
             }
           },
           "429": {
-            "description": "Requisições demais. Um dos limites foi atingido. Cada caminho sob /api está sujeito a RATE_LIMIT_PER_MIN por IP do cliente, a USER_RATE_LIMIT_PER_MIN por pessoa para uma sessão verificada ou a API_KEY_RATE_LIMIT_PER_MIN por chave de API válida. O endpoint de credenciais (POST /auth/google) também está sujeito ao limite adicional mais restrito STRICT_RATE_LIMIT_PER_MIN por IP. O limitador de requisições envia a resposta antes da execução da rota.",
+            "description": "Muitas requisições: um limite se esgotou. Todo caminho de /api tem um limite por IP, ou por pessoa numa sessão verificada, ou por chave numa chave de API válida, e as rotas de credencial têm um limite por IP mais apertado por cima. Aqui a conta também tem um limite de senhas erradas (20 em uma hora, 100 em um dia), que recusa até a senha certa até a janela andar.",
             "content": {
               "application/json": {
                 "schema": {
+                  "description": "Muitas requisições: um limite se esgotou. Todo caminho de /api tem um limite por IP, ou por pessoa numa sessão verificada, ou por chave numa chave de API válida, e as rotas de credencial têm um limite por IP mais apertado por cima. Aqui a conta também tem um limite de senhas erradas (20 em uma hora, 100 em um dia), que recusa até a senha certa até a janela andar.",
                   "type": "object",
+                  "required": [
+                    "error"
+                  ],
                   "properties": {
                     "error": {
                       "type": "string"
                     }
-                  },
-                  "required": [
-                    "error"
-                  ]
+                  }
                 }
               }
             }

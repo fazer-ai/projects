@@ -12,7 +12,7 @@ One row of `access_records` per access, with no foreign key on purpose: a record
 | `user_id` | who used the application: the person, or the agent (whose owner is a person, `docs/principals.md`) |
 | `principal` | `HUMAN` or `AGENT` |
 | `org_id` | the organization an API key or an OAuth grant acted in. Null for a session (a sign-in or the browser's use), which is the person's across all of their organizations |
-| `ip` | the client's address, as the rate limiters resolve it (`src/api/lib/clientIp.ts`): `X-Forwarded-For` counted by `TRUSTED_PROXY_HOPS` behind a trusted proxy, the socket peer otherwise. An IPv4 client on a dual-stack socket is stored as its IPv4 address |
+| `ip` | the client's address, as the rate limiters resolve it (`src/api/lib/clientIp.ts`): `X-Forwarded-For` walked from the right past the proxies in `TRUSTED_PROXIES` when the peer is one of them, the socket peer otherwise, always in one spelling (an IPv4 client on a dual-stack socket as its IPv4 address, IPv6 compressed, no zone). The address is only as good as the layers in front of the app ([`self-hosting.md`](self-hosting.md), "The client's real IP") |
 | `port` | the client's source port, only when `ip` is the socket peer itself. Behind a proxy it is null: the socket's port is the proxy's, and no header carries the client's port reliably |
 | `channel` | `web` (the browser session), `api` (a key on `/api/v1`) or `mcp` |
 | `occurred_at` | when, to the millisecond, in UTC |

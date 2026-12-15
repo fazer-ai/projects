@@ -1158,6 +1158,10 @@ export const EXCLUDED_MODELS: Readonly<
     excluded: "secret",
     why: "a pending two-step sign-in (#633)",
   },
+  PasswordFailure: {
+    excluded: "operational",
+    why: "a wrong password counted against an account or a typed address for a day (#1188), the instance's brute-force budget",
+  },
   IdempotencyKey: { excluded: "operational", why: "a replay ledger" },
   Import: {
     excluded: "operational",

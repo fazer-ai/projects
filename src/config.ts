@@ -9,6 +9,7 @@ import {
   parsePushConfig,
 } from "@/api/features/notifications/push/push.settings";
 import { parseLimitsConfig } from "@/api/features/plans/limits.settings";
+import { parseTrustedProxies } from "@/api/lib/clientIp";
 import { parseFrameAncestors } from "@/api/lib/frame-ancestors";
 import { type MailConfig, parseMailConfig } from "@/api/lib/mail/mail.settings";
 import {
@@ -58,6 +59,7 @@ const {
   USER_RATE_LIMIT_PER_MIN,
   API_KEY_VERIFY_RATE_LIMIT_PER_MIN,
   TRUST_PROXY,
+  TRUSTED_PROXIES,
   TRUSTED_PROXY_HOPS,
   DATABASE_POOL_MAX,
   DATABASE_LOCK_TIMEOUT_MS,
@@ -397,6 +399,36 @@ const parseTrustProxy = (raw: string | undefined): boolean | "auto" => {
   );
 };
 
+// NOTE: fazer-ai/projects#1188, from fullstack-master#802. TRUSTED_PROXY_HOPS counted proxies from the
+// right of X-Forwarded-For; TRUSTED_PROXIES replaced it. An installation that only has the count keeps
+// it: the client is still the entry that many from the right, so swapping the image changes nothing
+// for it, and every boot logs a notice to move to the list. With TRUSTED_PROXIES set the count is
+// ignored and the notice says which one counted, so a deployment can keep both while a rollback to an
+// older image may still read it. Only a value that is not a positive whole number stops the boot.
+export const resolveProxyHops = (
+  hopsRaw: string | undefined,
+  trustedRaw: string | undefined,
+): { legacyHops?: number; notice?: string } => {
+  const value = (hopsRaw ?? "").trim();
+  if (value === "") return {};
+  const hops = parsePositiveInt(
+    value,
+    "TRUSTED_PROXY_HOPS",
+    1,
+    "It selects which X-Forwarded-For entry is believed to be the client, so an invalid value would silently change who shares a rate-limit bucket.",
+  );
+  const trusted = (trustedRaw ?? "").trim();
+  if (trusted !== "") {
+    return {
+      notice: `TRUSTED_PROXY_HOPS="${value}" is ignored: TRUSTED_PROXIES="${trusted}" decides which proxies are believed. Remove TRUSTED_PROXY_HOPS once rolling back to a version that reads it is no longer needed.`,
+    };
+  }
+  return {
+    legacyHops: hops,
+    notice: `TRUSTED_PROXY_HOPS="${value}" still decides the client, ${hops} entr${hops === 1 ? "y" : "ies"} from the right of X-Forwarded-For, because TRUSTED_PROXIES is not set. Move to TRUSTED_PROXIES, which also works when the number of proxies changes. See docs/self-hosting.md, "The client's real IP".`,
+  };
+};
+
 // NOTE: Off has to be said, not implied: a typo that silently read as "off" would stop every
 // reminder and purge on a replica with nothing in the log to say why.
 const parseJobsEnabled = (raw: string | undefined): boolean => {
@@ -425,6 +457,8 @@ const googleClientId = (GOOGLE_CLIENT_ID ?? "").trim();
 // NOTE: the product name in transactional mail (the default sender's name, the footer, the logo's
 // alt text). The same variable the About page reads, falling back to package.json.
 const appName = (BUN_PUBLIC_APP_NAME ?? "").trim() || packageInfo.name;
+
+const proxyHops = resolveProxyHops(TRUSTED_PROXY_HOPS, TRUSTED_PROXIES);
 
 const config = {
   packageInfo: {
@@ -493,21 +527,19 @@ const config = {
     drainMs: parseMs(SHUTDOWN_DRAIN_MS, "SHUTDOWN_DRAIN_MS", 8000),
     timeoutMs: parseMs(SHUTDOWN_TIMEOUT_MS, "SHUTDOWN_TIMEOUT_MS", 10000),
   },
-  // NOTE: Whether to believe X-Forwarded-For / CF-Connecting-IP when keying the rate limiters.
-  // "auto" (the default) trusts them only when the request arrived from a private address, which is
-  // what a local reverse proxy looks like and what a request straight off the internet cannot fake.
+  // NOTE: Whether to believe X-Forwarded-For when keying the rate limiters. "auto" (the default)
+  // believes it only when the request arrived from an address in TRUSTED_PROXIES (the private ranges
+  // unless set), which is what a local reverse proxy looks like and what a request straight off the
+  // internet cannot fake.
   // See src/api/lib/clientIp.ts for why neither explicit value is a safe default here.
   trustProxy: parseTrustProxy(TRUST_PROXY),
-  // NOTE: How many proxies sit between the client and this app. The client address is read that many
-  // hops from the END of X-Forwarded-For, since a proxy appends the peer it saw and a client can
-  // prepend but never append. One proxy (the usual case) is the last entry; Cloudflare in front of
-  // that proxy makes it two.
-  trustedProxyHops: parsePositiveInt(
-    TRUSTED_PROXY_HOPS,
-    "TRUSTED_PROXY_HOPS",
-    1,
-    "It selects which X-Forwarded-For entry is believed to be the client, so an invalid value would silently change who shares a rate-limit bucket.",
-  ),
+  // NOTE: fazer-ai/projects#1188. The proxies whose X-Forwarded-For entries are believed, as addresses
+  // and CIDRs (TRUSTED_PROXIES, default `private`). The client is the first entry from the right outside
+  // this list, so it holds however many proxies there are. See src/api/lib/clientIp.ts.
+  trustedProxies: parseTrustedProxies(TRUSTED_PROXIES),
+  // NOTE: fazer-ai/projects#1188. Set only while TRUSTED_PROXY_HOPS is the one setting; see resolveProxyHops.
+  legacyProxyHops: proxyHops.legacyHops,
+  proxyHopsNotice: proxyHops.notice,
   rateLimit: {
     // NOTE: per IP, per minute, for /api. The default is a runaway guard, not a
     // throttle: a single SPA page load fires several requests, and every user

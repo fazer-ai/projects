@@ -4,6 +4,10 @@ import type {
 } from "@simplewebauthn/server";
 import { Elysia, t } from "elysia";
 import { updateLastLogin } from "@/api/features/auth/auth.service";
+import {
+  PasswordBudgetExceededError,
+  passwordBudgetExceededMessage,
+} from "@/api/features/auth/password-budget.service";
 import { passwordLoginRefusal } from "@/api/features/auth/password-login";
 import { sessionUser } from "@/api/features/auth/session-user";
 import {
@@ -21,6 +25,7 @@ import {
   docText,
   errors,
   jsonResponse,
+  passwordBudgetErrors,
   successResponses,
 } from "@/api/lib/openapi";
 import { TWO_FACTOR_CODE_MAX_LENGTH } from "@/shared/text-limits";
@@ -266,8 +271,17 @@ export const passkeysController = new Elysia({
         proof.password === undefined && proof.googleCredential === undefined;
       const viaRecentSignIn =
         noProof && (await recentSignInProves(user.id, session.signIn));
-      const proven =
-        viaRecentSignIn || (await proveAccountOwner(user.id, proof));
+      let proven = viaRecentSignIn;
+      if (!proven) {
+        try {
+          proven = await proveAccountOwner(user.id, proof);
+        } catch (error) {
+          // NOTE: fazer-ai/projects#1188. The account's budget of wrong passwords is spent: refused
+          // like the IP limiter, the right password included.
+          if (!(error instanceof PasswordBudgetExceededError)) throw error;
+          return status(429, { error: passwordBudgetExceededMessage() });
+        }
+      }
       // NOTE: 400, not 401: a wrong password here is not a dead session, and
       // a 401 would sign the client out.
       if (!proven) {
@@ -361,7 +375,10 @@ export const passkeysController = new Elysia({
         security: SESSION_COOKIE_ONLY,
       },
       beforeHandle: jsonRequestOnly,
-      response: errors(400, 401, 403, 415, 503),
+      response: {
+        ...errors(400, 401, 403, 415, 503),
+        ...passwordBudgetErrors(),
+      },
     },
   )
   .post(

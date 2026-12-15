@@ -1,4 +1,5 @@
 import type { OrgRole, Prisma, UserRole } from "@/../generated/prisma/client";
+import { clearAccountFailures } from "@/api/features/auth/password-budget.service";
 import {
   cutUnprovenAccess,
   revokeBeforeProof,
@@ -466,22 +467,6 @@ export async function hashPassword(password: string): Promise<string> {
   return Bun.password.hash(password, { algorithm: "bcrypt", cost: 10 });
 }
 
-export async function verifyPassword(
-  password: string,
-  hash: string,
-): Promise<boolean> {
-  return Bun.password.verify(password, hash);
-}
-
-// NOTE: a bcrypt of a value nobody knows, verified against when the address has no password (or no
-// account), so a refused login takes about as long whichever way it was refused and the timing does
-// not say which addresses have accounts.
-let dummyHash: Promise<string> | undefined;
-export async function burnPasswordCheck(password: string): Promise<void> {
-  dummyHash ??= hashPassword(crypto.randomUUID());
-  await verifyPassword(password, await dummyHash);
-}
-
 // NOTE: the account a password sign-up creates (fazer-ai/projects#632), only once a mailed code was
 // spent, so the address is the caller's. Always USER: ADMIN_SIGNUP_* promotes only on a Google
 // identity, and an administrator is named with `bun set-admin`. The person, their default agent and
@@ -687,6 +672,8 @@ export async function updatePasswordHash(
       data: { passwordHash },
     });
     if (count !== 1) return false;
+    // NOTE: fazer-ai/projects#1188. Housekeeping: the new hash already starts a fresh budget.
+    await clearAccountFailures(tx, userId);
     // NOTE: fazer-ai/projects#1053. The reset's code proved the mailbox, so a password an invite's link
     // set with no code is replaced for good, and what was added under it goes.
     dropped = await dropUnprovenCredentials(tx, userId, passwordHash);

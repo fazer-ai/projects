@@ -27,6 +27,10 @@ services:
       - PLUGIN_SLUG=${PLUGIN_SLUG:-}
       - SUPPORT_EMAIL=${SUPPORT_EMAIL:-}
       - BUG_REPORTS_ENABLED=${BUG_REPORTS_ENABLED:-false}
+      # The proxies whose X-Forwarded-For the app believes (fazer-ai/projects#1188, docs/self-hosting.md,
+      # "The client's real IP"). Empty is the private ranges, Coolify's Traefik on the Docker network.
+      # With the DNS proxied by Cloudflare: private followed by Cloudflare's published ranges.
+      - TRUSTED_PROXIES=${TRUSTED_PROXIES:-}
       # Sign-in (fazer-ai/projects#1032, docs/self-hosting.md): email and password, Google optional.
       # ACCOUNT_VERIFICATION has no default: email mails a code at sign-up and needs mail below,
       # admin creates the account pending until an administrator verifies it in Admin > Users.

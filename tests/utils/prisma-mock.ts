@@ -145,6 +145,14 @@ export const mockUpdate = mock<(args?: unknown) => Promise<MockUserEntity>>();
 export const mockUpdateMany =
   mock<(args?: unknown) => Promise<{ count: number }>>();
 export const mockCount = mock<(args?: unknown) => Promise<number>>();
+// NOTE: the per-account password budget (fazer-ai/projects#1188). Counting nothing by default keeps
+// every account under it; its behaviour is covered against a real database in
+// integration-tests/password-budget.test.ts.
+export const mockPasswordFailureCreate = mock<() => Promise<{ id: bigint }>>();
+export const mockPasswordFailureDeleteMany =
+  mock<() => Promise<{ count: number }>>();
+export const mockPasswordFailureCount = mock<() => Promise<number>>();
+
 export const mockQueryRaw =
   mock<(...args: unknown[]) => Promise<Array<Record<string, number>>>>();
 export const mockExecuteRaw = mock<(...args: unknown[]) => Promise<number>>();
@@ -350,6 +358,13 @@ function applyDefaultPrismaMockImplementations() {
   mockUpdateMany.mockImplementation(() => Promise.resolve({ count: 1 }));
   mockCount.mockImplementation(() => Promise.resolve(0));
   mockQueryRaw.mockImplementation(() => Promise.resolve([{ 1: 1 }]));
+  mockPasswordFailureCreate.mockImplementation(() =>
+    Promise.resolve({ id: BigInt(1) }),
+  );
+  mockPasswordFailureDeleteMany.mockImplementation(() =>
+    Promise.resolve({ count: 0 }),
+  );
+  mockPasswordFailureCount.mockImplementation(() => Promise.resolve(0));
   mockExecuteRaw.mockImplementation(() => Promise.resolve(1));
   mockApiKeyFindUnique.mockImplementation(() => Promise.resolve(null));
   mockApiKeyFindFirst.mockImplementation(() => Promise.resolve(null));
@@ -660,6 +675,11 @@ interface PrismaMockClient {
     deleteMany: typeof mockTaskCompletionDeleteMany;
     groupBy: typeof mockTaskCompletionGroupBy;
   };
+  passwordFailure: {
+    create: typeof mockPasswordFailureCreate;
+    deleteMany: typeof mockPasswordFailureDeleteMany;
+    count: typeof mockPasswordFailureCount;
+  };
   $queryRaw: typeof mockQueryRaw;
   $executeRaw: typeof mockExecuteRaw;
   $transaction: <T>(fn: (tx: PrismaMockClient) => Promise<T>) => Promise<T>;
@@ -815,6 +835,11 @@ export const prismaMock: PrismaMockClient = {
     deleteMany: mockTaskCompletionDeleteMany,
     groupBy: mockTaskCompletionGroupBy,
   },
+  passwordFailure: {
+    create: mockPasswordFailureCreate,
+    deleteMany: mockPasswordFailureDeleteMany,
+    count: mockPasswordFailureCount,
+  },
   $queryRaw: mockQueryRaw,
   $executeRaw: mockExecuteRaw,
   // NOTE: Interactive-transaction form only: invoke the callback with the same
@@ -843,6 +868,9 @@ export function resetPrismaMocks() {
   mockUpdateMany.mockReset();
   mockCount.mockReset();
   mockQueryRaw.mockReset();
+  mockPasswordFailureCreate.mockReset();
+  mockPasswordFailureDeleteMany.mockReset();
+  mockPasswordFailureCount.mockReset();
   mockExecuteRaw.mockReset();
   mockApiKeyFindUnique.mockReset();
   mockApiKeyFindFirst.mockReset();

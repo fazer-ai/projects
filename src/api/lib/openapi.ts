@@ -128,6 +128,23 @@ export function errors<const S extends readonly number[]>(
   return out;
 }
 
+// NOTE: fazer-ai/projects#1188 (fullstack-master#807). The 429 of a route that takes the account's
+// password: besides the per-IP limiters the injected 429 describes, the account's own budget of wrong
+// passwords refuses here, the right password included. Spread next to `errors(...)` in `response`.
+export function passwordBudgetErrors(): { 429: typeof ErrorResponse } {
+  return {
+    429: t.Object(
+      { error: t.String() },
+      {
+        description: docText(
+          "openapi.common.refusal.passwordBudget",
+          "Too many requests: a budget is exhausted. Every /api path is under a per-IP budget, or a per-person one for a verified session, or a per-key one for a valid API key, and the credential routes carry a tighter per-IP budget on top. Here the account also has a budget of wrong passwords (20 in an hour, 100 in a day), which refuses even the right one until the window rolls.",
+        ),
+      },
+    ),
+  };
+}
+
 // NOTE: fazer-ai/projects#997. The 422 of a list paged by number. Besides the generic refusal of a
 // query that fails its schema (`{ error }`), the list answers a ceiling it passed with `code` (which
 // one, `page_size_too_large` on every such list, plus the codes a list adds) and the ceiling in `max`.

@@ -1,43 +1,213 @@
+import { BlockList, isIP } from "node:net";
+
 // Resolving the address a request "came from" is a trust decision, not a lookup: every candidate
 // header is attacker-controlled unless a proxy we trust overwrote it. Getting it wrong in either
-// direction breaks the rate limiters that key on the result — trust a header nobody sanitizes and a
+// direction breaks the rate limiters that key on the result: trust a header nobody sanitizes and a
 // client picks its own bucket (unlimited attempts, or poisoning someone else's); ignore one that a
 // real proxy set and EVERY client collapses into a single bucket, which for the credential budget is
-// a site-wide login outage rather than a limit.
+// a site-wide login outage rather than a limit. docs/rate-limiting.md, "Which address is the client".
+
+type Range = readonly [address: string, prefix: number];
 
 // NOTE: The ranges a local reverse proxy actually connects from: loopback, the three RFC 1918
-// blocks, link-local (RFC 3927), plus the IPv6 equivalents. A Docker bridge is 172.17-ish, so it
-// falls in the RFC 1918 block.
-const PRIVATE_IPV4 =
-  /^(?:10\.|127\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/;
+// blocks, link-local (RFC 3927), plus the IPv6 equivalents. A Docker bridge is 172.17-ish and a k3s
+// pod 10.42-ish, so both fall in RFC 1918. This is what `private` means in TRUSTED_PROXIES and what
+// the list holds when the variable is unset.
+const PRIVATE_RANGES: readonly Range[] = [
+  ["127.0.0.0", 8],
+  ["10.0.0.0", 8],
+  ["172.16.0.0", 12],
+  ["192.168.0.0", 16],
+  ["169.254.0.0", 16],
+  ["::1", 128],
+  ["::", 128],
+  ["fc00::", 7],
+  ["fe80::", 10],
+];
 
-export function isPrivateAddress(address: string | undefined | null): boolean {
-  if (!address) return false;
-  const value = address.trim().toLowerCase();
-  // NOTE: Bun reports an IPv4 peer on a dual-stack socket as `::ffff:127.0.0.1`, so the mapped form
-  // has to be unwrapped before the IPv4 test or every containerized deployment reads as public.
-  const unmapped = value.startsWith("::ffff:") ? value.slice(7) : value;
-  if (PRIVATE_IPV4.test(unmapped)) return true;
-  if (unmapped === "::1" || unmapped === "::") return true;
-  // fc00::/7 (unique local) and fe80::/10 (link-local).
-  return /^f[cd]/.test(unmapped) || /^fe[89ab]/.test(unmapped);
+// NOTE: Carrier-grade NAT (RFC 6598). Not trusted by default, since nothing in the app's own
+// deployments connects from it, but a client address in it is as internal as RFC 1918: a request off
+// the public internet never carries one. Only the private-majority warning counts it.
+const SHARED_RANGES: readonly Range[] = [["100.64.0.0", 10]];
+
+const MAPPED_HEX = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/;
+
+// The one spelling of an address, or undefined when the value is not an IP. Every key the limiters
+// see goes through here, so the same client is the same bucket whichever path named it: Bun reports
+// an IPv4 peer on a dual-stack socket as `::ffff:a.b.c.d` while a proxy writes `a.b.c.d` in
+// X-Forwarded-For, and before this the two landed in different buckets (fazer-ai-hub#632).
+export function canonicalAddress(
+  raw: string | undefined | null,
+): string | undefined {
+  if (!raw) return undefined;
+  let value = raw.trim().toLowerCase();
+  // NOTE: A proxy may write the port next to the address: `[2001:db8::1]:443` or `192.0.2.1:443`.
+  const bracketed = /^\[([^\]]+)\](?::\d+)?$/.exec(value);
+  if (bracketed?.[1]) value = bracketed[1];
+  else if (/^[\d.]+:\d+$/.test(value))
+    value = value.slice(0, value.indexOf(":"));
+  // NOTE: A link-local IPv6 can carry its interface (`fe80::12%eth0`), which isIP accepts and the
+  // URL parser below refuses. The zone names a local interface, not a different host, so it goes.
+  const zone = value.indexOf("%");
+  if (zone > 0 && isIP(value.slice(0, zone)) === 6)
+    value = value.slice(0, zone);
+  const family = isIP(value);
+  if (family === 4) return value;
+  if (family !== 6) return undefined;
+  // NOTE: The URL parser serializes IPv6 in its canonical compressed form, so `2001:DB8:0::1` and
+  // `2001:db8::1` are one key. It writes a mapped IPv4 in hex, which is unwrapped below.
+  let canonical: string;
+  try {
+    canonical = new URL(`http://[${value}]/`).hostname.slice(1, -1);
+  } catch {
+    return undefined;
+  }
+  const mapped = MAPPED_HEX.exec(canonical);
+  if (mapped?.[1] && mapped[2]) {
+    const high = Number.parseInt(mapped[1], 16);
+    const low = Number.parseInt(mapped[2], 16);
+    return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`;
+  }
+  return canonical;
 }
 
-// NOTE: Only ONE thing in a request is reliably written by our own proxy: the entry a proxy APPENDS
-// to X-Forwarded-For. Everything else is a guess at a name — `cf-connecting-ip`, `x-real-ip` and
-// friends are set by SOME proxies, and a proxy that does not manage a header forwards it verbatim,
-// so on a generic Traefik/nginx deployment a client can send `CF-Connecting-IP: <anything>` and, if
-// we prefer it, name its own rate-limit bucket. Measured on the previous version of this file: three
-// requests rotating that header produced three different keys while the proxy-written X-Forwarded-For
-// entry naming the real client was ignored — a total bypass of every limiter.
+function blockListOf(ranges: readonly Range[]): BlockList {
+  const list = new BlockList();
+  for (const [address, prefix] of ranges) {
+    list.addSubnet(address, prefix, isIP(address) === 4 ? "ipv4" : "ipv6");
+  }
+  return list;
+}
+
+function contains(list: BlockList, address: string): boolean {
+  return list.check(address, isIP(address) === 4 ? "ipv4" : "ipv6");
+}
+
+const privateList = blockListOf(PRIVATE_RANGES);
+const internalList = blockListOf([...PRIVATE_RANGES, ...SHARED_RANGES]);
+
+export function isPrivateAddress(address: string | undefined | null): boolean {
+  const canonical = canonicalAddress(address);
+  return canonical !== undefined && contains(privateList, canonical);
+}
+
+// A client address no request off the public internet can carry: the private ranges plus the
+// carrier-grade NAT block. When most recent clients look like this, the proxy chain is hiding them.
+export function isInternalAddress(address: string | undefined | null): boolean {
+  const canonical = canonicalAddress(address);
+  return canonical !== undefined && contains(internalList, canonical);
+}
+
+// The proxies whose X-Forwarded-For entries are believed: the peer when TRUST_PROXY is auto, and
+// every hop the walk skips. Built once at boot from TRUSTED_PROXIES.
+export class TrustedProxies {
+  readonly #list: BlockList;
+  readonly entries: readonly string[];
+
+  constructor(ranges: readonly Range[], entries: readonly string[]) {
+    this.#list = blockListOf(ranges);
+    this.entries = entries;
+  }
+
+  has(address: string | undefined): boolean {
+    const canonical = canonicalAddress(address);
+    return canonical !== undefined && contains(this.#list, canonical);
+  }
+}
+
+// TRUSTED_PROXIES: addresses and CIDRs separated by commas or spaces, plus the word `private` for
+// PRIVATE_RANGES. Empty means `private`, which is the trust the app always had. Anything else
+// refuses to boot: a typo here silently changes who shares a rate-limit bucket.
+export function parseTrustedProxies(raw: string | undefined): TrustedProxies {
+  const tokens = (raw ?? "")
+    .split(/[\s,]+/)
+    .map((token) => token.trim())
+    .filter(Boolean);
+  // NOTE: Only an unset or blank value means the default. A value that is all separators was
+  // meant to be a list, and reading it as `private` would also let it switch off the check of
+  // the retired TRUSTED_PROXY_HOPS in src/config.ts.
+  if (!tokens.length && (raw ?? "").trim() !== "") {
+    throw new Error(
+      `TRUSTED_PROXIES has no entries, got "${raw}". Leave it empty for the private ranges, or list addresses or CIDR ranges.`,
+    );
+  }
+  const entries = tokens.length ? tokens : ["private"];
+  const ranges: Range[] = [];
+  for (const entry of entries) {
+    if (entry.toLowerCase() === "private") {
+      ranges.push(...PRIVATE_RANGES);
+      continue;
+    }
+    const [addressPart, prefixPart, extra] = entry.split("/");
+    const address = canonicalAddress(addressPart);
+    const family = address ? isIP(address) : 0;
+    // NOTE: A mapped range like `::ffff:10.42.0.0/112` is read in its own family and lands on the
+    // IPv4 range it covers, since every address is compared after unmapping.
+    const writtenAsIpv6 =
+      isIP((addressPart ?? "").replace(/^\[|\]$/g, "")) === 6;
+    const mapped = family === 4 && writtenAsIpv6;
+    const max = family === 4 && !mapped ? 32 : 128;
+    const written = prefixPart === undefined ? max : Number(prefixPart);
+    const prefix = mapped ? written - 96 : written;
+    if (
+      !address ||
+      extra !== undefined ||
+      (prefixPart !== undefined && !/^\d+$/.test(prefixPart)) ||
+      !Number.isInteger(written) ||
+      written > max ||
+      prefix < 0
+    ) {
+      throw new Error(
+        `TRUSTED_PROXIES must list addresses or CIDR ranges (like 10.42.0.0/16 or 2400:cb00::/32) and the word "private", got "${entry}". It decides which proxies may name the client, so an entry that cannot be read is not something to guess at.`,
+      );
+    }
+    ranges.push([address, prefix]);
+  }
+  return new TrustedProxies(ranges, entries);
+}
+
+// NOTE: The only thing in a request reliably written by our own proxy is the entry a proxy APPENDS
+// to X-Forwarded-For. Headers like `cf-connecting-ip` and `x-real-ip` are set by SOME proxies, and a
+// proxy that does not manage a header forwards it verbatim, so on a generic Traefik/nginx deployment
+// a client can send `CF-Connecting-IP: <anything>` and, if we prefer it, name its own rate-limit
+// bucket (measured on an earlier version of this file: a total bypass of every limiter).
 //
-// So this counts hops instead of trusting names. `hops` is how many proxies sit between the client
-// and us: with the usual single proxy the LAST entry is the one it wrote (a client that sends
-// `X-Forwarded-For: 1.2.3.4` only turns the list into `1.2.3.4, <real client>`, and can prepend but
-// never append). With Cloudflare in front of that proxy the last entry is Cloudflare, so hops is 2.
-// A chain shorter than `hops` means the configuration and the topology disagree; that returns
-// nothing and the caller falls back to the peer, which over-groups rather than letting a client pick.
-export function extractForwardedIp(
+// So this walks X-Forwarded-For from the right, skipping every entry a trusted proxy wrote, like
+// nginx `real_ip_recursive` and Express `trust proxy` by subnet. The first entry outside the trusted
+// list is the client: a client can prepend to the header but never append, so nothing it writes can
+// sit to the right of the hop our proxies recorded. That makes the answer independent of how many
+// proxies there are, so Cloudflare can be switched on and off in DNS without touching the app.
+//
+// An entry that is not an address breaks the chain: nothing past it can be attributed to a trusted
+// proxy, so the walk returns nothing and the caller falls back to the peer, which over-groups rather
+// than handing the client the key (fazer-ai-hub#630). A chain where every entry is trusted yields the
+// leftmost one, the client on the private network itself.
+export function walkForwardedFor(
+  request: Request,
+  trusted: TrustedProxies,
+): string | undefined {
+  const chain = request.headers
+    .get("x-forwarded-for")
+    ?.split(",")
+    .map((hop) => hop.trim());
+  // NOTE: An empty entry in the middle is a missing hop, and it breaks the chain below like any
+  // other value that is not an address. Only a header with nothing in it is no chain at all.
+  if (!chain || chain.every((hop) => hop === "")) return undefined;
+  let leftmost: string | undefined;
+  for (let index = chain.length - 1; index >= 0; index--) {
+    const address = canonicalAddress(chain[index]);
+    if (!address) return undefined;
+    if (!trusted.has(address)) return address;
+    leftmost = address;
+  }
+  return leftmost;
+}
+
+// NOTE: fullstack-master#802. The resolver from before TRUSTED_PROXIES, kept for an installation that only sets
+// TRUSTED_PROXY_HOPS: the client is the entry `hops` from the right. A chain shorter than that, or
+// an entry there that is not an address, falls back to the peer, and the key comes out in the one
+// spelling like every other path.
+export function countForwardedHops(
   request: Request,
   hops: number,
 ): string | undefined {
@@ -48,32 +218,37 @@ export function extractForwardedIp(
     .filter(Boolean);
   if (!chain?.length) return undefined;
   const index = chain.length - hops;
-  return index >= 0 ? chain[index] : undefined;
+  return index >= 0 ? canonicalAddress(chain[index]) : undefined;
 }
 
-// `trustProxy` mirrors config.trustProxy: true/false force the decision, "auto" derives it from the
-// peer. Auto is the default because both explicit values are wrong somewhere the template actually
-// ships: `false` breaks the documented Docker deployment (one bucket for the whole internet), and
-// `true` lets anyone reachable without a proxy forge the header. A private peer IS the proxy case —
-// a request arriving straight from the internet cannot have a private source address.
+// `trustProxy` mirrors config.trustProxy: false ignores the header, true believes the peer whatever
+// it is, and "auto" (the default) believes it only when the peer is in the trusted list, which by
+// default is the private ranges. A request arriving straight from the internet cannot have a private
+// source address, so auto is safe on a directly reachable app and right behind a local proxy.
 export function resolveClientIp({
   request,
   peer,
   trustProxy,
-  hops,
+  trusted,
+  legacyHops,
 }: {
   request: Request;
   peer: string | undefined;
   trustProxy: boolean | "auto";
-  hops: number;
+  trusted: TrustedProxies;
+  legacyHops?: number;
 }): string {
-  const trusted =
-    trustProxy === "auto" ? isPrivateAddress(peer) : trustProxy === true;
-  if (trusted) {
-    const forwarded = extractForwardedIp(request, hops);
+  const peerAddress = canonicalAddress(peer);
+  const believed =
+    trustProxy === true || (trustProxy === "auto" && trusted.has(peerAddress));
+  if (believed) {
+    const forwarded =
+      legacyHops === undefined
+        ? walkForwardedFor(request, trusted)
+        : countForwardedHops(request, legacyHops);
     if (forwarded) return forwarded;
   }
   // NOTE: Falls back to the peer rather than to a constant, so a trusted proxy that forgets to
   // forward anything degrades to one bucket per proxy instead of one bucket named "unknown".
-  return peer ?? "unknown";
+  return peerAddress ?? "unknown";
 }

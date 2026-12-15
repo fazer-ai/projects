@@ -166,7 +166,7 @@ Caddy obtains the certificate on the first request, which can take a minute. To 
 
 If the person uses their own proxy:
 
-1. Configure WebSocket, `X-Forwarded-For`, `TRUSTED_PROXY_HOPS`, and the request body limit as described in [HTTPS and reverse proxies](./https.mdx).
+1. Configure WebSocket, `X-Forwarded-For`, `TRUSTED_PROXIES`, and the request body limit as described in [HTTPS and reverse proxies](./https.mdx).
 2. For a proxy on the host, forward traffic to `127.0.0.1:3000` or the port given with `--port`. For a proxy in a container joined to the Compose network, forward traffic to `app:3000`.
 
 Run these checks from outside the server.

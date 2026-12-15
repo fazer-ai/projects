@@ -5,6 +5,8 @@ import {
 } from "@/api/features/core/api-keys/api-keys.request";
 import { resolveClientIp } from "@/api/lib/clientIp";
 import { translate } from "@/api/lib/i18n";
+import logger from "@/api/lib/logger";
+import { createPrivateClientWatch } from "@/api/lib/privateClientWatch";
 import { verifiedSessionUserIdForLimiter } from "@/api/lib/session-request";
 import { isDynamicPath } from "@/api/lib/static-cache";
 import config from "@/config";
@@ -60,17 +62,45 @@ const rateLimitedResponse = () =>
 // a max=2 limiter and the third was rejected having never been seen before. On the 10/min credential
 // budget that is a site-wide login outage, not a limit. All three limiters use this so the keying
 // cannot differ between them.
-const clientKey = (request: Request, server: { requestIP?: unknown } | null) =>
-  resolveClientIp({
-    request,
-    peer: (
-      server as {
-        requestIP?: (r: Request) => { address?: string } | null;
-      } | null
-    )?.requestIP?.(request)?.address,
-    trustProxy: config.trustProxy,
-    hops: config.trustedProxyHops,
-  });
+// NOTE: fazer-ai/projects#1188 (fullstack-master#802). Only production watches, since a dev server on
+// localhost is all loopback by design. Every limiter that keys by IP calls the generator, so a request
+// is sampled once, and health checks made straight at the app are left out (isDirectHealthCheck), or on
+// a quiet app they alone would be the majority.
+const privateClientWatch =
+  config.env === "production"
+    ? createPrivateClientWatch({
+        warn: ({ window, internal, examples }) =>
+          logger.warn(
+            { window, internal, examples },
+            `${internal} of the last ${window} requests resolved to an internal client address. A layer in front of the app is probably hiding the real client IP, so the rate limiters group clients by proxy. See docs/self-hosting.md, "The client's real IP".`,
+          ),
+      })
+    : undefined;
+
+// NOTE: Exported for the test that drives the generator with a watch of its own.
+export const createClientKey = (watch?: { record(address: string): void }) => {
+  const sampled = new WeakSet<Request>();
+  return (request: Request, server: { requestIP?: unknown } | null) => {
+    const key = resolveClientIp({
+      request,
+      peer: (
+        server as {
+          requestIP?: (r: Request) => { address?: string } | null;
+        } | null
+      )?.requestIP?.(request)?.address,
+      trustProxy: config.trustProxy,
+      trusted: config.trustedProxies,
+      legacyHops: config.legacyProxyHops,
+    });
+    if (watch && !sampled.has(request) && !isDirectHealthCheck(request)) {
+      sampled.add(request);
+      watch.record(key);
+    }
+    return key;
+  };
+};
+
+const clientKey = createClientKey(privateClientWatch);
 
 // NOTE: `elysia-rate-limit` counts in `onBeforeHandle`, which a request rejected BEFORE the handler
 // never reaches, so the plugin also counts from its own `onError` for the codes that land there:
@@ -118,6 +148,24 @@ export const isLocalReadinessProbe = (
   if (canonical !== READINESS_PATH) return false;
   const address = key.toLowerCase().startsWith("::ffff:") ? key.slice(7) : key;
   return address === "::1" || address.startsWith("127.");
+};
+
+const HEALTH_PATHS = new Set(["/api/health", READINESS_PATH]);
+
+// NOTE: fazer-ai/projects#1188 (fullstack-master#802). A health check made straight at the app (the
+// image's own from loopback, a kubelet probe from the node's address) carries no X-Forwarded-For; one
+// made through the proxy does, and counts as traffic. Only the private-majority watch uses this: the
+// limiters charge every request as before.
+export const isDirectHealthCheck = (request: Request): boolean => {
+  if (request.method !== "GET" || request.headers.has("x-forwarded-for")) {
+    return false;
+  }
+  const { pathname } = new URL(request.url);
+  const canonical =
+    pathname.length > 1 && pathname.endsWith("/")
+      ? pathname.slice(0, -1)
+      : pathname;
+  return HEALTH_PATHS.has(canonical);
 };
 
 // NOTE: A request authenticated by a VALID API key leaves this bucket and is counted by

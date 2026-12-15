@@ -2217,6 +2217,23 @@ model TwoFactorChallenge {
   @@map("two_factor_challenges")
 }
 
+// NOTE: fazer-ai/projects#1188, the per-account budget for password guesses (fullstack-master#807,
+// docs/rate-limiting.md). One row per wrong password, on the login and on every route that asks for the
+// current password. `subject` is `u:<user id>:<password fingerprint>` for an account, or
+// `e:<HMAC of the address>` for an address with no account, so an address nobody owns runs out exactly
+// like one that exists. No foreign key for that reason: the rows of an erased account go with the
+// erasure, and every check prunes the rows older than a day. Identity, not organization: no `org_id`
+// and no row-level security (docs/organizations.md).
+model PasswordFailure {
+  id        BigInt   @id @default(autoincrement())
+  subject   String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([subject, createdAt])
+  @@index([createdAt])
+  @@map("password_failures")
+}
+
 // NOTE: fazer-ai/projects#677 (docs/portability.md, section 3). An export of an organization or of a
 // person's Pessoal: the job that builds the zip, the file it left and until when it can be downloaded.
 enum ExportScope {

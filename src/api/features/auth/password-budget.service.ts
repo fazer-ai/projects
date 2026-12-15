@@ -1,0 +1,130 @@
+import { createHmac } from "node:crypto";
+import { translate } from "@/api/lib/i18n";
+import { passwordFingerprint } from "@/api/lib/password-fingerprint";
+import prisma from "@/api/lib/prisma";
+import config from "@/config";
+
+// NOTE: fazer-ai/projects#1188, ported from fullstack-master#811. The strict IP limiter in front of the
+// credential routes bounds one source, not one account: one IP gets ~14k guesses a day and an attacker
+// with many IPs gets no limit at all. This counts wrong passwords per ACCOUNT in two rolling windows,
+// on the login and on every route that takes the current password (two-step verification and the
+// passkey proof), so a stolen session cannot guess there instead. Constants, not settings: like the
+// reset code and the second-factor budget, the numbers are the security model. See
+// docs/rate-limiting.md, "The per-account password budget".
+export const PASSWORD_FAILURES_PER_HOUR = 20;
+export const PASSWORD_FAILURES_PER_DAY = 100;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+
+export type PasswordCheck = "ok" | "wrong" | "limited";
+
+// NOTE: for a caller whose answer is a yes or no (the passkey proof), so an account over budget is a
+// refusal of its own and never reads as a plain wrong password.
+export class PasswordBudgetExceededError extends Error {
+  constructor() {
+    super("password budget exceeded");
+    this.name = "PasswordBudgetExceededError";
+  }
+}
+
+// NOTE: the IP limiter's own words, so an account over budget reads exactly like a source over its rate.
+// Resolved once, at load, as the limiter's `rateLimitedResponse` is: the limiter answers before the
+// locale middleware runs, so its text is in the server's default locale whatever the caller asked for,
+// and a per-request translation here would tell the two refusals apart in any other language.
+const RATE_LIMITED_MESSAGE = translate(
+  "errors.rateLimitExceeded",
+  "Rate limit exceeded. Please try again later.",
+);
+
+export function passwordBudgetExceededMessage(): string {
+  return RATE_LIMITED_MESSAGE;
+}
+
+const ADDRESS_KEY = createHmac("sha256", config.jwtSecret)
+  .update("password-budget-address")
+  .digest();
+
+// NOTE: an address with no account gets a budget of its own, keyed by an HMAC of the address (the
+// table never holds the address an attacker typed). Without it the 21st guess at an unknown address
+// would still answer 401 while a real one answers 429, which tells the two apart.
+export function addressSubject(email: string): string {
+  const normalized = email.trim().toLowerCase();
+  return `e:${createHmac("sha256", ADDRESS_KEY).update(normalized).digest("hex")}`;
+}
+
+// NOTE: the account's key carries the session's password fingerprint (docs/auth.md), so the count
+// belongs to one password: a new hash starts a fresh budget whoever wrote it (a reset, an operator's
+// write to the row, a replica still on the code before this budget), and a guess still checking the old hash cannot
+// charge the new one.
+export function accountSubject(
+  userId: bigint,
+  passwordHash: string | null | undefined,
+): string {
+  return `${accountPrefix(userId)}${passwordFingerprint(passwordHash ?? null)}`;
+}
+
+export function accountPrefix(userId: bigint): string {
+  return `u:${userId}:`;
+}
+
+// NOTE: a real bcrypt hash at the cost hashPassword uses, checked when there is no hash to check
+// against, so the answer takes as long as a wrong password on a real account.
+let dummyHash: Promise<string> | undefined;
+function getDummyHash(): Promise<string> {
+  dummyHash ??= Bun.password.hash(crypto.randomUUID(), {
+    algorithm: "bcrypt",
+    cost: 10,
+  });
+  return dummyHash;
+}
+
+// NOTE: check, then count under a per-subject lock, then charge only a wrong password. The hash is
+// checked first, outside any transaction, against the dummy hash when there is none, so every attempt
+// costs one verification whatever the address and the budget. Then one transaction takes an advisory
+// lock on the subject, counts its windows and, only for a wrong password under budget, records the
+// failure. The lock keeps concurrent guesses from all reading "under budget" together, and since a
+// correct password never writes a row, a crash or a concurrent correct login cannot leave a failure the
+// owner never made. Over budget answers "limited" whether the password was right or not. `hash` null
+// or undefined is "no password to check" and always wrong.
+export async function checkPasswordWithinBudget(
+  subject: string,
+  password: string,
+  hash: string | null | undefined,
+  now = new Date(),
+): Promise<PasswordCheck> {
+  let valid = false;
+  if (hash) valid = await Bun.password.verify(password, hash);
+  else await Bun.password.verify(password, await getDummyHash());
+  await prisma.passwordFailure.deleteMany({
+    where: { createdAt: { lte: new Date(now.getTime() - DAY_MS) } },
+  });
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${subject}, 1188))`;
+    const lastHour = await tx.passwordFailure.count({
+      where: { subject, createdAt: { gt: new Date(now.getTime() - HOUR_MS) } },
+    });
+    const lastDay = await tx.passwordFailure.count({
+      where: { subject, createdAt: { gt: new Date(now.getTime() - DAY_MS) } },
+    });
+    if (
+      lastHour >= PASSWORD_FAILURES_PER_HOUR ||
+      lastDay >= PASSWORD_FAILURES_PER_DAY
+    ) {
+      return "limited";
+    }
+    if (valid) return "ok";
+    await tx.passwordFailure.create({ data: { subject, createdAt: now } });
+    return "wrong";
+  });
+}
+
+// NOTE: housekeeping only. A new hash already starts a fresh budget (accountSubject), so this just drops
+// the rows the old password gathered, inside the transaction that swaps the hash.
+export async function clearAccountFailures(
+  tx: { passwordFailure: Pick<typeof prisma.passwordFailure, "deleteMany"> },
+  userId: bigint,
+): Promise<void> {
+  await tx.passwordFailure.deleteMany({
+    where: { subject: { startsWith: accountPrefix(userId) } },
+  });
+}

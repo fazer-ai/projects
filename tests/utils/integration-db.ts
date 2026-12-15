@@ -104,7 +104,7 @@ export async function waitFor<T>(
 // passkey sign-in challenges, which name no account, fazer-ai/projects#633), `access_records` (no
 // foreign key on purpose, the records outlive the account, fazer-ai/projects#820), `deletion_requests` (no
 // foreign key on purpose, the record outlives what it deleted, fazer-ai/projects#885), `operator_audit` (no foreign
-// key on purpose either, the operator's record outlives the person and the organization, fazer-ai/projects#887) and every table that references one
+// key on purpose either, the operator's record outlives the person and the organization, fazer-ai/projects#887), `password_failures` (no foreign key on purpose, an address with no account has them too, fazer-ai/projects#1188) and every table that references one
 // of them, at any distance, which is the set CASCADE took. They are locked first, ACCESS EXCLUSIVE
 // as TRUNCATE took them and the two it named ahead of the rest, so the reset still waits for every
 // transaction that holds one of their rows and nothing written by one survives it. The rows go with
@@ -135,6 +135,7 @@ BEGIN
     UNION SELECT 'access_records'::regclass::oid
     UNION SELECT 'deletion_requests'::regclass::oid
     UNION SELECT 'operator_audit'::regclass::oid
+    UNION SELECT 'password_failures'::regclass::oid
     UNION
     SELECT c.conrelid FROM pg_constraint c JOIN reach ON c.confrelid = reach.oid
     WHERE c.contype = 'f'

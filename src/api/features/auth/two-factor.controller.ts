@@ -1,5 +1,6 @@
 import { Elysia, t } from "elysia";
 import { updateLastLogin } from "@/api/features/auth/auth.service";
+import { passwordBudgetExceededMessage } from "@/api/features/auth/password-budget.service";
 import {
   passwordLoginDisabledMessage,
   passwordLoginRefusal,
@@ -24,6 +25,7 @@ import {
   docText,
   errors,
   jsonResponse,
+  passwordBudgetErrors,
   successResponses,
 } from "@/api/lib/openapi";
 import config from "@/config";
@@ -76,6 +78,8 @@ function twoFactorErrorMessage(code: TwoFactorError["code"]): string {
       );
     case "sessionChanged":
       return translate("errors.unauthorized", "Unauthorized");
+    case "passwordLimited":
+      return passwordBudgetExceededMessage();
     case "locked":
       return translate(
         "errors.twoFactorLocked",
@@ -237,6 +241,9 @@ export const twoFactorController = new Elysia({
         return await startEnrollment(user, body.password);
       } catch (error) {
         if (!(error instanceof TwoFactorError)) throw error;
+        if (error.code === "passwordLimited") {
+          return status(429, { error: twoFactorErrorMessage(error.code) });
+        }
         if (error.code === "alreadyEnabled") {
           return status(409, { error: twoFactorErrorMessage(error.code) });
         }
@@ -268,7 +275,10 @@ export const twoFactorController = new Elysia({
         security: SESSION_COOKIE_ONLY,
       },
       beforeHandle: jsonRequestOnly,
-      response: errors(400, 401, 403, 409, 415, 503),
+      response: {
+        ...errors(400, 401, 403, 409, 415, 503),
+        ...passwordBudgetErrors(),
+      },
     },
   )
   .post(
@@ -347,6 +357,9 @@ export const twoFactorController = new Elysia({
         await disableTwoFactor(user.id, body.password, body.code);
       } catch (error) {
         if (!(error instanceof TwoFactorError)) throw error;
+        if (error.code === "passwordLimited") {
+          return status(429, { error: twoFactorErrorMessage(error.code) });
+        }
         if (error.code === "locked") {
           return status(403, { error: twoFactorErrorMessage(error.code) });
         }
@@ -377,7 +390,10 @@ export const twoFactorController = new Elysia({
         security: SESSION_COOKIE_ONLY,
       },
       beforeHandle: jsonRequestOnly,
-      response: errors(400, 401, 403, 415, 503),
+      response: {
+        ...errors(400, 401, 403, 415, 503),
+        ...passwordBudgetErrors(),
+      },
     },
   )
   .post(
@@ -397,6 +413,9 @@ export const twoFactorController = new Elysia({
         return await regenerateRecoveryCodes(user.id, body.password, body.code);
       } catch (error) {
         if (!(error instanceof TwoFactorError)) throw error;
+        if (error.code === "passwordLimited") {
+          return status(429, { error: twoFactorErrorMessage(error.code) });
+        }
         if (error.code === "locked") {
           return status(403, { error: twoFactorErrorMessage(error.code) });
         }
@@ -434,6 +453,9 @@ export const twoFactorController = new Elysia({
         security: SESSION_COOKIE_ONLY,
       },
       beforeHandle: jsonRequestOnly,
-      response: errors(400, 401, 403, 415, 503),
+      response: {
+        ...errors(400, 401, 403, 415, 503),
+        ...passwordBudgetErrors(),
+      },
     },
   );

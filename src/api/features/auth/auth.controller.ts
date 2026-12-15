@@ -1,7 +1,6 @@
 import { Elysia, t } from "elysia";
 import * as jose from "jose";
 import {
-  burnPasswordCheck,
   createInitialAdminWithPassword,
   getUserByEmail,
   hashPassword,
@@ -9,7 +8,6 @@ import {
   isLoginBlocked,
   SetupAlreadyCompleteError,
   updateLastLogin,
-  verifyPassword,
 } from "@/api/features/auth/auth.service";
 import {
   GoogleAccountBlockedError,
@@ -23,6 +21,12 @@ import {
   upsertGoogleUser,
   verifyGoogleIdToken,
 } from "@/api/features/auth/google.service";
+import {
+  accountSubject,
+  addressSubject,
+  checkPasswordWithinBudget,
+  passwordBudgetExceededMessage,
+} from "@/api/features/auth/password-budget.service";
 import { passwordLoginRefusal } from "@/api/features/auth/password-login";
 import {
   PASSWORD_RESET_RESEND_AFTER_SECONDS,
@@ -80,6 +84,7 @@ import {
   errorResponse,
   errors,
   jsonResponse,
+  passwordBudgetErrors,
   successResponses,
 } from "@/api/lib/openapi";
 import prisma from "@/api/lib/prisma";
@@ -477,17 +482,29 @@ const baseAuthController = () =>
             ? (user.pendingPasswordHash ?? user.passwordHash)
             : user?.passwordHash;
         // NOTE: every refusal is the same 401 and costs about one bcrypt: no account, an agent, a
-        // deactivated account, no password, a wrong one. Telling them apart, by the body or by the
-        // time, would say which addresses have accounts.
-        if (!user || !storedHash) {
-          await burnPasswordCheck(body.password);
-          set.status = 401;
-          return { error: loginRefused() };
+        // deactivated account, a pending one, no password, a wrong one. Telling them apart, by the body
+        // or by the time, would say which addresses have accounts.
+        // NOTE: fazer-ai/projects#1188 (fullstack-master#807, docs/rate-limiting.md). Every attempt is
+        // checked against the per-account budget: an account that may not sign in is checked against no
+        // hash, so its attempts are wrong ones and cost budget like any other, and an address with no
+        // account has a budget of its own, so the 429 comes at the same attempt for both. Over budget
+        // answers like the IP limiter, even for the right password, and never hands out a two-step token.
+        const usableHash =
+          user && !isLoginBlocked(user) && user.emailVerifiedAt !== null
+            ? storedHash
+            : null;
+        const check = await checkPasswordWithinBudget(
+          user
+            ? accountSubject(user.id, storedHash)
+            : addressSubject(body.email),
+          body.password,
+          usableHash,
+        );
+        if (check === "limited") {
+          set.status = 429;
+          return { error: passwordBudgetExceededMessage() };
         }
-        const valid = await verifyPassword(body.password, storedHash);
-        // NOTE: fazer-ai/projects#1032 (docs/auth.md, "Account verification"). A pending account signs in
-        // nowhere, and is refused like any other (`loginRefused`).
-        if (!valid || isLoginBlocked(user) || user.emailVerifiedAt === null) {
+        if (check !== "ok" || !user || !storedHash) {
           set.status = 401;
           return { error: loginRefused() };
         }
@@ -542,7 +559,7 @@ const baseAuthController = () =>
           security: [],
         },
         beforeHandle: jsonRequestOnly,
-        response: errors(401, 403, 415, 503),
+        response: { ...errors(401, 403, 415, 503), ...passwordBudgetErrors() },
       },
     )
     // NOTE: fazer-ai/projects#1021. The first administrator with an email and a password, for an

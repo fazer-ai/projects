@@ -1011,6 +1011,9 @@
       "page": "A página, a partir de 1. Uma página depois da última devolve a última.",
       "pageRefusal": "Não foi possível processar a requisição. Um campo da query não passou no schema (só `error`), ou a requisição foi recusada pelo motivo nomeado em `code` ({{codes}}), com o limite em `max`.",
       "pageSize": "Linhas por página, {{default}} por padrão e no máximo {{max}}. Um tamanho maior responde 422, com `code` e `max` indicando o teto.",
+      "refusal": {
+        "passwordBudget": "Muitas requisições: um limite se esgotou. Todo caminho de /api tem um limite por IP, ou por pessoa numa sessão verificada, ou por chave numa chave de API válida, e as rotas de credencial têm um limite por IP mais apertado por cima. Aqui a conta também tem um limite de senhas erradas (20 em uma hora, 100 em um dia), que recusa até a senha certa até a janela andar."
+      },
       "removed": "Removido.",
       "revoked": "Revogado.",
       "status": {

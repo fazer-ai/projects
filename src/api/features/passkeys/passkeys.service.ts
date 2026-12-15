@@ -12,9 +12,13 @@ import type { WebauthnChallengeType } from "@/../generated/prisma/client";
 import {
   AUTH_USER_SELECT,
   isLoginBlocked,
-  verifyPassword,
 } from "@/api/features/auth/auth.service";
 import { verifyGoogleIdToken } from "@/api/features/auth/google.service";
+import {
+  accountSubject,
+  checkPasswordWithinBudget,
+  PasswordBudgetExceededError,
+} from "@/api/features/auth/password-budget.service";
 import { signActionToken, verifyActionToken } from "@/api/lib/action-token";
 import { sessionPasswordMatches } from "@/api/lib/password-fingerprint";
 import prisma from "@/api/lib/prisma";
@@ -211,7 +215,15 @@ export async function proveAccountOwner(
   });
   if (!row) return false;
   if (proof.password !== undefined && row.passwordHash) {
-    return verifyPassword(proof.password, row.passwordHash);
+    // NOTE: fazer-ai/projects#1188 (fullstack-master#807). The current password here spends the
+    // per-account budget like a login, so a stolen session cannot guess it on this route.
+    const check = await checkPasswordWithinBudget(
+      accountSubject(userId, row.passwordHash),
+      proof.password,
+      row.passwordHash,
+    );
+    if (check === "limited") throw new PasswordBudgetExceededError();
+    return check === "ok";
   }
   if (
     proof.googleCredential !== undefined &&

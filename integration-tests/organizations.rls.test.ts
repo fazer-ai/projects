@@ -22,6 +22,9 @@ const GLOBAL_TABLES = [
   "notification_preferences",
   "organizations",
   "passkeys",
+  // NOTE: fazer-ai/projects#1188. The wrong passwords counted per account or per typed address: how a
+  // person signs in, not any organization's.
+  "password_failures",
   "password_reset_codes",
   "project_access_migration_report",
   // NOTE: fazer-ai/projects#705. A push subscription is a person's browser, like their notification

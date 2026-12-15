@@ -284,7 +284,11 @@ Aumente o limite do corpo das requisições no proxy. Veja os valores em [HTTPS]
 <details>
 <summary>Como resolver</summary>
 
-Confira se o proxy acrescenta o IP do cliente ao `X-Forwarded-For` e se `TRUSTED_PROXY_HOPS` corresponde ao número de proxies. Veja [HTTPS](./https.mdx).
+Confira se o proxy acrescenta o IP do cliente ao `X-Forwarded-For` e se `TRUSTED_PROXIES` lista todos os proxies na frente do app (as faixas da Cloudflare também, quando ela está na frente). Veja [HTTPS](./https.mdx).
+
+Um `429` numa conta que continua de outra rede, passado o minuto, é o limite de senhas erradas: 20 em uma hora ou 100 em um dia recusam até a senha certa até a janela passar.
+
+O Google ou uma passkey ainda fazem a pessoa entrar, e uma senha nova pela troca por e-mail encerra a espera. Um `429` que some em um minuto, ou só numa rede, é o limite por IP acima.
 
 </details>
 

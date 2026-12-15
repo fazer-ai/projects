@@ -1011,6 +1011,9 @@
       "page": "The page, from 1. A page past the last one answers the last page.",
       "pageRefusal": "Unprocessable: a query field failed its schema (only `error`), or the request was refused for the reason named in `code` ({{codes}}), with the limit in `max`.",
       "pageSize": "Rows per page, {{default}} by default and at most {{max}}. A larger size answers 422, with `code` and `max` naming the ceiling.",
+      "refusal": {
+        "passwordBudget": "Too many requests: a budget is exhausted. Every /api path is under a per-IP budget, or a per-person one for a verified session, or a per-key one for a valid API key, and the credential routes carry a tighter per-IP budget on top. Here the account also has a budget of wrong passwords (20 in an hour, 100 in a day), which refuses even the right one until the window rolls."
+      },
       "removed": "Removed.",
       "revoked": "Revoked.",
       "status": {
