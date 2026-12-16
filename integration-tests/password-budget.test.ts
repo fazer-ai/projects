@@ -1,4 +1,11 @@
-import { beforeAll, beforeEach, expect, test } from "bun:test";
+import {
+  beforeAll,
+  beforeEach,
+  expect,
+  setSystemTime,
+  spyOn,
+  test,
+} from "bun:test";
 import { Elysia } from "elysia";
 import api from "@/api";
 import {
@@ -9,8 +16,10 @@ import {
   accountSubject,
   addressSubject,
   checkPasswordWithinBudget,
+  DUMMY_PASSWORD_HASH,
   PASSWORD_FAILURES_PER_DAY,
   PASSWORD_FAILURES_PER_HOUR,
+  type PasswordCheck,
   PRUNE_BATCH,
   PRUNE_EVERY_MS,
   passwordPruneRunning,
@@ -19,8 +28,15 @@ import {
 } from "@/api/features/auth/password-budget.service";
 import { authPlugin, LEGACY_COOKIE_NAME } from "@/api/lib/auth";
 import { localeMiddleware } from "@/api/middlewares/locale";
-import { describeIntegration, prisma } from "@/tests/utils/integration-db";
+import app from "@/app";
+import config from "@/config";
+import {
+  appPrisma,
+  describeIntegration,
+  prisma,
+} from "@/tests/utils/integration-db";
 import { withNativeResponse } from "@/tests/utils/native-response";
+import { waitUntilBlocked } from "@/tests/utils/pg-waits";
 import { until } from "@/tests/utils/poll";
 
 // NOTE: fazer-ai/projects#1188, ported from fullstack-master#811. The per-account budget of wrong
@@ -73,7 +89,42 @@ async function call(
     session:
       setCookie?.match(new RegExp(`${LEGACY_COOKIE_NAME}=[^;]+`))?.[0] ?? null,
     json: text ? (JSON.parse(text) as Record<string, unknown>) : {},
+    limits: limitHeaders(res.headers),
   };
+}
+
+const limitHeaders = (headers: Headers) => ({
+  limit: headers.get("RateLimit-Limit"),
+  remaining: headers.get("RateLimit-Remaining"),
+  reset: headers.get("RateLimit-Reset"),
+  retryAfter: headers.get("Retry-After"),
+});
+
+// NOTE: a login through the root app, with its three IP limiters in front, as a browser sends it.
+async function loginThroughApp(email: string, password: string) {
+  const res = await app.handle(
+    new BunRequest(`${config.publicUrl}/api/auth/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: config.publicUrl },
+      body: JSON.stringify({ email, password }),
+    }),
+  );
+  return {
+    status: res.status,
+    json: (await res.json()) as Record<string, unknown>,
+    limits: limitHeaders(res.headers),
+  };
+}
+
+// NOTE: #1196 (fullstack-master#915). Date frozen for the routes, which read the clock themselves, so
+// the wait they report is an exact number and two answers can be compared to the second.
+async function atFrozenTime<T>(at: number, run: () => Promise<T>): Promise<T> {
+  setSystemTime(new Date(at));
+  try {
+    return await run();
+  } finally {
+    setSystemTime();
+  }
 }
 
 async function createUser(email: string, extra: { deactivatedAt?: Date } = {}) {
@@ -97,8 +148,7 @@ const login = (email: string, password: string) =>
   call(null, "POST", "/auth/login", { email, password });
 
 // NOTE: recorded failures at a given age, so a window test does not pay for a hundred bcrypt checks.
-async function seedFailures(subject: string, ages: number[]) {
-  const now = Date.now();
+async function seedFailures(subject: string, ages: number[], now = Date.now()) {
   await prisma.passwordFailure.createMany({
     data: ages.map((age) => ({ subject, createdAt: new Date(now - age) })),
   });
@@ -229,6 +279,38 @@ async function mostPrunesFor(ms: number) {
 const prunesStarting = () =>
   until("the prune to start", async () => (await activePrunes()) === 1);
 
+// NOTE: takes the subject's advisory lock in a transaction of its own, the one the check takes, and
+// keeps it until `release()`, with the holder's backend pid for `waitUntilBlocked`.
+async function holdSubjectLock(subject: string) {
+  let letGo = () => {};
+  const released = new Promise<void>((resolve) => {
+    letGo = resolve;
+  });
+  let held: (pid: number) => void = () => {};
+  const isHeld = new Promise<number>((resolve) => {
+    held = resolve;
+  });
+  const holder = prisma.$transaction(
+    async (tx) => {
+      const [row] = await tx.$queryRaw<
+        { pid: number }[]
+      >`SELECT pg_backend_pid() AS pid`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${subject}, 1188))`;
+      held(row?.pid ?? -1);
+      await released;
+    },
+    { timeout: 15_000 },
+  );
+  const pid = await isHeld;
+  return {
+    pid,
+    release: async () => {
+      letGo();
+      await holder;
+    },
+  };
+}
+
 const failureIds = async () =>
   (
     await prisma.passwordFailure.findMany({
@@ -244,6 +326,114 @@ describeIntegration("per-account password budget", () => {
   // would wait on it, so a new run starts without one.
   beforeAll(() => dropPruneHold());
   beforeEach(() => resetPasswordPruneInterval());
+
+  // NOTE: #1196 (fullstack-master#915). The hour is full with its oldest failure half a second short of
+  // 17 minutes old, so a slot frees in 43 minutes and half a second, which the headers round up to 2581
+  // seconds. Through the root app, whose IP limiter has room and already wrote its own one-minute
+  // window into these headers, an account and an address with no account with the same history get
+  // the same body and the same headers, to the second.
+  test("over budget, the 429 tells when a slot frees, the same for an account and an address with no account", async () => {
+    const at = Date.now();
+    const ana = await createUser("ana@example.com");
+    const ghost = "ghost@example.com";
+    const history = [
+      17 * MINUTE - 500,
+      ...repeat(PASSWORD_FAILURES_PER_HOUR - 1, MINUTE),
+    ];
+    await seedFailures(accountSubject(ana.id, ana.passwordHash), history, at);
+    await seedFailures(addressSubject(ghost), history, at);
+    const [real, none] = await atFrozenTime(at, async () => [
+      await loginThroughApp(ana.email, PASSWORD),
+      await loginThroughApp(ghost, WRONG),
+    ]);
+    const expected = {
+      limit: String(PASSWORD_FAILURES_PER_HOUR),
+      remaining: "0",
+      reset: "2581",
+      retryAfter: "2581",
+    };
+    expect(real.status).toBe(429);
+    expect(real.limits).toEqual(expected);
+    expect(none.status).toBe(429);
+    expect(none.limits).toEqual(expected);
+    expect(none.json).toEqual(real.json);
+    expect(real.json).toEqual(RATE_LIMITED);
+  });
+
+  test("over the daily budget with a quiet hour, the wait is until the day frees a slot", async () => {
+    const now = new Date();
+    const subject = addressSubject("daily@example.com");
+    await seedFailures(
+      subject,
+      [
+        19 * 60 * MINUTE,
+        ...repeat(PASSWORD_FAILURES_PER_DAY - 1, 2 * 60 * MINUTE),
+      ],
+      now.getTime(),
+    );
+    expect(await checkPasswordWithinBudget(subject, WRONG, null, now)).toEqual({
+      outcome: "limited",
+      wait: {
+        retryAfterSeconds: 5 * 60 * 60,
+        limit: PASSWORD_FAILURES_PER_DAY,
+      },
+    });
+  });
+
+  test("with both windows full, the wait is the longer one", async () => {
+    const now = new Date();
+    const subject = addressSubject("both@example.com");
+    await seedFailures(
+      subject,
+      [
+        40 * MINUTE,
+        ...repeat(PASSWORD_FAILURES_PER_HOUR - 1, MINUTE),
+        22 * 60 * MINUTE,
+        ...repeat(
+          PASSWORD_FAILURES_PER_DAY - PASSWORD_FAILURES_PER_HOUR - 1,
+          3 * 60 * MINUTE,
+        ),
+      ],
+      now.getTime(),
+    );
+    expect(await checkPasswordWithinBudget(subject, WRONG, null, now)).toEqual({
+      outcome: "limited",
+      wait: {
+        retryAfterSeconds: 2 * 60 * 60,
+        limit: PASSWORD_FAILURES_PER_DAY,
+      },
+    });
+  });
+
+  // NOTE: #1196 (fullstack-master#915). Generated on first use, the dummy hash cost the first unknown
+  // address on a fresh replica a generation on top of the verification. It is a constant now, and the
+  // test ties it to the algorithm and cost hashPassword really uses.
+  test("an address with no account costs exactly one verification, against a hash like hashPassword's", async () => {
+    const [, algorithm, cost] = (await hashPassword("anything")).split("$");
+    expect(DUMMY_PASSWORD_HASH.split("$").slice(1, 3)).toEqual([
+      algorithm as string,
+      cost as string,
+    ]);
+    expect(await Bun.password.verify("anything", DUMMY_PASSWORD_HASH)).toBe(
+      false,
+    );
+    const hash = spyOn(Bun.password, "hash");
+    const verify = spyOn(Bun.password, "verify");
+    try {
+      const result = await checkPasswordWithinBudget(
+        addressSubject("first@example.com"),
+        WRONG,
+        null,
+      );
+      expect(result.outcome).toBe("wrong");
+      expect(hash).not.toHaveBeenCalled();
+      expect(verify).toHaveBeenCalledTimes(1);
+      expect(verify.mock.calls[0]?.[1]).toBe(DUMMY_PASSWORD_HASH);
+    } finally {
+      hash.mockRestore();
+      verify.mockRestore();
+    }
+  });
 
   test("a few typos and then the right password signs in, and only the typos count", async () => {
     const ana = await createUser("ana@example.com");
@@ -403,18 +593,81 @@ describeIntegration("per-account password budget", () => {
     const subject = accountSubject(ana.id, ana.passwordHash);
     await seedFailures(
       subject,
-      repeat(PASSWORD_FAILURES_PER_HOUR - 5, 10 * MINUTE),
+      repeat(PASSWORD_FAILURES_PER_HOUR - 3, 10 * MINUTE),
     );
-    const wrong = await Promise.all(
-      Array.from({ length: 20 }, () =>
-        checkPasswordWithinBudget(subject, WRONG, ana.passwordHash),
-      ),
-    );
-    expect(wrong.filter((r) => r === "wrong").length).toBe(5);
-    expect(wrong.filter((r) => r === "limited").length).toBe(15);
+    // NOTE: #1196 (fullstack-master#915). The subject's lock is held from another connection until every check is parked
+    // behind it, so the transactions provably overlap: each check awaits bcrypt before its
+    // transaction, and without the hold they could run one after another and pass with no lock.
+    // NOTE: the app's pool here is seven connections (`DATABASE_POOL_MAX` 10, split by pool-budget.ts,
+    // the holder and the poll on the system client's three), and the first check's prune takes one
+    // of them, so six checks park without any of them waiting for a connection past Prisma's two
+    // seconds to start a transaction.
+    const holding = await holdSubjectLock(subject);
+    let checks: Promise<PasswordCheck[]>;
+    try {
+      checks = Promise.all(
+        Array.from({ length: 6 }, () =>
+          checkPasswordWithinBudget(subject, WRONG, ana.passwordHash),
+        ),
+      );
+      expect(
+        await waitUntilBlocked(prisma, holding.pid, 6),
+      ).toBeGreaterThanOrEqual(0);
+    } finally {
+      await holding.release();
+    }
+    const wrong = await checks;
+    expect(wrong.filter((r) => r.outcome === "wrong").length).toBe(3);
+    expect(wrong.filter((r) => r.outcome === "limited").length).toBe(3);
     expect(await prisma.passwordFailure.count({ where: { subject } })).toBe(
       PASSWORD_FAILURES_PER_HOUR,
     );
+  });
+
+  // NOTE: #1196 (fullstack-master#915). A check parked on the lock under REPEATABLE READ keeps the snapshot it took before
+  // the lock was its own, and counts without the failure the holder committed meanwhile. The
+  // database's default is moved for this test only, and the app's pool reconnects so it applies.
+  // NOTE: only the database's owner may move its default, and neither of the suite's roles is it
+  // (tests/utils/test-roles.ts), so the move goes through the superuser URL the suite was given.
+  test("on a database that defaults to REPEATABLE READ, a check that waited on the lock counts the failure committed meanwhile", async () => {
+    const ana = await createUser("ana@example.com");
+    const subject = accountSubject(ana.id, ana.passwordHash);
+    await seedFailures(
+      subject,
+      repeat(PASSWORD_FAILURES_PER_HOUR - 1, 10 * MINUTE),
+    );
+    const [{ db } = { db: "" }] = await prisma.$queryRaw<
+      { db: string }[]
+    >`SELECT current_database() AS db`;
+    const superuser = new Bun.SQL(process.env.TEST_DATABASE_URL as string);
+    await superuser.unsafe(
+      `ALTER DATABASE "${db}" SET default_transaction_isolation = 'repeatable read'`,
+    );
+    try {
+      await appPrisma.$disconnect();
+      const holding = await holdSubjectLock(subject);
+      let check: Promise<PasswordCheck>;
+      try {
+        check = checkPasswordWithinBudget(subject, WRONG, ana.passwordHash);
+        expect(
+          await waitUntilBlocked(prisma, holding.pid, 1),
+        ).toBeGreaterThanOrEqual(0);
+        await seedFailures(subject, [MINUTE]);
+      } finally {
+        await holding.release();
+      }
+      expect((await check).outcome).toBe("limited");
+      expect(await prisma.passwordFailure.count({ where: { subject } })).toBe(
+        PASSWORD_FAILURES_PER_HOUR,
+      );
+    } finally {
+      await superuser.unsafe(
+        `ALTER DATABASE "${db}" RESET default_transaction_isolation`,
+      );
+      await superuser.close();
+      await passwordPruneSettled();
+      await appPrisma.$disconnect();
+    }
   });
 
   test("the right password never writes a failure, even one short of the budget and side by side", async () => {
@@ -429,7 +682,13 @@ describeIntegration("per-account password budget", () => {
         checkPasswordWithinBudget(subject, PASSWORD, ana.passwordHash),
       ),
     );
-    expect(results).toEqual(["ok", "ok", "ok", "ok", "ok"]);
+    expect(results.map((r) => r.outcome)).toEqual([
+      "ok",
+      "ok",
+      "ok",
+      "ok",
+      "ok",
+    ]);
     expect(await prisma.passwordFailure.count({ where: { subject } })).toBe(
       PASSWORD_FAILURES_PER_HOUR - 1,
     );
@@ -475,23 +734,36 @@ describeIntegration("per-account password budget", () => {
 
   test("over budget, every route that takes the current password refuses even the right one and changes nothing", async () => {
     const ana = await createUser("ana@example.com");
+    const at = Date.now();
     await seedFailures(
       accountSubject(ana.id, ana.passwordHash),
       repeat(PASSWORD_FAILURES_PER_HOUR, 10 * MINUTE),
+      at,
     );
-    const enroll = await call(ana.cookie, "POST", "/auth/2fa/enroll", {
-      password: PASSWORD,
-    });
-    expect(enroll.status).toBe(429);
-    expect(enroll.json).toEqual(RATE_LIMITED);
-    const passkey = await call(
-      ana.cookie,
-      "POST",
-      "/auth/passkeys/register/options",
-      { password: PASSWORD },
-    );
-    expect(passkey.status).toBe(429);
-    expect(passkey.json).toEqual(RATE_LIMITED);
+    // NOTE: #1196 (fullstack-master#915). The same answer on every route, with the wait that applies:
+    // the seeded failures are ten minutes old, so the hour frees a slot in fifty.
+    const refusedLike = (r: Awaited<ReturnType<typeof call>>, path: string) => {
+      expect(`${path}: ${r.status}`).toBe(`${path}: 429`);
+      expect(r.json).toEqual(RATE_LIMITED);
+      expect(r.limits).toEqual({
+        limit: String(PASSWORD_FAILURES_PER_HOUR),
+        remaining: "0",
+        reset: String(50 * 60),
+        retryAfter: String(50 * 60),
+      });
+    };
+    const [enroll, passkey] = await atFrozenTime(at, async () => [
+      await call(ana.cookie, "POST", "/auth/2fa/enroll", {
+        password: PASSWORD,
+      }),
+      await call(ana.cookie, "POST", "/auth/passkeys/register/options", {
+        password: PASSWORD,
+      }),
+    ]);
+    refusedLike(enroll, "/auth/2fa/enroll");
+    expect(enroll.json.secret).toBeUndefined();
+    refusedLike(passkey, "/auth/passkeys/register/options");
+    expect(passkey.json.challenge).toBeUndefined();
     const row = await prisma.user.findUniqueOrThrow({
       where: { id: ana.id },
       select: { totpPendingSecret: true },
@@ -503,12 +775,10 @@ describeIntegration("per-account password budget", () => {
       data: { totpEnabledAt: new Date() },
     });
     for (const path of ["/auth/2fa/disable", "/auth/2fa/recovery-codes"]) {
-      const r = await call(ana.cookie, "POST", path, {
-        password: PASSWORD,
-        code: "123456",
-      });
-      expect(`${path}: ${r.status}`).toBe(`${path}: 429`);
-      expect(r.json).toEqual(RATE_LIMITED);
+      const r = await atFrozenTime(at, () =>
+        call(ana.cookie, "POST", path, { password: PASSWORD, code: "123456" }),
+      );
+      refusedLike(r, path);
     }
     const after = await prisma.user.findUniqueOrThrow({
       where: { id: ana.id },

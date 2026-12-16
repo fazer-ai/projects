@@ -8,6 +8,7 @@ import {
 import {
   accountSubject,
   checkPasswordWithinBudget,
+  PasswordBudgetExceededError,
 } from "@/api/features/auth/password-budget.service";
 import { signActionToken, verifyActionToken } from "@/api/lib/action-token";
 import type { AuthUser } from "@/api/lib/auth";
@@ -56,7 +57,6 @@ export class TwoFactorError extends Error {
     readonly code:
       | "noPassword"
       | "wrongPassword"
-      | "passwordLimited"
       | "alreadyEnabled"
       | "notEnabled"
       | "noEnrollment"
@@ -244,8 +244,10 @@ async function requirePassword(userId: bigint, password: string) {
     password,
     row.passwordHash,
   );
-  if (check === "limited") throw new TwoFactorError("passwordLimited");
-  if (check !== "ok") throw new TwoFactorError("wrongPassword");
+  if (check.outcome === "limited") {
+    throw new PasswordBudgetExceededError(check.wait);
+  }
+  if (check.outcome !== "ok") throw new TwoFactorError("wrongPassword");
   return row.passwordHash;
 }
 

@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHmac } from "node:crypto";
+import { type Context, status } from "elysia";
+import type { Prisma } from "@/../generated/prisma/client";
 import { translate } from "@/api/lib/i18n";
 import logger from "@/api/lib/logger";
 import { passwordFingerprint } from "@/api/lib/password-fingerprint";
@@ -19,12 +21,23 @@ export const PASSWORD_FAILURES_PER_DAY = 100;
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
-export type PasswordCheck = "ok" | "wrong" | "limited";
+// NOTE: fazer-ai/projects#1196, ported from fullstack-master#915. What an account over budget has to
+// wait: the seconds until the window it is over frees a slot (the longer one when both are full) and
+// that window's budget.
+export interface PasswordBudgetWait {
+  retryAfterSeconds: number;
+  limit: number;
+}
+
+export type PasswordCheck =
+  | { outcome: "ok" }
+  | { outcome: "wrong" }
+  | { outcome: "limited"; wait: PasswordBudgetWait };
 
 // NOTE: for a caller whose answer is a yes or no (the passkey proof), so an account over budget is a
 // refusal of its own and never reads as a plain wrong password.
 export class PasswordBudgetExceededError extends Error {
-  constructor() {
+  constructor(readonly wait: PasswordBudgetWait) {
     super("password budget exceeded");
     this.name = "PasswordBudgetExceededError";
   }
@@ -39,8 +52,22 @@ const RATE_LIMITED_MESSAGE = translate(
   "Rate limit exceeded. Please try again later.",
 );
 
-export function passwordBudgetExceededMessage(): string {
-  return RATE_LIMITED_MESSAGE;
+// NOTE: fazer-ai/projects#1196 (fullstack-master#915). The one answer for an account over budget, on
+// every route that checks a password. The IP limiter already wrote its own window into these headers
+// when it let the request through, which promised attempts left and a reset within a minute while the
+// password stays refused for up to a day. They are overwritten with the wait that actually applies, as
+// the IP limiter's own 429 writes them (`Retry-After` included). An address with no account has a
+// budget of its own, counted the same way, so the headers do not tell it apart from a real account.
+export function refusePasswordBudget(
+  set: Pick<Context["set"], "headers">,
+  wait: PasswordBudgetWait,
+) {
+  const reset = String(wait.retryAfterSeconds);
+  set.headers["RateLimit-Limit"] = String(wait.limit);
+  set.headers["RateLimit-Remaining"] = "0";
+  set.headers["RateLimit-Reset"] = reset;
+  set.headers["Retry-After"] = reset;
+  return status(429, { error: RATE_LIMITED_MESSAGE });
 }
 
 const ADDRESS_KEY = createHmac("sha256", config.jwtSecret)
@@ -70,16 +97,15 @@ export function accountPrefix(userId: bigint): string {
   return `u:${userId}:`;
 }
 
-// NOTE: a real bcrypt hash at the cost hashPassword uses, checked when there is no hash to check
-// against, so the answer takes as long as a wrong password on a real account.
-let dummyHash: Promise<string> | undefined;
-function getDummyHash(): Promise<string> {
-  dummyHash ??= Bun.password.hash(crypto.randomUUID(), {
-    algorithm: "bcrypt",
-    cost: 10,
-  });
-  return dummyHash;
-}
+// NOTE: a real hash with the algorithm and cost hashPassword uses (bcrypt, cost 10, in auth.service.ts),
+// checked when there is no hash to check against (no account, or an account that may not sign in), so
+// the answer takes as long as a wrong password on a real account. Precomputed (#1196, from
+// fullstack-master#915): generated on first use, the first unknown address on a fresh replica paid for
+// the generation too. Its password was random and thrown away, and the result of checking against it
+// is always discarded, so it being public opens nothing. A test fails when hashPassword's algorithm or
+// cost moves away from it.
+export const DUMMY_PASSWORD_HASH =
+  "$2b$10$R59TSTKQLMJlY746HePcluiWEWLdY8KiVwn.P.qGQqV2iv08W1o62";
 
 // NOTE: check, then count under a per-subject lock, then charge only a wrong password. The hash is
 // checked first, outside any transaction, against the dummy hash when there is none, so every attempt
@@ -97,29 +123,88 @@ export async function checkPasswordWithinBudget(
 ): Promise<PasswordCheck> {
   let valid = false;
   if (hash) valid = await Bun.password.verify(password, hash);
-  else await Bun.password.verify(password, await getDummyHash());
-  const answer = await prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${subject}, 1188))`;
-    const lastHour = await tx.passwordFailure.count({
-      where: { subject, createdAt: { gt: new Date(now.getTime() - HOUR_MS) } },
-    });
-    const lastDay = await tx.passwordFailure.count({
-      where: { subject, createdAt: { gt: new Date(now.getTime() - DAY_MS) } },
-    });
-    if (
-      lastHour >= PASSWORD_FAILURES_PER_HOUR ||
-      lastDay >= PASSWORD_FAILURES_PER_DAY
-    ) {
-      return "limited";
-    }
-    if (valid) return "ok";
-    await tx.passwordFailure.create({ data: { subject, createdAt: now } });
-    return "wrong";
-  });
+  else await Bun.password.verify(password, DUMMY_PASSWORD_HASH);
+  // NOTE: #1196 (fullstack-master#915). The count is exact only when each statement takes a fresh
+  // snapshot. Under a database or role that defaults to REPEATABLE READ, a check parked on the lock
+  // would count with the snapshot it took before the lock was its own, and miss the failure just
+  // committed.
+  const answer = await prisma.$transaction(
+    async (tx): Promise<PasswordCheck> => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${subject}, 1188))`;
+      const lastHour = await tx.passwordFailure.count({
+        where: {
+          subject,
+          createdAt: { gt: new Date(now.getTime() - HOUR_MS) },
+        },
+      });
+      const lastDay = await tx.passwordFailure.count({
+        where: { subject, createdAt: { gt: new Date(now.getTime() - DAY_MS) } },
+      });
+      if (
+        lastHour >= PASSWORD_FAILURES_PER_HOUR ||
+        lastDay >= PASSWORD_FAILURES_PER_DAY
+      ) {
+        const waits: PasswordBudgetWait[] = [];
+        if (lastHour >= PASSWORD_FAILURES_PER_HOUR) {
+          waits.push(
+            await windowWait(
+              tx,
+              subject,
+              now,
+              HOUR_MS,
+              PASSWORD_FAILURES_PER_HOUR,
+            ),
+          );
+        }
+        if (lastDay >= PASSWORD_FAILURES_PER_DAY) {
+          waits.push(
+            await windowWait(
+              tx,
+              subject,
+              now,
+              DAY_MS,
+              PASSWORD_FAILURES_PER_DAY,
+            ),
+          );
+        }
+        const wait = waits.reduce((longest, next) =>
+          next.retryAfterSeconds > longest.retryAfterSeconds ? next : longest,
+        );
+        return { outcome: "limited", wait };
+      }
+      if (valid) return { outcome: "ok" };
+      await tx.passwordFailure.create({ data: { subject, createdAt: now } });
+      return { outcome: "wrong" };
+    },
+    { isolationLevel: "ReadCommitted" },
+  );
   const scope = requestPrune.getStore();
   if (scope) scope.at = now;
   else startPrune(now);
   return answer;
+}
+
+// NOTE: #1196 (fullstack-master#915). A full window frees a slot when the failure at position `limit`
+// (counting back from the newest) leaves it, which is that failure's time plus the window. Rounded up
+// to whole seconds, so the header never promises a retry that would still be refused.
+async function windowWait(
+  tx: Prisma.TransactionClient,
+  subject: string,
+  now: Date,
+  windowMs: number,
+  limit: number,
+): Promise<PasswordBudgetWait> {
+  const row = await tx.passwordFailure.findFirst({
+    where: { subject, createdAt: { gt: new Date(now.getTime() - windowMs) } },
+    orderBy: { createdAt: "desc" },
+    skip: limit - 1,
+    select: { createdAt: true },
+  });
+  const freesAt = (row?.createdAt.getTime() ?? now.getTime()) + windowMs;
+  return {
+    retryAfterSeconds: Math.ceil((freesAt - now.getTime()) / 1000),
+    limit,
+  };
 }
 
 // NOTE: the windows only count rows from the last day, so pruning is housekeeping and never decides

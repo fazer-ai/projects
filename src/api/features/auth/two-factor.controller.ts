@@ -1,6 +1,9 @@
 import { Elysia, t } from "elysia";
 import { updateLastLogin } from "@/api/features/auth/auth.service";
-import { passwordBudgetExceededMessage } from "@/api/features/auth/password-budget.service";
+import {
+  PasswordBudgetExceededError,
+  refusePasswordBudget,
+} from "@/api/features/auth/password-budget.service";
 import {
   passwordLoginDisabledMessage,
   passwordLoginRefusal,
@@ -79,8 +82,6 @@ function twoFactorErrorMessage(code: TwoFactorError["code"]): string {
       );
     case "sessionChanged":
       return translate("errors.unauthorized", "Unauthorized");
-    case "passwordLimited":
-      return passwordBudgetExceededMessage();
     case "locked":
       return translate(
         "errors.twoFactorLocked",
@@ -228,7 +229,7 @@ export const twoFactorController = new Elysia({
   )
   .post(
     "/2fa/enroll",
-    async ({ body, getAuthUser, status }) => {
+    async ({ body, getAuthUser, set, status }) => {
       // NOTE: fazer-ai/projects#1032, as the template's #331. Two-step verification is checked with the
       // password, so with password sign-in off these answer 403. An account that already has it keeps it.
       const passwordOff = passwordLoginRefusal();
@@ -242,10 +243,10 @@ export const twoFactorController = new Elysia({
       try {
         return await startEnrollment(user, body.password);
       } catch (error) {
-        if (!(error instanceof TwoFactorError)) throw error;
-        if (error.code === "passwordLimited") {
-          return status(429, { error: twoFactorErrorMessage(error.code) });
+        if (error instanceof PasswordBudgetExceededError) {
+          return refusePasswordBudget(set, error.wait);
         }
+        if (!(error instanceof TwoFactorError)) throw error;
         if (error.code === "alreadyEnabled") {
           return status(409, { error: twoFactorErrorMessage(error.code) });
         }
@@ -344,7 +345,7 @@ export const twoFactorController = new Elysia({
   )
   .post(
     "/2fa/disable",
-    async ({ body, getAuthUser, status }) => {
+    async ({ body, getAuthUser, set, status }) => {
       // NOTE: fazer-ai/projects#1032, as the template's #331. Two-step verification is checked with the
       // password, so with password sign-in off these answer 403. An account that already has it keeps it.
       const passwordOff = passwordLoginRefusal();
@@ -358,10 +359,10 @@ export const twoFactorController = new Elysia({
       try {
         await disableTwoFactor(user.id, body.password, body.code);
       } catch (error) {
-        if (!(error instanceof TwoFactorError)) throw error;
-        if (error.code === "passwordLimited") {
-          return status(429, { error: twoFactorErrorMessage(error.code) });
+        if (error instanceof PasswordBudgetExceededError) {
+          return refusePasswordBudget(set, error.wait);
         }
+        if (!(error instanceof TwoFactorError)) throw error;
         if (error.code === "locked") {
           return status(403, { error: twoFactorErrorMessage(error.code) });
         }
@@ -400,7 +401,7 @@ export const twoFactorController = new Elysia({
   )
   .post(
     "/2fa/recovery-codes",
-    async ({ body, getAuthUser, status }) => {
+    async ({ body, getAuthUser, set, status }) => {
       // NOTE: fazer-ai/projects#1032, as the template's #331. Two-step verification is checked with the
       // password, so with password sign-in off these answer 403. An account that already has it keeps it.
       const passwordOff = passwordLoginRefusal();
@@ -414,10 +415,10 @@ export const twoFactorController = new Elysia({
       try {
         return await regenerateRecoveryCodes(user.id, body.password, body.code);
       } catch (error) {
-        if (!(error instanceof TwoFactorError)) throw error;
-        if (error.code === "passwordLimited") {
-          return status(429, { error: twoFactorErrorMessage(error.code) });
+        if (error instanceof PasswordBudgetExceededError) {
+          return refusePasswordBudget(set, error.wait);
         }
+        if (!(error instanceof TwoFactorError)) throw error;
         if (error.code === "locked") {
           return status(403, { error: twoFactorErrorMessage(error.code) });
         }

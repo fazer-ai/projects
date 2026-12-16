@@ -807,6 +807,13 @@ describe("the limiter keys on the resolved client", () => {
         expect(key(new Request(`http://localhost${path}`), server)).toBe(
           "127.0.0.1",
         );
+        // NOTE: #1196 (fullstack-master#916). A monitor may probe with HEAD.
+        expect(
+          key(
+            new Request(`http://localhost${path}`, { method: "HEAD" }),
+            server,
+          ),
+        ).toBe("127.0.0.1");
       }
       // NOTE: a kubelet probe arrives from the node's address, straight at the app.
       const node = { requestIP: () => ({ address: "10.0.0.5" }) };

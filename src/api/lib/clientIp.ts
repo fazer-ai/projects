@@ -47,10 +47,20 @@ export function canonicalAddress(
   else if (/^[\d.]+:\d+$/.test(value))
     value = value.slice(0, value.indexOf(":"));
   // NOTE: A link-local IPv6 can carry its interface (`fe80::12%eth0`), which isIP accepts and the
-  // URL parser below refuses. The zone names a local interface, not a different host, so it goes.
+  // URL parser below refuses. The zone names a local interface, not a different host, so it goes,
+  // but only once the whole value has been read as an IPv6 with an interface name (#1196, from
+  // fullstack-master#916): an empty zone (`fe80::12%`) or one with anything after the name
+  // (`fe80::12%eth0 a1`) is not an address.
   const zone = value.indexOf("%");
-  if (zone > 0 && isIP(value.slice(0, zone)) === 6)
+  if (zone >= 0) {
+    if (
+      isIP(value.slice(0, zone)) !== 6 ||
+      !/^[0-9a-z._-]+$/.test(value.slice(zone + 1))
+    ) {
+      return undefined;
+    }
     value = value.slice(0, zone);
+  }
   const family = isIP(value);
   if (family === 4) return value;
   if (family !== 6) return undefined;

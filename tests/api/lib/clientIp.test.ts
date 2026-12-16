@@ -116,6 +116,28 @@ describe("canonicalAddress", () => {
       expect(`${raw}: ${canonicalAddress(raw)}`).toBe(`${raw}: undefined`);
     }
   });
+
+  // NOTE: #1196 (fullstack-master#916). The zone is taken off only once the whole value reads as an IPv6 with an interface
+  // name: an empty zone, or text after the name, used to leave a valid key behind.
+  test("an IPv6 zone that is empty or carries more than a name makes no key", () => {
+    for (const raw of [
+      "fe80::12%",
+      "fe80::12%eth0 a1",
+      "fe80::12%eth0/64",
+      "%eth0",
+      "10.0.0.8%eth0",
+    ]) {
+      expect(`${raw}: ${canonicalAddress(raw)}`).toBe(`${raw}: undefined`);
+    }
+    expect(
+      resolveClientIp({
+        request: forwardedFor("fe80::12%"),
+        peer: "10.0.0.8",
+        trustProxy: "auto",
+        trusted: defaults,
+      }),
+    ).toBe("10.0.0.8");
+  });
 });
 
 describe("parseTrustedProxies", () => {
@@ -142,6 +164,9 @@ describe("parseTrustedProxies", () => {
     expect(mapped.has("::ffff:10.42.9.9")).toBe(true);
     expect(mapped.has("10.43.0.1")).toBe(false);
     expect(parseTrustedProxies("::ffff:10.42.1.7").has("10.42.1.7")).toBe(true);
+    const zoned = parseTrustedProxies("fe80::12%eth0");
+    expect(zoned.has("fe80::12")).toBe(true);
+    expect(zoned.has("fe80::13")).toBe(false);
   });
 
   // NOTE: all separators was meant to be a list; reading it as the default would also switch off
@@ -164,6 +189,9 @@ describe("parseTrustedProxies", () => {
       "proxy.internal",
       "2400:cb00::/129",
       "::ffff:10.42.0.0/95",
+      "fe80::12%",
+      "fe80::12%/64",
+      "fe80::12%eth0:1",
     ]) {
       expect(() => parseTrustedProxies(raw)).toThrow(
         "TRUSTED_PROXIES must list addresses or CIDR ranges",

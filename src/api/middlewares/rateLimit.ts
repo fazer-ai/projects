@@ -154,10 +154,14 @@ const HEALTH_PATHS = new Set(["/api/health", READINESS_PATH]);
 
 // NOTE: fazer-ai/projects#1188 (fullstack-master#802). A health check made straight at the app (the
 // image's own from loopback, a kubelet probe from the node's address) carries no X-Forwarded-For; one
-// made through the proxy does, and counts as traffic. Only the private-majority watch uses this: the
-// limiters charge every request as before.
+// made through the proxy does, and counts as traffic. A monitor may probe with HEAD instead of GET
+// (#1196, from fullstack-master#916). Only the private-majority watch uses this: the limiters charge
+// every request as before.
 export const isDirectHealthCheck = (request: Request): boolean => {
-  if (request.method !== "GET" || request.headers.has("x-forwarded-for")) {
+  if (
+    (request.method !== "GET" && request.method !== "HEAD") ||
+    request.headers.has("x-forwarded-for")
+  ) {
     return false;
   }
   const { pathname } = new URL(request.url);

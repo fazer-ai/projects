@@ -25,7 +25,7 @@ import {
   accountSubject,
   addressSubject,
   checkPasswordWithinBudget,
-  passwordBudgetExceededMessage,
+  refusePasswordBudget,
 } from "@/api/features/auth/password-budget.service";
 import { passwordLoginRefusal } from "@/api/features/auth/password-login";
 import {
@@ -502,11 +502,10 @@ const baseAuthController = () =>
           body.password,
           usableHash,
         );
-        if (check === "limited") {
-          set.status = 429;
-          return { error: passwordBudgetExceededMessage() };
+        if (check.outcome === "limited") {
+          return refusePasswordBudget(set, check.wait);
         }
-        if (check !== "ok" || !user || !storedHash) {
+        if (check.outcome !== "ok" || !user || !storedHash) {
           set.status = 401;
           return { error: loginRefused() };
         }

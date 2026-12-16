@@ -6,7 +6,7 @@ import { Elysia, t } from "elysia";
 import { updateLastLogin } from "@/api/features/auth/auth.service";
 import {
   PasswordBudgetExceededError,
-  passwordBudgetExceededMessage,
+  refusePasswordBudget,
 } from "@/api/features/auth/password-budget.service";
 import { passwordLoginRefusal } from "@/api/features/auth/password-login";
 import { sessionUser } from "@/api/features/auth/session-user";
@@ -248,7 +248,7 @@ export const passkeysController = new Elysia({
   )
   .post(
     "/register/options",
-    async ({ getAuthSession, body, status }) => {
+    async ({ getAuthSession, body, set, status }) => {
       const session = await getAuthSession();
       const user = session?.user;
       if (!session || !user) {
@@ -281,7 +281,7 @@ export const passkeysController = new Elysia({
           // NOTE: fazer-ai/projects#1188. The account's budget of wrong passwords is spent: refused
           // like the IP limiter, the right password included.
           if (!(error instanceof PasswordBudgetExceededError)) throw error;
-          return status(429, { error: passwordBudgetExceededMessage() });
+          return refusePasswordBudget(set, error.wait);
         }
       }
       // NOTE: 400, not 401: a wrong password here is not a dead session, and

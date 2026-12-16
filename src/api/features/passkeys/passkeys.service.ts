@@ -222,8 +222,10 @@ export async function proveAccountOwner(
       proof.password,
       row.passwordHash,
     );
-    if (check === "limited") throw new PasswordBudgetExceededError();
-    return check === "ok";
+    if (check.outcome === "limited") {
+      throw new PasswordBudgetExceededError(check.wait);
+    }
+    return check.outcome === "ok";
   }
   if (
     proof.googleCredential !== undefined &&
