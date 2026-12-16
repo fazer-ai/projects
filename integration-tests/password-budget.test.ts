@@ -11,6 +11,7 @@ import {
   checkPasswordWithinBudget,
   PASSWORD_FAILURES_PER_DAY,
   PASSWORD_FAILURES_PER_HOUR,
+  PRUNE_BATCH,
 } from "@/api/features/auth/password-budget.service";
 import { authPlugin, LEGACY_COOKIE_NAME } from "@/api/lib/auth";
 import { localeMiddleware } from "@/api/middlewares/locale";
@@ -99,6 +100,41 @@ async function seedFailures(subject: string, ages: number[]) {
 }
 
 const repeat = (n: number, age: number) => Array.from({ length: n }, () => age);
+
+// NOTE: a stand-in for a database that refuses a delete. `older` picks which rows it guards: the
+// expired ones only the prune deletes, or the recent ones only a cleanup on a password change would.
+async function refuseFailureDeletes(older: boolean) {
+  const guard = older
+    ? "OLD.created_at <= (now() AT TIME ZONE 'UTC') - interval '1 day'"
+    : "OLD.created_at > (now() AT TIME ZONE 'UTC') - interval '1 day'";
+  await prisma.$executeRawUnsafe(`
+    CREATE OR REPLACE FUNCTION refuse_failure_delete() RETURNS trigger AS $$
+    BEGIN
+      IF ${guard} THEN
+        RAISE EXCEPTION 'database refused the delete';
+      END IF;
+      RETURN OLD;
+    END $$ LANGUAGE plpgsql`);
+  await prisma.$executeRawUnsafe(
+    "CREATE TRIGGER refuse_failure_delete BEFORE DELETE ON password_failures FOR EACH ROW EXECUTE FUNCTION refuse_failure_delete()",
+  );
+  return async () => {
+    await prisma.$executeRawUnsafe(
+      "DROP TRIGGER IF EXISTS refuse_failure_delete ON password_failures",
+    );
+    await prisma.$executeRawUnsafe(
+      "DROP FUNCTION IF EXISTS refuse_failure_delete()",
+    );
+  };
+}
+
+const failureIds = async () =>
+  (
+    await prisma.passwordFailure.findMany({
+      select: { id: true },
+      orderBy: { id: "asc" },
+    })
+  ).map((row) => row.id);
 
 const RATE_LIMITED = { error: "Rate limit exceeded. Please try again later." };
 
@@ -372,18 +408,27 @@ describeIntegration("per-account password budget", () => {
     expect(after.totpEnabledAt).not.toBeNull();
   });
 
-  test("a new password ends the count, so the owner who reset it signs in at once", async () => {
+  // NOTE: fazer-ai/fullstack-master#893. Nothing deletes the old password's rows on a change: they no
+  // longer count, and a delete that failed in the swap's transaction would abort the change.
+  test("a new password ends the count, and the change goes through even when no failure can be deleted", async () => {
     const ana = await createUser("ana@example.com");
     await seedFailures(
       accountSubject(ana.id, ana.passwordHash),
       repeat(PASSWORD_FAILURES_PER_HOUR, 10 * MINUTE),
     );
-    const newHash = await hashPassword("brand-new-password");
-    expect(await updatePasswordHash(ana.id, ana.passwordHash, newHash)).toBe(
-      true,
-    );
-    expect(await prisma.passwordFailure.count()).toBe(0);
-    expect((await login(ana.email, "brand-new-password")).status).toBe(200);
+    const release = await refuseFailureDeletes(false);
+    try {
+      const newHash = await hashPassword("brand-new-password");
+      expect(await updatePasswordHash(ana.id, ana.passwordHash, newHash)).toBe(
+        true,
+      );
+      expect((await login(ana.email, "brand-new-password")).status).toBe(200);
+      expect(await prisma.passwordFailure.count()).toBe(
+        PASSWORD_FAILURES_PER_HOUR,
+      );
+    } finally {
+      await release();
+    }
   });
 
   test("a hash changed by any writer starts a fresh budget, even with the old failures left behind", async () => {
@@ -402,5 +447,183 @@ describeIntegration("per-account password budget", () => {
     expect(await prisma.passwordFailure.count()).toBe(
       PASSWORD_FAILURES_PER_HOUR,
     );
+  });
+
+  // NOTE: fazer-ai/fullstack-master#892. The prune is housekeeping: the windows never count an expired row, so a refused
+  // delete is logged and the check answers as it would have.
+  test("when the database refuses the prune, the right password signs in and a wrong one still counts", async () => {
+    const ana = await createUser("ana@example.com");
+    const subject = accountSubject(ana.id, ana.passwordHash);
+    await seedFailures(subject, [30 * 60 * MINUTE]);
+    const [expired] = await failureIds();
+    const release = await refuseFailureDeletes(true);
+    try {
+      expect((await login(ana.email, PASSWORD)).status).toBe(200);
+      expect((await login(ana.email, WRONG)).status).toBe(401);
+      const rows = await prisma.passwordFailure.findMany({
+        where: { subject },
+        orderBy: { id: "asc" },
+      });
+      expect(rows.map((row) => row.id)[0]).toBe(expired as bigint);
+      expect(rows).toHaveLength(2);
+    } finally {
+      await release();
+    }
+  });
+
+  // NOTE: fazer-ai/fullstack-master#892. A row another transaction holds is skipped, not waited on: the check would
+  // otherwise hang the login for as long as that lock lives.
+  test("an expired row held by another transaction neither holds up a check nor stops the rest of the prune", async () => {
+    const ana = await createUser("ana@example.com");
+    await seedFailures("e:held", [30 * 60 * MINUTE]);
+    await seedFailures("e:free", [30 * 60 * MINUTE]);
+    await seedFailures("e:recent", [2 * 60 * MINUTE]);
+    const [held, , recent] = await failureIds();
+    let letGo = () => {};
+    const released = new Promise<void>((resolve) => {
+      letGo = resolve;
+    });
+    let locked = () => {};
+    const isLocked = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const holder = prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM password_failures WHERE id = ${held} FOR UPDATE`;
+        locked();
+        await released;
+      },
+      { timeout: 8_000 },
+    );
+    try {
+      await isLocked;
+      // NOTE: a prune that waited on the lock would sit here until the holder's transaction times
+      // out and rolls back, and then delete the held row too, which the next line refuses.
+      expect((await login(ana.email, PASSWORD)).status).toBe(200);
+      expect(await failureIds()).toEqual([held as bigint, recent as bigint]);
+    } finally {
+      letGo();
+      await holder;
+    }
+    expect((await login(ana.email, PASSWORD)).status).toBe(200);
+    expect(await failureIds()).toEqual([recent as bigint]);
+  });
+
+  // NOTE: fazer-ai/fullstack-master#892. SKIP LOCKED passes over a held row, not a lock on the whole table: a plain CREATE
+  // INDEX holds SHARE, which the counts pass and the DELETE waits on. The statement_timeout bounds it.
+  test("a lock on the whole table holds up a check for a moment at most, and the expired row waits", async () => {
+    const ana = await createUser("ana@example.com");
+    await seedFailures("e:expired", [30 * 60 * MINUTE]);
+    let letGo = () => {};
+    const released = new Promise<void>((resolve) => {
+      letGo = resolve;
+    });
+    let locked = () => {};
+    const isLocked = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const holder = prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`LOCK TABLE password_failures IN SHARE MODE`;
+        locked();
+        await released;
+      },
+      { timeout: 8_000 },
+    );
+    try {
+      await isLocked;
+      // NOTE: a prune with no statement_timeout would sit here until the holder's transaction times out,
+      // and then delete the expired row, which the next line refuses.
+      expect((await login(ana.email, PASSWORD)).status).toBe(200);
+      expect(await prisma.passwordFailure.count()).toBe(1);
+    } finally {
+      letGo();
+      await holder;
+    }
+  });
+
+  // NOTE: fazer-ai/fullstack-master#897. A delete that takes long (a slow scan, a slow trigger) is
+  // not a lock wait: the statement_timeout is what keeps it from holding the check.
+  test("a slow prune gives up instead of holding up the check, and the expired row waits", async () => {
+    const ana = await createUser("ana@example.com");
+    await seedFailures("e:expired", [30 * 60 * MINUTE]);
+    await prisma.$executeRawUnsafe(`
+      CREATE OR REPLACE FUNCTION slow_failure_delete() RETURNS trigger AS $$
+      BEGIN
+        PERFORM pg_sleep(3);
+        RETURN OLD;
+      END $$ LANGUAGE plpgsql`);
+    await prisma.$executeRawUnsafe(
+      "DROP TRIGGER IF EXISTS slow_failure_delete ON password_failures",
+    );
+    await prisma.$executeRawUnsafe(
+      "CREATE TRIGGER slow_failure_delete BEFORE DELETE ON password_failures FOR EACH ROW EXECUTE FUNCTION slow_failure_delete()",
+    );
+    try {
+      // NOTE: a prune with no statement_timeout sleeps the 3 s and deletes the row, which the
+      // elapsed time and the count refuse.
+      const started = performance.now();
+      expect((await login(ana.email, PASSWORD)).status).toBe(200);
+      expect(performance.now() - started).toBeLessThan(1500);
+      expect(await prisma.passwordFailure.count()).toBe(1);
+    } finally {
+      await prisma.$executeRawUnsafe(
+        "DROP TRIGGER IF EXISTS slow_failure_delete ON password_failures",
+      );
+      await prisma.$executeRawUnsafe(
+        "DROP FUNCTION IF EXISTS slow_failure_delete()",
+      );
+    }
+  });
+
+  // NOTE: fazer-ai/fullstack-master#892. A day of attack leaves a backlog; each check drains one bounded batch of it.
+  test("a backlog of expired rows is drained one batch per check, and a recent row stays", async () => {
+    const ana = await createUser("ana@example.com");
+    await seedFailures("e:backlog", repeat(PRUNE_BATCH + 1, 30 * 60 * MINUTE));
+    await seedFailures("e:recent", [2 * 60 * MINUTE]);
+    expect((await login(ana.email, PASSWORD)).status).toBe(200);
+    expect(await prisma.passwordFailure.count()).toBe(2);
+    expect((await login(ana.email, PASSWORD)).status).toBe(200);
+    expect(
+      await prisma.passwordFailure.findMany({ select: { subject: true } }),
+    ).toEqual([{ subject: "e:recent" }]);
+  });
+  // NOTE: fazer-ai/fullstack-master#893. The operator's way back for a lost phone keeps the password, so emptying the count
+  // is what lets the person in at once. The script talks to its own PrismaClient, so the test runs
+  // it against the test database.
+  test("bun reset-2fa empties the account's count, and fails loudly when the database refuses", async () => {
+    const ana = await createUser("ana@example.com");
+    const bia = await createUser("bia@example.com");
+    for (const user of [ana, bia]) {
+      await seedFailures(
+        accountSubject(user.id, user.passwordHash),
+        repeat(PASSWORD_FAILURES_PER_HOUR, 10 * MINUTE),
+      );
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { totpSecret: "x", totpEnabledAt: new Date() },
+      });
+    }
+    const run = (email: string) =>
+      Bun.spawnSync(["bun", "scripts/reset-2fa.ts", email], {
+        env: process.env,
+      }).exitCode;
+    expect(run(ana.email)).toBe(0);
+    expect((await login(ana.email, PASSWORD)).status).toBe(200);
+
+    const release = await refuseFailureDeletes(false);
+    try {
+      expect(run(bia.email)).not.toBe(0);
+      expect((await login(bia.email, PASSWORD)).status).toBe(429);
+      // NOTE: one transaction: the refused delete leaves the 2FA on too.
+      expect(
+        await prisma.user.findUniqueOrThrow({
+          where: { id: bia.id },
+          select: { totpSecret: true, totpEnabledAt: true },
+        }),
+      ).toEqual({ totpSecret: "x", totpEnabledAt: expect.any(Date) });
+    } finally {
+      await release();
+    }
   });
 });

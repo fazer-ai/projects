@@ -61,7 +61,7 @@ Every change needs proof beyond the session, because a stolen cookie that could 
 
 ## Locked out
 
-`bun reset-2fa <email>` (`scripts/reset-2fa.ts`) clears the account's 2FA (secret, recovery codes) and leaves the password and sessions alone. The person signs in with the password and can turn 2FA back on. A shell on the server is the proof, as for `bun set-admin`. There is deliberately no button for it on the Admin screen: a stolen admin session could then strip the second factor from every account.
+`bun reset-2fa <email>` (`scripts/reset-2fa.ts`) clears the account's 2FA (secret, recovery codes) and the account's wrong-password count ([`rate-limiting.md`](rate-limiting.md)), and leaves the password and sessions alone. Both happen in one transaction: if the database refuses to delete the count, the script fails and the 2FA stays on. The person signs in with the password and can turn 2FA back on. A shell on the server is the proof, as for `bun set-admin`. There is deliberately no button for it on the Admin screen: a stolen admin session could then strip the second factor from every account.
 
 ## Not built
 

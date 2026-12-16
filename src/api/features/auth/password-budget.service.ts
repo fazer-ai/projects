@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import { translate } from "@/api/lib/i18n";
+import logger from "@/api/lib/logger";
 import { passwordFingerprint } from "@/api/lib/password-fingerprint";
 import prisma from "@/api/lib/prisma";
 import config from "@/config";
@@ -95,9 +96,7 @@ export async function checkPasswordWithinBudget(
   let valid = false;
   if (hash) valid = await Bun.password.verify(password, hash);
   else await Bun.password.verify(password, await getDummyHash());
-  await prisma.passwordFailure.deleteMany({
-    where: { createdAt: { lte: new Date(now.getTime() - DAY_MS) } },
-  });
+  await pruneExpiredFailures(now);
   return prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${subject}, 1188))`;
     const lastHour = await tx.passwordFailure.count({
@@ -118,8 +117,46 @@ export async function checkPasswordWithinBudget(
   });
 }
 
-// NOTE: housekeeping only. A new hash already starts a fresh budget (accountSubject), so this just drops
-// the rows the old password gathered, inside the transaction that swaps the hash.
+// NOTE: the windows only count rows from the last day, so pruning is housekeeping and never decides
+// an answer (fazer-ai/fullstack-master#892). It deletes only the expired rows it can take without
+// waiting, in one bounded batch, oldest first along the created_at index: a row another transaction
+// holds stays for a later check instead of making this login wait on that lock, the whole prune (a
+// lock on the table, a slow scan or trigger) gets at most 200 ms (fazer-ai/fullstack-master#897), and
+// a backlog (a day of attack) is drained a batch per check. A failed prune is logged and the check
+// goes on.
+export const PRUNE_BATCH = 1000;
+
+async function pruneExpiredFailures(now: Date): Promise<void> {
+  try {
+    // NOTE: SKIP LOCKED passes over a held row, not a lock on the table (a plain CREATE INDEX holds
+    // one that the counts pass and this DELETE waits on), nor a delete that runs long (a slow scan,
+    // a slow trigger). The statement_timeout bounds both, lock waits included.
+    await prisma.$transaction([
+      prisma.$executeRaw`SET LOCAL statement_timeout = '200ms'`,
+      // NOTE: the batch is picked in a MATERIALIZED CTE, never `IN (SELECT ... LIMIT ... FOR UPDATE)`,
+      // which the planner may run once per outer row and so delete past the batch
+      // (tests/locked-limit-subquery-fence.test.ts).
+      prisma.$executeRaw`
+        WITH picked AS MATERIALIZED (
+          SELECT id AS picked_id FROM password_failures
+          WHERE created_at <= ${new Date(now.getTime() - DAY_MS)}
+          ORDER BY created_at
+          LIMIT ${PRUNE_BATCH}
+          FOR UPDATE SKIP LOCKED
+        )
+        DELETE FROM password_failures f USING picked WHERE f.id = picked.picked_id`,
+    ]);
+  } catch (error) {
+    logger.warn(
+      { err: error },
+      "password budget: could not prune expired failures; the check goes on",
+    );
+  }
+}
+
+// NOTE: the account's erasure (account-erasure.ts) deletes every row the account gathered, under any
+// password. A password change does not call this (fazer-ai/fullstack-master#893): the new hash already
+// starts a fresh budget, and a failed delete there would abort the change.
 export async function clearAccountFailures(
   tx: { passwordFailure: Pick<typeof prisma.passwordFailure, "deleteMany"> },
   userId: bigint,

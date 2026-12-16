@@ -1,5 +1,4 @@
 import type { OrgRole, Prisma, UserRole } from "@/../generated/prisma/client";
-import { clearAccountFailures } from "@/api/features/auth/password-budget.service";
 import {
   cutUnprovenAccess,
   revokeBeforeProof,
@@ -672,8 +671,9 @@ export async function updatePasswordHash(
       data: { passwordHash },
     });
     if (count !== 1) return false;
-    // NOTE: fazer-ai/projects#1188. Housekeeping: the new hash already starts a fresh budget.
-    await clearAccountFailures(tx, userId);
+    // NOTE: the old password's wrong-password rows stay: they no longer count, since the key carries
+    // the hash's fingerprint, and every budget check prunes rows older than a day. A delete here
+    // would let a failed delete abort the change (fazer-ai/fullstack-master#893).
     // NOTE: fazer-ai/projects#1053. The reset's code proved the mailbox, so a password an invite's link
     // set with no code is replaced for good, and what was added under it goes.
     dropped = await dropUnprovenCredentials(tx, userId, passwordHash);

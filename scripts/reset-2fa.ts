@@ -64,6 +64,13 @@ async function main() {
       },
     }),
     prisma.twoFactorRecoveryCode.deleteMany({ where: { userId: user.id } }),
+    // NOTE: the operator's way back also empties the account's wrong-password budget
+    // (fazer-ai/fullstack-master#893, accountSubject in password-budget.service.ts): the password
+    // stays, so only this lets the person sign in with it at once. In the same transaction, so a
+    // refused delete fails the script where the operator sees it, instead of leaving the budget spent.
+    prisma.passwordFailure.deleteMany({
+      where: { subject: { startsWith: `u:${user.id}:` } },
+    }),
   ]);
   console.log(`Two-step verification removed for ${email}.`);
 }
