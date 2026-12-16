@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { beforeAll, beforeEach, expect, test } from "bun:test";
 import { Elysia } from "elysia";
 import api from "@/api";
 import {
@@ -12,11 +12,16 @@ import {
   PASSWORD_FAILURES_PER_DAY,
   PASSWORD_FAILURES_PER_HOUR,
   PRUNE_BATCH,
+  PRUNE_EVERY_MS,
+  passwordPruneRunning,
+  passwordPruneSettled,
+  resetPasswordPruneInterval,
 } from "@/api/features/auth/password-budget.service";
 import { authPlugin, LEGACY_COOKIE_NAME } from "@/api/lib/auth";
 import { localeMiddleware } from "@/api/middlewares/locale";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import { withNativeResponse } from "@/tests/utils/native-response";
+import { until } from "@/tests/utils/poll";
 
 // NOTE: fazer-ai/projects#1188, ported from fullstack-master#811. The per-account budget of wrong
 // passwords against a real database: the windows, the lock that keeps concurrent guesses from all
@@ -128,6 +133,102 @@ async function refuseFailureDeletes(older: boolean) {
   };
 }
 
+// NOTE: the prune's DELETE as the server sees it, in this checkout's database only (#1194): every
+// local worktree runs its suite on the same PostgreSQL, and another checkout's prune is not this
+// one's. A query that only mentions the DELETE (this one, or another checkout's copy of it) reads
+// pg_stat_activity, which a prune never does.
+const activePrunes = async () =>
+  Number(
+    (
+      await prisma.$queryRaw<{ n: bigint }[]>`
+        SELECT count(*) AS n FROM pg_stat_activity
+        WHERE datname = current_database() AND pid <> pg_backend_pid()
+          AND state = 'active'
+          AND query LIKE '%DELETE FROM password_failures f USING picked%'
+          AND query NOT LIKE '%pg_stat_activity%'`
+    )[0]?.n ?? 0,
+  );
+
+// NOTE: holds every prune that starts until `open()` (#1194). A per-statement trigger waits on a row
+// the test writes, so a second prune would be held too, with no row left to take. The prune's
+// statement_timeout cancels the wait once, at 200 ms, and the trigger takes that cancel and keeps
+// waiting: without it a loaded machine could end the first prune before the second check, and the
+// one-at-a-time test would pass without one prune ever overlapping another. The hold gives up on its
+// own after 10 s, well past the test, so a check that came to await its
+// prune again fails the test instead of hanging the run with the table locked, and a gate left by an
+// interrupted run is dropped before a new one is made. The function runs as the test's owner role,
+// since the app's role, which runs the prune, may not read the gate.
+async function holdPrunes() {
+  await prisma.$executeRawUnsafe("DROP TABLE IF EXISTS prune_gate");
+  await prisma.$executeRawUnsafe(
+    "CREATE TABLE prune_gate (open boolean NOT NULL)",
+  );
+  await prisma.$executeRawUnsafe(`
+    CREATE OR REPLACE FUNCTION hold_failure_delete() RETURNS trigger AS $$
+    DECLARE
+      deadline timestamptz := clock_timestamp() + interval '10 seconds';
+    BEGIN
+      LOOP
+        BEGIN
+          EXIT WHEN EXISTS (SELECT 1 FROM prune_gate WHERE open);
+          IF clock_timestamp() > deadline THEN
+            RAISE EXCEPTION 'prune held past its deadline';
+          END IF;
+          PERFORM pg_sleep(0.02);
+        EXCEPTION WHEN query_canceled THEN
+          NULL;
+        END;
+      END LOOP;
+      RETURN NULL;
+    END $$ LANGUAGE plpgsql SECURITY DEFINER`);
+  await prisma.$executeRawUnsafe(
+    "DROP TRIGGER IF EXISTS hold_failure_delete ON password_failures",
+  );
+  await prisma.$executeRawUnsafe(
+    "CREATE TRIGGER hold_failure_delete BEFORE DELETE ON password_failures FOR EACH STATEMENT EXECUTE FUNCTION hold_failure_delete()",
+  );
+  return async () => {
+    await prisma.$executeRawUnsafe("INSERT INTO prune_gate VALUES (true)");
+    await pruneSettled();
+    await dropPruneHold();
+  };
+}
+
+async function dropPruneHold() {
+  await prisma.$executeRawUnsafe(
+    "DROP TRIGGER IF EXISTS hold_failure_delete ON password_failures",
+  );
+  await prisma.$executeRawUnsafe(
+    "DROP FUNCTION IF EXISTS hold_failure_delete()",
+  );
+  await prisma.$executeRawUnsafe("DROP TABLE IF EXISTS prune_gate");
+}
+
+// NOTE: #1194. Inside a request the prune starts in the route's `onAfterResponse`, which Elysia runs
+// on the next turn of the event loop after the response, so a test lets that turn pass before it
+// waits for the prune.
+const afterResponses = () =>
+  new Promise<void>((resolve) => setImmediate(resolve));
+
+async function pruneSettled() {
+  await afterResponses();
+  await passwordPruneSettled();
+}
+
+// NOTE: the most prunes seen deleting at once over `ms`: a second prune that wrongly started is held
+// by the same hold, or waits on the same lock, so it shows up within that time.
+async function mostPrunesFor(ms: number) {
+  let most = 0;
+  const end = performance.now() + ms;
+  while (performance.now() < end) {
+    most = Math.max(most, await activePrunes());
+  }
+  return most;
+}
+
+const prunesStarting = () =>
+  until("the prune to start", async () => (await activePrunes()) === 1);
+
 const failureIds = async () =>
   (
     await prisma.passwordFailure.findMany({
@@ -139,6 +240,11 @@ const failureIds = async () =>
 const RATE_LIMITED = { error: "Rate limit exceeded. Please try again later." };
 
 describeIntegration("per-account password budget", () => {
+  // NOTE: a run cut short inside a held prune leaves its trigger behind, and every later delete
+  // would wait on it, so a new run starts without one.
+  beforeAll(() => dropPruneHold());
+  beforeEach(() => resetPasswordPruneInterval());
+
   test("a few typos and then the right password signs in, and only the typos count", async () => {
     const ana = await createUser("ana@example.com");
     for (let i = 0; i < 3; i++) {
@@ -267,7 +373,10 @@ describeIntegration("per-account password budget", () => {
     });
     const other = addressSubject("someone-else@example.com");
     await seedFailures(other, [25 * 60 * MINUTE, 10 * MINUTE]);
+    await pruneSettled();
+    resetPasswordPruneInterval();
     expect((await login(ana.email, PASSWORD)).status).toBe(200);
+    await pruneSettled();
     const left = await prisma.passwordFailure.findMany({
       select: { subject: true },
     });
@@ -459,7 +568,9 @@ describeIntegration("per-account password budget", () => {
     const release = await refuseFailureDeletes(true);
     try {
       expect((await login(ana.email, PASSWORD)).status).toBe(200);
+      await pruneSettled();
       expect((await login(ana.email, WRONG)).status).toBe(401);
+      await pruneSettled();
       const rows = await prisma.passwordFailure.findMany({
         where: { subject },
         orderBy: { id: "asc" },
@@ -500,18 +611,21 @@ describeIntegration("per-account password budget", () => {
       // NOTE: a prune that waited on the lock would sit here until the holder's transaction times
       // out and rolls back, and then delete the held row too, which the next line refuses.
       expect((await login(ana.email, PASSWORD)).status).toBe(200);
+      await pruneSettled();
       expect(await failureIds()).toEqual([held as bigint, recent as bigint]);
     } finally {
       letGo();
       await holder;
     }
+    resetPasswordPruneInterval();
     expect((await login(ana.email, PASSWORD)).status).toBe(200);
+    await pruneSettled();
     expect(await failureIds()).toEqual([recent as bigint]);
   });
 
   // NOTE: fazer-ai/fullstack-master#892. SKIP LOCKED passes over a held row, not a lock on the whole table: a plain CREATE
   // INDEX holds SHARE, which the counts pass and the DELETE waits on. The statement_timeout bounds it.
-  test("a lock on the whole table holds up a check for a moment at most, and the expired row waits", async () => {
+  test("a lock on the whole table makes the prune give up in a moment, and the expired row waits", async () => {
     const ana = await createUser("ana@example.com");
     await seedFailures("e:expired", [30 * 60 * MINUTE]);
     let letGo = () => {};
@@ -535,6 +649,7 @@ describeIntegration("per-account password budget", () => {
       // NOTE: a prune with no statement_timeout would sit here until the holder's transaction times out,
       // and then delete the expired row, which the next line refuses.
       expect((await login(ana.email, PASSWORD)).status).toBe(200);
+      await pruneSettled();
       expect(await prisma.passwordFailure.count()).toBe(1);
     } finally {
       letGo();
@@ -565,6 +680,7 @@ describeIntegration("per-account password budget", () => {
       const started = performance.now();
       expect((await login(ana.email, PASSWORD)).status).toBe(200);
       expect(performance.now() - started).toBeLessThan(1500);
+      await pruneSettled();
       expect(await prisma.passwordFailure.count()).toBe(1);
     } finally {
       await prisma.$executeRawUnsafe(
@@ -576,14 +692,307 @@ describeIntegration("per-account password budget", () => {
     }
   });
 
-  // NOTE: fazer-ai/fullstack-master#892. A day of attack leaves a backlog; each check drains one bounded batch of it.
-  test("a backlog of expired rows is drained one batch per check, and a recent row stays", async () => {
+  // NOTE: #1194. The prune is housekeeping and the answer never waits on its delete: a held delete is
+  // still running when the login has answered.
+  test("the login answers while a slow prune is still deleting", async () => {
+    const ana = await createUser("ana@example.com");
+    await seedFailures("e:expired", [30 * 60 * MINUTE]);
+    const open = await holdPrunes();
+    try {
+      expect((await login(ana.email, PASSWORD)).status).toBe(200);
+      await prunesStarting();
+      // NOTE: a prune that outlives the minute (stuck waiting for a connection, say) is still the
+      // only one: the next check leaves it alone instead of starting a second.
+      resetPasswordPruneInterval();
+      expect((await login(ana.email, PASSWORD)).status).toBe(200);
+      await afterResponses();
+      expect(await mostPrunesFor(300)).toBe(1);
+    } finally {
+      await open();
+    }
+    expect(await prisma.passwordFailure.count()).toBe(0);
+  });
+
+  // NOTE: #1194. The prune starts once the check has its answer, so it never takes a pool connection
+  // ahead of the check it came with. A check held on its account's lock has started none yet.
+  test("a check waiting on its account's lock has started no prune, and starts one once it answers", async () => {
+    const ana = await createUser("ana@example.com");
+    const subject = accountSubject(ana.id, ana.passwordHash);
+    await seedFailures("e:expired", [30 * 60 * MINUTE]);
+    const open = await holdPrunes();
+    let letGo = () => {};
+    const released = new Promise<void>((resolve) => {
+      letGo = resolve;
+    });
+    let locked = () => {};
+    const isLocked = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const holder = prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${subject}, 1188))`;
+        locked();
+        await released;
+      },
+      { timeout: 8_000 },
+    );
+    try {
+      await isLocked;
+      const answer = login(ana.email, PASSWORD);
+      const waiting = async () =>
+        Number(
+          (
+            await prisma.$queryRaw<{ n: bigint }[]>`
+              SELECT count(*) AS n FROM pg_stat_activity
+              WHERE datname = current_database() AND wait_event_type = 'Lock'
+                AND wait_event = 'advisory'`
+          )[0]?.n ?? 0,
+        );
+      await until("the check to wait on its account's lock", waiting);
+      expect(await activePrunes()).toBe(0);
+      letGo();
+      await holder;
+      expect((await answer).status).toBe(200);
+      await prunesStarting();
+    } finally {
+      letGo();
+      await holder;
+      await open();
+    }
+  });
+
+  // NOTE: #1194. The prune is due from the check whatever the route answers next, and a wrong password
+  // is what writes failures: a 401, a 429 and a login that fails after its check each start it once
+  // the response is out.
+  test("a 401, a 429 and a login that fails after its check each start the prune once the response is out", async () => {
+    const ana = await createUser("ana@example.com");
+    const bia = await createUser("bia@example.com");
+    await seedFailures(
+      accountSubject(bia.id, bia.passwordHash),
+      repeat(PASSWORD_FAILURES_PER_HOUR, MINUTE),
+    );
+    const startsAPrune = async (
+      status: (code: number) => boolean,
+      email: string,
+      password: string,
+    ) => {
+      resetPasswordPruneInterval();
+      // NOTE: the status alone, since a route that failed answers no JSON.
+      const res = await withNativeResponse(() =>
+        api.handle(
+          new BunRequest("http://localhost/auth/login", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ email, password }),
+          }),
+        ),
+      );
+      expect(status(res.status)).toBe(true);
+      await afterResponses();
+      expect(passwordPruneRunning()).toBe(true);
+      await passwordPruneSettled();
+    };
+    await startsAPrune((code) => code === 401, ana.email, WRONG);
+    await startsAPrune((code) => code === 429, bia.email, PASSWORD);
+    // NOTE: with two-step verification on, a right password writes a pending challenge after the
+    // check, and a database that refuses that write fails the route after the check marked the prune.
+    await prisma.user.update({
+      where: { id: ana.id },
+      data: { totpEnabledAt: new Date() },
+    });
+    await prisma.$executeRawUnsafe(`
+      CREATE OR REPLACE FUNCTION refuse_challenge_insert() RETURNS trigger AS $$
+      BEGIN
+        RAISE EXCEPTION 'database refused the challenge';
+      END $$ LANGUAGE plpgsql`);
+    await prisma.$executeRawUnsafe(
+      "CREATE TRIGGER refuse_challenge_insert BEFORE INSERT ON two_factor_challenges FOR EACH ROW EXECUTE FUNCTION refuse_challenge_insert()",
+    );
+    try {
+      await startsAPrune((code) => code >= 500, ana.email, PASSWORD);
+    } finally {
+      await prisma.$executeRawUnsafe(
+        "DROP TRIGGER IF EXISTS refuse_challenge_insert ON two_factor_challenges",
+      );
+      await prisma.$executeRawUnsafe(
+        "DROP FUNCTION IF EXISTS refuse_challenge_insert()",
+      );
+    }
+  });
+
+  // NOTE: #1194. DATABASE_POOL_MAX=2 leaves the app's client one connection, and a prune started during
+  // the login, before or after the check, took it from the rest of the login for its 200 ms bound. In
+  // a process with that pool and a lock on the table, the login answers with no prune running, and
+  // the prune starts after it.
+  test("with the app's pool down to one connection, the login answers before its prune starts", async () => {
+    const ana = await createUser("ana@example.com");
+    await seedFailures("e:expired", [30 * 60 * MINUTE]);
+    let letGo = () => {};
+    const released = new Promise<void>((resolve) => {
+      letGo = resolve;
+    });
+    let locked = () => {};
+    const isLocked = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const holder = prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`LOCK TABLE password_failures IN SHARE MODE`;
+        locked();
+        await released;
+      },
+      { timeout: 60_000 },
+    );
+    try {
+      await isLocked;
+      const child = Bun.spawn(
+        ["bun", "integration-tests/helpers/password-prune-pool-of-two.ts"],
+        {
+          cwd: `${import.meta.dir}/..`,
+          env: {
+            ...process.env,
+            DATABASE_POOL_MAX: "2",
+            JOBS_ENABLED: "false",
+            LOGIN_EMAIL: ana.email,
+            LOGIN_PASSWORD: PASSWORD,
+          },
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      const [code, out, err] = await Promise.all([
+        child.exited,
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+      ]);
+      expect(`${code}: ${err.slice(-400)}`).toStartWith("0:");
+      const line = out.split("\n").find((l) => l.startsWith("REPORT ")) ?? "";
+      const report = JSON.parse(line.slice("REPORT ".length) || "{}");
+      expect(report).toMatchObject({
+        status: 200,
+        runningAtAnswer: false,
+        startedAfter: true,
+      });
+    } finally {
+      letGo();
+      await holder;
+    }
+    expect(await prisma.passwordFailure.count()).toBe(1);
+  });
+
+  // NOTE: #1194. Logins at once under a lock on the table would each queue a prune for a pool
+  // connection, and a small pool hands the checks out only after them. One prune per process at a
+  // time keeps that queue to one.
+  test("logins at once under a table lock start one prune, not one each", async () => {
+    const users = await Promise.all(
+      ["ana", "bia", "cris", "duda", "edu"].map((name) =>
+        createUser(`${name}@example.com`),
+      ),
+    );
+    await seedFailures("e:expired", [30 * 60 * MINUTE]);
+    let letGo = () => {};
+    const released = new Promise<void>((resolve) => {
+      letGo = resolve;
+    });
+    let locked = () => {};
+    const isLocked = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const holder = prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`LOCK TABLE password_failures IN SHARE MODE`;
+        locked();
+        await released;
+      },
+      { timeout: 8_000 },
+    );
+    try {
+      await isLocked;
+      let most = 0;
+      let done = false;
+      const logins = Promise.all(
+        users.map((user) => login(user.email, PASSWORD)),
+      ).finally(() => {
+        done = true;
+      });
+      while (!done) {
+        most = Math.max(most, await activePrunes());
+      }
+      expect((await logins).map((res) => res.status)).toEqual(
+        users.map(() => 200),
+      );
+      await afterResponses();
+      // NOTE: the prunes start once the responses are out, and one gives up only at its 200 ms bound,
+      // so sampling for that long sees any second one.
+      most = Math.max(most, await mostPrunesFor(200));
+      expect(most).toBe(1);
+    } finally {
+      letGo();
+      await holder;
+      await pruneSettled();
+    }
+  });
+
+  // NOTE: #1194. The windows are filtered in the count itself, so an expired row that no prune has
+  // removed yet never counts, now that the prune runs at most once a minute and off the response path.
+  test("a day's worth of expired failures left in the table does not limit the account", async () => {
+    const ana = await createUser("ana@example.com");
+    const subject = accountSubject(ana.id, ana.passwordHash);
+    await seedFailures(
+      subject,
+      repeat(PASSWORD_FAILURES_PER_DAY, 25 * 60 * MINUTE),
+    );
+    const release = await refuseFailureDeletes(true);
+    try {
+      expect((await login(ana.email, PASSWORD)).status).toBe(200);
+      await pruneSettled();
+      expect(await prisma.passwordFailure.count({ where: { subject } })).toBe(
+        PASSWORD_FAILURES_PER_DAY,
+      );
+    } finally {
+      await release();
+    }
+  });
+
+  // NOTE: #1194. A process with constant logins prunes at most once a minute, so the prune does not
+  // keep a pool connection busy between batches. The check's own `now` stands in for the clock.
+  test("a check within a minute of the last prune starts none, and one a minute later does", async () => {
+    const ana = await createUser("ana@example.com");
+    const subject = accountSubject(ana.id, ana.passwordHash);
+    const start = new Date();
+    const at = (ms: number) => new Date(start.getTime() + ms);
+    await checkPasswordWithinBudget(subject, PASSWORD, ana.passwordHash, at(0));
+    await pruneSettled();
+    await seedFailures("e:expired", [30 * 60 * MINUTE]);
+    await checkPasswordWithinBudget(
+      subject,
+      PASSWORD,
+      ana.passwordHash,
+      at(PRUNE_EVERY_MS - 1),
+    );
+    await pruneSettled();
+    expect(await prisma.passwordFailure.count()).toBe(1);
+    await checkPasswordWithinBudget(
+      subject,
+      PASSWORD,
+      ana.passwordHash,
+      at(PRUNE_EVERY_MS),
+    );
+    await pruneSettled();
+    expect(await prisma.passwordFailure.count()).toBe(0);
+  });
+
+  // NOTE: fazer-ai/fullstack-master#892. A day of attack leaves a backlog; each prune drains one bounded batch of it.
+  test("a backlog of expired rows is drained one batch per prune, and a recent row stays", async () => {
     const ana = await createUser("ana@example.com");
     await seedFailures("e:backlog", repeat(PRUNE_BATCH + 1, 30 * 60 * MINUTE));
     await seedFailures("e:recent", [2 * 60 * MINUTE]);
     expect((await login(ana.email, PASSWORD)).status).toBe(200);
+    await pruneSettled();
     expect(await prisma.passwordFailure.count()).toBe(2);
+    resetPasswordPruneInterval();
     expect((await login(ana.email, PASSWORD)).status).toBe(200);
+    await pruneSettled();
     expect(
       await prisma.passwordFailure.findMany({ select: { subject: true } }),
     ).toEqual([{ subject: "e:recent" }]);

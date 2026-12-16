@@ -94,6 +94,7 @@ import {
   requestedOrganization,
 } from "@/api/lib/request-organization";
 import { background } from "@/api/lib/shutdown";
+import { passwordPruneMiddleware } from "@/api/middlewares/password-prune";
 import config from "@/config";
 import { EDITION } from "@/shared/edition";
 import { DEFAULT_ORGANIZATION_ID } from "@/shared/organizations";
@@ -218,6 +219,7 @@ const baseAuthController = () =>
     tags: ["Auth"],
   })
     .use(authPlugin)
+    .use(passwordPruneMiddleware)
     .get(
       "/me",
       async ({ getAuthUser, request }) => {

@@ -28,6 +28,7 @@ import {
   passwordBudgetErrors,
   successResponses,
 } from "@/api/lib/openapi";
+import { passwordPruneMiddleware } from "@/api/middlewares/password-prune";
 import config from "@/config";
 import { TWO_FACTOR_CODE_MAX_LENGTH } from "@/shared/text-limits";
 
@@ -96,6 +97,7 @@ export const twoFactorController = new Elysia({
   tags: ["Auth"],
 })
   .use(authPlugin)
+  .use(passwordPruneMiddleware)
   .post(
     "/login/2fa",
     async ({ body, setAuthCookie, status }) => {

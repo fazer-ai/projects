@@ -1,8 +1,10 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHmac } from "node:crypto";
 import { translate } from "@/api/lib/i18n";
 import logger from "@/api/lib/logger";
 import { passwordFingerprint } from "@/api/lib/password-fingerprint";
 import prisma from "@/api/lib/prisma";
+import { background } from "@/api/lib/shutdown";
 import config from "@/config";
 
 // NOTE: fazer-ai/projects#1188, ported from fullstack-master#811. The strict IP limiter in front of the
@@ -96,8 +98,7 @@ export async function checkPasswordWithinBudget(
   let valid = false;
   if (hash) valid = await Bun.password.verify(password, hash);
   else await Bun.password.verify(password, await getDummyHash());
-  await pruneExpiredFailures(now);
-  return prisma.$transaction(async (tx) => {
+  const answer = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${subject}, 1188))`;
     const lastHour = await tx.passwordFailure.count({
       where: { subject, createdAt: { gt: new Date(now.getTime() - HOUR_MS) } },
@@ -115,6 +116,10 @@ export async function checkPasswordWithinBudget(
     await tx.passwordFailure.create({ data: { subject, createdAt: now } });
     return "wrong";
   });
+  const scope = requestPrune.getStore();
+  if (scope) scope.at = now;
+  else startPrune(now);
+  return answer;
 }
 
 // NOTE: the windows only count rows from the last day, so pruning is housekeeping and never decides
@@ -122,9 +127,70 @@ export async function checkPasswordWithinBudget(
 // waiting, in one bounded batch, oldest first along the created_at index: a row another transaction
 // holds stays for a later check instead of making this login wait on that lock, the whole prune (a
 // lock on the table, a slow scan or trigger) gets at most 200 ms (fazer-ai/fullstack-master#897), and
-// a backlog (a day of attack) is drained a batch per check. A failed prune is logged and the check
-// goes on.
+// a backlog (a day of attack) is drained a batch per prune. A failed prune is logged and the checks
+// go on.
 export const PRUNE_BATCH = 1000;
+
+// NOTE: fazer-ai/projects#1194, ported from fullstack-master#898. The answer never waits on the
+// prune: the timeout below bounds the delete, not the wait for a pool connection before it, and with
+// a small pool and logins at once each check's prune would queue ahead of the checks. So the prune
+// runs in the background, one at a time per process and at most once a minute per process, counted
+// from when the last one started (a check's own `now`, so a test can move it). A check that finds one
+// running, or one started less than a minute ago, leaves it alone. That keeps the prune to one pool
+// connection for at most its 200 ms bound, and off the pool for the rest of the minute on a process
+// with constant logins. A batch a minute drains 1.4 million expired rows a day, past any backlog the
+// budget lets in.
+//
+// NOTE: inside a request, the check only marks the prune as due, and the request's own
+// `onAfterResponse` (`passwordPruneMiddleware`) starts it once the route has answered, whatever it
+// answered (a 401, a 429, an error). `DATABASE_POOL_MAX` is split between the app's client and the
+// system client (`pool-budget.ts`), so a budget of 2 leaves the app one connection: a prune started
+// with the answer, before or after the check, took it from the rest of the login (the two-step
+// lookup, the session) for its 200 ms. The mark lives in the request's own async context and in a
+// map keyed by its Request, so no request starts another's prune. A later request can still wait
+// for the one connection the prune holds, up to that bound, but that wait never grows with the
+// number of logins. Outside a request (a script, a test calling the check) the prune starts at once.
+const requestPrune = new AsyncLocalStorage<{ at: Date | null }>();
+const requestPrunes = new WeakMap<Request, { at: Date | null }>();
+
+export function enterPasswordPruneScope(request: Request): void {
+  const scope = { at: null };
+  requestPrunes.set(request, scope);
+  requestPrune.enterWith(scope);
+}
+
+export function startDuePasswordPrune(request: Request): void {
+  const at = requestPrunes.get(request)?.at;
+  if (at) startPrune(at);
+}
+
+export const PRUNE_EVERY_MS = 60 * 1000;
+let pruning: Promise<void> | null = null;
+let lastPruneAt = Number.NEGATIVE_INFINITY;
+
+function startPrune(now: Date): void {
+  if (pruning || now.getTime() - lastPruneAt < PRUNE_EVERY_MS) return;
+  lastPruneAt = now.getTime();
+  pruning = pruneExpiredFailures(now).finally(() => {
+    pruning = null;
+  });
+  background(pruning);
+}
+
+/** Forgets when the last prune started, so the next check prunes. For tests. */
+export function resetPasswordPruneInterval(): void {
+  lastPruneAt = Number.NEGATIVE_INFINITY;
+}
+
+/** Whether a prune is running now. For tests. */
+export function passwordPruneRunning(): boolean {
+  return pruning !== null;
+}
+
+/** Resolves when the prune running now, if any, has finished. For tests. */
+export function passwordPruneSettled(): Promise<void> {
+  return pruning ?? Promise.resolve();
+}
 
 async function pruneExpiredFailures(now: Date): Promise<void> {
   try {

@@ -28,6 +28,7 @@ import {
   passwordBudgetErrors,
   successResponses,
 } from "@/api/lib/openapi";
+import { passwordPruneMiddleware } from "@/api/middlewares/password-prune";
 import { TWO_FACTOR_CODE_MAX_LENGTH } from "@/shared/text-limits";
 import {
   dismissPasskeyOffer,
@@ -135,6 +136,7 @@ export const passkeysController = new Elysia({
   tags: ["Auth"],
 })
   .use(authPlugin)
+  .use(passwordPruneMiddleware)
   .post("/login/options", () => loginOptions(), {
     detail: {
       ...successResponses({
