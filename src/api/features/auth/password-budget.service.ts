@@ -131,42 +131,28 @@ export async function checkPasswordWithinBudget(
   const answer = await prisma.$transaction(
     async (tx): Promise<PasswordCheck> => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${subject}, 1188))`;
-      const lastHour = await tx.passwordFailure.count({
-        where: {
-          subject,
-          createdAt: { gt: new Date(now.getTime() - HOUR_MS) },
-        },
-      });
-      const lastDay = await tx.passwordFailure.count({
-        where: { subject, createdAt: { gt: new Date(now.getTime() - DAY_MS) } },
-      });
-      if (
-        lastHour >= PASSWORD_FAILURES_PER_HOUR ||
-        lastDay >= PASSWORD_FAILURES_PER_DAY
-      ) {
-        const waits: PasswordBudgetWait[] = [];
-        if (lastHour >= PASSWORD_FAILURES_PER_HOUR) {
-          waits.push(
-            await windowWait(
-              tx,
-              subject,
-              now,
-              HOUR_MS,
-              PASSWORD_FAILURES_PER_HOUR,
-            ),
-          );
-        }
-        if (lastDay >= PASSWORD_FAILURES_PER_DAY) {
-          waits.push(
-            await windowWait(
-              tx,
-              subject,
-              now,
-              DAY_MS,
-              PASSWORD_FAILURES_PER_DAY,
-            ),
-          );
-        }
+      // NOTE: #1198 (fullstack-master#920). Whether a window is full and where its edge sits come from
+      // one statement, so a prune running at the same time cannot make them disagree: a failure it
+      // takes before the read leaves the window one short, which is right, since the prune's clock is
+      // later than the check's.
+      const hour = await windowWait(
+        tx,
+        subject,
+        now,
+        HOUR_MS,
+        PASSWORD_FAILURES_PER_HOUR,
+      );
+      const day = await windowWait(
+        tx,
+        subject,
+        now,
+        DAY_MS,
+        PASSWORD_FAILURES_PER_DAY,
+      );
+      const waits = [hour, day].filter(
+        (wait): wait is PasswordBudgetWait => wait !== null,
+      );
+      if (waits.length > 0) {
         const wait = waits.reduce((longest, next) =>
           next.retryAfterSeconds > longest.retryAfterSeconds ? next : longest,
         );
@@ -187,20 +173,22 @@ export async function checkPasswordWithinBudget(
 // NOTE: #1196 (fullstack-master#915). A full window frees a slot when the failure at position `limit`
 // (counting back from the newest) leaves it, which is that failure's time plus the window. Rounded up
 // to whole seconds, so the header never promises a retry that would still be refused.
+// No failure at that position means the window is not full (#1198), so there is no wait to tell.
 async function windowWait(
   tx: Prisma.TransactionClient,
   subject: string,
   now: Date,
   windowMs: number,
   limit: number,
-): Promise<PasswordBudgetWait> {
+): Promise<PasswordBudgetWait | null> {
   const row = await tx.passwordFailure.findFirst({
     where: { subject, createdAt: { gt: new Date(now.getTime() - windowMs) } },
     orderBy: { createdAt: "desc" },
     skip: limit - 1,
     select: { createdAt: true },
   });
-  const freesAt = (row?.createdAt.getTime() ?? now.getTime()) + windowMs;
+  if (!row) return null;
+  const freesAt = row.createdAt.getTime() + windowMs;
   return {
     retryAfterSeconds: Math.ceil((freesAt - now.getTime()) / 1000),
     limit,

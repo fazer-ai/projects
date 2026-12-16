@@ -152,6 +152,8 @@ export const mockPasswordFailureCreate = mock<() => Promise<{ id: bigint }>>();
 export const mockPasswordFailureDeleteMany =
   mock<() => Promise<{ count: number }>>();
 export const mockPasswordFailureCount = mock<() => Promise<number>>();
+export const mockPasswordFailureFindFirst =
+  mock<(args?: unknown) => Promise<{ createdAt: Date } | null>>();
 
 export const mockQueryRaw =
   mock<(...args: unknown[]) => Promise<Array<Record<string, number>>>>();
@@ -365,6 +367,7 @@ function applyDefaultPrismaMockImplementations() {
     Promise.resolve({ count: 0 }),
   );
   mockPasswordFailureCount.mockImplementation(() => Promise.resolve(0));
+  mockPasswordFailureFindFirst.mockImplementation(() => Promise.resolve(null));
   mockExecuteRaw.mockImplementation(() => Promise.resolve(1));
   mockApiKeyFindUnique.mockImplementation(() => Promise.resolve(null));
   mockApiKeyFindFirst.mockImplementation(() => Promise.resolve(null));
@@ -679,6 +682,7 @@ interface PrismaMockClient {
     create: typeof mockPasswordFailureCreate;
     deleteMany: typeof mockPasswordFailureDeleteMany;
     count: typeof mockPasswordFailureCount;
+    findFirst: typeof mockPasswordFailureFindFirst;
   };
   $queryRaw: typeof mockQueryRaw;
   $executeRaw: typeof mockExecuteRaw;
@@ -839,6 +843,7 @@ export const prismaMock: PrismaMockClient = {
     create: mockPasswordFailureCreate,
     deleteMany: mockPasswordFailureDeleteMany,
     count: mockPasswordFailureCount,
+    findFirst: mockPasswordFailureFindFirst,
   },
   $queryRaw: mockQueryRaw,
   $executeRaw: mockExecuteRaw,
@@ -871,6 +876,7 @@ export function resetPrismaMocks() {
   mockPasswordFailureCreate.mockReset();
   mockPasswordFailureDeleteMany.mockReset();
   mockPasswordFailureCount.mockReset();
+  mockPasswordFailureFindFirst.mockReset();
   mockExecuteRaw.mockReset();
   mockApiKeyFindUnique.mockReset();
   mockApiKeyFindFirst.mockReset();
