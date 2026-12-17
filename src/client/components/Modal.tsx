@@ -1240,9 +1240,12 @@ export function Modal({
               )}
               {description && (
                 <DialogPrimitive.Description
-                  className={cn("px-6 pt-4 text-sm text-text-secondary", {
-                    "pb-4": !hasBody,
-                  })}
+                  className={cn(
+                    "px-6 pt-4 text-sm break-words text-text-secondary",
+                    {
+                      "pb-4": !hasBody,
+                    },
+                  )}
                 >
                   {description}
                 </DialogPrimitive.Description>

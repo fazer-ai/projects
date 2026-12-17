@@ -1796,3 +1796,14 @@ describe("Modal slides to the center of a new height until it is touched", () =>
 // starts inside and is released outside does not; a press that starts on the
 // backdrop and is released inside does not) were verified in a real browser.
 // Re-verify there (or add e2e coverage) on any @radix-ui/react-dialog bump.
+
+// NOTE: ported from fazer-ai/fullstack-master#921. A host or a token with no spaces wraps inside the
+// dialog instead of widening it.
+test("a long value with no spaces in the description wraps", () => {
+  render(<DescribedModal />);
+  const dialog = document.querySelector('[role="dialog"]');
+  const id = dialog?.getAttribute("aria-describedby") ?? "";
+  expect(document.getElementById(id)?.className.split(/\s+/)).toContain(
+    "break-words",
+  );
+});
