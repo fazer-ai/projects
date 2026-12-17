@@ -1,4 +1,5 @@
 import { Elysia, t } from "elysia";
+import { accessAddress } from "@/api/features/core/access-records/access-records";
 import { getOwnedAgent } from "@/api/features/core/principals/principals.service";
 import { authPlugin } from "@/api/lib/auth";
 import { translate } from "@/api/lib/i18n";
@@ -883,7 +884,7 @@ export const mcpOAuthController = new Elysia({
   )
   .post(
     "/token",
-    async ({ body, set }) => {
+    async ({ body, set, request, server }) => {
       Object.assign(set.headers, NO_STORE);
       background(pruneExpiredGrants().catch(() => {}));
       try {
@@ -908,6 +909,10 @@ export const mcpOAuthController = new Elysia({
             refreshToken: body.refresh_token,
             clientId: body.client_id,
             resource: body.resource ? resource : null,
+            caller: {
+              ip: accessAddress(request, server).ip,
+              userAgent: request.headers.get("user-agent"),
+            },
           });
         }
         throw new OAuthError("unsupported_grant_type");

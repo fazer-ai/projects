@@ -1888,9 +1888,16 @@ model McpOAuthRefreshToken {
   revokedAt DateTime?     @map("revoked_at") @db.Timestamptz(3)
   expiresAt DateTime      @map("expires_at") @db.Timestamptz(3)
   createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  // NOTE: fazer-ai/projects#1214. The token this one replaced at its rotation. A rotated token whose
+  // successor was never used answers again with that same successor (grant.ts), so the link is what
+  // tells a client that lost the response, or a sibling session, from a replay. Unique: a token is
+  // rotated once. Null for the first token of a grant, and once the parent is pruned.
+  parentId  BigInt?       @unique @map("parent_id")
 
   agent  User           @relation(fields: [agentId], references: [id], onDelete: Cascade)
   client McpOAuthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  parent McpOAuthRefreshToken?  @relation("McpOAuthRefreshTokenRotation", fields: [parentId], references: [id], onDelete: SetNull)
+  child  McpOAuthRefreshToken?  @relation("McpOAuthRefreshTokenRotation")
 
   org Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
 

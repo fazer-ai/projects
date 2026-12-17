@@ -18,7 +18,7 @@ import { newSecret, sha256 } from "./secrets";
 // right after `fzp` keeps distinct) before any lookup.
 export const ACCESS_TOKEN_PREFIX = "fzpat_";
 export const REFRESH_TOKEN_PREFIX = "fzprt_";
-export const ACCESS_TTL_S = 15 * 60;
+export const ACCESS_TTL_S = 60 * 60;
 export const REFRESH_TTL_MS = 30 * 24 * 60 * 60_000;
 // NOTE: The same ceiling an `admin` API key has (docs/principals.md): a grant carrying `admin`
 // lives at most seven days from its first exchange, and rotating its refresh token never moves
@@ -86,13 +86,16 @@ export async function issueAccessToken(
     scopes: Scope[];
     resource: OAuthResource;
     // The end of the grant it belongs to: an access token never outlives it (an `admin` grant's
-    // seven days end at that instant, not up to 15 minutes later).
+    // seven days end at that instant, not up to an hour later).
     notAfter: Date;
   },
 ): Promise<{ token: string; expiresIn: number }> {
   const token = newSecret(ACCESS_TOKEN_PREFIX);
+  // NOTE: One instant for the row and the answer: `expires_in` is the lifetime granted (3600 for a
+  // full hour), not that lifetime minus the milliseconds the insert took.
+  const issuedAt = Date.now();
   const expiresAt = new Date(
-    Math.min(Date.now() + ACCESS_TTL_S * 1000, params.notAfter.getTime()),
+    Math.min(issuedAt + ACCESS_TTL_S * 1000, params.notAfter.getTime()),
   );
   await db.mcpOAuthAccessToken.create({
     data: {
@@ -107,10 +110,7 @@ export async function issueAccessToken(
   });
   return {
     token,
-    expiresIn: Math.max(
-      0,
-      Math.floor((expiresAt.getTime() - Date.now()) / 1000),
-    ),
+    expiresIn: Math.max(0, Math.floor((expiresAt.getTime() - issuedAt) / 1000)),
   };
 }
 
@@ -216,7 +216,7 @@ export async function accessTokenBudgetOwner(
 // NOTE: Serializes everything that issues or revokes a grant for one agent+client pair: the code
 // mint, the code exchange, the refresh and every revocation take it first, inside their
 // transaction. Without it a refresh racing a disconnect could insert its new access token after the
-// revocation had already swept the table, and that token would live out its 15 minutes; a
+// revocation had already swept the table, and that token would live out its hour; a
 // transaction alone does not stop that interleaving under READ COMMITTED. Each issuer then
 // re-checks its own row (the code, the refresh token, the approval) under the lock, so whichever
 // side commits second sees the first.

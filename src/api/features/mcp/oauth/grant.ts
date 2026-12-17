@@ -1,10 +1,17 @@
 import type { Prisma } from "@/../generated/prisma/client";
 import type { Scope } from "@/api/lib/auth";
+import logger from "@/api/lib/logger";
 import { setOrganization } from "@/api/lib/org-context";
 import prisma from "@/api/lib/prisma";
 import systemPrisma from "@/api/lib/system-prisma";
 import { type OAuthResource, resourceNamed } from "./metadata";
-import { constantTimeEqual, newSecret, pkceS256, sha256 } from "./secrets";
+import {
+  constantTimeEqual,
+  newSecret,
+  pkceS256,
+  sha256,
+  successorSecret,
+} from "./secrets";
 import {
   ADMIN_GRANT_TTL_MS,
   effectiveScopes,
@@ -20,9 +27,12 @@ import {
 // integration test:
 //   - a code is single-use (compare-and-swap on `consumed_at`), bound to the client, the
 //     redirect_uri and the PKCE challenge, and dies in ten minutes;
-//   - a refresh token rotates on every use, and presenting one that was already rotated revokes
-//     everything the agent holds for that client, so a leaked token is good for at most one
-//     exchange, and the next exchange by either party signs both out;
+//   - a refresh token rotates on every use (fazer-ai/projects#1214). Presented again while its
+//     successor has not been used, it answers with that same successor: the client that lost the
+//     response, or a sibling session that shares its stored credential, converges on the one live
+//     token and nothing is revoked. Presented once the successor was used, it is two generations
+//     behind, the replay signal of RFC 9700 section 4.14.2, and everything the agent holds for that
+//     client is revoked;
 //   - both re-read the agent and its owner, so a deactivation stops the grant, and a demotion
 //     narrows the scopes a refresh can carry.
 
@@ -95,13 +105,18 @@ async function issuePair(
     scopes: Scope[];
     resource: OAuthResource;
     refreshExpiresAt: Date;
+    // NOTE: A rotation names the token it replaces and hands out the successor derived from it
+    // (`successorSecret`); the first pair of a grant has neither and draws a random token.
+    replaces?: { id: bigint; refreshToken: string };
   },
 ): Promise<TokenResponse> {
   const access = await issueAccessToken(db, {
     ...args,
     notAfter: args.refreshExpiresAt,
   });
-  const refreshToken = newSecret(REFRESH_TOKEN_PREFIX);
+  const refreshToken = args.replaces
+    ? successorSecret(REFRESH_TOKEN_PREFIX, args.replaces.refreshToken)
+    : newSecret(REFRESH_TOKEN_PREFIX);
   await db.mcpOAuthRefreshToken.create({
     data: {
       tokenHash: sha256(refreshToken),
@@ -111,6 +126,7 @@ async function issuePair(
       scopes: args.scopes,
       resource: args.resource,
       expiresAt: args.refreshExpiresAt,
+      parentId: args.replaces?.id ?? null,
     },
   });
   return {
@@ -188,7 +204,7 @@ export async function exchangeAuthorizationCode(params: {
 }
 
 // NOTE: Cuts the agent+client pair off entirely, access tokens included: revoking only the refresh
-// tokens left whatever access token the thief already minted working for its 15 minutes.
+// tokens left whatever access token the thief already minted working until it expires.
 async function revokeGrant(row: {
   agentId: bigint;
   clientId: string;
@@ -198,24 +214,60 @@ async function revokeGrant(row: {
   );
 }
 
-// NOTE: The replay revocation, re-decided under the pair's lock: the token was read before it, and
-// a disconnect plus a reconnect may have landed in between. Already revoked, the token belonged to
-// the connection that ended, and sweeping the pair now would cut off the one approved since.
-async function revokeReplayedGrant(row: {
-  id: bigint;
-  agentId: bigint;
-  clientId: string;
-}): Promise<void> {
-  await prisma.$transaction(async (tx) => {
-    await lockGrant(tx, row.agentId, row.clientId);
-    const current = await tx.mcpOAuthRefreshToken.findUnique({
-      where: { id: row.id },
-      select: { revokedAt: true },
-    });
-    if (!current || current.revokedAt) return;
-    await revokeAgentClientTokens(tx, row.agentId, row.clientId);
-  });
+// NOTE: How many rotations a replayed token is behind the live one, for the log only, and so read
+// after the revocation committed, never under the pair's lock: one recursive query, bounded. `null`
+// when the token has no recorded successor (rotated before the link existed, or the successor was
+// pruned), and `atLeast` when the walk stopped at its bound rather than at the live token.
+const GENERATION_WALK_LIMIT = 50;
+
+async function generationsBehind(
+  id: bigint,
+): Promise<{ generations: number | null; atLeast: boolean }> {
+  const rows = await prisma.$queryRaw<{ depth: number | null }[]>`
+    WITH RECURSIVE chain(id, depth) AS (
+      SELECT id, 0 FROM mcp_oauth_refresh_tokens WHERE id = ${id}
+      UNION ALL
+      SELECT t.id, c.depth + 1
+        FROM mcp_oauth_refresh_tokens t
+        JOIN chain c ON t.parent_id = c.id
+       WHERE c.depth < ${GENERATION_WALK_LIMIT}
+    )
+    SELECT max(depth)::int AS depth FROM chain`;
+  const depth = rows[0]?.depth ?? 0;
+  if (depth === 0) return { generations: null, atLeast: false };
+  return { generations: depth, atLeast: depth >= GENERATION_WALK_LIMIT };
 }
+
+// NOTE: Where a presented token sits in its chain, for the log only: 0 for the first token of a
+// grant, n for the token minted by the n-th rotation. Counted through `parent_id`, so a token whose
+// ancestors were rotated before the link existed, or pruned, counts from the oldest one still linked.
+// Read after the transaction, like `generationsBehind`.
+async function chainPosition(id: bigint): Promise<number | null> {
+  const rows = await prisma.$queryRaw<{ depth: number | null }[]>`
+    WITH RECURSIVE chain(id, parent_id, depth) AS (
+      SELECT id, parent_id, 0 FROM mcp_oauth_refresh_tokens WHERE id = ${id}
+      UNION ALL
+      SELECT t.id, t.parent_id, c.depth + 1
+        FROM mcp_oauth_refresh_tokens t
+        JOIN chain c ON t.id = c.parent_id
+       WHERE c.depth < 10000
+    )
+    SELECT max(depth)::int AS depth FROM chain`;
+  return rows[0]?.depth ?? null;
+}
+
+// NOTE: Who presented a refresh token, for the log of a reuse or a replay only: never part of a
+// decision, since a sibling session behind the same NAT and a thief look alike there.
+export interface RefreshCaller {
+  ip: string | null;
+  userAgent: string | null;
+}
+
+type RefreshOutcome =
+  | { kind: "refused" }
+  | { kind: "rotated"; pair: TokenResponse }
+  | { kind: "reissued"; pair: TokenResponse; sinceRotationMs: number }
+  | { kind: "replayed" };
 
 export async function refreshAccessToken(params: {
   refreshToken: string;
@@ -223,6 +275,7 @@ export async function refreshAccessToken(params: {
   // NOTE: The `resource` the request named, when it named one: it must be the grant's own. Absent,
   // the grant keeps its resource, so a client that never sends the parameter keeps working.
   resource: OAuthResource | null;
+  caller?: RefreshCaller;
 }): Promise<TokenResponse> {
   // NOTE: fazer-ai/projects#648. As the code exchange: the token names the organization.
   const row = await systemPrisma.mcpOAuthRefreshToken.findUnique({
@@ -239,15 +292,7 @@ export async function refreshAccessToken(params: {
   // deactivation) stamps every refresh token of the pair, rotated ones included, so a revoked token
   // belongs to a connection that already ended; revoking the pair again for it would cut off the
   // connection the person approved since, and anyone holding an old token could do it at will.
-  if (row.revokedAt) throw new OAuthError("invalid_grant");
-  // NOTE: Reuse of a rotated token of the LIVE connection is the leak signal: either the attacker or
-  // the legitimate client is holding a copy, and there is no telling which, so both lose the grant
-  // and the person connects again.
-  if (row.rotatedAt) {
-    await revokeReplayedGrant(row);
-    throw new OAuthError("invalid_grant");
-  }
-  if (row.expiresAt.getTime() <= Date.now()) {
+  if (row.revokedAt || row.expiresAt.getTime() <= Date.now()) {
     throw new OAuthError("invalid_grant");
   }
   const live = await liveAgent(row.agentId, row.orgId);
@@ -255,37 +300,128 @@ export async function refreshAccessToken(params: {
     await revokeGrant(row);
     throw new OAuthError("invalid_grant");
   }
-  const pair = await prisma.$transaction(async (tx) => {
-    if (!(await lockGrant(tx, row.agentId, row.clientId))) return null;
-    // NOTE: Re-read under the agent's row lock, like the code exchange.
-    const current = await liveAgent(row.agentId, row.orgId, tx);
-    if (!current) return null;
-    const scopes = effectiveScopes(row.scopes, current.ownerOrgRole);
-    const rotated = await tx.mcpOAuthRefreshToken.updateMany({
-      where: {
-        id: row.id,
-        rotatedAt: null,
-        revokedAt: null,
-        expiresAt: { gt: new Date() },
+  const outcome = await prisma.$transaction(
+    async (tx): Promise<RefreshOutcome> => {
+      if (!(await lockGrant(tx, row.agentId, row.clientId))) {
+        return { kind: "refused" };
+      }
+      // NOTE: Re-read under the agent's row lock, like the code exchange.
+      const current = await liveAgent(row.agentId, row.orgId, tx);
+      if (!current) return { kind: "refused" };
+      // NOTE: And the token itself, under the pair's lock, which every rotation and revocation
+      // takes: a disconnect, a reconnect or a sibling's rotation that landed since the read above
+      // is seen here.
+      const now = new Date();
+      const held = await tx.mcpOAuthRefreshToken.findUniqueOrThrow({
+        where: { id: row.id },
+        select: { rotatedAt: true, revokedAt: true, expiresAt: true },
+      });
+      if (held.revokedAt || held.expiresAt <= now) return { kind: "refused" };
+      if (!held.rotatedAt) {
+        await tx.mcpOAuthRefreshToken.update({
+          where: { id: row.id },
+          data: { rotatedAt: now },
+        });
+        const scopes = effectiveScopes(row.scopes, current.ownerOrgRole);
+        const pair = await issuePair(tx, {
+          clientId: row.clientId,
+          agentId: row.agentId,
+          orgId: row.orgId,
+          scopes,
+          resource: row.resource,
+          refreshExpiresAt: refreshEnd(
+            scopes,
+            row.scopes.includes("admin") ? row.expiresAt : null,
+          ),
+          replaces: { id: row.id, refreshToken: params.refreshToken },
+        });
+        return { kind: "rotated", pair };
+      }
+      // NOTE: Already rotated. While the successor is unused, whoever presents this token gets that
+      // same successor (its hash proves it is the one derived from this token) and a fresh access
+      // token bounded by it. Nothing new enters the chain, so no branch can later look like a
+      // replay. A thief holding this token gets no more than the legitimate client already has.
+      const successor = await tx.mcpOAuthRefreshToken.findUnique({
+        where: { parentId: row.id },
+      });
+      const derived = successorSecret(
+        REFRESH_TOKEN_PREFIX,
+        params.refreshToken,
+      );
+      if (
+        successor &&
+        !successor.rotatedAt &&
+        !successor.revokedAt &&
+        successor.expiresAt > now
+      ) {
+        // NOTE: An unused successor that is not the derived one means the derivation key changed
+        // (JWT_SECRET rotated) since the rotation: the token is one generation behind, not
+        // replayed, so it is refused without cutting the live connection.
+        if (!constantTimeEqual(successor.tokenHash, sha256(derived))) {
+          return { kind: "refused" };
+        }
+        const scopes = effectiveScopes(successor.scopes, current.ownerOrgRole);
+        const access = await issueAccessToken(tx, {
+          clientId: successor.clientId,
+          agentId: successor.agentId,
+          orgId: successor.orgId,
+          scopes,
+          resource: successor.resource,
+          notAfter: successor.expiresAt,
+        });
+        return {
+          kind: "reissued",
+          sinceRotationMs: now.getTime() - held.rotatedAt.getTime(),
+          pair: {
+            access_token: access.token,
+            token_type: "Bearer",
+            expires_in: access.expiresIn,
+            refresh_token: derived,
+            scope: scopes.join(" "),
+          },
+        };
+      }
+      // NOTE: The successor was used: this token is two or more generations behind the live one,
+      // and either the attacker or the legitimate client holds a copy with no telling which, so
+      // both lose the grant and the person connects again.
+      await revokeAgentClientTokens(tx, row.agentId, row.clientId);
+      return { kind: "replayed" };
+    },
+  );
+  const context = {
+    clientId: row.clientId,
+    agentId: String(row.agentId),
+    orgId: String(row.orgId),
+    ip: params.caller?.ip ?? null,
+    userAgent: params.caller?.userAgent ?? null,
+  };
+  if (outcome.kind === "reissued") {
+    logger.info(
+      {
+        ...context,
+        generation: await chainPosition(row.id).catch(() => null),
+        generationsBehind: 1,
+        sinceRotationMs: outcome.sinceRotationMs,
       },
-      data: { rotatedAt: new Date() },
-    });
-    // NOTE: A concurrent refresh with the same token won the swap. The loser is refused without
-    // revoking the grant: a client retrying a request that timed out is the likelier cause than a
-    // thief racing it.
-    if (rotated.count === 0) return null;
-    return issuePair(tx, {
-      clientId: row.clientId,
-      agentId: row.agentId,
-      orgId: row.orgId,
-      scopes,
-      resource: row.resource,
-      refreshExpiresAt: refreshEnd(
-        scopes,
-        row.scopes.includes("admin") ? row.expiresAt : null,
-      ),
-    });
-  });
-  if (!pair) throw new OAuthError("invalid_grant");
-  return pair;
+      "MCP OAuth: a rotated refresh token was presented again before its successor was used; answered with the same successor",
+    );
+    return outcome.pair;
+  }
+  if (outcome.kind === "replayed") {
+    const behind = await generationsBehind(row.id).catch(() => null);
+    logger.warn(
+      {
+        ...context,
+        generation: await chainPosition(row.id).catch(() => null),
+        generationsBehind: behind?.generations ?? null,
+        generationsAtLeast: behind?.atLeast ?? false,
+      },
+      behind?.generations == null
+        ? "MCP OAuth: a rotated refresh token with no recorded successor was presented; the grant was revoked"
+        : "MCP OAuth: a refresh token behind a used successor was presented; the grant was revoked",
+    );
+    throw new OAuthError("invalid_grant");
+  }
+  if (outcome.kind === "refused") throw new OAuthError("invalid_grant");
+  return outcome.pair;
 }

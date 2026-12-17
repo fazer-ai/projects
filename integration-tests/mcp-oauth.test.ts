@@ -528,23 +528,126 @@ describeIntegration("MCP OAuth against a real database", () => {
     }
   });
 
-  test("a refresh token rotates, and replaying a rotated one revokes the whole grant", async () => {
+  test("a refresh token rotates, and a rotated one presented after its successor was used revokes the whole grant", async () => {
     const ana = await person("ana");
     const clientId = await register();
     const first = await connect(ana.cookie, clientId);
 
     const second = await refresh(clientId, first.refresh_token);
     expect(second.status).toBe(200);
-    expect(await listStatus(second.body.access_token)).toBe(200);
+    expect(second.body.refresh_token).not.toBe(first.refresh_token);
+    const third = await refresh(clientId, second.body.refresh_token);
+    expect(third.status).toBe(200);
+    expect(await listStatus(third.body.access_token)).toBe(200);
 
+    // NOTE: `first` is two generations behind the live token now: the replay of RFC 9700.
     const replay = await refresh(clientId, first.refresh_token);
     expect(replay.body.error).toBe("invalid_grant");
     // NOTE: the replay cost the legitimate holder too: its newer refresh token and the access
     // token it already had are both dead.
+    expect((await refresh(clientId, third.body.refresh_token)).body.error).toBe(
+      "invalid_grant",
+    );
+    expect(await listStatus(third.body.access_token)).toBe(401);
+  });
+
+  // NOTE: fazer-ai/projects#1214. A client whose response was lost (a network change, a process
+  // killed mid-refresh, a failed Keychain write) presents the token it still holds, at any later
+  // time. Before, that revoked the grant and signed every session of the client out.
+  test("a rotated refresh token presented again before its successor is used answers with that same successor, and nothing is revoked", async () => {
+    const ana = await person("ana");
+    const clientId = await register();
+    const first = await connect(ana.cookie, clientId);
+
+    const second = await refresh(clientId, first.refresh_token);
+    expect(second.status).toBe(200);
+    const again = await refresh(clientId, first.refresh_token);
+    expect(again.status).toBe(200);
+    expect(again.body.refresh_token).toBe(second.body.refresh_token);
+    expect(again.body.scope).toBe(second.body.scope);
+    expect(again.body.access_token).not.toBe(second.body.access_token);
+    // NOTE: both access tokens work, and the chain has one live refresh token, the shared successor.
+    expect(await listStatus(second.body.access_token)).toBe(200);
+    expect(await listStatus(again.body.access_token)).toBe(200);
     expect(
-      (await refresh(clientId, second.body.refresh_token)).body.error,
-    ).toBe("invalid_grant");
+      await prisma.mcpOAuthRefreshToken.count({
+        where: { rotatedAt: null, revokedAt: null },
+      }),
+    ).toBe(1);
+
+    // NOTE: the successor rotates normally afterwards, and only then is `first` a replay.
+    const third = await refresh(clientId, again.body.refresh_token);
+    expect(third.status).toBe(200);
+    expect(await listStatus(third.body.access_token)).toBe(200);
+  });
+
+  test("two sessions refreshing the same token at once both get the same successor, and the grant stays", async () => {
+    const ana = await person("ana");
+    const clientId = await register();
+    const first = await connect(ana.cookie, clientId);
+
+    const [a, b] = await Promise.all([
+      refresh(clientId, first.refresh_token),
+      refresh(clientId, first.refresh_token),
+    ]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    expect(a.body.refresh_token).toBe(b.body.refresh_token);
+    expect(await listStatus(a.body.access_token)).toBe(200);
+    expect(await listStatus(b.body.access_token)).toBe(200);
+    expect((await refresh(clientId, a.body.refresh_token)).status).toBe(200);
+  });
+
+  test("a token rotated before the successor link existed, presented again, still revokes", async () => {
+    const ana = await person("ana");
+    const clientId = await register();
+    const first = await connect(ana.cookie, clientId);
+    const second = await refresh(clientId, first.refresh_token);
+    expect(second.status).toBe(200);
+    await prisma.mcpOAuthRefreshToken.updateMany({ data: { parentId: null } });
+
+    expect((await refresh(clientId, first.refresh_token)).body.error).toBe(
+      "invalid_grant",
+    );
     expect(await listStatus(second.body.access_token)).toBe(401);
+  });
+
+  test("an unused successor that is not the one derived from the token (the key changed) is refused without revoking", async () => {
+    const ana = await person("ana");
+    const clientId = await register();
+    const first = await connect(ana.cookie, clientId);
+    const second = await refresh(clientId, first.refresh_token);
+    expect(second.status).toBe(200);
+    await prisma.mcpOAuthRefreshToken.updateMany({
+      where: { rotatedAt: null },
+      data: { tokenHash: createHash("sha256").update("other").digest("hex") },
+    });
+
+    expect((await refresh(clientId, first.refresh_token)).body.error).toBe(
+      "invalid_grant",
+    );
+    expect(await listStatus(second.body.access_token)).toBe(200);
+  });
+
+  test("an access token lives one hour", async () => {
+    const ana = await person("ana");
+    const clientId = await register();
+    await connect(ana.cookie, clientId);
+    const access = await prisma.mcpOAuthAccessToken.findFirstOrThrow();
+    const lifetime = access.expiresAt.getTime() - access.createdAt.getTime();
+    expect(Math.abs(lifetime - 3_600_000)).toBeLessThan(60_000);
+  });
+
+  test("expires_in is the lifetime granted, not that lifetime minus the time the insert took", async () => {
+    const ana = await person("ana");
+    const clientId = await register();
+    const tokens = await connect(ana.cookie, clientId);
+    const renewed = await refresh(clientId, tokens.refresh_token);
+    const again = await refresh(clientId, tokens.refresh_token);
+    for (const res of [renewed, again]) {
+      expect((res.body as unknown as { expires_in: number }).expires_in).toBe(
+        3600,
+      );
+    }
   });
 
   test("an access token stops at its expiry, and the refresh token is what renews it", async () => {
@@ -602,11 +705,19 @@ describeIntegration("MCP OAuth against a real database", () => {
     expect(await toolNames(rotated.body.access_token)).not.toContain(
       "admin_agents_list",
     );
+    // NOTE: fazer-ai/projects#1214. The first token again answers with the successor minted while
+    // ana was an admin, narrowed to the role of now.
+    const reissued = await refresh(clientId, tokens.refresh_token);
+    expect(reissued.body.refresh_token).toBe(rotated.body.refresh_token);
+    expect(reissued.body.scope).toBe("read write");
+    expect(await toolNames(reissued.body.access_token)).not.toContain(
+      "admin_agents_list",
+    );
     const demoted = await refresh(clientId, rotated.body.refresh_token);
     expect(demoted.body.scope).toBe("read write");
   });
 
-  test("an admin grant's access token ends with the grant, not up to 15 minutes after it", async () => {
+  test("an admin grant's access token ends with the grant, not up to an hour after it", async () => {
     const ana = await person("ana", "ADMIN");
     const clientId = await register();
     const tokens = await connect(ana.cookie, clientId, { optIn: ["admin"] });
@@ -623,6 +734,12 @@ describeIntegration("MCP OAuth against a real database", () => {
       orderBy: { id: "desc" },
     });
     expect(access.expiresAt.getTime()).toBeLessThanOrEqual(deadline.getTime());
+    // NOTE: fazer-ai/projects#1214. The access token a reuse mints is bounded by the grant too.
+    const reissued = await refresh(clientId, tokens.refresh_token);
+    expect(reissued.body.refresh_token).toBe(rotated.body.refresh_token);
+    expect(
+      (reissued.body as unknown as { expires_in: number }).expires_in,
+    ).toBeLessThanOrEqual(60);
   });
 
   test("the consent request belongs to who started it, needs its CSRF token, and answers once", async () => {
