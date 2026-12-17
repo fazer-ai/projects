@@ -2,6 +2,7 @@
 
 import { afterEach, describe, expect, test } from "bun:test";
 import { installCollabEmbed, isMacPlatform } from "@/client/lib/collab-embed";
+import { acquireBeforeUnload } from "@/client/lib/unsavedGuard";
 
 const HOST = "https://collab.example";
 // NOTE: ⌘ on the Mac, Ctrl elsewhere, the same rule the collab reads with.
@@ -179,5 +180,79 @@ describe("installCollabEmbed", () => {
     expect(posted).toEqual([]);
     const e = press("u");
     expect(e.defaultPrevented).toBe(false);
+  });
+});
+
+// NOTE: fazer-ai/projects#1212, the frame tells the page around it whether it holds unsaved work.
+describe("the frame's unsaved work", () => {
+  const dirtyOf = (sent: { data: Record<string, unknown>; origin: string }[]) =>
+    sent.filter((m) => m.data.type === "fazer-ai:frame-dirty");
+
+  test("nothing is told before the page announces itself, then the current state goes to its origin", () => {
+    const { win, sent } = install();
+    const release = acquireBeforeUnload();
+    cleanups.push(release);
+    expect(dirtyOf(sent)).toEqual([]);
+    announce(win);
+    expect(dirtyOf(sent)).toEqual([
+      { data: { type: "fazer-ai:frame-dirty", dirty: true }, origin: HOST },
+    ]);
+  });
+
+  test("a clean document says false when the page announces itself, so an old state never stays", () => {
+    const { win, sent } = install();
+    announce(win);
+    expect(dirtyOf(sent)).toEqual([
+      { data: { type: "fazer-ai:frame-dirty", dirty: false }, origin: HOST },
+    ]);
+  });
+
+  test("each change after that is told once, and a second dirty form changes nothing", () => {
+    const { win, sent } = install();
+    announce(win);
+    const first = acquireBeforeUnload();
+    const second = acquireBeforeUnload();
+    second();
+    first();
+    expect(dirtyOf(sent).map((m) => m.data.dirty)).toEqual([
+      false,
+      true,
+      false,
+    ]);
+  });
+
+  test("an announcement from another window, or nothing announced, sends nothing", () => {
+    const { sent } = install();
+    announce(fakeParent().win);
+    const release = acquireBeforeUnload();
+    release();
+    expect(dirtyOf(sent)).toEqual([]);
+  });
+
+  test("after the frame's protocol is removed, a change is not told", () => {
+    const parent = fakeParent();
+    const remove = installCollabEmbed(window, parent.win);
+    announce(parent.win);
+    remove();
+    const release = acquireBeforeUnload();
+    release();
+    expect(dirtyOf(parent.sent).map((m) => m.data.dirty)).toEqual([false]);
+  });
+
+  test("out of a frame it installs nothing and tells nothing", () => {
+    const remove = installCollabEmbed(window, window);
+    cleanups.push(remove);
+    const own = window.postMessage;
+    let posted = 0;
+    window.postMessage = (() => {
+      posted++;
+    }) as Window["postMessage"];
+    try {
+      const release = acquireBeforeUnload();
+      release();
+    } finally {
+      window.postMessage = own;
+    }
+    expect(posted).toBe(0);
   });
 });

@@ -29,6 +29,7 @@ export function acquireBeforeUnload(): () => void {
   beforeUnloadCount += 1;
   if (beforeUnloadCount === 1) {
     window.addEventListener("beforeunload", onBeforeUnload);
+    tellUnsaved(true);
   }
   let released = false;
   return () => {
@@ -37,7 +38,30 @@ export function acquireBeforeUnload(): () => void {
     beforeUnloadCount -= 1;
     if (beforeUnloadCount === 0) {
       window.removeEventListener("beforeunload", onBeforeUnload);
+      tellUnsaved(false);
     }
+  };
+}
+
+// NOTE: fazer-ai/projects#1212, whether anything holds unsaved work, which is exactly when the
+// native unload prompt is armed, and a way to hear it change (only on the crossings between none and
+// some). The collab frame protocol reads it (collab-embed.ts).
+const unsavedListeners = new Set<(dirty: boolean) => void>();
+
+function tellUnsaved(dirty: boolean) {
+  for (const listener of [...unsavedListeners]) listener(dirty);
+}
+
+export function hasUnsavedWork(): boolean {
+  return beforeUnloadCount > 0;
+}
+
+export function onUnsavedWorkChange(
+  listener: (dirty: boolean) => void,
+): () => void {
+  unsavedListeners.add(listener);
+  return () => {
+    unsavedListeners.delete(listener);
   };
 }
 

@@ -1,4 +1,5 @@
 import { isEditableTarget } from "@/client/lib/keyboard";
+import { hasUnsavedWork, onUnsavedWorkChange } from "@/client/lib/unsavedGuard";
 
 // NOTE: fazer.ai collab shows this app in a panel, an iframe of another origin (FRAME_ANCESTORS,
 // docs/deploy.md). A key pressed in here goes to this document and never to the collab's, so its
@@ -10,7 +11,12 @@ import { isEditableTarget } from "@/client/lib/keyboard";
 //   page -> frame:  { type: "fazer-ai:host-shortcuts", version: 1, keys: [{ key, shift }] },
 //                   on every load of the frame and in answer to "ready";
 //   frame -> page:  { type: "fazer-ai:keydown", key, metaKey, ctrlKey, shiftKey, altKey, repeat },
-//                   for each announced ⌘ (Ctrl) key this app did not use itself.
+//                   for each announced ⌘ (Ctrl) key this app did not use itself;
+//   frame -> page:  { type: "fazer-ai:frame-dirty", dirty }, whether this document holds unsaved
+//                   work (the same that arms the reload prompt): on every announcement, so a new
+//                   document never leaves the page with an old state, and on every change after
+//                   that (fazer-ai/projects#1212). The collab asks before leaving the space while
+//                   it is true (fazer-ai/collab#2379).
 //
 // Only the window around this one may announce, and only to its own origin do the keys go. Which
 // pages may frame the app at all is the CSP's frame-ancestors, so a page that can announce is one
@@ -20,6 +26,7 @@ import { isEditableTarget } from "@/client/lib/keyboard";
 export const HOST_SHORTCUTS_MESSAGE = "fazer-ai:host-shortcuts";
 export const FRAME_READY_MESSAGE = "fazer-ai:frame-ready";
 export const FRAME_KEYDOWN_MESSAGE = "fazer-ai:keydown";
+export const FRAME_DIRTY_MESSAGE = "fazer-ai:frame-dirty";
 
 // NOTE: the collab's rule for which modifier is ⌘ (its `isMacPlatform` in shortcuts.ts): Command on
 // the Mac, Ctrl elsewhere, never the other one. Both run in the same browser, so they agree; a key
@@ -69,13 +76,18 @@ export function installCollabEmbed(win: Window, parent: Window): () => void {
   );
   let keys: HostKey[] = [];
   let host = "";
+  const tellDirty = (dirty: boolean) => {
+    if (host) parent.postMessage({ type: FRAME_DIRTY_MESSAGE, dirty }, host);
+  };
   const onMessage = (e: MessageEvent) => {
     if (e.source !== parent) return;
     const announced = hostKeys(e.data);
     if (!announced) return;
     keys = announced;
     host = e.origin;
+    tellDirty(hasUnsavedWork());
   };
+  const stopDirty = onUnsavedWorkChange(tellDirty);
   const onKeyDown = (e: KeyboardEvent) => {
     if (!host || e.defaultPrevented || e.isComposing) return;
     const mod = mac ? e.metaKey : e.ctrlKey;
@@ -104,6 +116,7 @@ export function installCollabEmbed(win: Window, parent: Window): () => void {
   win.addEventListener("keydown", onKeyDown);
   parent.postMessage({ type: FRAME_READY_MESSAGE }, "*");
   return () => {
+    stopDirty();
     win.removeEventListener("message", onMessage);
     win.removeEventListener("keydown", onKeyDown);
   };
