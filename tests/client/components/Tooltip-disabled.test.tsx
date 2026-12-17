@@ -157,6 +157,57 @@ describe("a Tooltip turned off (#1203)", () => {
     }
   });
 
+  test("an open that commits together with turning it off spares another tooltip opened in that commit (#1208)", async () => {
+    jest.useFakeTimers();
+    try {
+      render(<Two />);
+      fireEvent.pointerMove(screen.getByRole("button", { name: "a" }), {
+        pointerType: "mouse",
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(200);
+        fireEvent.click(screen.getByRole("button", { name: "off" }));
+        fireEvent.focus(screen.getByRole("button", { name: "b" }));
+      });
+      await act(async () => {});
+      expect(tooltip()?.textContent).toBe("Second");
+    } finally {
+      cleanup();
+      act(() => jest.runOnlyPendingTimers());
+      jest.useRealTimers();
+    }
+  });
+
+  test("a tooltip still fading out does not count as open, so the batched close goes through Radix", async () => {
+    jest.useFakeTimers();
+    const fading = document.createElement("div");
+    fading.setAttribute("data-tooltip-content", "");
+    fading.setAttribute("data-state", "closed");
+    document.body.append(fading);
+    try {
+      render(<Two />);
+      fireEvent.pointerMove(screen.getByRole("button", { name: "a" }), {
+        pointerType: "mouse",
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(200);
+        fireEvent.click(screen.getByRole("button", { name: "off" }));
+      });
+      expect(tooltip()).toBeNull();
+      act(() => jest.advanceTimersByTime(400));
+      fireEvent.pointerMove(screen.getByRole("button", { name: "b" }), {
+        pointerType: "mouse",
+      });
+      act(() => jest.advanceTimersByTime(100));
+      expect(tooltip()).toBeNull();
+    } finally {
+      fading.remove();
+      cleanup();
+      act(() => jest.runOnlyPendingTimers());
+      jest.useRealTimers();
+    }
+  });
+
   test("the close asked again after turning it off spares a tooltip opened meanwhile", async () => {
     render(<Two />);
     fireEvent.focus(screen.getByRole("button", { name: "a" }));

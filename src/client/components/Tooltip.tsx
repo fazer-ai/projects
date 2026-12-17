@@ -15,6 +15,10 @@ import { cn } from "@/client/lib/utils";
 // Radix's own close, which is what starts the provider's skip-delay timer.
 const CLOSE_TOOLTIPS = "tooltip.open";
 
+// NOTE: #1208. Marks every tooltip's content, so one can tell whether another tooltip is open; a
+// closed one still fading out stays mounted with `data-state="closed"` and does not count.
+const TOOLTIP_CONTENT = "data-tooltip-content";
+
 // NOTE: #1203, from fullstack-master#921. Radix keeps a pending hover open, and the mark that a
 // pointer move opened the tooltip, until a pointerleave. A pointerout whose related target is the
 // trigger's parent makes React fire the leave on the trigger alone.
@@ -92,6 +96,7 @@ export function Tooltip({
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const movedAt = useRef<{ x: number; y: number } | null>(null);
+  const box = useRef<HTMLDivElement | null>(null);
   const still = useRef(false);
   still.current = disabled && open;
   // NOTE: fazer-ai/projects#412 and #1203. Disabled, the trigger asks Radix for nothing (a default
@@ -112,15 +117,24 @@ export function Tooltip({
   useLayoutEffect(() => {
     if (!disabled) return;
     if (open) {
-      const close = () => {
-        if (still.current)
-          document.dispatchEvent(new CustomEvent(CLOSE_TOOLTIPS));
-      };
-      close();
+      if (still.current)
+        document.dispatchEvent(new CustomEvent(CLOSE_TOOLTIPS));
       // NOTE: an open that commits together with turning it off mounts the content only on the
       // portal's next render, and Radix adds the content's close listener in a passive effect of
       // that one; React flushes both before a microtask runs, so the close is asked again then.
-      queueMicrotask(close);
+      // The event closes every open tooltip, so with another one opened in that same commit (#1208)
+      // this one closes alone: the provider then follows the other one, whose own close starts its
+      // skip-delay.
+      queueMicrotask(() => {
+        if (!still.current) return;
+        const other = Array.from(
+          document.querySelectorAll(
+            `[${TOOLTIP_CONTENT}]:not([data-state="closed"])`,
+          ),
+        ).some((el) => el !== box.current);
+        if (other) setOpen(false);
+        else document.dispatchEvent(new CustomEvent(CLOSE_TOOLTIPS));
+      });
     }
     const node = trigger.current;
     if (movedAt.current && node?.isConnected) tellLeft(node, movedAt.current);
@@ -141,6 +155,8 @@ export function Tooltip({
       </TooltipPrimitive.Trigger>
       <TooltipPrimitive.Portal container={portalContainer}>
         <TooltipPrimitive.Content
+          ref={box}
+          {...{ [TOOLTIP_CONTENT]: "" }}
           side={side}
           align={align}
           sideOffset={sideOffset}
