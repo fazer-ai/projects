@@ -16,7 +16,8 @@ import { cn } from "@/client/lib/utils";
 const CLOSE_TOOLTIPS = "tooltip.open";
 
 // NOTE: #1208. Marks every tooltip's content, so one can tell whether another tooltip is open; a
-// closed one still fading out stays mounted with `data-state="closed"` and does not count.
+// closed one still fading out stays mounted with `data-state="closed"`, and one turned off is "off" (two
+// turned off in one commit would each close alone, and neither through Radix, #1210), and neither counts.
 const TOOLTIP_CONTENT = "data-tooltip-content";
 
 // NOTE: #1203, from fullstack-master#921. Radix keeps a pending hover open, and the mark that a
@@ -96,7 +97,8 @@ export function Tooltip({
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const movedAt = useRef<{ x: number; y: number } | null>(null);
-  const box = useRef<HTMLDivElement | null>(null);
+  // NOTE: review r1 of #1211. Enabled and opened again before the microtask below runs, the content
+  // is its own and fresh, so the stale close stands down.
   const still = useRef(false);
   still.current = disabled && open;
   // NOTE: fazer-ai/projects#412 and #1203. Disabled, the trigger asks Radix for nothing (a default
@@ -117,8 +119,7 @@ export function Tooltip({
   useLayoutEffect(() => {
     if (!disabled) return;
     if (open) {
-      if (still.current)
-        document.dispatchEvent(new CustomEvent(CLOSE_TOOLTIPS));
+      document.dispatchEvent(new CustomEvent(CLOSE_TOOLTIPS));
       // NOTE: an open that commits together with turning it off mounts the content only on the
       // portal's next render, and Radix adds the content's close listener in a passive effect of
       // that one; React flushes both before a microtask runs, so the close is asked again then.
@@ -127,11 +128,9 @@ export function Tooltip({
       // skip-delay.
       queueMicrotask(() => {
         if (!still.current) return;
-        const other = Array.from(
-          document.querySelectorAll(
-            `[${TOOLTIP_CONTENT}]:not([data-state="closed"])`,
-          ),
-        ).some((el) => el !== box.current);
+        const other = document.querySelector(
+          `[${TOOLTIP_CONTENT}="on"]:not([data-state="closed"])`,
+        );
         if (other) setOpen(false);
         else document.dispatchEvent(new CustomEvent(CLOSE_TOOLTIPS));
       });
@@ -155,8 +154,7 @@ export function Tooltip({
       </TooltipPrimitive.Trigger>
       <TooltipPrimitive.Portal container={portalContainer}>
         <TooltipPrimitive.Content
-          ref={box}
-          {...{ [TOOLTIP_CONTENT]: "" }}
+          {...{ [TOOLTIP_CONTENT]: disabled ? "off" : "on" }}
           side={side}
           align={align}
           sideOffset={sideOffset}
@@ -168,6 +166,10 @@ export function Tooltip({
           className={cn(
             "z-(--z-tooltip) rounded-md border border-border bg-bg-primary px-2.5 py-1.5 text-xs break-words whitespace-pre-wrap text-text-primary shadow-lg data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=delayed-open]:animate-in data-[state=delayed-open]:fade-in-0",
             contentClassName ?? "max-w-xs",
+            // NOTE: #1210, from fullstack-master#925. Turned off, it never shows: an open that lands in
+            // the same commit as the switch mounts the content until the close, and its exit animation
+            // would show it fading; `display: none` also makes Radix drop it with no animation.
+            { hidden: disabled },
           )}
         >
           {content}

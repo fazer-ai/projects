@@ -181,7 +181,7 @@ describe("a Tooltip turned off (#1203)", () => {
   test("a tooltip still fading out does not count as open, so the batched close goes through Radix", async () => {
     jest.useFakeTimers();
     const fading = document.createElement("div");
-    fading.setAttribute("data-tooltip-content", "");
+    fading.setAttribute("data-tooltip-content", "on");
     fading.setAttribute("data-state", "closed");
     document.body.append(fading);
     try {
@@ -233,5 +233,118 @@ describe("a Tooltip turned off (#1203)", () => {
       act(() => jest.advanceTimersByTime(300));
       expect(tooltip()?.textContent).toBe("Second");
     });
+  });
+});
+
+// NOTE: from fullstack-master#925. Turned off, a tooltip never shows its content, so no exit animation
+// shows it fading, and one turned off does not count as another open tooltip, so two turned off in the
+// same commit still close through Radix.
+describe("a Tooltip turned off as it opens (#925)", () => {
+  async function onFakeClockAsync(run: () => Promise<void>) {
+    jest.useFakeTimers();
+    try {
+      await run();
+    } finally {
+      cleanup();
+      act(() => jest.runOnlyPendingTimers());
+      jest.useRealTimers();
+    }
+  }
+
+  test("never shows its content, so no exit animation shows it fading", async () => {
+    await onFakeClockAsync(async () => {
+      render(<Two />);
+      fireEvent.pointerMove(screen.getByRole("button", { name: "a" }), {
+        pointerType: "mouse",
+      });
+      act(() => {
+        jest.advanceTimersByTime(200);
+        fireEvent.click(screen.getByRole("button", { name: "off" }));
+      });
+      const content = document.querySelector("[data-tooltip-content]");
+      expect(content === null || content.classList.contains("hidden")).toBe(
+        true,
+      );
+      await act(async () => {});
+    });
+  });
+
+  test("two turned off in the same commit still close through Radix", async () => {
+    await onFakeClockAsync(async () => {
+      function BothOff() {
+        const [off, setOff] = useState(false);
+        return (
+          <TooltipPrimitive.Provider
+            delayDuration={200}
+            skipDelayDuration={300}
+          >
+            <Tooltip content="First" disabled={off}>
+              <button type="button">a</button>
+            </Tooltip>
+            <Tooltip content="Other" disabled={off}>
+              <button type="button">c</button>
+            </Tooltip>
+            <Tooltip content="Second">
+              <button type="button">b</button>
+            </Tooltip>
+            <button type="button" onClick={() => setOff(true)}>
+              off
+            </button>
+          </TooltipPrimitive.Provider>
+        );
+      }
+      render(<BothOff />);
+      fireEvent.pointerMove(screen.getByRole("button", { name: "a" }), {
+        pointerType: "mouse",
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(200);
+        fireEvent.focus(screen.getByRole("button", { name: "c" }));
+        fireEvent.click(screen.getByRole("button", { name: "off" }));
+      });
+      expect(tooltip()).toBeNull();
+      act(() => jest.advanceTimersByTime(400));
+      fireEvent.pointerMove(screen.getByRole("button", { name: "b" }), {
+        pointerType: "mouse",
+      });
+      act(() => jest.advanceTimersByTime(100));
+      expect(tooltip()).toBeNull();
+      act(() => jest.advanceTimersByTime(150));
+      expect(tooltip()?.textContent).toBe("Second");
+    });
+  });
+});
+
+describe("a Tooltip turned off and on again before its deferred close (#1210)", () => {
+  test("keeps the tooltip opened again", async () => {
+    function Toggle() {
+      const [off, setOff] = useState(false);
+      return (
+        <TooltipPrimitive.Provider delayDuration={200} skipDelayDuration={300}>
+          <Tooltip content="First" disabled={off}>
+            <button type="button">a</button>
+          </Tooltip>
+          <button type="button" onClick={() => setOff(true)}>
+            off
+          </button>
+          <button type="button" onClick={() => setOff(false)}>
+            on
+          </button>
+        </TooltipPrimitive.Provider>
+      );
+    }
+    render(<Toggle />);
+    fireEvent.focus(screen.getByRole("button", { name: "a" }));
+    expect(tooltip()?.textContent).toBe("First");
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "off" }));
+    });
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "on" }));
+    });
+    fireEvent.focus(screen.getByRole("button", { name: "a" }));
+    await act(async () => {});
+    expect(tooltip()?.textContent).toBe("First");
+    cleanup();
   });
 });
