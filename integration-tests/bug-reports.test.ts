@@ -3,6 +3,7 @@ import { createHmac } from "node:crypto";
 import { BUG_REPORT_LIMITS } from "@/api/features/bug-reports/bug-reports.limits";
 import { getReportForAdmin } from "@/api/features/bug-reports/bug-reports.service";
 import {
+  createDestination,
   deliverTo,
   dispatchNewReport,
   settleDeliveries,
@@ -16,6 +17,7 @@ import {
   describeIntegration,
   inOrganization,
   prisma,
+  resetUsers,
 } from "@/tests/utils/integration-db";
 import { callTool, rpc, toolData, toolError } from "./helpers/mcp";
 import {
@@ -912,6 +914,19 @@ describeIntegration("bug reports (fazer-ai/projects#654)", () => {
     ).toBe(200);
     expect(await prisma.bugReportMessage.count()).toBe(0);
     expect(await prisma.bugReportAttachment.count()).toBe(0);
+  });
+
+  // NOTE: #1182. Destinations belong to the install, not to a person, so the reset between tests
+  // never reached them: one another file left enabled (no-store.test.ts creates a webhook and a
+  // tracker) took the next report too, and the delivery count below came out 3 instead of 2.
+  test("the reset between tests leaves no destination behind", async () => {
+    await createDestination({
+      kind: "webhook",
+      name: "Left behind",
+      url: "https://hooks.example.com/in",
+    });
+    await resetUsers();
+    expect(await prisma.bugReportDestination.count()).toBe(0);
   });
 
   test("a new report goes to each enabled destination: the e-mail list, and the webhook signed with its secret", async () => {
