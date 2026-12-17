@@ -1,7 +1,34 @@
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
-import { type ReactElement, type ReactNode, useState } from "react";
+import {
+  type FocusEvent,
+  type PointerEvent,
+  type ReactElement,
+  type ReactNode,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { usePortalContainer } from "@/client/components/PortalContainer";
 import { cn } from "@/client/lib/utils";
+
+// NOTE: TOOLTIP_OPEN in @radix-ui/react-tooltip, not exported. An open tooltip closes on it through
+// Radix's own close, which is what starts the provider's skip-delay timer.
+const CLOSE_TOOLTIPS = "tooltip.open";
+
+// NOTE: #1203, from fullstack-master#921. Radix keeps a pending hover open, and the mark that a
+// pointer move opened the tooltip, until a pointerleave. A pointerout whose related target is the
+// trigger's parent makes React fire the leave on the trigger alone.
+function tellLeft(el: HTMLElement, at: { x: number; y: number } | null) {
+  el.dispatchEvent(
+    new window.PointerEvent("pointerout", {
+      bubbles: true,
+      pointerType: "mouse",
+      relatedTarget: el.parentElement,
+      clientX: at?.x ?? 0,
+      clientY: at?.y ?? 0,
+    }),
+  );
+}
 
 interface TooltipBaseProps {
   side?: "top" | "right" | "bottom" | "left";
@@ -63,14 +90,53 @@ export function Tooltip({
   // NOTE: always controlled, so `disabled` can flip without Radix switching between controlled and
   // uncontrolled.
   const [open, setOpen] = useState(false);
-  // NOTE: fazer-ai/projects#412. While disabled the Root is told `open={false}`, so Radix asks to open
-  // on a focus but never reports the close that follows (its controlled value was already false), and
-  // the request stayed here: enabled again after the focus had left, the tooltip showed on nothing (the
-  // bell's, behind a discard confirmation). Disabled forgets any request to open.
-  if (disabled && open) setOpen(false);
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const movedAt = useRef<{ x: number; y: number } | null>(null);
+  const still = useRef(false);
+  still.current = disabled && open;
+  // NOTE: fazer-ai/projects#412 and #1203. Disabled, the trigger asks Radix for nothing (a default
+  // prevented before Radix's own handler skips it): a request to open would close any other open
+  // tooltip and, refused here, leave one behind for when it is enabled again (the bell's, shown on
+  // nothing behind a discard confirmation). Turned off while open, it closes through Radix, so the
+  // provider starts its skip-delay timer and the next tooltip waits its delay again; a hover still
+  // waiting out its delay is told the pointer left, which drops the open Radix has pending, an open
+  // that would close another tooltip when it fires.
+  const unheard = disabled
+    ? (e: FocusEvent<HTMLElement>) => e.preventDefault()
+    : undefined;
+  const onPointerMove = (e: PointerEvent<HTMLElement>) => {
+    if (disabled) e.preventDefault();
+    else if (!e.defaultPrevented && e.pointerType !== "touch")
+      movedAt.current = { x: e.clientX, y: e.clientY };
+  };
+  useLayoutEffect(() => {
+    if (!disabled) return;
+    if (open) {
+      const close = () => {
+        if (still.current)
+          document.dispatchEvent(new CustomEvent(CLOSE_TOOLTIPS));
+      };
+      close();
+      // NOTE: an open that commits together with turning it off mounts the content only on the
+      // portal's next render, and Radix adds the content's close listener in a passive effect of
+      // that one; React flushes both before a microtask runs, so the close is asked again then.
+      queueMicrotask(close);
+    }
+    const node = trigger.current;
+    if (movedAt.current && node?.isConnected) tellLeft(node, movedAt.current);
+    movedAt.current = null;
+  }, [disabled, open]);
   return (
-    <TooltipPrimitive.Root open={open && !disabled} onOpenChange={setOpen}>
-      <TooltipPrimitive.Trigger asChild={asChild}>
+    <TooltipPrimitive.Root open={open} onOpenChange={setOpen}>
+      <TooltipPrimitive.Trigger
+        ref={trigger}
+        asChild={asChild}
+        onFocus={unheard}
+        onPointerMove={onPointerMove}
+        onPointerLeave={() => {
+          movedAt.current = null;
+        }}
+      >
         {children}
       </TooltipPrimitive.Trigger>
       <TooltipPrimitive.Portal container={portalContainer}>

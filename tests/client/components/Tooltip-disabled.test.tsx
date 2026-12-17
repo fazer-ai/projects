@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import {
   act,
@@ -9,6 +9,7 @@ import {
   render,
   screen,
 } from "@testing-library/react";
+import { useState } from "react";
 import { Tooltip } from "@/client/components/Tooltip";
 
 // NOTE: fazer-ai/projects#412. A tooltip asked to open while disabled must not open later, when it is
@@ -50,5 +51,136 @@ describe("a disabled Tooltip (#412)", () => {
       fireEvent.focus(screen.getByRole("button", { name: "Bell" }));
     });
     expect(await screen.findByRole("tooltip")).toBeInTheDocument();
+  });
+});
+
+// NOTE: #1203, from fullstack-master#921. Turned off while open, the tooltip closes through Radix, so
+// the next one waits its delay again once the skip-delay is over; turned off while a hover waits out
+// its delay, the pending open is dropped and never fires to close another tooltip.
+const tooltip = () => document.querySelector('[role="tooltip"]');
+
+function Two() {
+  const [off, setOff] = useState(false);
+  return (
+    <TooltipPrimitive.Provider delayDuration={200} skipDelayDuration={300}>
+      <Tooltip content="First" disabled={off}>
+        <button type="button">a</button>
+      </Tooltip>
+      <Tooltip content="Second">
+        <button type="button">b</button>
+      </Tooltip>
+      <button type="button" onClick={() => setOff(true)}>
+        off
+      </button>
+    </TooltipPrimitive.Provider>
+  );
+}
+
+function onFakeClock(run: () => void) {
+  jest.useFakeTimers();
+  const frame = globalThis.requestAnimationFrame;
+  const cancel = globalThis.cancelAnimationFrame;
+  globalThis.requestAnimationFrame = (cb) =>
+    setTimeout(() => cb(performance.now()), 16) as unknown as number;
+  globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
+  try {
+    run();
+  } finally {
+    cleanup();
+    act(() => jest.runOnlyPendingTimers());
+    globalThis.requestAnimationFrame = frame;
+    globalThis.cancelAnimationFrame = cancel;
+    jest.useRealTimers();
+  }
+}
+
+describe("a Tooltip turned off (#1203)", () => {
+  test("while open, the next tooltip still waits its delay once the skip-delay is over", () => {
+    onFakeClock(() => {
+      render(<Two />);
+      fireEvent.focus(screen.getByRole("button", { name: "a" }));
+      expect(tooltip()?.textContent).toBe("First");
+      fireEvent.click(screen.getByRole("button", { name: "off" }));
+      act(() => jest.advanceTimersByTime(50));
+      expect(tooltip()).toBeNull();
+      act(() => jest.advanceTimersByTime(400));
+      fireEvent.pointerMove(screen.getByRole("button", { name: "b" }), {
+        pointerType: "mouse",
+      });
+      act(() => jest.advanceTimersByTime(100));
+      expect(tooltip()).toBeNull();
+      act(() => jest.advanceTimersByTime(150));
+      expect(tooltip()?.textContent).toBe("Second");
+    });
+  });
+
+  test("a focus or a hover on it, once off, asks for nothing and leaves another tooltip open", () => {
+    onFakeClock(() => {
+      render(<Two />);
+      fireEvent.click(screen.getByRole("button", { name: "off" }));
+      fireEvent.focus(screen.getByRole("button", { name: "b" }));
+      expect(tooltip()?.textContent).toBe("Second");
+      fireEvent.focus(screen.getByRole("button", { name: "a" }));
+      expect(tooltip()?.textContent).toBe("Second");
+      fireEvent.pointerMove(screen.getByRole("button", { name: "a" }), {
+        pointerType: "mouse",
+      });
+      act(() => jest.advanceTimersByTime(300));
+      expect(tooltip()?.textContent).toBe("Second");
+    });
+  });
+
+  test("an open that commits together with turning it off still closes through Radix", async () => {
+    jest.useFakeTimers();
+    try {
+      render(<Two />);
+      fireEvent.pointerMove(screen.getByRole("button", { name: "a" }), {
+        pointerType: "mouse",
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(200);
+        fireEvent.click(screen.getByRole("button", { name: "off" }));
+      });
+      expect(tooltip()).toBeNull();
+      act(() => jest.advanceTimersByTime(400));
+      fireEvent.pointerMove(screen.getByRole("button", { name: "b" }), {
+        pointerType: "mouse",
+      });
+      act(() => jest.advanceTimersByTime(100));
+      expect(tooltip()).toBeNull();
+      act(() => jest.advanceTimersByTime(150));
+      expect(tooltip()?.textContent).toBe("Second");
+    } finally {
+      cleanup();
+      act(() => jest.runOnlyPendingTimers());
+      jest.useRealTimers();
+    }
+  });
+
+  test("the close asked again after turning it off spares a tooltip opened meanwhile", async () => {
+    render(<Two />);
+    fireEvent.focus(screen.getByRole("button", { name: "a" }));
+    expect(tooltip()?.textContent).toBe("First");
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "off" }));
+    });
+    fireEvent.focus(screen.getByRole("button", { name: "b" }));
+    await act(async () => {});
+    expect(tooltip()?.textContent).toBe("Second");
+  });
+
+  test("during a hover's delay, its pending open never fires to close another tooltip", () => {
+    onFakeClock(() => {
+      render(<Two />);
+      fireEvent.pointerMove(screen.getByRole("button", { name: "a" }), {
+        pointerType: "mouse",
+      });
+      act(() => jest.advanceTimersByTime(50));
+      fireEvent.click(screen.getByRole("button", { name: "off" }));
+      fireEvent.focus(screen.getByRole("button", { name: "b" }));
+      expect(tooltip()?.textContent).toBe("Second");
+      act(() => jest.advanceTimersByTime(300));
+      expect(tooltip()?.textContent).toBe("Second");
+    });
   });
 });
