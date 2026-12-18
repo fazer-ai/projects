@@ -381,6 +381,10 @@ export async function refreshAccessToken(params: {
           },
         };
       }
+      // NOTE: Unrotated when read above and rotated with no successor link now: a process still on
+      // the code from before the link (a rolling upgrade) won the race for this same token. That is
+      // the loser of two concurrent refreshes, not a replay, so it is only refused.
+      if (!row.rotatedAt && !successor) return { kind: "refused" };
       // NOTE: The successor was used: this token is two or more generations behind the live one,
       // and either the attacker or the legitimate client holds a copy with no telling which, so
       // both lose the grant and the person connects again.

@@ -1024,6 +1024,58 @@ describeIntegration("MCP OAuth against a real database", () => {
     ).toBe(0);
   });
 
+  test("losing a refresh race to a process that rotates without the successor link is refused without revoking", async () => {
+    const ana = await person("ana");
+    const clientId = await register();
+    const tokens = await connect(ana.cookie, clientId);
+
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let locked!: () => void;
+    const lockTaken = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    // NOTE: A process still on the code from before the link (a rolling upgrade) rotates the same
+    // token under the pair's lock and writes no successor link.
+    const oldProcess = prisma.$transaction(
+      async (tx) => {
+        await lockGrant(tx, ana.agent.id, clientId);
+        locked();
+        await released;
+        await tx.mcpOAuthRefreshToken.updateMany({
+          where: { agentId: ana.agent.id, clientId, rotatedAt: null },
+          data: { rotatedAt: new Date() },
+        });
+      },
+      { timeout: 10_000 },
+    );
+    await lockTaken;
+
+    const pending = refresh(clientId, tokens.refresh_token);
+    for (let i = 0; i < 200; i++) {
+      const [row] = await prisma.$queryRaw<{ waiting: bigint }[]>`
+        SELECT count(*) AS waiting FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`;
+      if ((row?.waiting ?? 0n) > 0n) break;
+      await Bun.sleep(10);
+    }
+    release();
+    await oldProcess;
+
+    expect((await pending).body.error).toBe("invalid_grant");
+    expect(
+      await prisma.mcpOAuthRefreshToken.count({
+        where: { agentId: ana.agent.id, clientId, revokedAt: { not: null } },
+      }),
+    ).toBe(0);
+    expect(
+      await prisma.mcpOAuthAccessToken.count({
+        where: { agentId: ana.agent.id, clientId, revokedAt: null },
+      }),
+    ).toBe(1);
+  });
+
   // NOTE: Holds the agent's row the way `updateAgent` does while deactivating it, until `release`,
   // then deactivates and revokes in the same transaction. Returns once the row is held.
   async function deactivationInFlight(agentId: bigint) {
