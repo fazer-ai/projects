@@ -8,6 +8,7 @@ import {
 } from "bun:test";
 import { Elysia } from "elysia";
 import api from "@/api";
+import { authController } from "@/api/features/auth/auth.controller";
 import {
   hashPassword,
   updatePasswordHash,
@@ -28,6 +29,7 @@ import {
 } from "@/api/features/auth/password-budget.service";
 import { authPlugin, LEGACY_COOKIE_NAME } from "@/api/lib/auth";
 import { localeMiddleware } from "@/api/middlewares/locale";
+import { strictRateLimitMiddleware } from "@/api/middlewares/rateLimit";
 import app from "@/app";
 import config from "@/config";
 import {
@@ -1304,5 +1306,41 @@ describeIntegration("per-account password budget", () => {
     } finally {
       await release();
     }
+  });
+
+  // NOTE: #1225 (fullstack-master#928). The account's wait rides on the IP limiter's headers, so when this request took the
+  // last strict IP slot and that window resets later, the 429 keeps the IP window: a retry at the
+  // account's wait would still be refused by the limiter.
+  test("over budget on the last IP slot, the 429 keeps the IP window when it resets later", async () => {
+    const bia = await createUser("bia@example.com");
+    // NOTE: the hour frees its oldest slot in about 5 s.
+    await seedFailures(
+      accountSubject(bia.id, bia.passwordHash),
+      repeat(PASSWORD_FAILURES_PER_HOUR, 60 * MINUTE - 5_000),
+    );
+    const limited = new Elysia()
+      .use(strictRateLimitMiddleware(2))
+      .group("/api", (group) => group.use(authController));
+    const attempt = async () => {
+      const res = await limited.handle(
+        new BunRequest("http://localhost/api/auth/login", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ email: bia.email, password: PASSWORD }),
+        }),
+      );
+      await res.text();
+      return { status: res.status, limits: limitHeaders(res.headers) };
+    };
+    const first = await attempt();
+    expect(first.status).toBe(429);
+    expect(first.limits.limit).toBe(String(PASSWORD_FAILURES_PER_HOUR));
+    expect(Number(first.limits.retryAfter)).toBeLessThanOrEqual(5);
+    const last = await attempt();
+    expect(last.status).toBe(429);
+    expect(last.limits.limit).toBe("2");
+    expect(last.limits.remaining).toBe("0");
+    expect(Number(last.limits.retryAfter)).toBeGreaterThan(5);
+    expect(last.limits.reset).toBe(last.limits.retryAfter);
   });
 });

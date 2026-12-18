@@ -58,12 +58,24 @@ const RATE_LIMITED_MESSAGE = translate(
 // password stays refused for up to a day. They are overwritten with the wait that actually applies, as
 // the IP limiter's own 429 writes them (`Retry-After` included). An address with no account has a
 // budget of its own, counted the same way, so the headers do not tell it apart from a real account.
+//
+// NOTE: #1225 (fullstack-master#928). Except when this request took the IP limiter's last slot (it
+// wrote `RateLimit-Remaining: 0`) and the IP window resets later than the account frees one: then a
+// retry at the account's wait would still meet the IP limiter's 429, so the answer keeps the IP
+// window, the longer of the two.
 export function refusePasswordBudget(
   set: Pick<Context["set"], "headers">,
   wait: PasswordBudgetWait,
 ) {
-  const reset = String(wait.retryAfterSeconds);
-  set.headers["RateLimit-Limit"] = String(wait.limit);
+  const ipReset = Number(set.headers["RateLimit-Reset"]);
+  const ipLonger =
+    String(set.headers["RateLimit-Remaining"]) === "0" &&
+    Number.isFinite(ipReset) &&
+    ipReset > wait.retryAfterSeconds;
+  const reset = String(ipLonger ? ipReset : wait.retryAfterSeconds);
+  set.headers["RateLimit-Limit"] = ipLonger
+    ? String(set.headers["RateLimit-Limit"])
+    : String(wait.limit);
   set.headers["RateLimit-Remaining"] = "0";
   set.headers["RateLimit-Reset"] = reset;
   set.headers["Retry-After"] = reset;

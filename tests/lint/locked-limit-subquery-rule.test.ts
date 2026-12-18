@@ -77,12 +77,74 @@ const SAMPLES: Record<string, string> = {
   "deeper-lock.ts": sql(
     "DELETE FROM jobs WHERE id IN (SELECT id FROM (SELECT id FROM jobs FOR UPDATE) t LIMIT $2)",
   ),
-  // NOTE: #1219. PostgreSQL reads a comment as whitespace, so one between the keywords hides nothing.
+  // NOTE: fullstack-master#932. A comment is whitespace to PostgreSQL wherever the rule expects whitespace.
   "comment-before-select.ts": sql(
-    "DELETE FROM jobs WHERE id IN (/* next batch */ SELECT id FROM jobs LIMIT $2 FOR UPDATE SKIP LOCKED)",
+    "DELETE FROM jobs WHERE id IN (/* pick the next batch */ SELECT id FROM jobs LIMIT 5 FOR UPDATE SKIP LOCKED)",
   ),
   "comment-in-lock.ts": sql(
-    "UPDATE jobs SET taken = true WHERE id = /* x */ ANY (SELECT id FROM jobs LIMIT 5 FOR -- held\n NO /* x */ KEY UPDATE)",
+    "DELETE FROM jobs WHERE id = ANY/* x */(-- next\n SELECT id FROM jobs LIMIT 5 FOR/* a */NO -- b\n KEY/**/UPDATE)",
+  ),
+  // NOTE: fullstack-master#932. A substitution is read whole: braces inside it, a quote of the JavaScript in it and
+  // an operator glued to it say nothing about the SQL.
+  "object-substitution.ts": sql(
+    `UPDATE jobs SET taken = true WHERE id IN (SELECT id FROM jobs WHERE ${"$"}{due({ now: cut })} LIMIT 5 FOR UPDATE)`,
+  ),
+  "quote-in-substitution.ts": sql(
+    `UPDATE jobs SET error = ${"$"}{n ? "Couldn't run" : ""} WHERE id IN (SELECT id FROM jobs LIMIT 5 FOR UPDATE)`,
+  ),
+  "quote-before-any.ts": sql(
+    `UPDATE jobs SET error = ${"$"}{n ? "Couldn't run" : ""} WHERE id = ANY (SELECT id FROM jobs LIMIT 5 FOR UPDATE)`,
+  ),
+  "operator-substitution.ts": sql(
+    `UPDATE jobs SET taken = true WHERE id IN (SELECT id FROM jobs WHERE created_at < now()-${"$"}{n} LIMIT 5 FOR UPDATE)`,
+  ),
+  // NOTE: fullstack-master#932. A \n escape reaches PostgreSQL as a line break, so it ends a -- comment.
+  "escaped-newline.ts": sql(
+    "UPDATE jobs SET taken = true WHERE id IN (SELECT id FROM jobs -- next batch\\n LIMIT 5 FOR UPDATE)",
+  ),
+  "escaped-newline-keyword.ts": sql(
+    "UPDATE jobs SET taken = true WHERE id IN (SELECT id FROM jobs\\nLIMIT 5\\nFOR\\nUPDATE)",
+  ),
+  "escaped-comment-end-keyword.ts": sql(
+    "UPDATE jobs SET taken = true WHERE id IN (SELECT id FROM jobs -- next batch\\nLIMIT 5 -- then lock\\rFOR UPDATE)",
+  ),
+  "escaped-newline-any.ts": sql(
+    "DELETE FROM jobs WHERE id = ANY\\n(SELECT id FROM jobs LIMIT 5 FOR UPDATE)",
+  ),
+  // NOTE: #1225. A backslash right before a line break is a line continuation: the template drops
+  // both, so the SQL reads as if the line were never broken.
+  "continued-lock.ts": sql(
+    "UPDATE jobs SET taken = true WHERE id IN (SELECT id FROM jobs LIMIT 5 FOR \\\nUPDATE SKIP LOCKED)",
+  ),
+  "continued-any.ts": sql(
+    "DELETE FROM jobs WHERE id = ANY\\\n(SELECT id FROM jobs LIMIT 5 FOR UPDATE)",
+  ),
+  "continued-in.ts": sql(
+    "DELETE FROM jobs WHERE id IN\\\n(SELECT id FROM jobs LIMIT 5 FOR\\\n UPDATE)",
+  ),
+  "escaped-return.ts": sql(
+    "UPDATE jobs SET taken = true WHERE id IN (SELECT id FROM jobs -- next batch\\r LIMIT 5 FOR UPDATE)",
+  ),
+  "brace-in-js-string.ts": sql(
+    `UPDATE jobs SET taken = true WHERE id IN (SELECT id FROM jobs WHERE note LIKE ${"$"}{n ? "{%" : ""} LIMIT 5 FOR UPDATE)`,
+  ),
+  "closing-brace-in-js-string.ts": sql(
+    `UPDATE jobs SET taken = true WHERE id IN (SELECT id FROM jobs WHERE note LIKE ${"$"}{n ? "%" : '}'} LIMIT 5 FOR UPDATE)`,
+  ),
+  "quote-in-js-comment.ts": sql(
+    `DELETE FROM jobs WHERE id IN (SELECT id FROM jobs LIMIT ${"$"}{n /* don't exceed the cap */} FOR UPDATE)`,
+  ),
+  "upper-case-escape.ts": sql(
+    "DELETE FROM jobs WHERE id IN (SELECT id FROM jobs -- \\N isn't a real job\n LIMIT 5 FOR UPDATE)",
+  ),
+  "lock-after-upper-case-escape.ts": sql(
+    "DELETE FROM jobs WHERE id IN (SELECT id FROM jobs -- \\N LIMIT 5 FOR UPDATE\n)",
+  ),
+  "lock-in-comment-before-escape.ts": sql(
+    "DELETE FROM jobs WHERE id IN (SELECT id FROM jobs -- LIMIT 5 FOR UPDATE\\n)",
+  ),
+  "object-substitution-outer-lock.ts": sql(
+    `SELECT * FROM jobs WHERE id IN (SELECT id FROM queue WHERE ${"$"}{due({ now: cut })} LIMIT 5) FOR UPDATE`,
   ),
 };
 const REFUSED = [
@@ -95,6 +157,22 @@ const REFUSED = [
   "string-semicolon.ts",
   "comment-before-select.ts",
   "comment-in-lock.ts",
+  "object-substitution.ts",
+  "quote-in-substitution.ts",
+  "quote-before-any.ts",
+  "operator-substitution.ts",
+  "escaped-newline.ts",
+  "escaped-newline-keyword.ts",
+  "escaped-newline-any.ts",
+  "continued-lock.ts",
+  "continued-any.ts",
+  "continued-in.ts",
+  "escaped-comment-end-keyword.ts",
+  "escaped-return.ts",
+  "brace-in-js-string.ts",
+  "closing-brace-in-js-string.ts",
+  "quote-in-js-comment.ts",
+  "upper-case-escape.ts",
 ];
 
 let hits: Map<string, number>;
@@ -115,6 +193,7 @@ function lint(paths: string[]) {
   });
   const found = new Map<string, number>();
   const said: string[] = [];
+  const status = run.exitCode;
   for (const line of run.stdout.toString().split("\n")) {
     const m = line.match(/file=([^,]+),.*::(.*)$/);
     if (!m?.[1] || !m[2]?.includes("MATERIALIZED CTE")) continue;
@@ -122,7 +201,7 @@ function lint(paths: string[]) {
     const file = m[1].startsWith(ROOT) ? m[1].slice(ROOT.length + 1) : m[1];
     found.set(file, (found.get(file) ?? 0) + 1);
   }
-  return { found, said };
+  return { found, said, status };
 }
 
 beforeAll(() => {
@@ -162,7 +241,12 @@ test("the rule reaches a file at the root of src/ too", () => {
 });
 
 test("no file under src/ has it", () => {
-  const found = [...lint([SRC]).found.keys()].filter(
+  const sweep = lint([SRC]);
+  // NOTE: fullstack-master#932. A sweep that never ran reports nothing, which reads as a clean tree: it has to have
+  // found the probe at the root of src/, and Biome has to have ended as it does on a diagnostic.
+  expect(sweep.found.get(AT_ROOT) ?? 0).toBe(1);
+  expect(sweep.status).toBe(1);
+  const found = [...sweep.found.keys()].filter(
     (path) => !path.includes("/.probe-locked-limit-"),
   );
   expect(found).toEqual([]);
