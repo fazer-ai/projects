@@ -122,7 +122,9 @@ describe("the domain tools", () => {
       };
       // NOTE: only the session hook's tool is open, so a newer plugin's hook keeps working against a
       // server rolled back past one of its fields (fazer-ai/projects#1121).
-      const open = tool.name === "agent_session_touch";
+      const open =
+        tool.name === "agent_session_touch" ||
+        tool.name === "agent_session_news";
       expect(
         `${tool.name}: ${schema.type} ${schema.additionalProperties}`,
       ).toBe(`${tool.name}: object ${open}`);

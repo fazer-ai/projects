@@ -39,7 +39,7 @@ Use OAuth to sign in through your browser when you’re at your computer and can
 
 ### Install the plugin
 
-The plugin is the standard way to connect Claude Code. It includes your instance’s MCP server, the two session hooks, and a skill that shows the agent how to use the tools. Each instance serves its plugin from a public, read-only Git repository at `/git/plugins.git` on its own address.
+The plugin is the standard way to connect Claude Code. It includes your instance’s MCP server, the session hooks, and a skill that shows the agent how to use the tools. Each instance serves its plugin from a public, read-only Git repository at `/git/plugins.git` on its own address.
 
 The commands below use `projects-fazer-ai`, the Cloud plugin name. On a self-hosted installation, the name comes from the instance’s address, and **Settings** → **Agents** shows the exact commands. You can install plugins from two instances side by side when they have different names.
 
@@ -122,7 +122,7 @@ This registers only the MCP server, without the hooks or the skill. To record se
 
 ### Install the plugin
 
-The plugin is the standard way to connect Codex. It includes your instance’s MCP server, the two session hooks, and a skill for using the tools.
+The plugin is the standard way to connect Codex. It includes your instance’s MCP server, the session hooks, and a skill for using the tools.
 
 The commands below are for Cloud. On a self-hosted installation, copy the commands for your instance from **Settings** → **Agents**.
 
@@ -138,9 +138,11 @@ To connect the plugin:
 3. On the **Connect ...** screen, choose your organization and select the agent under **Act as**.
 4. Review what the agent will be able to do and click **Approve**.
 5. In Codex, open `/hooks`.
-6. Review the two hooks from the plugin and approve them.
+6. Review the plugin's hooks and approve them all.
 
 Codex asks you to review a hook again only when it changes.
+
+The version that tells the agent what changed on the tasks it works with added a hook, so if you already used the plugin, review its hooks in `/hooks` once more after updating. Until then Codex does not run the new hook, and the rest keeps working.
 
 Codex fetches the marketplace again at the start of each session. To update it by hand, run `codex plugin marketplace upgrade projects-fazer-ai`.
 
@@ -260,6 +262,10 @@ After the agent compacts the conversation, the second hook, `SessionStart` with 
 In Claude Code, the plugin also has a third hook, `UserPromptSubmit`, which sends the name you gave the session with `/rename` or `--name`. The task shows that name after your next message.
 
 This hook runs on every message, and projects stores nothing for a session that never touches a task. A session without a name shows the client’s name, and so does every Codex session.
+
+In both clients, two more hooks tell the agent when someone else changes a task it is working with: the task itself, a task linked to it, or a parent above it.
+
+One runs on each of your messages and the other after each projects tool call. The agent gets the new comments and who changed what, once per change, and nothing about a task it never read.
 
 To take a session off the task’s list, open the arrow’s menu and click **Remove from this task**. You can still open the conversation in Claude Code or Codex. The session returns to the list the next time it works on the task.
 

@@ -55,6 +55,8 @@ The hook matcher is `^<tool prefix>[a-z]+(_[a-z]+)*$` with the prefix escaped (`
 
 **Nothing of #1033 and #1042 is left out.** Claude Code's plugin also carries the `UserPromptSubmit` title hook. The name a person gives a session (`/rename`, `--name`) reaches only that event: measured on 2.1.335 with a command hook on both events, `session_title` was in `UserPromptSubmit` and not in `PostToolUse`, and `SessionStart` at launch runs before MCP connects. So the cost is one call per message of every session, in any folder, sending the session id and its name (never the prompt), and the server stores nothing for a session with no task. Decided with Gabriel on 2026-12-03, after it first shipped as an opt-in of the guide. Verified with the plugin: a named session's first message comes before its first task, so the name shows from its second message on, as with the manual hook. Codex hands no title to any hook.
 
+**The news hooks (fazer-ai/projects#1238).** Both plugins call `agent_session_news` on `UserPromptSubmit` and, as the last hook of the `PostToolUse` group, on every tool of the bundled server, each in a hook of its own so a server from before it fails only that one ([agent-sessions.md](agent-sessions.md#news-of-the-tasks-a-session-works-with)). Codex's plugin gained its first `UserPromptSubmit` hook with it, so each person reviews the hooks in `/hooks` once more.
+
 **Manual hooks next to the plugin.** A server added by hand (`claude mcp add`, `codex mcp add`) and hooks saved in the client's own config, next to the plugin, show every tool twice and run each hook twice. The screen, `agent_setup` and the guide tell the person to remove them.
 
 ## Setup steps

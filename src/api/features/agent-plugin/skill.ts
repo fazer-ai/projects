@@ -56,7 +56,9 @@ Lists come compact (no description, people by handle). Call \`task_get\` only fo
 
 ## Sessions
 
-With this plugin installed, every call to a task links this conversation to it, so the person finds the session on the task and can reopen it. Nothing to do for that. After a compaction the plugin gives you back the tasks this session worked on.
+With this plugin installed, every call to a task links this conversation to it, so the person finds the session on the task and can reopen it. Nothing to do for that. After a compaction the plugin gives you back the tasks this session worked on, and when someone else changes a task you are working with (or a task linked to it) the plugin tells you what changed: weigh it before going on.
+
+A linked task in \`task_get\` may carry \`news\`: what others did on it after the task you read last changed. A newer comment on the parent or the blocker can change what the task asks, so read it, and say so when it conflicts with the task.
 
 ## Output
 

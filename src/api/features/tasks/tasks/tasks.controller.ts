@@ -343,7 +343,10 @@ export const tasksController = new Elysia({
     async ({ requirePrincipal, params, set }) => {
       const principal = await requirePrincipal();
       const id = await taskRef(principal.orgId, params.id);
-      const task = id === null ? null : await getTask(viewerOf(principal), id);
+      const task =
+        id === null
+          ? null
+          : await getTask(viewerOf(principal), id, { news: true });
       if (!task) {
         set.status = 404;
         return { error: notFound() };

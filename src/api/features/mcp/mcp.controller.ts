@@ -42,6 +42,8 @@ const BUDGET_EXEMPT_TOOLS = new Set([
   // halve a busy agent's budget (docs/agent-sessions.md).
   "agent_session_touch",
   "agent_session_context",
+  // NOTE: fazer-ai/projects#1238. Called on every message and after every bundled tool call.
+  "agent_session_news",
 ]);
 
 function isBudgetExemptCall(envelope: unknown): boolean {

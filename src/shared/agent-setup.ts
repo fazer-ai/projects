@@ -227,7 +227,7 @@ export function agentSetupFor(
           command: c.signIn,
         },
         {
-          text: "Review the hooks once: open /hooks in Codex and trust the plugin's two hooks. Codex asks again only when a hook changes. Never start Codex with --dangerously-bypass-hook-trust for this.",
+          text: "Review the hooks once: open /hooks in Codex and trust every hook of the plugin. Codex asks again only when a hook changes, and an update that adds one (the change notices of fazer-ai/projects#1238 did) asks for this review once more. Never start Codex with --dangerously-bypass-hook-trust for this.",
         },
         {
           text: "Codex refreshes the marketplace when a session starts. To update by hand at any time:",

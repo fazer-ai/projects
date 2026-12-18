@@ -53,6 +53,33 @@ function touchHook(
   };
 }
 
+// NOTE: fazer-ai/projects#1238: what others changed on the tasks the session works with, told on
+// each message of the person and after each tool call of the bundled server (a long run with no
+// message). A hook of its own, so a server from before it refuses only this one.
+function newsHook(
+  server: string,
+  client: "claude-code" | "codex",
+  event: "UserPromptSubmit" | "PostToolUse",
+) {
+  return {
+    type: "mcp_tool",
+    server,
+    tool: "agent_session_news",
+    input: {
+      client,
+      session: `\${session_id}`,
+      event,
+      ...(event === "PostToolUse"
+        ? {
+            tool: `\${tool_name}`,
+            input: `\${tool_input}`,
+            response: `\${tool_response}`,
+          }
+        : {}),
+    },
+  };
+}
+
 function hooksFile(
   client: "claude-code" | "codex",
   server: string,
@@ -77,6 +104,7 @@ function hooksFile(
                   }),
                 ]
               : []),
+            newsHook(server, client, "PostToolUse"),
           ],
         },
       ],
@@ -93,11 +121,11 @@ function hooksFile(
           ],
         },
       ],
-      ...(client === "claude-code"
-        ? {
-            UserPromptSubmit: [
-              {
-                hooks: [
+      UserPromptSubmit: [
+        {
+          hooks: [
+            ...(client === "claude-code"
+              ? [
                   {
                     type: "mcp_tool",
                     server,
@@ -108,11 +136,12 @@ function hooksFile(
                       title: `\${session_title}`,
                     },
                   },
-                ],
-              },
-            ],
-          }
-        : {}),
+                ]
+              : []),
+            newsHook(server, client, "UserPromptSubmit"),
+          ],
+        },
+      ],
     },
   };
 }

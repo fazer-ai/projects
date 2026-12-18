@@ -5,6 +5,7 @@ import {
   AgentSessionNotFoundError,
   AgentSessionRuleError,
   agentSessionContext,
+  agentSessionNews,
   agentSessionsOfTask,
   announceSessions,
   bareToolName,
@@ -59,6 +60,7 @@ import { literalUnion } from "@/shared/literal-union";
 export const AGENT_SESSION_TOOL_NAMES = new Set([
   "agent_session_touch",
   "agent_session_context",
+  "agent_session_news",
   "agent_session_link",
   "task_agent_sessions",
   "agent_session_remove",
@@ -151,6 +153,46 @@ const AGENT_SESSION_TOUCH = defineTool({
       MCP_TOOL_MAX_LIST,
     );
     return {};
+  },
+});
+
+const AGENT_SESSION_NEWS = defineTool({
+  name: "agent_session_news",
+  description:
+    "For the hooks of an agent client, not for a model: what other people changed, since this session last read them, on the tasks it touched, their direct neighbors by link and the parents above them, as the hook output both Claude Code and Codex read into the model's context ({ hookSpecificOutput: { hookEventName, additionalContext } }), or {} when nothing changed. Each change is told once. Arguments: client (claude-code, codex), session (session_id), event (UserPromptSubmit or PostToolUse, the hook's own event), and on PostToolUse tool, input and response, whose tasks the session just read and are left out.",
+  mode: "read",
+  writesAsRead: true,
+  acceptsUnknownArguments: true,
+  // NOTE: as `agent_session_context`'s: a write-only key's plugin installs this hook too, and it
+  // answers {} rather than a failed hook.
+  scope: () => null,
+  input: Type.Object({
+    client: Type.Optional(Type.Unknown()),
+    session: Type.Optional(Type.Unknown()),
+    event: Type.Optional(Type.Unknown()),
+    tool: Type.Optional(Type.Unknown()),
+    input: Type.Optional(Type.Unknown()),
+    response: Type.Optional(Type.Unknown()),
+  }),
+  handler: async (args, { principal }) => {
+    if (!principal.scopes.includes("read")) return {};
+    const tool =
+      typeof args.tool === "string" && args.tool.length <= 200
+        ? await lookupTool(bareToolName(args.tool.trim()))
+        : null;
+    return agentSessionNews(
+      principal,
+      {
+        session: args.session,
+        client: args.client,
+        event: args.event,
+        tool: tool ? args.tool : undefined,
+        input: args.input,
+        response: args.response,
+      },
+      () => tool,
+      MCP_TOOL_MAX_LIST,
+    );
   },
 });
 
@@ -355,6 +397,7 @@ const AGENT_SETUP = defineTool({
 export const AGENT_SESSION_TOOLS = [
   AGENT_SESSION_TOUCH,
   AGENT_SESSION_CONTEXT,
+  AGENT_SESSION_NEWS,
   AGENT_SESSION_LINK,
   TASK_AGENT_SESSIONS,
   AGENT_SESSION_REMOVE,

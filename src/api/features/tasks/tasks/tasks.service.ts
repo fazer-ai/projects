@@ -31,6 +31,10 @@ import {
   type TaskChangeAction,
 } from "@/api/features/realtime/realtime.service";
 import {
+  type NewsSince,
+  newsOfTasks,
+} from "@/api/features/tasks/links/links.news";
+import {
   linksOfTasks,
   type TaskLinkView,
 } from "@/api/features/tasks/links/links.read";
@@ -1666,8 +1670,9 @@ export async function inTransaction<T>(
 export async function getTask(
   viewer: ProjectViewer,
   id: bigint,
+  options: { news?: boolean } = {},
 ): Promise<TaskDetail | null> {
-  return getTaskWith(viewer, id, async () => ({}));
+  return getTaskWith(viewer, id, async () => ({}), options);
 }
 
 // NOTE: `getTask` plus whatever else the caller reads about the task, in the same REPEATABLE READ
@@ -1677,6 +1682,7 @@ export async function getTaskWith<T extends object>(
   viewer: ProjectViewer,
   id: bigint,
   extra: (tx: Prisma.TransactionClient, id: bigint) => Promise<T>,
+  options: { news?: boolean } = {},
 ): Promise<(TaskDetail & T) | null> {
   return prisma.$transaction(
     async (tx) => {
@@ -1685,10 +1691,45 @@ export async function getTaskWith<T extends object>(
         select: TASK_SELECT,
       });
       if (!row) return null;
-      return { ...(await detailOf(tx, viewer, row)), ...(await extra(tx, id)) };
+      const detail = await detailOf(tx, viewer, row);
+      // NOTE: only on a read the caller asked for with the read scope (GET /tasks/:id, task_get):
+      // a write's response is rebuilt through `getTask` too, and a write-only key must not get
+      // linked comment bodies back from it (Codex r1 on #1244).
+      if (options.news) await attachLinkNews(tx, viewer, row, detail);
+      return { ...detail, ...(await extra(tx, id)) };
     },
     { isolationLevel: "RepeatableRead" },
   );
+}
+
+// NOTE: fazer-ai/projects#1238. Each linked task's news after this task last changed, left out of
+// the lists (`detailsOf`), where it would cost a query per page for something read one task at a
+// time. The reader's own writes are not news to it.
+async function attachLinkNews(
+  tx: Prisma.TransactionClient,
+  viewer: ProjectViewer,
+  row: TaskRow,
+  detail: TaskDetail,
+): Promise<void> {
+  if (detail.links.length === 0) return;
+  const numbers = [
+    ...new Set(detail.links.map((link) => BigInt(link.task.id))),
+  ];
+  const partners = await tx.task.findMany({
+    where: { orgId: viewer.orgId, number: { in: numbers } },
+    select: { id: true, number: true },
+  });
+  const idOf = new Map(partners.map((task) => [task.number, task.id]));
+  const since = new Map<bigint, NewsSince>();
+  for (const id of idOf.values()) {
+    since.set(id, { kind: "time", at: row.updatedAt });
+  }
+  const news = await newsOfTasks(tx, since, viewer.userId);
+  for (const link of detail.links) {
+    const id = idOf.get(BigInt(link.task.id));
+    const found = id === undefined ? undefined : news.get(id);
+    if (found) link.task.news = found;
+  }
 }
 
 export const TASKS_DEFAULT_LIMIT = 50;

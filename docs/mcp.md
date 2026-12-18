@@ -189,6 +189,7 @@ A key is minted by its agent's owner in the web app, Settings → Agents (`POST 
 | `task_reminder_update` | write | change a reminder in place: its moment, its shape or who is reminded | `PATCH /tasks/:id/reminders/:reminderId` |
 | `agent_session_touch` | read | for a client's `PostToolUse` hook: link its session to the task the call named | none |
 | `agent_session_context` | read | for a client's `SessionStart` hook after a compaction: the session's tasks, in the hook's format | none |
+| `agent_session_news` | read | for a client's `UserPromptSubmit` and `PostToolUse` hooks: what others changed on the tasks the session works with since it read them, in the hook's format | none |
 | `agent_session_link` | write, but any scope may call it (it records only your own session, like the hooks) | link your own session to tasks, for a client with no hooks or whose hooks only run commands | none |
 | `task_agent_sessions` | read | a task's agent sessions of your person | `GET /tasks/:id/agent-sessions` |
 | `agent_session_remove` | write | remove one of your person's session links | `DELETE /agent-sessions/:id` |
@@ -590,6 +591,12 @@ The filter DSL of [`api.md`](api.md); the tool's `filter` description lists ever
 
 ```json
 { "id": "4", "projectId": "3", "project": { "id": "3", "title": "Acme Corp", "kind": "STANDARD" }, "status": { "id": "2", "name": "A fazer", "category": "TODO", "color": "#3b82f6" }, "title": "Revisar proposta", "description": null, "priority": 3, "startAt": null, "dueAt": null, "allDay": false, "timezone": "America/Sao_Paulo", "doneAt": null, "assignees": [], "labels": [], "recurrence": null, "links": [], "attachmentsCount": 1, "attachments": [{ "id": "7", "fileName": "proposta.pdf", "url": "/api/v1/attachments/7/content", "...": "..." }], "createdBy": { "id": "1", "handle": "gabriel", "kind": "HUMAN", "name": "Gabriel", "avatarUrl": null, "owner": null }, "createdVia": "MCP", "...": "..." }
+```
+
+Each entry of `links` names the linked task, and gives it a `news` when other people acted on it after this task last changed (fazer-ai/projects#1238): its newest comments inline (up to 400 characters, `truncated` when cut, `by` naming the author and, for an agent, whose agent it is) and what else moved in `changed`, each `{ what, by, at }` with who moved it last and when. Read a link's `news` before acting on this task: a parent's comment newer than the subtask can change what the subtask asks. Only this read carries it, never a list or a write's answer, and only with the read scope. The fields and the rules are in [`collaboration.md`](collaboration.md), "What changed on a linked task".
+
+```json
+{ "links": [{ "id": "9", "kind": "SUBTASK_OF", "direction": "out", "task": { "id": "3", "title": "Black Friday no site", "projectId": "3", "doneAt": null, "news": { "comments": [{ "id": "51", "by": "@bruno-agente (agent of @bruno)", "at": "2026-12-18T21:43:43.441Z", "body": "O desconto agora é 40%.", "truncated": false }], "commentsCount": 1, "changed": [{ "what": "status", "by": "@bruno", "at": "2026-12-18T21:40:02.118Z" }], "lastAt": "2026-12-18T21:43:43.441Z" } } }], "...": "..." }
 ```
 
 ### `task_activity`
@@ -1110,6 +1117,18 @@ Called by the `PostToolUse` hook the client's plugin installs (docs/agent-sessio
 ```
 
 Called by the `SessionStart` hook after a compaction, which both clients read into the model's context; plain text would not reach the model in Claude Code, so the answer is this JSON or `{}`. Only this agent's session of this client (no `client`, no answer), only tasks it still sees, the most recent first, up to 30, each with its number, title and status. A title is anyone's on the project to write, so it goes as data: one line, cut at 80 characters, quoted, under a heading that says it is not an instruction. Outside the request budget.
+
+### `agent_session_news`
+
+```json
+{ "name": "agent_session_news", "arguments": { "session": "5d2dafb1-a66e-4194-9662-bd4121918f59", "client": "claude-code", "event": "UserPromptSubmit" } }
+```
+
+```json
+{ "hookSpecificOutput": { "hookEventName": "UserPromptSubmit", "additionalContext": "fazer.ai projects: since this session last read them, other people changed these tasks it is working with (...):\n- #15 \"Black Friday\": 1 new comment\n  - @bruno at 2026-12-18T21:19:42.728Z: \"O desconto agora é 40%.\"" } }
+```
+
+Called by the plugin's `UserPromptSubmit` hook (each message of the person) and by a `PostToolUse` hook on the bundled server's tools (a long run with no message), never by a model (fazer-ai/projects#1238, docs/agent-sessions.md "News of the tasks a session works with"). `event` is the hook's event and names the answer's `hookEventName`; without one of the two the answer is `{}`. On `PostToolUse`, `tool`, `input` and `response` name the tasks the call just read, which are left out. Only this agent's session of this client, only tasks it still sees, each change told once, at most 10 tasks. Outside the request budget.
 
 ### `agent_session_link`
 

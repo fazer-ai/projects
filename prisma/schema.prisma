@@ -1691,24 +1691,28 @@ model Reminder {
 // only by `ownerId`, the agent's person: a session is of no use to anyone else, and `cwd` is a
 // directory on that person's machine. One row per agent, client, session and task.
 model AgentSession {
-  orgId       BigInt   @default(dbgenerated("app_org_id()")) @map("org_id")
-  id          BigInt   @id @default(autoincrement())
-  ownerId     BigInt   @map("owner_id")
-  agentId     BigInt   @map("agent_id")
-  taskId      BigInt   @map("task_id")
-  client      String
-  sessionId   String   @map("session_id")
-  cwd         String?
+  orgId          BigInt   @default(dbgenerated("app_org_id()")) @map("org_id")
+  id             BigInt   @id @default(autoincrement())
+  ownerId        BigInt   @map("owner_id")
+  agentId        BigInt   @map("agent_id")
+  taskId         BigInt   @map("task_id")
+  client         String
+  sessionId      String   @map("session_id")
+  cwd            String?
   // NOTE: the directory the session was opened in, proved by its transcript (fazer-ai/projects#1121):
   // the session's for good, shown over `cwd`, which versions from before still write.
-  launchDir   String?  @map("launch_dir")
-  url         String?
+  launchDir      String?  @map("launch_dir")
+  url            String?
   // NOTE: the title the person gave the session in the client (`/rename`), fazer-ai/projects#1042.
-  title       String?
+  title          String?
   // NOTE: a write tool touched the task in this session; false when it only read it.
-  wrote       Boolean  @default(false)
-  firstSeenAt DateTime @default(now()) @map("first_seen_at") @db.Timestamptz(3)
-  lastSeenAt  DateTime @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+  wrote          Boolean  @default(false)
+  // NOTE: fazer-ai/projects#1238. The newest activity id this session had seen of the task and its
+  // neighbors by link, moved by every touch and by `agent_session_news`; null until the first touch
+  // after the column arrived, so a deploy never floods a session with what came before it.
+  seenActivityId BigInt?  @map("seen_activity_id")
+  firstSeenAt    DateTime @default(now()) @map("first_seen_at") @db.Timestamptz(3)
+  lastSeenAt     DateTime @default(now()) @map("last_seen_at") @db.Timestamptz(3)
 
   task  Task         @relation(fields: [orgId, taskId], references: [orgId, id], onDelete: Cascade)
   owner User         @relation("AgentSessionOwner", fields: [ownerId], references: [id], onDelete: Cascade)
@@ -1894,10 +1898,10 @@ model McpOAuthRefreshToken {
   // rotated once. Null for the first token of a grant, and once the parent is pruned.
   parentId  BigInt?       @unique @map("parent_id")
 
-  agent  User           @relation(fields: [agentId], references: [id], onDelete: Cascade)
-  client McpOAuthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
-  parent McpOAuthRefreshToken?  @relation("McpOAuthRefreshTokenRotation", fields: [parentId], references: [id], onDelete: SetNull)
-  child  McpOAuthRefreshToken?  @relation("McpOAuthRefreshTokenRotation")
+  agent  User                  @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  client McpOAuthClient        @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  parent McpOAuthRefreshToken? @relation("McpOAuthRefreshTokenRotation", fields: [parentId], references: [id], onDelete: SetNull)
+  child  McpOAuthRefreshToken? @relation("McpOAuthRefreshTokenRotation")
 
   org Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
 

@@ -74,6 +74,8 @@ describe("MCP route coverage", () => {
         "called by an agent client's hook after a tool call; only MCP sees the calls it records",
       agent_session_context:
         "called by an agent client's hook after a compaction, answering in the hook's own format",
+      agent_session_news:
+        "called by an agent client's hook on each message and after a tool call, answering in the hook's own format",
       agent_session_link:
         "an agent declaring its own session, which only an agent has",
       // NOTE: fazer-ai/projects#1034: the same steps are the connect card of Settings → Agents,

@@ -205,7 +205,7 @@ export async function reauthorizeTaskSnapshot(
 const TASK_GET = defineTool({
   name: "task_get",
   description:
-    "One task by its id, which never changes (not even when the task moves): title, description (markdown), status, priority 0 to 5, startAt/dueAt/allDay/timezone, doneAt, project { id, title, kind } (kind PERSONAL is the personal project), assignees, labels, recurrence (the rule, or null), review (the open review request { id, approver, requestedBy, requestedAt, note, onApprove, approverToldToday, nudgeAvailableAt }, or null: the task is waiting on approver, onApprove is what approving does (complete: completes the task; return: leaves it open, back with requestedBy, or requestedBy.owner for an agent), and approverToldToday means task_review_nudge would be refused until nudgeAvailableAt, the start of the approver's next day), links, createdBy and createdVia, plus attachmentsCount and attachments (the task's files, as task_attachments_list shows them; empty when attachments are not configured). Same answer as GET /api/v1/tasks/:id plus the attachments; a task in a project you cannot see is not_found.",
+    "One task by its id, which never changes (not even when the task moves): title, description (markdown), status, priority 0 to 5, startAt/dueAt/allDay/timezone, doneAt, project { id, title, kind } (kind PERSONAL is the personal project), assignees, labels, recurrence (the rule, or null), review (the open review request { id, approver, requestedBy, requestedAt, note, onApprove, approverToldToday, nudgeAvailableAt }, or null: the task is waiting on approver, onApprove is what approving does (complete: completes the task; return: leaves it open, back with requestedBy, or requestedBy.owner for an agent), and approverToldToday means task_review_nudge would be refused until nudgeAvailableAt, the start of the approver's next day), links (each linked task carries news when other people changed it after this task last changed: its newest comments, inline up to 400 characters, and the names of the fields that moved; read it before acting, it may change what this task asks), createdBy and createdVia, plus attachmentsCount and attachments (the task's files, as task_attachments_list shows them; empty when attachments are not configured). Same answer as GET /api/v1/tasks/:id plus the attachments; a task in a project you cannot see is not_found.",
   mode: "read",
   scope: "read",
   input: Type.Object({ taskId: TaskIdArg }),
@@ -216,9 +216,14 @@ const TASK_GET = defineTool({
       taskNotFound,
     );
     // NOTE: the attachments in the same snapshot as the visibility check (Codex r1 on #234).
-    const task = await getTaskWith(viewerOf(principal), id, async (tx) => ({
-      attachments: config.attachments ? await listOfCheckedTask(tx, id) : [],
-    }));
+    const task = await getTaskWith(
+      viewerOf(principal),
+      id,
+      async (tx) => ({
+        attachments: config.attachments ? await listOfCheckedTask(tx, id) : [],
+      }),
+      { news: true },
+    );
     if (!task) throw taskNotFound();
     return task;
   },

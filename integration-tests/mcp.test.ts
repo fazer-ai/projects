@@ -105,6 +105,7 @@ const REGISTERED_TOOLS = [
   "task_reminder_update",
   "agent_session_touch",
   "agent_session_context",
+  "agent_session_news",
   "agent_session_link",
   "task_agent_sessions",
   "agent_session_remove",

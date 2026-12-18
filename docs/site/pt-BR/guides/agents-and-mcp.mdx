@@ -39,7 +39,7 @@ Use o login no navegador, via OAuth, quando estiver no computador e puder aprova
 
 ### Instalar o plugin
 
-Use o plugin para conectar o Claude Code. Ele já vem com o servidor MCP da sua instância, os dois hooks de sessão e uma skill que orienta o agente no uso das ferramentas. Cada instância disponibiliza seu plugin num repositório Git público, só para leitura, em `/git/plugins.git` no endereço dela.
+Use o plugin para conectar o Claude Code. Ele já vem com o servidor MCP da sua instância, os hooks de sessão e uma skill que orienta o agente no uso das ferramentas. Cada instância disponibiliza seu plugin num repositório Git público, só para leitura, em `/git/plugins.git` no endereço dela.
 
 Os comandos abaixo usam `projects-fazer-ai`, o nome do plugin na Cloud. Numa instalação self-hosted, o nome vem do endereço da instância, e **Configurações** → **Agentes** mostra os comandos prontos para copiar. Você pode instalar lado a lado os plugins de duas instâncias com nomes diferentes.
 
@@ -124,7 +124,7 @@ Esse caminho cadastra só o servidor MCP, sem os hooks nem a skill. Para registr
 
 ### Instalar o plugin
 
-Use o plugin para conectar o Codex. Ele traz o servidor MCP da sua instância, os dois hooks de sessão e uma skill de uso das ferramentas.
+Use o plugin para conectar o Codex. Ele traz o servidor MCP da sua instância, os hooks de sessão e uma skill de uso das ferramentas.
 
 Os comandos abaixo são para a Cloud. Se você usa uma instalação self-hosted, copie os comandos da sua instância em **Configurações** → **Agentes**.
 
@@ -140,9 +140,11 @@ Para conectar o plugin:
 3. Na tela **Conectar ...**, escolha a organização e selecione o agente em **Agir como**.
 4. Confira o que ele poderá fazer e clique em **Aprovar**.
 5. No Codex, abra `/hooks`.
-6. Revise os dois hooks do plugin e aprove os dois.
+6. Revise os hooks do plugin e aprove todos.
 
 O Codex só pede uma nova revisão quando um hook muda.
+
+A versão que avisa o agente do que mudou nas tarefas com que ele trabalha trouxe um hook novo. Quem já usava o plugin revisa os hooks em `/hooks` mais uma vez depois de atualizar. Até isso, o Codex não roda o hook novo, e o resto continua funcionando.
 
 O Codex busca o marketplace de novo quando você começa uma sessão. Para atualizar à mão, rode `codex plugin marketplace upgrade projects-fazer-ai`.
 
@@ -264,6 +266,10 @@ Depois que o agente compacta a conversa, o segundo hook, `SessionStart` com o ma
 No Claude Code, o plugin também traz um terceiro hook, `UserPromptSubmit`, que envia o nome que você deu à sessão com `/rename` ou `--name`. A tarefa mostra esse nome depois da sua próxima mensagem.
 
 Esse hook roda a cada mensagem, e o projects não guarda nada de uma sessão que nunca mexe numa tarefa. Uma sessão sem nome mostra o nome do cliente, assim como toda sessão do Codex.
+
+Nos dois clientes, mais dois hooks avisam o agente quando outra pessoa muda uma tarefa com que ele está trabalhando: a própria tarefa, uma tarefa vinculada a ela ou uma tarefa-mãe acima.
+
+Um roda a cada mensagem sua e o outro depois de cada chamada a uma ferramenta do projects. O agente recebe os comentários novos e quem mudou o quê, uma vez por mudança, e nada sobre uma tarefa que nunca leu.
 
 Para tirar a sessão da lista da tarefa, abra o menu da seta e clique em **Remover desta tarefa**. Você ainda pode abrir a conversa no Claude Code ou no Codex. A sessão volta à lista na próxima vez que mexer na tarefa.
 

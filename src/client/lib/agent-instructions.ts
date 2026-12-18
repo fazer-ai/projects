@@ -161,7 +161,7 @@ export function agentInstructions(
       // only after a restart (Codex r25 on #1060).
       t(
         "agentInstructions.codexTrustHooks",
-        'Ask me to restart Codex in the same folder with {{command}}, which reopens this conversation with the plugin loaded, then open /hooks, trust the plugin\'s two hooks and send you "continue".',
+        'Ask me to restart Codex in the same folder with {{command}}, which reopens this conversation with the plugin loaded, then open /hooks, trust every hook of the plugin and send you "continue".',
         { command: resumeCommand },
       ),
     );

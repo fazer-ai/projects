@@ -95,8 +95,35 @@ describe("buildPluginFiles", () => {
     });
     // NOTE: Codex's cwd never follows a cd (measured on 0.171.0), and its transcript sits in a dated
     // folder that names no directory.
-    expect(codex.PostToolUse[0].hooks).toHaveLength(1);
+    expect(codex.PostToolUse[0].hooks).toHaveLength(2);
     expect(codex.PostToolUse[0].hooks[0].input.transcript).toBeUndefined();
+    // NOTE: fazer-ai/projects#1238: the news of the tasks the session works with, after each call of
+    // the bundled server (the call's own tasks left out) and on each message, in a hook of its own,
+    // so a server from before it fails only that hook.
+    for (const [hooks, server, client] of [
+      [claude, "plugin:projects-fazer-ai:projects", "claude-code"],
+      [codex, "projects-fazer-ai", "codex"],
+    ] as const) {
+      expect(hooks.PostToolUse[0].hooks.at(-1)).toEqual({
+        type: "mcp_tool",
+        server,
+        tool: "agent_session_news",
+        input: {
+          client,
+          session: `\${session_id}`,
+          event: "PostToolUse",
+          tool: `\${tool_name}`,
+          input: `\${tool_input}`,
+          response: `\${tool_response}`,
+        },
+      });
+      expect(hooks.UserPromptSubmit[0].hooks.at(-1)).toEqual({
+        type: "mcp_tool",
+        server,
+        tool: "agent_session_news",
+        input: { client, session: `\${session_id}`, event: "UserPromptSubmit" },
+      });
+    }
     // NOTE: the title of #1042 reaches only UserPromptSubmit, and only Claude Code sends one.
     expect(claude.UserPromptSubmit[0].matcher).toBeUndefined();
     expect(claude.UserPromptSubmit[0].hooks[0]).toEqual({
@@ -109,7 +136,7 @@ describe("buildPluginFiles", () => {
         title: `\${session_title}`,
       },
     });
-    expect(codex.UserPromptSubmit).toBeUndefined();
+    expect(codex.UserPromptSubmit[0].hooks).toHaveLength(1);
   });
 
   test("the skill ships in both plugins and names the instance", () => {

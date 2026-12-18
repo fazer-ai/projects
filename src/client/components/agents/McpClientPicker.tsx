@@ -216,7 +216,7 @@ function PluginSteps({
           <li>
             {t(
               "mcp.plugin.codexHooks",
-              "Open /hooks in Codex and trust the plugin's two hooks. Codex asks again only when a hook changes, and updates the plugin when a session starts.",
+              "Open /hooks in Codex and trust every hook of the plugin. Codex asks again only when a hook changes (an update that adds one asks once more), and updates the plugin when a session starts.",
             )}
           </li>
           <li>

@@ -1,4 +1,5 @@
 import type { Prisma } from "@/../generated/prisma/client";
+import type { TaskNews } from "@/api/features/tasks/links/links.news";
 import {
   type LinkKindInput,
   linkFromSide,
@@ -19,6 +20,9 @@ export interface TaskLinkView {
     title: string;
     projectId: string;
     doneAt: string | null;
+    // NOTE: fazer-ai/projects#1238. On a single task's read only (`getTaskWith`): what others did
+    // on this linked task after the task being read last changed. Absent when nothing did.
+    news?: TaskNews;
   };
   createdAt: string;
 }
