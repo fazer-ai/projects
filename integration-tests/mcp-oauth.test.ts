@@ -628,6 +628,38 @@ describeIntegration("MCP OAuth against a real database", () => {
     expect(await listStatus(second.body.access_token)).toBe(200);
   });
 
+  test("a token behind a used successor that is not the one derived from it (the key changed) is refused without revoking", async () => {
+    const ana = await person("ana");
+    const clientId = await register();
+    const first = await connect(ana.cookie, clientId);
+    const second = await refresh(clientId, first.refresh_token);
+    const third = await refresh(clientId, second.body.refresh_token as string);
+    expect(third.status).toBe(200);
+    // NOTE: The successor of the first token no longer matches its derivation, as on an instance
+    // with another JWT_SECRET: what it holds is no proof of a replay.
+    const firstRow = await prisma.mcpOAuthRefreshToken.findUniqueOrThrow({
+      where: {
+        tokenHash: createHash("sha256")
+          .update(first.refresh_token)
+          .digest("hex"),
+      },
+    });
+    await prisma.mcpOAuthRefreshToken.update({
+      where: { parentId: firstRow.id },
+      data: { tokenHash: createHash("sha256").update("other").digest("hex") },
+    });
+
+    expect((await refresh(clientId, first.refresh_token)).body.error).toBe(
+      "invalid_grant",
+    );
+    expect(
+      await prisma.mcpOAuthRefreshToken.count({
+        where: { revokedAt: { not: null } },
+      }),
+    ).toBe(0);
+    expect(await listStatus(third.body.access_token)).toBe(200);
+  });
+
   test("an access token lives one hour", async () => {
     const ana = await person("ana");
     const clientId = await register();

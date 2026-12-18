@@ -348,18 +348,23 @@ export async function refreshAccessToken(params: {
         REFRESH_TOKEN_PREFIX,
         params.refreshToken,
       );
+      // NOTE: The successor proves the chain before anything is written. One that is not the
+      // successor derived from this token with the current key means the key changed since the
+      // rotation (JWT_SECRET rotated, or an instance running with another one): the token is
+      // refused and nothing is revoked, whether that successor was used or not. Only a successor
+      // whose hash matches proves a replay.
+      if (
+        successor &&
+        !constantTimeEqual(successor.tokenHash, sha256(derived))
+      ) {
+        return { kind: "refused" };
+      }
       if (
         successor &&
         !successor.rotatedAt &&
         !successor.revokedAt &&
         successor.expiresAt > now
       ) {
-        // NOTE: An unused successor that is not the derived one means the derivation key changed
-        // (JWT_SECRET rotated) since the rotation: the token is one generation behind, not
-        // replayed, so it is refused without cutting the live connection.
-        if (!constantTimeEqual(successor.tokenHash, sha256(derived))) {
-          return { kind: "refused" };
-        }
         const scopes = effectiveScopes(successor.scopes, current.ownerOrgRole);
         const access = await issueAccessToken(tx, {
           clientId: successor.clientId,
