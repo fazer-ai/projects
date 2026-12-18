@@ -3,6 +3,7 @@ import { createHmac } from "node:crypto";
 import { type Context, status } from "elysia";
 import type { Prisma } from "@/../generated/prisma/client";
 import { translate } from "@/api/lib/i18n";
+import { spentIpWindows } from "@/api/lib/ip-window";
 import logger from "@/api/lib/logger";
 import { passwordFingerprint } from "@/api/lib/password-fingerprint";
 import prisma from "@/api/lib/prisma";
@@ -63,19 +64,28 @@ const RATE_LIMITED_MESSAGE = translate(
 // wrote `RateLimit-Remaining: 0`) and the IP window resets later than the account frees one: then a
 // retry at the account's wait would still meet the IP limiter's 429, so the answer keeps the IP
 // window, the longer of the two.
+//
+// NOTE: #1233 (fullstack-master#939). Both IP limiters charge a credential request and the
+// strict one writes its headers over the global one's, so the IP windows come from
+// `spentIpWindows`, recorded after each limiter in `src/app.ts`, each with its deadline as a time.
+// The answer is the latest deadline among the account's and the spent windows, with that window's
+// budget, so the wait is never too short whichever limiter was spent first and however long the
+// route ran.
 export function refusePasswordBudget(
   set: Pick<Context["set"], "headers">,
   wait: PasswordBudgetWait,
 ) {
-  const ipReset = Number(set.headers["RateLimit-Reset"]);
-  const ipLonger =
-    String(set.headers["RateLimit-Remaining"]) === "0" &&
-    Number.isFinite(ipReset) &&
-    ipReset > wait.retryAfterSeconds;
-  const reset = String(ipLonger ? ipReset : wait.retryAfterSeconds);
-  set.headers["RateLimit-Limit"] = ipLonger
-    ? String(set.headers["RateLimit-Limit"])
-    : String(wait.limit);
+  const now = Date.now();
+  const latest = spentIpWindows(set).reduce(
+    (longest, window) =>
+      window.deadline > longest.deadline ? window : longest,
+    {
+      deadline: now + wait.retryAfterSeconds * 1000,
+      limit: String(wait.limit),
+    },
+  );
+  const reset = String(Math.max(0, Math.ceil((latest.deadline - now) / 1000)));
+  set.headers["RateLimit-Limit"] = latest.limit;
   set.headers["RateLimit-Remaining"] = "0";
   set.headers["RateLimit-Reset"] = reset;
   set.headers["Retry-After"] = reset;
@@ -177,7 +187,7 @@ export async function checkPasswordWithinBudget(
     { isolationLevel: "ReadCommitted" },
   );
   const scope = requestPrune.getStore();
-  if (scope) scope.at = now;
+  if (scope && !scope.answered) scope.at = now;
   else startPrune(now);
   return answer;
 }
@@ -235,28 +245,40 @@ export const PRUNE_BATCH = 1000;
 // map keyed by its Request, so no request starts another's prune. A later request can still wait
 // for the one connection the prune holds, up to that bound, but that wait never grows with the
 // number of logins. Outside a request (a script, a test calling the check) the prune starts at once.
-const requestPrune = new AsyncLocalStorage<{ at: Date | null }>();
-const requestPrunes = new WeakMap<Request, { at: Date | null }>();
+//
+// NOTE: #1233 (fullstack-master#944). `enterWith` leaves the scope visible to whoever called
+// `app.handle()`, after the response. Once the request has answered its scope defers nothing, so a
+// check later in that chain starts its prune at once instead of marking a scope whose
+// `onAfterResponse` already ran.
+type PruneScope = { at: Date | null; answered: boolean };
+const requestPrune = new AsyncLocalStorage<PruneScope>();
+const requestPrunes = new WeakMap<Request, PruneScope>();
 
 export function enterPasswordPruneScope(request: Request): void {
-  const scope = { at: null };
+  const scope: PruneScope = { at: null, answered: false };
   requestPrunes.set(request, scope);
   requestPrune.enterWith(scope);
 }
 
 export function startDuePasswordPrune(request: Request): void {
-  const at = requestPrunes.get(request)?.at;
-  if (at) startPrune(at);
+  const scope = requestPrunes.get(request);
+  if (!scope) return;
+  scope.answered = true;
+  if (scope.at) startPrune(scope.at, Date.now());
 }
 
 export const PRUNE_EVERY_MS = 60 * 1000;
 let pruning: Promise<void> | null = null;
 let lastPruneAt = Number.NEGATIVE_INFINITY;
 
-function startPrune(now: Date): void {
-  if (pruning || now.getTime() - lastPruneAt < PRUNE_EVERY_MS) return;
-  lastPruneAt = now.getTime();
-  pruning = pruneExpiredFailures(now).finally(() => {
+// NOTE: #1233 (fullstack-master#939). `cut` is the check's time, which decides what has expired.
+// The once-a-minute bound counts from when the prune starts: a request whose route ran long after
+// its check starts its prune at the response, and counting from the check let another start less
+// than a minute later.
+function startPrune(cut: Date, startedAt = cut.getTime()): void {
+  if (pruning || startedAt - lastPruneAt < PRUNE_EVERY_MS) return;
+  lastPruneAt = startedAt;
+  pruning = pruneExpiredFailures(cut).finally(() => {
     pruning = null;
   });
   background(pruning);

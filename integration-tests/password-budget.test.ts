@@ -18,6 +18,7 @@ import {
   addressSubject,
   checkPasswordWithinBudget,
   DUMMY_PASSWORD_HASH,
+  enterPasswordPruneScope,
   PASSWORD_FAILURES_PER_DAY,
   PASSWORD_FAILURES_PER_HOUR,
   type PasswordCheck,
@@ -26,6 +27,7 @@ import {
   passwordPruneRunning,
   passwordPruneSettled,
   resetPasswordPruneInterval,
+  startDuePasswordPrune,
 } from "@/api/features/auth/password-budget.service";
 import { authPlugin, LEGACY_COOKIE_NAME } from "@/api/lib/auth";
 import { localeMiddleware } from "@/api/middlewares/locale";
@@ -1305,6 +1307,179 @@ describeIntegration("per-account password budget", () => {
       ).toEqual({ totpSecret: "x", totpEnabledAt: expect.any(Date) });
     } finally {
       await release();
+    }
+  });
+
+  // NOTE: #1233 (fullstack-master#944). The request's scope stays visible to the caller of `app.handle()` after the response,
+  // and a check there found it, marked it and started nothing, since its `onAfterResponse` had run.
+  test("a check in the caller's chain after a request answered starts its prune at once", async () => {
+    const ana = await createUser("ana@example.com");
+    resetPasswordPruneInterval();
+    const res = await withNativeResponse(() =>
+      api.handle(
+        new BunRequest("http://localhost/auth/login", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ email: ana.email, password: WRONG }),
+        }),
+      ),
+    );
+    expect(res.status).toBe(401);
+    await pruneSettled();
+    resetPasswordPruneInterval();
+    const check = await checkPasswordWithinBudget(
+      accountSubject(ana.id, ana.passwordHash),
+      WRONG,
+      ana.passwordHash,
+    );
+    expect(check.outcome).toBe("wrong");
+    expect(passwordPruneRunning()).toBe(true);
+    await passwordPruneSettled();
+  });
+
+  // NOTE: #1233 (fullstack-master#939). Both IP limiters charge a login, and the strict one wrote its headers over the global
+  // one's, so with the global window spent first and resetting last the 429 promised the strict
+  // window's 20 s and the retry met the global limiter's 429. Measured through the root app in a
+  // process of its own, with budgets of 3 and 2, in both orders.
+  test.each([
+    ["global-last", { limit: "3", reset: "51" }],
+    ["strict-last", { limit: "2", reset: "50" }],
+  ] as const)(
+    "with both IP windows spent, the 429 waits for the one that resets last (%s)",
+    async (scenario, expected) => {
+      const bia = await createUser("bia@example.com");
+      const start = Date.now();
+      const last = scenario === "global-last" ? 70_000 : 20_000;
+      // NOTE: the hour frees its oldest slot 5 s after the last login.
+      await seedFailures(
+        accountSubject(bia.id, bia.passwordHash),
+        repeat(PASSWORD_FAILURES_PER_HOUR, 60 * MINUTE - 5_000),
+        start + last,
+      );
+      const child = Bun.spawn(
+        ["bun", "integration-tests/helpers/password-budget-both-limiters.ts"],
+        {
+          cwd: `${import.meta.dir}/..`,
+          env: {
+            ...process.env,
+            RATE_LIMIT_PER_MIN: "3",
+            STRICT_RATE_LIMIT_PER_MIN: "2",
+            SCENARIO: scenario,
+            START: String(start),
+            LOGIN_EMAIL: bia.email,
+            LOGIN_PASSWORD: PASSWORD,
+          },
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      const [code, out, err] = await Promise.all([
+        child.exited,
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+      ]);
+      expect(`${code}: ${err.slice(-400)}`).toStartWith("0:");
+      const line = out.split("\n").find((l) => l.startsWith("REPORT ")) ?? "";
+      expect(JSON.parse(line.slice("REPORT ".length) || "{}")).toEqual({
+        status: 429,
+        limit: expected.limit,
+        reset: expected.reset,
+        retryAfter: expected.reset,
+      });
+    },
+  );
+
+  // NOTE: #1233. A signed-in request skips the global limiter and spends the per-person one, which
+  // writes its headers after the strict one, so the 429 read the per-person window alone: with the
+  // strict window resetting last it promised a retry the strict limiter refuses. Both orders, through
+  // the root app in a process of its own.
+  test.each([
+    ["strict-last", { limit: "2", reset: "50" }],
+    ["person-last", { limit: "3", reset: "50" }],
+  ] as const)(
+    "signed in, with the strict and per-person windows spent, the 429 waits for the one that resets last (%s)",
+    async (scenario, expected) => {
+      const bia = await createUser("bia@example.com");
+      const start = Date.now();
+      const last = scenario === "strict-last" ? 50_000 : 20_000;
+      // NOTE: the hour frees its oldest slot 5 s after the enrollment.
+      await seedFailures(
+        accountSubject(bia.id, bia.passwordHash),
+        repeat(PASSWORD_FAILURES_PER_HOUR, 60 * MINUTE - 5_000),
+        start + last,
+      );
+      const child = Bun.spawn(
+        [
+          "bun",
+          "integration-tests/helpers/password-budget-signed-in-limiters.ts",
+        ],
+        {
+          cwd: `${import.meta.dir}/..`,
+          env: {
+            ...process.env,
+            RATE_LIMIT_PER_MIN: "997",
+            STRICT_RATE_LIMIT_PER_MIN: "2",
+            USER_RATE_LIMIT_PER_MIN: "3",
+            SCENARIO: scenario,
+            START: String(start),
+            SESSION_COOKIE: bia.cookie,
+            SESSION_PASSWORD: PASSWORD,
+          },
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      const [code, out, err] = await Promise.all([
+        child.exited,
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+      ]);
+      expect(`${code}: ${err.slice(-400)}`).toStartWith("0:");
+      const line = out.split("\n").find((l) => l.startsWith("REPORT ")) ?? "";
+      expect(JSON.parse(line.slice("REPORT ".length) || "{}")).toEqual({
+        status: 429,
+        limit: expected.limit,
+        reset: expected.reset,
+        retryAfter: expected.reset,
+      });
+    },
+  );
+
+  // NOTE: #1233 (fullstack-master#939). The once-a-minute bound counted from the check's time, so a prune that started at the
+  // response, 50 s after its check, let a check 10 s later start a second one.
+  test("a prune started at the response bounds the next one from that start", async () => {
+    resetPasswordPruneInterval();
+    const ana = await createUser("ana@example.com");
+    const subject = accountSubject(ana.id, ana.passwordHash);
+    const start = Date.now();
+    const at = (ms: number) => setSystemTime(new Date(start + ms));
+    const request = new BunRequest("http://localhost/auth/password");
+    try {
+      at(0);
+      // NOTE: in a callback of its own, so the request's scope stays out of this test's chain.
+      await new Promise<void>((resolve, reject) =>
+        setImmediate(() => {
+          enterPasswordPruneScope(request);
+          checkPasswordWithinBudget(subject, PASSWORD, ana.passwordHash).then(
+            () => resolve(),
+            reject,
+          );
+        }),
+      );
+      expect(passwordPruneRunning()).toBe(false);
+      at(50_000);
+      startDuePasswordPrune(request);
+      expect(passwordPruneRunning()).toBe(true);
+      await passwordPruneSettled();
+      at(60_000);
+      await checkPasswordWithinBudget(subject, PASSWORD, ana.passwordHash);
+      expect(passwordPruneRunning()).toBe(false);
+      at(50_000 + PRUNE_EVERY_MS);
+      await checkPasswordWithinBudget(subject, PASSWORD, ana.passwordHash);
+      expect(passwordPruneRunning()).toBe(true);
+      await passwordPruneSettled();
+    } finally {
+      setSystemTime();
     }
   });
 

@@ -9,6 +9,7 @@ import { cspDirectives } from "@/api/lib/csp";
 import { handleApiError } from "@/api/lib/error-handler";
 import { routeTemplate } from "@/api/lib/error-reporting";
 import { highlightWorkerHandler } from "@/api/lib/highlight-worker";
+import { recordSpentIpWindow } from "@/api/lib/ip-window";
 import { logAccess } from "@/api/lib/logger";
 import {
   publicApiCorsMiddleware,
@@ -128,11 +129,19 @@ const app = new Elysia({
   // the others is what stops a throttled caller from spending a key lookup per request. See the
   // note on `bearerVerifyRateLimitMiddleware`.
   .use(bearerVerifyRateLimitMiddleware())
+  // NOTE: #1233 (fullstack-master#939). Each IP limiter writes its window into the same
+  // headers, so it is recorded right after each one, for a route that refuses later
+  // (src/api/lib/ip-window.ts).
   .use(rateLimitMiddleware())
+  .onBeforeHandle({ as: "global" }, recordSpentIpWindow)
   .use(strictRateLimitMiddleware())
+  .onBeforeHandle({ as: "global" }, recordSpentIpWindow)
   .use(staticRateLimitMiddleware())
   .use(apiKeyRateLimitMiddleware())
   .use(sessionRateLimitMiddleware())
+  // NOTE: #1233. A signed-in request skips the global limiter and spends the per-person one
+  // instead, which writes the same headers after the strict one, so its window is recorded too.
+  .onBeforeHandle({ as: "global" }, recordSpentIpWindow)
   // NOTE: fazer-ai/projects#804. The person's request budget, after the limiters (a request
   // they refused is not charged here) and before every route's hooks (a refused request does no work).
   .use(requestBudgetMiddleware)
