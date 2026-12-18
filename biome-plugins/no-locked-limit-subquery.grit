@@ -1,0 +1,47 @@
+// Flags a locked LIMIT subquery inside `IN (...)` or `= ANY (...)` in a SQL template (template #900, here #1219):
+//
+//   DELETE FROM jobs WHERE id IN (SELECT id FROM jobs ... LIMIT 1000 FOR UPDATE SKIP LOCKED)
+//
+// The subquery is the inner side of a semi-join, and the planner may run it once per outer row.
+// Each run skips what the last one locked, so the LIMIT holds per run, not per statement, and the
+// statement takes more than the batch (LIMIT 5 has been measured claiming 10). Which
+// plan Postgres picks depends on the statistics, so no integration test can force it.
+//
+// Correct pattern: pick the ids in a MATERIALIZED CTE, then act on them with USING or FROM:
+//
+//   WITH picked AS MATERIALIZED (
+//     SELECT id AS picked_id FROM jobs ... LIMIT 1000 FOR UPDATE SKIP LOCKED
+//   )
+//   DELETE FROM jobs j USING picked WHERE j.id = picked.picked_id
+//
+// Scope (configured in `biome.jsonc`): `src/**`.
+//
+// How the regex reads the SQL (template #905). It walks the template from its start as a sequence of
+// tokens, so a match can never start, end or pass inside a comment or a string:
+//
+//   comment   -- up to and including the line break, or /* ... */
+//   string    '...'  ('' inside one is two strings in a row)
+//   ${...}    a template substitution, read whole (it may hold parentheses)
+//   group     ( ... ), up to three levels below the subquery
+//   other     any other character; a - / or $ only when the next one does not open a
+//             comment or a substitution
+//
+// After IN ( SELECT or = ANY ( SELECT, LIMIT and FOR [NO KEY] UPDATE are looked for at the
+// subquery's own level, in either order: nothing between them may close the subquery, so a
+// LIMIT or a lock of the outer statement, of a sibling subquery or of a deeper one does not count.
+// A ; anywhere, in a comment included, no longer stops the match.
+// Between IN or = ANY, the parenthesis and SELECT, and between FOR, NO KEY and UPDATE, a comment
+// counts as the whitespace it is to PostgreSQL (#1219, verifier s5).
+//
+// Limitations: SQL built in a plain string, or split across templates, escapes, and so does a
+// subquery with more than three levels of parentheses inside it, a dollar-quoted string
+// ($$...$$) or a - / $ written right before a parenthesis or a quote.
+language js;
+
+JsTemplateExpression() as $hit where {
+    $hit <: r"(?i)(?:--[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/|'[^']*'|[^'/-]|-[^'/-]|/[^'/*-])*?(?:\bIN|=(?:\s|--[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/)*ANY)(?:\s|--[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/)*\((?:\s|--[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/)*SELECT\b(?:(?:--[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/|'[^']*'|\$\{[^}]*\}|[^()'/$-]|-[^()'/$-]|/[^()'/$*-]|\$[^()'/${-]|\((?:--[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/|'[^']*'|\$\{[^}]*\}|[^()'/$-]|-[^()'/$-]|/[^()'/$*-]|\$[^()'/${-]|\((?:--[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/|'[^']*'|\$\{[^}]*\}|[^()'/$-]|-[^()'/$-]|/[^()'/$*-]|\$[^()'/${-]|\((?:--[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/|'[^']*'|\$\{[^}]*\}|[^()'/$-]|-[^()'/$-]|/[^()'/$*-]|\$[^()'/${-])*\))*\))*\))*\bLIMIT\b(?:--[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/|'[^']*'|\$\{[^}]*\}|[^()'/$-]|-[^()'/$-]|/[^()'/$*-]|\$[^()'/${-]|\((?:--[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/|'[^']*'|\$\{[^}]*\}|[^()'/$-]|-[^()'/$-]|/[^()'/$*-]|\$[^()'/${-]|\((?:--[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/|'[^']*'|\$\{[^}]*\}|[^()'/$-]|-[^()'/$-]|/[^()'/$*-]|\$[^()'/${-]|\((?:--[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/|'[^']*'|\$\{[^}]*\}|[^()'/$-]|-[^()'/$-]|/[^()'/$*-]|\$[^()'/${-])*\))*\))*\))*\bFOR(?:\s|--[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/)+(?:NO(?:\s|--[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/)+KEY(?:\s|--[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/)+)?UPDATE\b|(?:--[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/|'[^']*'|\$\{[^}]*\}|[^()'/$-]|-[^()'/$-]|/[^()'/$*-]|\$[^()'/${-]|\((?:--[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/|'[^']*'|\$\{[^}]*\}|[^()'/$-]|-[^()'/$-]|/[^()'/$*-]|\$[^()'/${-]|\((?:--[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/|'[^']*'|\$\{[^}]*\}|[^()'/$-]|-[^()'/$-]|/[^()'/$*-]|\$[^()'/${-]|\((?:--[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/|'[^']*'|\$\{[^}]*\}|[^()'/$-]|-[^()'/$-]|/[^()'/$*-]|\$[^()'/${-])*\))*\))*\))*\bFOR(?:\s|--[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/)+(?:NO(?:\s|--[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/)+KEY(?:\s|--[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/)+)?UPDATE\b(?:--[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/|'[^']*'|\$\{[^}]*\}|[^()'/$-]|-[^()'/$-]|/[^()'/$*-]|\$[^()'/${-]|\((?:--[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/|'[^']*'|\$\{[^}]*\}|[^()'/$-]|-[^()'/$-]|/[^()'/$*-]|\$[^()'/${-]|\((?:--[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/|'[^']*'|\$\{[^}]*\}|[^()'/$-]|-[^()'/$-]|/[^()'/$*-]|\$[^()'/${-]|\((?:--[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/|'[^']*'|\$\{[^}]*\}|[^()'/$-]|-[^()'/$-]|/[^()'/$*-]|\$[^()'/${-])*\))*\))*\))*\bLIMIT\b)[\s\S]*",
+    register_diagnostic(
+        span = $hit,
+        message = "A LIMIT subquery with FOR UPDATE inside IN (...) or = ANY (...) can take more rows than the LIMIT, since the planner may run it once per outer row. Pick the ids in a MATERIALIZED CTE and act on them with USING or FROM. See docs/rate-limiting.md."
+    )
+}

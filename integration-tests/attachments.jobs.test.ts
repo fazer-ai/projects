@@ -594,7 +594,7 @@ describeWithBucket("attachment cleanup jobs against a real bucket", () => {
     // NOTE: One pass takes at most SWEEP_LIMIT rows of a larger backlog, for the attachments and for
     // the attempts. The selection is materialized before the UPDATE; as a semi-join the planner may
     // run the `LIMIT ... SKIP LOCKED` subquery once per outer row and take the whole backlog (Codex r14
-    // on #234). The fence in tests/locked-limit-subquery-fence.test.ts covers the plans this cannot force.
+    // on #234). The lint rule biome-plugins/no-locked-limit-subquery.grit covers the plans this cannot force.
     test("one sweep pass takes at most SWEEP_LIMIT rows of a larger backlog", async () => {
       const backlog = SWEEP_LIMIT * 2 + 37;
       const now = later(DAY);

@@ -183,6 +183,12 @@
       "plugins": ["./biome-plugins/require-page-container.grit"]
     },
     {
+      // NOTE: fazer-ai/projects#1219 (template #902). tests/lint/locked-limit-subquery-rule.test.ts
+      // probes it through the real Biome.
+      "includes": ["src/**/*.{ts,tsx}"],
+      "plugins": ["./biome-plugins/no-locked-limit-subquery.grit"]
+    },
+    {
       "includes": [
         "src/**/*.{ts,tsx}",
         "scripts/**/*.ts",

@@ -274,7 +274,7 @@ async function pruneExpiredFailures(now: Date): Promise<void> {
       prisma.$executeRaw`SET LOCAL statement_timeout = '200ms'`,
       // NOTE: the batch is picked in a MATERIALIZED CTE, never `IN (SELECT ... LIMIT ... FOR UPDATE)`,
       // which the planner may run once per outer row and so delete past the batch
-      // (tests/locked-limit-subquery-fence.test.ts).
+      // (biome-plugins/no-locked-limit-subquery.grit, #1219).
       prisma.$executeRaw`
         WITH picked AS MATERIALIZED (
           SELECT id AS picked_id FROM password_failures

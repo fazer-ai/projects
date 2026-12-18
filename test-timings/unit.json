@@ -398,7 +398,6 @@
     "tests/deploy/forgejo-actions.test.ts": 8,
     "tests/deploy/release-workflow.test.ts": 192,
     "tests/inbox-name-fence.test.ts": 138,
-    "tests/locked-limit-subquery-fence.test.ts": 47,
     "tests/no-due-date-fence.test.ts": 11,
     "tests/prisma/activities-migration.test.ts": 5,
     "tests/prisma/collaboration-migration.test.ts": 6,
