@@ -122,6 +122,25 @@ const SAMPLES: Record<string, string> = {
   "continued-in.ts": sql(
     "DELETE FROM jobs WHERE id IN\\\n(SELECT id FROM jobs LIMIT 5 FOR\\\n UPDATE)",
   ),
+  // NOTE: fullstack-master#942. A space before the backslash is what keeps two keywords apart.
+  "continued-before-in.ts": sql(
+    "DELETE FROM jobs WHERE id \\\nIN (SELECT id FROM jobs LIMIT 5 FOR UPDATE)",
+  ),
+  "continued-before-any.ts": sql(
+    "DELETE FROM jobs WHERE id =\\\nANY (SELECT id FROM jobs LIMIT 5 FOR UPDATE)",
+  ),
+  "continued-before-select.ts": sql(
+    "DELETE FROM jobs WHERE id IN (\\\nSELECT id FROM jobs LIMIT 5 FOR UPDATE)",
+  ),
+  "continued-no-key.ts": sql(
+    "UPDATE jobs SET taken = true WHERE id IN (SELECT id FROM jobs LIMIT 5 FOR NO \\\nKEY \\\nUPDATE)",
+  ),
+  "continued-lock-before-limit.ts": sql(
+    "UPDATE jobs SET taken = true WHERE id IN (SELECT id FROM jobs FOR \\\nNO \\\nKEY \\\nUPDATE LIMIT 5)",
+  ),
+  "continued-before-limit.ts": sql(
+    "DELETE FROM jobs WHERE id IN (SELECT id FROM jobs \\\nLIMIT 5 FOR UPDATE)",
+  ),
   "escaped-return.ts": sql(
     "UPDATE jobs SET taken = true WHERE id IN (SELECT id FROM jobs -- next batch\\r LIMIT 5 FOR UPDATE)",
   ),
@@ -146,6 +165,49 @@ const SAMPLES: Record<string, string> = {
   "object-substitution-outer-lock.ts": sql(
     `SELECT * FROM jobs WHERE id IN (SELECT id FROM queue WHERE ${"$"}{due({ now: cut })} LIMIT 5) FOR UPDATE`,
   ),
+  // NOTE: fullstack-master#940. Inside a substitution a quote, a JavaScript comment and a regex literal are read
+  // only as what they open: a closing quote no longer opens a string that runs into the next
+  // substitution, and a brace inside a comment or a regex no longer counts.
+  "quotes-across-substitutions.ts": sql(
+    `SELECT id FROM queue WHERE id IN (SELECT id FROM queue LIMIT ${"$"}{Number(env.LIMIT ?? "10")}) AND status = ${"$"}{status ?? "ready"} FOR UPDATE`,
+  ),
+  "call-quotes-across-substitutions.ts": sql(
+    `SELECT * FROM jobs WHERE id IN (SELECT id FROM queue LIMIT ${"$"}{cap("batch")}) AND state = ${"$"}{state ?? "ready"} FOR UPDATE`,
+  ),
+  "index-quotes-across-substitutions.ts": sql(
+    `SELECT * FROM jobs WHERE id IN (SELECT id FROM queue LIMIT ${"$"}{opts["limit"]}) AND org_id = ${"$"}{opts["orgId"]} FOR UPDATE`,
+  ),
+  "lock-inside-quoted-substitutions.ts": sql(
+    `SELECT id FROM queue WHERE id IN (SELECT id FROM queue LIMIT ${"$"}{Number(env.LIMIT ?? "10")} FOR UPDATE) AND status = ${"$"}{status ?? "ready"}`,
+  ),
+  "brace-in-js-regex.ts": sql(
+    `SELECT id FROM jobs WHERE id IN (SELECT id FROM jobs WHERE kind = ${"$"}{/^\\{/.test(text) ? "json" : "text"} LIMIT 5 FOR UPDATE)`,
+  ),
+  "brace-in-js-block-comment.ts": sql(
+    `SELECT id FROM jobs WHERE id IN (SELECT id FROM jobs WHERE kind = ${"$"}{kind /* { */} LIMIT 5 FOR UPDATE)`,
+  ),
+  "brace-in-js-line-comment.ts": sql(
+    `SELECT id FROM jobs WHERE id IN (SELECT id FROM jobs WHERE kind = ${"$"}{kind // {\n} LIMIT 5 FOR UPDATE)`,
+  ),
+  "continued-js-string-in-substitution.ts": sql(
+    `DELETE FROM jobs WHERE id IN (SELECT id FROM jobs WHERE kind = ${"$"}{n ? "long \\\nkind" : "short"} LIMIT 5 FOR UPDATE)`,
+  ),
+  "division-in-substitution.ts": sql(
+    `DELETE FROM jobs WHERE id IN (SELECT id FROM queue WHERE n > ${"$"}{n / 2} LIMIT 5 FOR UPDATE)`,
+  ),
+  // NOTE: fullstack-master#940. PostgreSQL nests block comments, so the first */ does not end the outer one.
+  "nested-comment.ts": sql(
+    "SELECT id FROM queue WHERE id IN (/* old query /* batch */ SELECT id FROM queue LIMIT 5 FOR UPDATE */ SELECT id FROM queue)",
+  ),
+  "after-nested-comment.ts": sql(
+    "SELECT id FROM queue WHERE id IN (/* old query /* batch */ SELECT id FROM queue */ SELECT id FROM queue LIMIT 5 FOR UPDATE)",
+  ),
+  "three-level-comment.ts": sql(
+    "SELECT id FROM queue WHERE id IN (/* a /* b /* c */ */ SELECT id FROM queue LIMIT 5 FOR UPDATE */ SELECT id FROM queue)",
+  ),
+  "slash-and-star-in-nested-comment.ts": sql(
+    "DELETE FROM jobs WHERE id IN (/* 1/2 * 3 /* x */ */ SELECT id FROM jobs LIMIT 5 FOR UPDATE)",
+  ),
 };
 const REFUSED = [
   "in-skip-locked.ts",
@@ -167,12 +229,26 @@ const REFUSED = [
   "continued-lock.ts",
   "continued-any.ts",
   "continued-in.ts",
+  "continued-before-in.ts",
+  "continued-before-any.ts",
+  "continued-before-select.ts",
+  "continued-no-key.ts",
+  "continued-lock-before-limit.ts",
+  "continued-before-limit.ts",
   "escaped-comment-end-keyword.ts",
   "escaped-return.ts",
   "brace-in-js-string.ts",
   "closing-brace-in-js-string.ts",
   "quote-in-js-comment.ts",
   "upper-case-escape.ts",
+  "lock-inside-quoted-substitutions.ts",
+  "brace-in-js-regex.ts",
+  "brace-in-js-block-comment.ts",
+  "brace-in-js-line-comment.ts",
+  "continued-js-string-in-substitution.ts",
+  "division-in-substitution.ts",
+  "after-nested-comment.ts",
+  "slash-and-star-in-nested-comment.ts",
 ];
 
 let hits: Map<string, number>;
