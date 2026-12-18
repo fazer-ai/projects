@@ -19,30 +19,30 @@ describe("loggedStatus", () => {
   });
 });
 
-// NOTE: fazer-ai/projects#705, Codex r13 on #758. A Web Push endpoint is a capability URL: the access
-// line keeps the route and drops its value.
+// NOTE: fazer-ai/projects#705 (a Web Push endpoint is a capability URL), #944 (the account lookup's
+// `q` names a person) and #1217 (every other value too): the access line keeps the route and the
+// parameter names and drops every value.
 describe("loggedUrl", () => {
-  test("a push endpoint in the query leaves the access line redacted, the rest untouched", () => {
+  test("every query value leaves the access line, and each name stays once", () => {
     const line = loggedUrl(
-      "http://localhost/api/v1/me/push?endpoint=https%3A%2F%2Ffcm.googleapis.com%2Ffcm%2Fsend%2Fsecret&x=1",
+      "http://localhost/api/v1/me/push?endpoint=https%3A%2F%2Ffcm.googleapis.com%2Ffcm%2Fsend%2Fsecret&x=1&x=2",
     );
-    expect(line).not.toContain("secret");
-    expect(line).toContain("/api/v1/me/push?");
-    expect(line).toContain("x=1");
-    expect(loggedUrl("http://localhost/api/v1/tasks?q=a")).toBe(
-      "http://localhost/api/v1/tasks?q=a",
+    expect(line).toBe("http://localhost/api/v1/me/push?endpoint=…&x=…");
+    expect(loggedUrl("http://localhost/api/v1/tasks?q=ana")).toBe(
+      "http://localhost/api/v1/tasks?q=…",
     );
   });
 
-  // NOTE: fazer-ai/projects#944, Codex r1 on #965.
   test("the operator's account lookup leaves no handle or address in the access line", () => {
-    const line = loggedUrl(
-      "http://localhost/api/admin/deletions/accounts?q=ana%40example.com",
-    );
-    expect(line).not.toContain("ana");
-    expect(line).toContain("/api/admin/deletions/accounts?q=");
     expect(
       loggedUrl("http://localhost/api/admin/deletions/accounts/?q=%40ana"),
     ).not.toContain("ana");
+  });
+
+  test("a URL without a query is logged as it came, and one the parser refuses up to its query", () => {
+    expect(loggedUrl("http://localhost/api/v1/tasks")).toBe(
+      "http://localhost/api/v1/tasks",
+    );
+    expect(loggedUrl("not a url?token=segredo")).toBe("not a url");
   });
 });

@@ -162,35 +162,22 @@ export function loggedStatus(
   return response instanceof Response ? response.status : setStatus;
 }
 
-// NOTE: query parameters whose value is a secret of its own and stays out of the access line: a Web
-// Push endpoint is a capability URL (whoever holds it can address that browser), and
-// `GET /api/v1/me/push?endpoint=` carries one (fazer-ai/projects#705, Codex r13 on #758).
-const REDACTED_QUERY_PARAMS = ["endpoint"];
-// NOTE: fazer-ai/projects#944. The operator's account lookup carries a handle or an e-mail address in
-// `q`: the deletion it prepares must not leave a log line naming the person.
-const REDACTED_QUERY_PARAMS_BY_PATH: Record<string, string[]> = {
-  "/api/admin/deletions/accounts": ["q"],
-};
-
+// NOTE: fazer-ai/projects#1217 (template #526). The access line names a URL's query parameters but
+// never their values. A Web Push endpoint is a capability URL (#705), the account lookup's `q` names a
+// person (#944), an OAuth callback carries `code` and `state`, and a query that fails a route's schema
+// would otherwise land in the log as sent: a list of names to hide always missed the next one. Each
+// name appears once, with `…` for the value. The path stays as it is.
 export function loggedUrl(raw: string): string {
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
-    return raw;
+    return raw.split("?")[0] ?? raw;
   }
-  let changed = false;
-  const path = url.pathname.replace(/\/+$/, "");
-  for (const name of [
-    ...REDACTED_QUERY_PARAMS,
-    ...(REDACTED_QUERY_PARAMS_BY_PATH[path] ?? []),
-  ]) {
-    if (url.searchParams.has(name)) {
-      url.searchParams.set(name, "[redacted]");
-      changed = true;
-    }
-  }
-  return changed ? url.toString() : raw;
+  const keys = [...new Set(url.searchParams.keys())];
+  return keys.length
+    ? `${url.origin}${url.pathname}?${keys.map((k) => `${encodeURIComponent(k)}=…`).join("&")}`
+    : `${url.origin}${url.pathname}`;
 }
 
 // NOTE: The access line, registered with `onAfterResponse` in src/app.ts. Exported so a test can put

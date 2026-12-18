@@ -222,4 +222,20 @@ describe("the access log line", () => {
       error.mockRestore();
     }
   });
+
+  // NOTE: fazer-ai/projects#1217 (template #526). Every query value stays out of the access line,
+  // not only a list of names: the line keeps the route and each parameter's name.
+  test("a value in the query never reaches the access line, whatever its name", async () => {
+    const sentinel = `marcador-que-nao-pode-aparecer-${"q".repeat(12)}`;
+    await app.handle(
+      new BunRequest(
+        `http://localhost/api/v1/tasks?search=${sentinel}&code=${encodeURIComponent(sentinel)}&search=2`,
+      ),
+    );
+    await Bun.sleep(10);
+    const lines = info.mock.calls
+      .filter((call) => call[1] === "%s %s [%s]")
+      .map((call) => String(call[3]));
+    expect(lines).toEqual(["http://localhost/api/v1/tasks?search=…&code=…"]);
+  });
 });
