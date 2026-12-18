@@ -46,3 +46,14 @@ describe("loggedUrl", () => {
     expect(loggedUrl("not a url?token=segredo")).toBe("not a url");
   });
 });
+
+// NOTE: fazer-ai/projects#1223, from fullstack-master#934. A request that failed the schema may carry
+// the rejected value in a path parameter.
+test("loggedUrl with a route logs the registered path, not the one sent", () => {
+  expect(
+    loggedUrl(
+      "http://localhost/api/admin/organizations/rejected/suspension?page=2",
+      "/api/admin/organizations/:id/suspension",
+    ),
+  ).toBe("http://localhost/api/admin/organizations/:id/suspension?page=…");
+});

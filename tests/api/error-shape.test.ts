@@ -201,3 +201,89 @@ describe("a request that fails its schema is logged without its values", () => {
     expect(joined).not.toContain("sentinel-pw");
   });
 });
+
+// NOTE: fazer-ai/projects#1223, from fullstack-master#934. A path parameter is a value the request
+// sent too: for a 422, the validation line and the access line name the route as registered.
+describe("a request that fails its schema keeps its path values out of the log", () => {
+  const ROUTE = "/api/admin/organizations/:id/suspension";
+  const SENTINEL = "sentinela1223recusada";
+  const VALID_ID = "918273645546372819";
+
+  async function send(path: string, body: unknown) {
+    const logger = (await import("@/api/lib/logger")).default;
+    const warn = spyOn(logger, "warn");
+    const info = spyOn(logger, "info");
+    try {
+      const res = await app.handle(
+        new Request(`http://localhost${path}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      );
+      const text = await res.text();
+      const id = res.headers.get("x-request-id");
+      // NOTE: the access line is written after the response, so the test waits for its own one.
+      let access: unknown[] | undefined;
+      for (let i = 0; i < 200 && !access; i++) {
+        access = info.mock.calls.find(
+          (args) =>
+            (args[0] as { requestId?: string } | undefined)?.requestId === id,
+        );
+        if (!access) await Bun.sleep(5);
+      }
+      return {
+        status: res.status,
+        text,
+        warned: warn.mock.calls.map((args) => args.join(" ")).join("\n"),
+        access: access?.slice(1).join(" ") ?? "",
+      };
+    } finally {
+      warn.mockRestore();
+      info.mockRestore();
+    }
+  }
+
+  test("a path parameter that fails is in neither the answer, the validation line nor the access line", async () => {
+    const r = await send(`/api/admin/organizations/${SENTINEL}/suspension`, {
+      reason: "x",
+    });
+    expect(r.status).toBe(422);
+    expect(r.text).not.toContain(SENTINEL);
+    expect(r.warned).toContain(ROUTE);
+    expect(r.warned).not.toContain(SENTINEL);
+    expect(r.access).toContain(ROUTE);
+    expect(r.access).not.toContain(SENTINEL);
+  });
+
+  test("a trailing slash does not bring the refused value back to the validation line", async () => {
+    const r = await send(`/api/admin/organizations/${SENTINEL}/suspension/`, {
+      reason: "x",
+    });
+    expect(r.status).toBe(422);
+    expect(r.warned).toContain(ROUTE);
+    expect(r.warned).not.toContain(SENTINEL);
+    expect(r.access).not.toContain(SENTINEL);
+  });
+
+  test("a valid path value next to a body that fails stays out of both lines", async () => {
+    const r = await send(`/api/admin/organizations/${VALID_ID}/suspension`, {
+      reason: 7,
+    });
+    expect(r.status).toBe(422);
+    expect(r.warned).toContain(ROUTE);
+    expect(r.warned).not.toContain(VALID_ID);
+    expect(r.access).toContain(ROUTE);
+    expect(r.access).not.toContain(VALID_ID);
+  });
+
+  test("an answer that is not a 422 keeps the path as sent on the access line", async () => {
+    const r = await send(`/api/admin/organizations/${VALID_ID}/suspension`, {
+      reason: "x",
+    });
+    expect(r.status).not.toBe(422);
+    expect(r.access).toContain(
+      `/api/admin/organizations/${VALID_ID}/suspension`,
+    );
+  });
+});

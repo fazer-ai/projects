@@ -150,11 +150,13 @@ const app = new Elysia({
   // A `Response` returned from onError carries its own status and does not update
   // `set.status`, which Elysia left at 200 for an unregistered route and at 500 for a thrown error:
   // the access line above logged those while the client got 404, 400 or 503 (fazer-ai/projects#145).
-  .onError(({ path, request, error, code, set }) => {
+  // NOTE: fazer-ai/projects#1223. Elysia's own `route` first: it is the route that matched, a
+  // trailing slash included, where `routeTemplate` compares segment counts and misses it.
+  .onError(({ path, route, request, error, code, set }) => {
     const response = handleApiError({
       path,
       method: request.method,
-      route: () => routeTemplate(path, request.method, app.routes),
+      route: () => route || routeTemplate(path, request.method, app.routes),
       error,
       code,
     });

@@ -166,18 +166,22 @@ export function loggedStatus(
 // never their values. A Web Push endpoint is a capability URL (#705), the account lookup's `q` names a
 // person (#944), an OAuth callback carries `code` and `state`, and a query that fails a route's schema
 // would otherwise land in the log as sent: a list of names to hide always missed the next one. Each
-// name appears once, with `…` for the value. The path stays as it is.
-export function loggedUrl(raw: string): string {
+// name appears once, with `…` for the value. The path stays as it is, unless `route` is given
+// (fazer-ai/projects#1223, from fullstack-master#934): then it is the path as registered to the
+// router (`/api/admin/organizations/:id/suspension`), since a request that failed the schema can
+// carry the rejected value in a path parameter.
+export function loggedUrl(raw: string, route?: string): string {
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
-    return raw.split("?")[0] ?? raw;
+    return route || (raw.split("?")[0] ?? raw);
   }
+  const path = route || url.pathname;
   const keys = [...new Set(url.searchParams.keys())];
   return keys.length
-    ? `${url.origin}${url.pathname}?${keys.map((k) => `${encodeURIComponent(k)}=…`).join("&")}`
-    : `${url.origin}${url.pathname}`;
+    ? `${url.origin}${path}?${keys.map((k) => `${encodeURIComponent(k)}=…`).join("&")}`
+    : `${url.origin}${path}`;
 }
 
 // NOTE: The access line, registered with `onAfterResponse` in src/app.ts. Exported so a test can put
@@ -187,18 +191,26 @@ export function logAccess({
   request,
   set,
   response,
+  route,
 }: {
   request: Request;
   set: { status?: number | string; headers?: Record<string, unknown> };
   response?: unknown;
+  // NOTE: fazer-ai/projects#1223. The path as registered to the router, when one matched.
+  route?: string;
 }): void {
   // NOTE: fazer-ai/projects#654. The id the response carries (src/api/middlewares/request-id.ts).
   const requestId = set.headers?.["x-request-id"];
+  const status = loggedStatus(response, set.status);
+  // NOTE: fazer-ai/projects#1223, from fullstack-master#934. A 422 is logged by the route as
+  // registered: the value it rejected may sit in the path.
   logger.info(
     { requestId: typeof requestId === "string" ? requestId : undefined },
     "%s %s [%s]",
     request.method,
-    redactInviteTokens(loggedUrl(request.url)),
-    loggedStatus(response, set.status),
+    redactInviteTokens(
+      loggedUrl(request.url, status === 422 ? route : undefined),
+    ),
+    status,
   );
 }

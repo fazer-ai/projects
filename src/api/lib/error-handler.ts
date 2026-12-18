@@ -215,9 +215,12 @@ export function handleApiError({
     error instanceof ValidationError &&
     error.type !== "response"
   ) {
+    // NOTE: fazer-ai/projects#1223, from fullstack-master#934. By the registered route: a rejected
+    // value can sit in a path parameter, so a route that could not be resolved is logged as
+    // `unmatched`, never as the path sent.
     logger.warn(
       "%s request failed validation: %s",
-      logged,
+      route ? route() : logged,
       validationMessage(error),
     );
     return isApi ? fail(validationMessage(error), 422) : undefined;
