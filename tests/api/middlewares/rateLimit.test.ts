@@ -427,6 +427,44 @@ console.log(JSON.stringify({ key: resolveClientIp({ request, peer: "10.42.1.7", 
     const neither = await boot({});
     expect(neither.result).toEqual({ key: "192.0.2.12", notice: null });
 
+    // NOTE: #1221 (template #894). TRUST_PROXY=false never reads the header, so the key is the peer
+    // whatever the two settings say, and the notice must not credit either of them with picking the
+    // client.
+    for (const env of [
+      {},
+      { TRUSTED_PROXIES: "private,192.0.2.0/24" },
+    ] as Record<string, string>[]) {
+      const off = await boot({ TRUST_PROXY: "false", ...env });
+      expect(off.result).toEqual({ key: "10.42.1.7", notice: null });
+    }
+    const offCount = await boot({
+      TRUST_PROXY: "false",
+      TRUSTED_PROXY_HOPS: "2",
+    });
+    expect(offCount.result).toEqual({
+      key: "10.42.1.7",
+      notice:
+        'TRUST_PROXY=false ignores X-Forwarded-For, so the client is the address of the connection, and neither TRUSTED_PROXY_HOPS="2" nor TRUSTED_PROXIES has any effect. Remove TRUSTED_PROXY_HOPS, or set TRUST_PROXY=auto when a proxy sits in front of the app. See docs/self-hosting.md, "The client\'s real IP".',
+    });
+    const offBoth = await boot({
+      TRUST_PROXY: "false",
+      TRUSTED_PROXY_HOPS: "2",
+      TRUSTED_PROXIES: "private,192.0.2.0/24",
+    });
+    expect(offBoth.result.key).toBe("10.42.1.7");
+    expect(offBoth.result.notice).toContain(
+      'neither TRUSTED_PROXY_HOPS="2" nor TRUSTED_PROXIES="private,192.0.2.0/24" has any effect',
+    );
+    // NOTE: TRUST_PROXY=true reads the header from any peer, so the count still decides there.
+    const onCount = await boot({
+      TRUST_PROXY: "true",
+      TRUSTED_PROXY_HOPS: "2",
+    });
+    expect(onCount.result.key).toBe("198.51.100.17");
+    expect(onCount.result.notice).toContain(
+      'TRUSTED_PROXY_HOPS="2" still decides the client',
+    );
+
     for (const hops of ["0", "-1", "abc", "2.5"]) {
       const { exitCode, stderr } = await boot({ TRUSTED_PROXY_HOPS: hops });
       expect(`${hops}: ${exitCode}`).toBe(`${hops}: 1`);

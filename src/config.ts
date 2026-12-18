@@ -408,6 +408,7 @@ const parseTrustProxy = (raw: string | undefined): boolean | "auto" => {
 export const resolveProxyHops = (
   hopsRaw: string | undefined,
   trustedRaw: string | undefined,
+  trustProxy: boolean | "auto" = "auto",
 ): { legacyHops?: number; notice?: string } => {
   const value = (hopsRaw ?? "").trim();
   if (value === "") return {};
@@ -418,6 +419,16 @@ export const resolveProxyHops = (
     "It selects which X-Forwarded-For entry is believed to be the client, so an invalid value would silently change who shares a rate-limit bucket.",
   );
   const trusted = (trustedRaw ?? "").trim();
+  // NOTE: #1221 (template #894). With TRUST_PROXY=false the header is never read (resolveClientIp
+  // in src/api/lib/clientIp.ts), so neither setting picks anyone, and a notice naming one of them
+  // would describe a configuration that is not in force.
+  if (trustProxy === false) {
+    const list =
+      trusted === "" ? "TRUSTED_PROXIES" : `TRUSTED_PROXIES="${trusted}"`;
+    return {
+      notice: `TRUST_PROXY=false ignores X-Forwarded-For, so the client is the address of the connection, and neither TRUSTED_PROXY_HOPS="${value}" nor ${list} has any effect. Remove TRUSTED_PROXY_HOPS, or set TRUST_PROXY=auto when a proxy sits in front of the app. See docs/self-hosting.md, "The client's real IP".`,
+    };
+  }
   if (trusted !== "") {
     return {
       notice: `TRUSTED_PROXY_HOPS="${value}" is ignored: TRUSTED_PROXIES="${trusted}" decides which proxies are believed. Remove TRUSTED_PROXY_HOPS once rolling back to a version that reads it is no longer needed.`,
@@ -458,7 +469,11 @@ const googleClientId = (GOOGLE_CLIENT_ID ?? "").trim();
 // alt text). The same variable the About page reads, falling back to package.json.
 const appName = (BUN_PUBLIC_APP_NAME ?? "").trim() || packageInfo.name;
 
-const proxyHops = resolveProxyHops(TRUSTED_PROXY_HOPS, TRUSTED_PROXIES);
+const proxyHops = resolveProxyHops(
+  TRUSTED_PROXY_HOPS,
+  TRUSTED_PROXIES,
+  parseTrustProxy(TRUST_PROXY),
+);
 
 const config = {
   packageInfo: {
