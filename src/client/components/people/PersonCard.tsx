@@ -1,4 +1,3 @@
-import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { ArrowRight, Bot, Globe } from "lucide-react";
 import { type ReactNode, type Ref, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -6,6 +5,7 @@ import { Link, useNavigate } from "react-router";
 import { PersonAvatar } from "@/client/components/Avatar";
 import { useLeaveModal } from "@/client/components/Modal";
 import { usePortalContainer } from "@/client/components/PortalContainer";
+import * as PopoverPrimitive from "@/client/components/RadixPopover";
 import { Skeleton } from "@/client/components/Skeleton";
 import { useLoadOnOpen } from "@/client/hooks/useLoadOnOpen";
 import { useResource } from "@/client/hooks/useResource";

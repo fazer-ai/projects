@@ -11,6 +11,7 @@ import {
 } from "react";
 import { usePortalContainer } from "@/client/components/PortalContainer";
 import { useOutsideCloseFocus } from "@/client/hooks/useOutsideCloseFocus";
+import { useTriggerShown } from "@/client/hooks/useTriggerShown";
 import { cn } from "@/client/lib/utils";
 
 interface PopoverProps {
@@ -132,6 +133,28 @@ export function Popover({
 
   useEffect(() => cancelClose, [cancelClose]);
 
+  // NOTE: fazer-ai/projects#1252, from fullstack-master#741. A box open (pinned too) closes when its
+  // trigger stops being shown (taken out of the page, replaced, or under a `display: none`), or it
+  // would sit in the top left corner; the trigger that comes back finds it closed and unpinned. A
+  // trigger still shown but scrolled out of view by a scroller of its own is #1005's, below.
+  const box = useRef<HTMLDivElement>(null);
+  const watched = useTriggerShown(
+    open,
+    () => {
+      cancelClose();
+      pinned.current = false;
+      setOpen(false);
+    },
+    box,
+  );
+  const trigger = useCallback(
+    (node: HTMLButtonElement | null) => {
+      triggerRef.current = node;
+      watched(node);
+    },
+    [watched],
+  );
+
   // NOTE: fazer-ai/projects#1005. The box is placed beside its trigger, and when a scroller of its own
   // (a table rolled sideways on a phone, the task panel's body) took the trigger out of view, it
   // stayed over whatever took the trigger's place. It closes instead, pinned or not, as the tooltip
@@ -222,7 +245,7 @@ export function Popover({
     >
       <PopoverPrimitive.Trigger
         asChild
-        ref={triggerRef}
+        ref={trigger}
         onPointerEnter={openOnHover}
         onPointerLeave={closeOnLeave}
         onFocus={
@@ -260,6 +283,7 @@ export function Popover({
       {!leftView && (
         <PopoverPrimitive.Portal container={portalContainer}>
           <PopoverPrimitive.Content
+            ref={box}
             side={side}
             align={align}
             sideOffset={sideOffset}

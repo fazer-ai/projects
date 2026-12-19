@@ -189,6 +189,17 @@
       "plugins": ["./biome-plugins/require-paged-table.grit"]
     },
     {
+      // NOTE: fazer-ai/projects#1252. A popover built from Radix's parts imports them from
+      // RadixPopover.tsx, which closes it when its trigger stops being shown;
+      // tests/lint/raw-radix-popover-rule.test.ts probes it through the real Biome.
+      "includes": [
+        "src/client/**/*.{ts,tsx}",
+        "!src/client/components/Popover.tsx",
+        "!src/client/components/RadixPopover.tsx"
+      ],
+      "plugins": ["./biome-plugins/no-raw-radix-popover.grit"]
+    },
+    {
       // NOTE: fazer-ai/projects#1219 (template #902). tests/lint/locked-limit-subquery-rule.test.ts
       // probes it through the real Biome.
       "includes": ["src/**/*.{ts,tsx}"],

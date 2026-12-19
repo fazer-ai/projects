@@ -21,6 +21,7 @@ import {
 } from "@/client/lib/keyboard";
 import { useHidesPageBehind } from "@/client/lib/pageBehindDialog";
 import { useReturnFocus } from "@/client/lib/returnFocus";
+import { useScrollToTabbedControl } from "@/client/lib/tabScroll";
 import {
   afterHistorySettles,
   CURRENT_ENTRY,
@@ -623,6 +624,13 @@ export function Modal({
   // they count as "no body" alongside an omitted prop.
   const hasBody =
     children !== undefined && children !== null && children !== false;
+  // NOTE: held in state, not a ref: the portal mounts the content a commit after the open.
+  const [titleEl, titleRef] = useState<HTMLHeadingElement | null>(null);
+  const [descriptionEl, descriptionRef] = useState<HTMLParagraphElement | null>(
+    null,
+  );
+  useKeyboardScroll(titleEl, title);
+  useKeyboardScroll(descriptionEl, description);
   const contentRef = useRef<HTMLDivElement>(null);
   // NOTE: since @radix-ui/react-dialog 1.1.17, `onPointerDownOutside` is
   // dispatched deferred, on `click`, i.e. after `pointerup`. Radix therefore
@@ -638,6 +646,7 @@ export function Modal({
   // in that case. A veto rather than a latch: if this listener never runs, the
   // modal still closes normally instead of never closing.
   const releasedInsideRef = useRef(false);
+  const scrollToTabbed = useScrollToTabbedControl();
 
   // NOTE: fazer-ai/projects#250. A centered modal sits on its own height (`translate -50%`), so a
   // body that changes height while open (a list landing over its loading rows, an error in their
@@ -1150,7 +1159,10 @@ export function Modal({
               headerActions && title
                 ? (event) => {
                     event.preventDefault();
-                    closeButton.current?.focus();
+                    // NOTE: fazer-ai/projects#1252. Without scrolling: below 30rem the dialog scrolls
+                    // and the title is uncapped, and scrolling to Close (centered beside a long
+                    // title) would hide where the title starts.
+                    closeButton.current?.focus({ preventScroll: true });
                   }
                 : undefined
             }
@@ -1159,6 +1171,9 @@ export function Modal({
                 e.preventDefault();
               }
             }}
+            // NOTE: fazer-ai/projects#1252. Below 30rem the dialog scrolls, and a control Tab wraps
+            // around to is brought into view (src/client/lib/tabScroll.ts).
+            {...scrollToTabbed}
             // NOTE: Radix Dialog warns in dev when Content has no Description
             // child, and `aria-describedby={undefined}` is its documented way to
             // acknowledge the absence. It is an OVERRIDE, not a default: Radix
@@ -1195,6 +1210,15 @@ export function Modal({
                 "inset-0 h-dvh w-full pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] data-[state=closed]:slide-out-to-right-full data-[state=open]:slide-in-from-right-full md:left-auto md:w-[min(44rem,calc(100vw-4rem))] md:border-l md:border-border md:pl-0 md:shadow-xl":
                   variant === "side",
               },
+              // NOTE: fazer-ai/projects#1252 (fullstack-master#867). Below 30rem of height (a short
+              // landscape screen, a high zoom) the title, the description and the footer may not fit
+              // together, and a long name with no spaces wraps the title into many lines. There the
+              // dialog itself scrolls and its parts keep their natural height (the title uncapped,
+              // the description and the body unshrunk): one scroll that reaches every action. The
+              // same media query is written out on each part, since Tailwind only generates what it
+              // finds as a literal in the source. Only for a dialog with a title: one without (the
+              // attachment viewer) lays out its own body, bounded, with a scroll of its own.
+              { "[@media(max-height:30rem)]:overflow-y-auto": !!title },
               className,
             )}
             style={
@@ -1207,11 +1231,20 @@ export function Modal({
           >
             <PortalContainerProvider>
               {title && (
-                <div className="flex shrink-0 items-center justify-between border-b border-border px-6 py-4">
-                  <DialogPrimitive.Title className="text-xl font-semibold text-text-primary">
+                <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-6 py-4">
+                  {/* NOTE: fazer-ai/projects#1252 (fullstack-master#850). A long name with no spaces
+                      wraps into many lines; capped, the title scrolls on its own and never pushes the
+                      footer's actions off a short screen. */}
+                  <DialogPrimitive.Title
+                    ref={titleRef}
+                    className={cn(
+                      "max-h-[25dvh] min-w-0 overflow-y-auto text-xl font-semibold break-words text-text-primary",
+                      "[@media(max-height:30rem)]:max-h-none",
+                    )}
+                  >
                     {title}
                   </DialogPrimitive.Title>
-                  <div className="flex items-center gap-2">
+                  <div className="flex shrink-0 items-center gap-2">
                     {headerActions}
                     <DialogPrimitive.Close
                       ref={closeButton}
@@ -1239,11 +1272,19 @@ export function Modal({
                 </div>
               )}
               {description && (
+                // NOTE: fazer-ai/projects#1252 (fullstack-master#850 and #866). With no body the
+                // description shrinks and scrolls in the room the title and the footer leave, so a long
+                // one never pushes the actions out. Beside a body it keeps its height up to a cap
+                // instead, since the body, the one that grows, would otherwise squeeze a short
+                // description into a one-line scroll.
                 <DialogPrimitive.Description
+                  ref={descriptionRef}
                   className={cn(
-                    "px-6 pt-4 text-sm break-words text-text-secondary",
+                    "min-h-0 overflow-y-auto px-6 pt-4 text-sm break-words text-text-secondary",
+                    "[@media(max-height:30rem)]:max-h-none [@media(max-height:30rem)]:shrink-0",
                     {
-                      "pb-4": !hasBody,
+                      "shrink pb-4": !hasBody,
+                      "max-h-[25dvh] shrink-0": hasBody,
                     },
                   )}
                 >
@@ -1252,8 +1293,11 @@ export function Modal({
               )}
               {hasBody && (
                 <div
+                  // NOTE: fazer-ai/projects#1252, how the layout check finds the body: the title and
+                  // the description scroll too, so `.overflow-y-auto` no longer names it.
+                  data-modal-body=""
                   className={cn("flex-1 overflow-y-auto", {
-                    "px-6 py-4": !!title,
+                    "px-6 py-4 [@media(max-height:30rem)]:flex-none": !!title,
                   })}
                 >
                   <ModalDirtyContext.Provider value={dirtyCtx}>
@@ -1295,4 +1339,23 @@ export function Modal({
       />
     </ModalControllerContext.Provider>
   );
+}
+
+// NOTE: fazer-ai/projects#1252 (fullstack-master#850). A capped title or description that overflows
+// takes a tab stop, so a keyboard can scroll it (Safari never makes a scroll container focusable on
+// its own); one that fits takes none.
+function useKeyboardScroll(el: HTMLElement | null, content: ReactNode) {
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `content` changes what overflows
+  useLayoutEffect(() => {
+    if (!el) return;
+    const read = () => {
+      if (el.scrollHeight > el.clientHeight) el.tabIndex = 0;
+      else el.removeAttribute("tabindex");
+    };
+    read();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(read);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [el, content]);
 }

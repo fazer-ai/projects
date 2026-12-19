@@ -1,4 +1,3 @@
-import * as PopoverPrimitive from "@radix-ui/react-popover";
 import {
   CalendarDays,
   FolderOpen,
@@ -20,6 +19,7 @@ import { Button } from "@/client/components/Button";
 import { usePortalContainer } from "@/client/components/PortalContainer";
 import { ProjectGlyph } from "@/client/components/projects/ProjectGlyph";
 import type { QuickAddSources } from "@/client/components/quickAdd/useQuickAddSources";
+import * as PopoverPrimitive from "@/client/components/RadixPopover";
 import {
   filterProjectOptions,
   type ProjectOption,

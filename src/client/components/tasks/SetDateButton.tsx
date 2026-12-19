@@ -1,9 +1,9 @@
-import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { CalendarPlus } from "lucide-react";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/client/components/Button";
 import { usePortalContainer } from "@/client/components/PortalContainer";
+import * as PopoverPrimitive from "@/client/components/RadixPopover";
 import { useDayWord } from "@/client/components/tasks/TaskDateChip";
 import { useMe } from "@/client/contexts/MeContext";
 import { addDays, relativeDay, todayIn } from "@/client/lib/taskDates";

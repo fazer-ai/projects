@@ -1,4 +1,3 @@
-import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { Check, Plus } from "lucide-react";
 import {
   type KeyboardEvent,
@@ -10,6 +9,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { usePortalContainer } from "@/client/components/PortalContainer";
+import * as PopoverPrimitive from "@/client/components/RadixPopover";
 import { Skeleton } from "@/client/components/Skeleton";
 import { LOADING_REVEAL_MS, useLoadOnOpen } from "@/client/hooks/useLoadOnOpen";
 import { CAPTURES_ESCAPE_ATTR } from "@/client/lib/keyboard";

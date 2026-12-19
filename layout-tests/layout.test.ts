@@ -1339,7 +1339,7 @@ async function framesAround(
       });
       painted += 1;
       if (painted !== 2) return;
-      const body = dialog.querySelector(".overflow-y-auto");
+      const body = dialog.querySelector("[data-modal-body]");
       if ("append" in change) {
         const block = document.createElement("div");
         block.style.height = `${change.append}px`;
@@ -5083,7 +5083,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
           // NOTE: once the person has typed in it, the top edge stays where it is.
           await page.evaluate(() => {
             const body = document.querySelector(
-              "[role='dialog'] .overflow-y-auto",
+              "[role='dialog'] [data-modal-body]",
             );
             const field = document.createElement("textarea");
             field.dataset.typed = "";
@@ -5234,7 +5234,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
           // above it (300 to 316), with or without the change to the modal.
           await scrolling.evaluate(() => {
             const body = document.querySelector(
-              "[role='dialog'] .overflow-y-auto",
+              "[role='dialog'] [data-modal-body]",
             );
             const block = document.createElement("div");
             block.style.height = "1500px";
@@ -5244,7 +5244,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
           await scrolling.waitForTimeout(600);
           await scrolling.evaluate(() => {
             const body = document.querySelector(
-              "[role='dialog'] .overflow-y-auto",
+              "[role='dialog'] [data-modal-body]",
             ) as HTMLElement;
             body.scrollTop = 300;
           });
@@ -5258,7 +5258,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
             () =>
               (
                 document.querySelector(
-                  "[role='dialog'] .overflow-y-auto",
+                  "[role='dialog'] [data-modal-body]",
                 ) as HTMLElement
               ).scrollTop,
           );
@@ -5281,7 +5281,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
           await early.evaluate(() => {
             const watcher = new MutationObserver(() => {
               const body = document.querySelector(
-                "[role='dialog'] .overflow-y-auto",
+                "[role='dialog'] [data-modal-body]",
               );
               if (!body) return;
               watcher.disconnect();
@@ -5392,7 +5392,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
             act: async (page) => {
               const at = await centerOf(
                 page,
-                "[role='dialog'] .overflow-y-auto",
+                "[role='dialog'] [data-modal-body]",
               );
               await page.mouse.move(at.x, at.y);
               await page.mouse.down();
@@ -5436,7 +5436,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
               await startModalRecording(page);
               await page.evaluate(() => {
                 const body = document.querySelector(
-                  "[role='dialog'] .overflow-y-auto",
+                  "[role='dialog'] [data-modal-body]",
                 );
                 const block = document.createElement("div");
                 block.style.height = "240px";
@@ -5571,7 +5571,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
           const errors = watchModalErrors(page);
           await page.evaluate(() => {
             const body = document.querySelector(
-              "[role='dialog'] .overflow-y-auto",
+              "[role='dialog'] [data-modal-body]",
             );
             const block = document.createElement("div");
             block.style.height = "240px";
@@ -5633,7 +5633,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
           await startModalRecording(tall);
           await tall.evaluate(() => {
             const body = document.querySelector(
-              "[role='dialog'] .overflow-y-auto",
+              "[role='dialog'] [data-modal-body]",
             );
             const block = document.createElement("div");
             block.style.height = "700px";
@@ -5723,7 +5723,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
               const dialog = document.querySelector(
                 "[role='dialog']",
               ) as HTMLElement;
-              const body = dialog.querySelector(".overflow-y-auto");
+              const body = dialog.querySelector("[data-modal-body]");
               const block = document.createElement("div");
               block.style.flexShrink = "0";
               block.style.height = `${865 - Number.parseFloat(getComputedStyle(dialog).height)}px`;
@@ -5826,7 +5826,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
           const errors = watchModalErrors(page);
           await page.evaluate(() => {
             const body = document.querySelector(
-              "[role='dialog'] .overflow-y-auto",
+              "[role='dialog'] [data-modal-body]",
             );
             const field = document.createElement("textarea");
             field.dataset.typed = "";
@@ -5840,7 +5840,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
           // reached the bottom edge, which slides it to the center and leaves nothing to prove.
           await page.evaluate(() => {
             const body = document.querySelector(
-              "[role='dialog'] .overflow-y-auto",
+              "[role='dialog'] [data-modal-body]",
             );
             const block = document.createElement("div");
             block.style.height = "100px";
@@ -5974,7 +5974,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
                         : value;
                     }
                     reads += 1;
-                    const body = element.querySelector(".overflow-y-auto");
+                    const body = element.querySelector("[data-modal-body]");
                     if (change === "grows") {
                       const height = target.height;
                       body?.appendChild(block());
@@ -6031,6 +6031,368 @@ describeIntegration("no control is painted over on the app's pages", () => {
           await own?.close();
         }
         console.log(`${engine.name}, changed on mount\n${measured.join("\n")}`);
+        expect(found).toEqual([]);
+      },
+      120_000,
+    );
+    // NOTE: fazer-ai/projects#1252, from fullstack-master#874 (#867 and the P3 of #850). On a very
+    // short window (a 1280x640 one at 400% zoom is 320x160 CSS px) the title, the body and the footer
+    // do not fit, and with a long name with no spaces the title alone wraps into many lines. The
+    // dialog itself then scrolls, so every action can be brought into view and clicked; on a window
+    // of ordinary height nothing about it changes: the dialog does not scroll and its footer is on
+    // screen without scrolling. The "New agent" dialog stands in for any dialog with a title, a body
+    // and a footer.
+    test.skipIf(!browserInstalled || !engine.installed)(
+      `${engine.name}: on a very short window the dialog scrolls to its actions, and on an ordinary one it does not scroll`,
+      async () => {
+        const cookieValue = await modalSession();
+        const found: string[] = [];
+        const own = engine.name === "chromium" ? null : await engine.launch();
+        const context = await (own ?? browser).newContext({
+          locale: "en-US",
+          viewport: { width: 1280, height: MODAL_VIEWPORT },
+        });
+        const longName = `client-${"x".repeat(190)}`;
+        try {
+          await context.addCookies([
+            { name: "projects_auth_token", value: cookieValue, url: origin },
+          ]);
+          const cases = [
+            {
+              label: "320x160, long title",
+              width: 320,
+              height: 160,
+              long: true,
+            },
+            {
+              label: "640x320, long title",
+              width: 640,
+              height: 320,
+              long: true,
+            },
+            { label: "320x160", width: 320, height: 160, long: false },
+            {
+              label: "375x667 phone, long title",
+              width: 375,
+              height: 667,
+              long: true,
+            },
+            {
+              label: "1280x860",
+              width: 1280,
+              height: MODAL_VIEWPORT,
+              long: false,
+            },
+          ];
+          for (const c of cases) {
+            const page = await openAgentModal(context, origin);
+            await page.setViewportSize({ width: c.width, height: c.height });
+            if (c.long) {
+              // NOTE: the title's text node only: React owns the element, not a text it never re-renders.
+              await page.evaluate((name) => {
+                const title = document.querySelector(
+                  "[role='dialog'] h2",
+                ) as HTMLElement;
+                title.textContent = `Delete ${name}?`;
+              }, longName);
+            }
+            await page.waitForTimeout(500);
+            const dialogScrolls = await page.evaluate(() => {
+              const dialog = document.querySelector(
+                "[role='dialog']",
+              ) as HTMLElement;
+              return dialog.scrollHeight > dialog.clientHeight + 1;
+            });
+            for (const name of ["Cancel", "Create agent"]) {
+              const button = page
+                .getByRole("dialog")
+                .getByRole("button", { name, exact: true });
+              await button.scrollIntoViewIfNeeded();
+              const reachable = await button.evaluate((el) => {
+                const rect = el.getBoundingClientRect();
+                const x = rect.left + rect.width / 2;
+                const y = rect.top + rect.height / 2;
+                const inside =
+                  rect.top >= 0 &&
+                  rect.bottom <= window.innerHeight + 0.5 &&
+                  rect.left >= 0 &&
+                  rect.right <= window.innerWidth + 0.5;
+                const hit = document.elementFromPoint(x, y);
+                return inside && !!hit && (hit === el || el.contains(hit));
+              });
+              if (!reachable)
+                found.push(`${c.label}: ${name} cannot be brought into view`);
+            }
+            // NOTE: where the dialog scrolls, its parts keep their natural height: a title or a body
+            // squeezed into a scroll box of its own inside the scrolling dialog hides what is in it.
+            if (dialogScrolls) {
+              const squeezed = await page.evaluate(() =>
+                [
+                  ["title", "[role='dialog'] h2"],
+                  ["body", "[role='dialog'] [data-modal-body]"],
+                ]
+                  .filter(([, selector]) => {
+                    const el = document.querySelector(
+                      selector as string,
+                    ) as HTMLElement | null;
+                    return !!el && el.scrollHeight > el.clientHeight + 1;
+                  })
+                  .map(([part]) => part),
+              );
+              for (const part of squeezed) {
+                found.push(
+                  `${c.label}: the ${part} scrolls inside the scrolling dialog`,
+                );
+              }
+            }
+            if (c.height >= MODAL_VIEWPORT && dialogScrolls) {
+              found.push(
+                `${c.label}: the dialog scrolls on an ordinary window`,
+              );
+            }
+            await page.close();
+          }
+          // NOTE: review r1 of #1262. The discard confirmation is a dialog of its own, beside the
+          // modal's content: with a name typed, Cancel opens it, and at 320x160 both of its answers
+          // have to be reachable too.
+          const page = await openAgentModal(context, origin);
+          await page.setViewportSize({ width: 320, height: 160 });
+          await page.waitForTimeout(500);
+          const nameField = page.getByRole("dialog").getByLabel("Name");
+          await nameField.scrollIntoViewIfNeeded();
+          await nameField.fill("Draft");
+          const cancel = page
+            .getByRole("dialog")
+            .getByRole("button", { name: "Cancel", exact: true });
+          await cancel.scrollIntoViewIfNeeded();
+          await cancel.click();
+          const confirm = page.getByRole("dialog", {
+            name: "Discard changes?",
+          });
+          await confirm.waitFor({ timeout: 10_000 });
+          await page.waitForTimeout(500);
+          // NOTE: review r2 of #1262. The keyboard reaches both answers too: the one focused on open,
+          // and the one Shift+Tab and Tab wrap around to, each in view when it takes the focus.
+          const focusedAnswer = () =>
+            page.evaluate(() => {
+              const dialog = document.querySelector(
+                "[data-discard-dialog]",
+              ) as HTMLElement;
+              const el = document.activeElement as HTMLElement | null;
+              if (!el || !dialog.contains(el))
+                return { name: "nothing in the dialog", inView: false };
+              const r = el.getBoundingClientRect();
+              const d = dialog.getBoundingClientRect();
+              return {
+                name: el.textContent?.trim() ?? "",
+                inView:
+                  r.top >= Math.max(d.top, 0) - 0.5 &&
+                  r.bottom <= Math.min(d.bottom, window.innerHeight) + 0.5,
+              };
+            });
+          for (const [step, key, expected] of [
+            ["on open", null, "Keep editing"],
+            ["Shift+Tab", "Shift+Tab", "Discard"],
+            ["Tab", "Tab", "Keep editing"],
+          ] as const) {
+            if (key) await page.keyboard.press(key);
+            const focused = await focusedAnswer();
+            if (focused.name !== expected)
+              found.push(
+                `320x160 discard confirmation, ${step}: focus on "${focused.name}", not ${expected}`,
+              );
+            if (!focused.inView)
+              found.push(
+                `320x160 discard confirmation, ${step}: "${focused.name}" out of view`,
+              );
+          }
+          for (const name of ["Keep editing", "Discard"]) {
+            const button = confirm.getByRole("button", { name, exact: true });
+            await button.scrollIntoViewIfNeeded();
+            const reachable = await button.evaluate((el) => {
+              const rect = el.getBoundingClientRect();
+              const x = rect.left + rect.width / 2;
+              const y = rect.top + rect.height / 2;
+              const inside =
+                rect.top >= 0 &&
+                rect.bottom <= window.innerHeight + 0.5 &&
+                rect.left >= 0 &&
+                rect.right <= window.innerWidth + 0.5;
+              const hit = document.elementFromPoint(x, y);
+              return inside && !!hit && (hit === el || el.contains(hit));
+            });
+            if (!reachable)
+              found.push(
+                `320x160 discard confirmation: ${name} cannot be brought into view`,
+              );
+          }
+          await page.close();
+        } finally {
+          await context.close();
+          await own?.close();
+        }
+        expect(found).toEqual([]);
+      },
+      120_000,
+    );
+
+    // NOTE: fazer-ai/projects#1252, from fullstack-master#874, the focus half. Opened on an ordinary
+    // window and shrunk to 320x160 without reopening, the dialog scrolls; Radix moves the focus with
+    // `preventScroll` when Tab wraps around (Shift+Tab from the first control to the last, Tab from
+    // the last back to the first), so without the dialog scrolling to it the focused control lands
+    // out of sight. "Create agent" is disabled on an empty form, so Cancel is the last control.
+    test.skipIf(!browserInstalled || !engine.installed)(
+      `${engine.name}: on a very short window the dialog scrolls to the control the keyboard focuses, both ways around`,
+      async () => {
+        const cookieValue = await modalSession();
+        const found: string[] = [];
+        const own = engine.name === "chromium" ? null : await engine.launch();
+        const context = await (own ?? browser).newContext({
+          locale: "en-US",
+          viewport: { width: 1280, height: MODAL_VIEWPORT },
+        });
+        try {
+          await context.addCookies([
+            { name: "projects_auth_token", value: cookieValue, url: origin },
+          ]);
+          const page = await openAgentModal(context, origin);
+          await page.setViewportSize({ width: 320, height: 160 });
+          await page.waitForTimeout(500);
+          const focusedInView = () =>
+            page.evaluate(() => {
+              const dialog = document.querySelector(
+                "[role='dialog']",
+              ) as HTMLElement;
+              const el = document.activeElement as HTMLElement | null;
+              if (!el || el === dialog || !dialog.contains(el))
+                return { name: "nothing in the dialog", inView: false };
+              const r = el.getBoundingClientRect();
+              const d = dialog.getBoundingClientRect();
+              const inView =
+                r.top >= Math.max(d.top, 0) - 0.5 &&
+                r.bottom <= Math.min(d.bottom, window.innerHeight) + 0.5 &&
+                r.left >= Math.max(d.left, 0) - 0.5 &&
+                r.right <= Math.min(d.right, window.innerWidth) + 0.5;
+              const name =
+                el.getAttribute("aria-label") || el.textContent?.trim() || "";
+              return { name, inView };
+            });
+          const dialogScrolls = await page.evaluate(() => {
+            const dialog = document.querySelector(
+              "[role='dialog']",
+            ) as HTMLElement;
+            return dialog.scrollHeight > dialog.clientHeight + 1;
+          });
+          if (!dialogScrolls)
+            found.push("the dialog does not scroll at 320x160");
+          await page
+            .getByRole("dialog")
+            .getByRole("button", { name: "Close", exact: true })
+            .focus();
+          await page.keyboard.press("Shift+Tab");
+          const last = await focusedInView();
+          if (last.name !== "Cancel")
+            found.push(
+              `Shift+Tab from Close went to "${last.name}", not around to Cancel`,
+            );
+          if (!last.inView)
+            found.push(`Shift+Tab around to "${last.name}": out of view`);
+          // NOTE: where a reader who scrolled down to Cancel stands, so the Tab around to the header
+          // is measured on its own and not on what the Shift+Tab left behind.
+          await page.evaluate(() => {
+            const dialog = document.querySelector(
+              "[role='dialog']",
+            ) as HTMLElement;
+            dialog.scrollTop = dialog.scrollHeight;
+          });
+          await page.keyboard.press("Tab");
+          const first = await focusedInView();
+          if (first.name !== "Close")
+            found.push(
+              `Tab from Cancel went to "${first.name}", not around to Close`,
+            );
+          if (!first.inView)
+            found.push(`Tab around to "${first.name}": out of view`);
+          // NOTE: the focus that enters from outside the dialog is left where it lands: scrolling to
+          // Close, which sits halfway down a long title, would hide where the title starts.
+          const enteredFromOutside = await page.evaluate(
+            (name) => {
+              const dialog = document.querySelector(
+                "[role='dialog']",
+              ) as HTMLElement;
+              (dialog.querySelector("h2") as HTMLElement).textContent =
+                `Delete ${name}?`;
+              dialog.scrollTop = 0;
+              (document.activeElement as HTMLElement | null)?.blur();
+              const close = dialog.querySelector(
+                "button[aria-label='Close']",
+              ) as HTMLElement;
+              close.focus({ preventScroll: true });
+              return {
+                focused: document.activeElement === close,
+                scrollTop: dialog.scrollTop,
+              };
+            },
+            `client-${"x".repeat(190)}`,
+          );
+          if (!enteredFromOutside.focused)
+            found.push("Close did not take the focus from outside");
+          if (enteredFromOutside.scrollTop !== 0)
+            found.push(
+              `focus from outside scrolled the dialog to ${enteredFromOutside.scrollTop}`,
+            );
+          // NOTE: a press in a text field focuses it without scrolling the dialog, which would move
+          // the text under the caret.
+          const field = await page.evaluate(() => {
+            const dialog = document.querySelector(
+              "[role='dialog']",
+            ) as HTMLElement;
+            const body = dialog.querySelector(
+              "[data-modal-body]",
+            ) as HTMLElement;
+            const textarea = document.createElement("textarea");
+            textarea.setAttribute("data-layout-probe", "");
+            textarea.rows = 4;
+            body.appendChild(textarea);
+            (document.activeElement as HTMLElement | null)?.blur();
+            dialog
+              .querySelector<HTMLElement>("button[aria-label='Close']")
+              ?.focus({ preventScroll: true });
+            const r = textarea.getBoundingClientRect();
+            const d = dialog.getBoundingClientRect();
+            dialog.scrollTop += r.bottom - d.bottom - r.height / 2;
+            const after = textarea.getBoundingClientRect();
+            return {
+              x: after.left + after.width / 2,
+              y: after.top + 3,
+              scrollTop: dialog.scrollTop,
+            };
+          });
+          await page.mouse.move(field.x, field.y);
+          await page.mouse.down();
+          const afterField = await page.evaluate(() => {
+            const dialog = document.querySelector(
+              "[role='dialog']",
+            ) as HTMLElement;
+            return {
+              focused: document.activeElement?.matches(
+                "textarea[data-layout-probe]",
+              ),
+              scrollTop: dialog.scrollTop,
+            };
+          });
+          await page.mouse.up();
+          if (!afterField.focused)
+            found.push("the press did not focus the text field");
+          if (afterField.scrollTop !== field.scrollTop)
+            found.push(
+              `a press in the text field scrolled the dialog from ${field.scrollTop} to ${afterField.scrollTop}`,
+            );
+          await page.close();
+        } finally {
+          await context.close();
+          await own?.close();
+        }
         expect(found).toEqual([]);
       },
       120_000,

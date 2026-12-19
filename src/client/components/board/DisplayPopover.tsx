@@ -1,9 +1,9 @@
-import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { ArrowDown, ArrowUp, Bookmark, SlidersHorizontal } from "lucide-react";
 import { type ReactNode, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/client/components/Button";
 import { usePortalContainer } from "@/client/components/PortalContainer";
+import * as PopoverPrimitive from "@/client/components/RadixPopover";
 import {
   SegmentedControl,
   type SegmentedOption,

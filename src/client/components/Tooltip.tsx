@@ -4,36 +4,24 @@ import {
   type PointerEvent,
   type ReactElement,
   type ReactNode,
+  useCallback,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import { usePortalContainer } from "@/client/components/PortalContainer";
+import { isShown, useTriggerShown } from "@/client/hooks/useTriggerShown";
 import { cn } from "@/client/lib/utils";
 
-// NOTE: TOOLTIP_OPEN in @radix-ui/react-tooltip, not exported. An open tooltip closes on it through
-// Radix's own close, which is what starts the provider's skip-delay timer.
+// NOTE: TOOLTIP_OPEN in @radix-ui/react-tooltip, not exported; tests/client/components/TriggerGone.test.tsx
+// fails if it stops closing a tooltip through Radix.
 const CLOSE_TOOLTIPS = "tooltip.open";
 
 // NOTE: #1208. Marks every tooltip's content, so one can tell whether another tooltip is open; a
 // closed one still fading out stays mounted with `data-state="closed"`, and one turned off is "off" (two
 // turned off in one commit would each close alone, and neither through Radix, #1210), and neither counts.
 const TOOLTIP_CONTENT = "data-tooltip-content";
-
-// NOTE: #1203, from fullstack-master#921. Radix keeps a pending hover open, and the mark that a
-// pointer move opened the tooltip, until a pointerleave. A pointerout whose related target is the
-// trigger's parent makes React fire the leave on the trigger alone.
-function tellLeft(el: HTMLElement, at: { x: number; y: number } | null) {
-  el.dispatchEvent(
-    new window.PointerEvent("pointerout", {
-      bubbles: true,
-      pointerType: "mouse",
-      relatedTarget: el.parentElement,
-      clientX: at?.x ?? 0,
-      clientY: at?.y ?? 0,
-    }),
-  );
-}
 
 interface TooltipBaseProps {
   side?: "top" | "right" | "bottom" | "left";
@@ -45,6 +33,27 @@ interface TooltipBaseProps {
   // only (the sidebar collapsed): swapping between a wrapped and a bare trigger remounts the element
   // and drops keyboard focus to <body>.
   disabled?: boolean;
+}
+
+// NOTE: fazer-ai/projects#1252, from fullstack-master#750 (collab#1362), and #1203. Radix keeps on the trigger that a pointer move opened the
+// tooltip until a pointerleave, and a trigger hidden under a pointer that did not move never gets
+// one, so its first hover once shown again would do nothing (a row's actions shown on hover, when
+// the list reorders). It is told the pointer left by a pointerout whose related target is its
+// parent: React then fires the leave on the trigger alone, and the row around it, whose hover state
+// shows its actions, sees nothing.
+// The event carries where the pointer last moved: a listener on the document that tracks the
+// pointer (the user menu's submenu, which closes on a focus outside depending on it) would otherwise
+// read it at (0, 0).
+function tellLeft(el: HTMLElement, at: { x: number; y: number } | null) {
+  el.dispatchEvent(
+    new window.PointerEvent("pointerout", {
+      bubbles: true,
+      pointerType: "mouse",
+      relatedTarget: el.parentElement,
+      clientX: at?.x ?? 0,
+      clientY: at?.y ?? 0,
+    }),
+  );
 }
 
 // NOTE: when `asChild` is true (default), children is passed directly as the
@@ -95,37 +104,106 @@ export function Tooltip({
   // NOTE: always controlled, so `disabled` can flip without Radix switching between controlled and
   // uncontrolled.
   const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement | null>(null);
-  const movedAt = useRef<{ x: number; y: number } | null>(null);
   // NOTE: review r1 of #1211. Enabled and opened again before the microtask below runs, the content
   // is its own and fresh, so the stale close stands down.
   const still = useRef(false);
   still.current = disabled && open;
-  // NOTE: fazer-ai/projects#412 and #1203. Disabled, the trigger asks Radix for nothing (a default
-  // prevented before Radix's own handler skips it): a request to open would close any other open
-  // tooltip and, refused here, leave one behind for when it is enabled again (the bell's, shown on
-  // nothing behind a discard confirmation). Turned off while open, it closes through Radix, so the
-  // provider starts its skip-delay timer and the next tooltip waits its delay again; a hover still
-  // waiting out its delay is told the pointer left, which drops the open Radix has pending, an open
-  // that would close another tooltip when it fires.
+  // NOTE: fazer-ai/projects#412 and #1203. Disabled, the trigger keeps its element but Radix never
+  // hears it (a default prevented before Radix's own handler skips it): a request to open would
+  // close any other open tooltip and, refused here, leave one behind for when it is enabled again
+  // (the bell's, shown on nothing behind a discard confirmation).
   const unheard = disabled
     ? (e: FocusEvent<HTMLElement>) => e.preventDefault()
     : undefined;
+  // NOTE: fazer-ai/projects#1252, from fullstack-master#741. Closed when the trigger stops being shown, or it would sit in the top left corner.
+  // The close goes through Radix, by the event a Radix tooltip dispatches on the document when it
+  // opens and that every open one closes on (CLOSE_TOOLTIPS), so the provider starts its skip-delay
+  // timer as on any close and the next tooltip waits its delay again, whether the trigger is hidden
+  // or out of the page. Not a synthetic scroll: an idle detector listening for scroll on the
+  // window would count it as someone at the keyboard. The state is set too, in case a Radix release
+  // renames the event.
+  // A trigger the caller took out (no `children` left) also gets a fresh Radix trigger: Radix keeps
+  // on it that a pointer move opened the tooltip until a pointerleave, which a removed element never
+  // sends, and the button that comes back would ignore its first hover. Only then: a child component
+  // that renders nothing by its own state keeps its identity, since a new key would remount it and
+  // reset that state.
+  const [generation, setGeneration] = useState(0);
+  const childGone = useRef(false);
+  childGone.current = children == null || children === false;
+  const box = useRef<HTMLDivElement>(null);
+  const held = useRef(false);
+  const armedAt = useRef<{ x: number; y: number } | null>(null);
+  const watched = useTriggerShown(
+    open,
+    (el) => {
+      document.dispatchEvent(new CustomEvent(CLOSE_TOOLTIPS));
+      setOpen(false);
+      if (held.current && el?.isConnected) tellLeft(el, armedAt.current);
+      if (!el?.isConnected && childGone.current) setGeneration((g) => g + 1);
+    },
+    box,
+  );
+  // NOTE: fullstack-master#750. Whether Radix holds that a move opened it, mirrored, with the element it was set
+  // on: set by a move, cleared by a pointerleave. While it is held, a trigger that loses its box is
+  // told the pointer left: on the close above when the tooltip is open, and by a check every frame
+  // when it is closed (the open delay, an Escape with the pointer resting on the trigger), which
+  // also drops a pending open. A move on a trigger that is not shown asks Radix for nothing (a
+  // default prevented before Radix's own handler skips it): with another tooltip open the provider
+  // skips the delay, and the refused open would close that one. Replaced by another element while
+  // the mark is held, the old one is already out of the page when React clears its ref, so the new
+  // one is told instead: the mark lives on the Radix trigger, not on the element, and it would keep
+  // the new one from opening on its first hover. The cost is a leave on the new element, which the
+  // pointer may be over until it moves. Taken out for a frame or more and rendered again later, the
+  // leave is owed until an element is back to take it (review r2 of #751). A move the child
+  // canceled never reached Radix, so it sets nothing.
+  const [armed, setArmed] = useState(false);
+  held.current = armed;
+  const armedOn = useRef<HTMLElement | null>(null);
+  const owed = useRef(false);
+  const disarm = useCallback(() => {
+    armedOn.current = null;
+    held.current = false;
+    setArmed(false);
+  }, []);
+  const trigger = useCallback(
+    (node: HTMLElement | null) => {
+      const last = armedOn.current;
+      if (node && (owed.current || (last && node !== last))) {
+        owed.current = false;
+        tellLeft(node, armedAt.current);
+      }
+      watched(node);
+    },
+    [watched],
+  );
   const onPointerMove = (e: PointerEvent<HTMLElement>) => {
-    if (disabled) e.preventDefault();
-    else if (!e.defaultPrevented && e.pointerType !== "touch")
-      movedAt.current = { x: e.clientX, y: e.clientY };
+    if (e.defaultPrevented) return;
+    if (disabled) {
+      e.preventDefault();
+      return;
+    }
+    if (!isShown(e.currentTarget)) e.preventDefault();
+    else if (e.pointerType !== "touch") {
+      armedOn.current = e.currentTarget;
+      armedAt.current = { x: e.clientX, y: e.clientY };
+      setArmed(true);
+    }
   };
+  // NOTE: #1203. Turned off while open, or while a hover waits out its delay, it lets go through
+  // Radix as a trigger that stops being shown does: an open one closes by CLOSE_TOOLTIPS, so the
+  // provider starts its skip-delay timer and the next tooltip waits its delay again, and a held
+  // pointer is told it left, which drops the open Radix still has pending; that open would fire the
+  // same event and close another tooltip.
   useLayoutEffect(() => {
     if (!disabled) return;
     if (open) {
       document.dispatchEvent(new CustomEvent(CLOSE_TOOLTIPS));
-      // NOTE: an open that commits together with turning it off mounts the content only on the
-      // portal's next render, and Radix adds the content's close listener in a passive effect of
-      // that one; React flushes both before a microtask runs, so the close is asked again then.
-      // The event closes every open tooltip, so with another one opened in that same commit (#1208)
-      // this one closes alone: the provider then follows the other one, whose own close starts its
-      // skip-delay.
+      // NOTE: #1208. An open that commits together with turning it off mounts the content only on
+      // the portal's next render, and Radix adds the content's close listener in a passive effect of
+      // that one, so the event above reached nobody. React flushes both before a microtask runs, so
+      // the close is asked again then. The event closes every open tooltip, so with another one open
+      // (one opened in that same commit; a closed one fading out does not count) this one closes
+      // alone, and the provider follows the other one, whose own close starts its skip-delay.
       queueMicrotask(() => {
         if (!still.current) return;
         const other = document.querySelector(
@@ -135,25 +213,42 @@ export function Tooltip({
         else document.dispatchEvent(new CustomEvent(CLOSE_TOOLTIPS));
       });
     }
-    const node = trigger.current;
-    if (movedAt.current && node?.isConnected) tellLeft(node, movedAt.current);
-    movedAt.current = null;
-  }, [disabled, open]);
+    const node = armedOn.current;
+    if (!held.current || !node) return;
+    if (node.isConnected) tellLeft(node, armedAt.current);
+    disarm();
+  }, [disabled, open, disarm]);
+  useEffect(() => {
+    const node = armedOn.current;
+    if (!armed || open || !node) return;
+    let frame = 0;
+    const check = () => {
+      if (isShown(node)) {
+        frame = requestAnimationFrame(check);
+        return;
+      }
+      if (node.isConnected) tellLeft(node, armedAt.current);
+      else owed.current = true;
+      disarm();
+    };
+    frame = requestAnimationFrame(check);
+    return () => cancelAnimationFrame(frame);
+  }, [armed, open, disarm]);
   return (
     <TooltipPrimitive.Root open={open} onOpenChange={setOpen}>
       <TooltipPrimitive.Trigger
-        ref={trigger}
+        key={generation}
         asChild={asChild}
-        onFocus={unheard}
+        ref={trigger}
         onPointerMove={onPointerMove}
-        onPointerLeave={() => {
-          movedAt.current = null;
-        }}
+        onPointerLeave={disarm}
+        onFocus={unheard}
       >
         {children}
       </TooltipPrimitive.Trigger>
       <TooltipPrimitive.Portal container={portalContainer}>
         <TooltipPrimitive.Content
+          ref={box}
           {...{ [TOOLTIP_CONTENT]: disabled ? "off" : "on" }}
           side={side}
           align={align}
@@ -166,8 +261,8 @@ export function Tooltip({
           className={cn(
             "z-(--z-tooltip) rounded-md border border-border bg-bg-primary px-2.5 py-1.5 text-xs break-words whitespace-pre-wrap text-text-primary shadow-lg data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=delayed-open]:animate-in data-[state=delayed-open]:fade-in-0",
             contentClassName ?? "max-w-xs",
-            // NOTE: #1210, from fullstack-master#925. Turned off, it never shows: an open that lands in
-            // the same commit as the switch mounts the content until the close, and its exit animation
+            // NOTE: #1210, from fullstack-master#925. Turned off, it never shows: an open that lands in the same
+            // commit as the switch mounts the content until the close above, and its exit animation
             // would show it fading; `display: none` also makes Radix drop it with no animation.
             { hidden: disabled },
           )}

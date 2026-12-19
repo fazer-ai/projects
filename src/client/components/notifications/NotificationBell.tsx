@@ -1,4 +1,3 @@
-import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { Bell, CheckCheck } from "lucide-react";
 import { type Ref, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -9,6 +8,7 @@ import { NotificationSettingsLink } from "@/client/components/notifications/Noti
 import { PanelLink } from "@/client/components/notifications/PanelLink";
 import { useOpenNotification } from "@/client/components/notifications/useOpenNotification";
 import { usePortalContainer } from "@/client/components/PortalContainer";
+import * as PopoverPrimitive from "@/client/components/RadixPopover";
 import { Skeleton } from "@/client/components/Skeleton";
 import { useToast } from "@/client/components/Toast";
 import { Tooltip } from "@/client/components/Tooltip";

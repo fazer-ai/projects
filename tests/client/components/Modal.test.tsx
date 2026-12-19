@@ -9,7 +9,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   Modal,
   type ModalController,
@@ -22,7 +22,13 @@ import {
 } from "@/client/components/Modal";
 
 // A modal whose whole body is its `description`, i.e. no children at all.
-function DescribedModal() {
+function DescribedModal({
+  description = "This cannot be undone.",
+  body,
+}: {
+  description?: string;
+  body?: ReactNode;
+} = {}) {
   const modal = useModalController();
   const openedRef = useRef(false);
   useEffect(() => {
@@ -34,9 +40,11 @@ function DescribedModal() {
     <Modal
       modal={modal}
       title="Confirm"
-      description="This cannot be undone."
+      description={description}
       footer={<button type="button">Cancel</button>}
-    />
+    >
+      {body}
+    </Modal>
   );
 }
 
@@ -86,6 +94,160 @@ describe("Modal", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.getByText("Confirm")).toBeInTheDocument();
     expect(screen.getByText("Body content")).toBeInTheDocument();
+  });
+
+  // NOTE: fazer-ai/projects#1252, from fullstack-master#850. happy-dom lays nothing out, so the cap
+  // is read from the classes: the title scrolls on its own past a quarter of the viewport, and the
+  // header never grows past it. The footer staying on a short screen is the layout check's.
+  test("a long title is capped and scrolls on its own, so the footer keeps its room", () => {
+    render(<ControlledModal />);
+    const title = screen.getByRole("heading", { name: "Confirm" });
+    expect(title.className.split(/\s+/)).toEqual(
+      expect.arrayContaining([
+        "max-h-[25dvh]",
+        "overflow-y-auto",
+        "min-w-0",
+        "break-words",
+      ]),
+    );
+  });
+
+  test("a description with no body shrinks and scrolls, so the footer keeps its room", () => {
+    render(<DescribedModal />);
+    const description = screen.getByText("This cannot be undone.");
+    expect(description.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(["min-h-0", "shrink", "overflow-y-auto"]),
+    );
+  });
+
+  // NOTE: fullstack-master#866. Beside a body the body is the part that gives up its height, so a
+  // short description is never squeezed into a scroll of one line; a long one stops at a cap.
+  test("beside a body the description keeps its height up to a cap", () => {
+    render(<DescribedModal description="Short." body={<p>Body</p>} />);
+    const classes = screen.getByText("Short.").className.split(/\s+/);
+    expect(classes).toEqual(
+      expect.arrayContaining(["shrink-0", "max-h-[25dvh]", "overflow-y-auto"]),
+    );
+    expect(classes).not.toContain("shrink");
+  });
+
+  // NOTE: fullstack-master#874. Below 30rem of height the caps give way and the dialog itself
+  // scrolls, so one scroll reaches every action; the layout check measures it in a browser.
+  test("on a very short window the dialog scrolls and its parts keep their natural height", () => {
+    render(<DescribedModal body={<p>Body</p>} />);
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.className).toContain(
+      "[@media(max-height:30rem)]:overflow-y-auto",
+    );
+    expect(
+      screen.getByRole("heading", { name: "Confirm" }).className,
+    ).toContain("[@media(max-height:30rem)]:max-h-none");
+    expect(screen.getByText("This cannot be undone.").className).toContain(
+      "[@media(max-height:30rem)]:shrink-0",
+    );
+    expect(dialog.querySelector("[data-modal-body]")?.className).toContain(
+      "[@media(max-height:30rem)]:flex-none",
+    );
+  });
+
+  // NOTE: review r1 of #1262. A dialog with no title lays out its own bounded body with a scroll of
+  // its own (the attachment viewer), so the short-window fallback leaves it alone.
+  test("a dialog without a title keeps its bounded body on a very short window", () => {
+    function Untitled() {
+      const modal = useModalController();
+      const openedRef = useRef(false);
+      useEffect(() => {
+        if (openedRef.current) return;
+        openedRef.current = true;
+        modal.open();
+      }, [modal]);
+      return (
+        <Modal modal={modal} ariaLabel="Viewer">
+          <p>Preview</p>
+        </Modal>
+      );
+    }
+    render(<Untitled />);
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.className).not.toContain("[@media(max-height:30rem)]");
+    expect(dialog.querySelector("[data-modal-body]")?.className).not.toContain(
+      "[@media(max-height:30rem)]",
+    );
+  });
+
+  // NOTE: review r1 of #1262. With header actions the dialog focuses Close itself on open; below
+  // 30rem the dialog scrolls and the title is uncapped, so a scroll to Close would hide where a
+  // long title starts.
+  test("with header actions, Close takes the focus on open without scrolling the dialog", async () => {
+    const calls: (FocusOptions | undefined)[] = [];
+    const original = HTMLElement.prototype.focus;
+    HTMLElement.prototype.focus = function (this: HTMLElement, options) {
+      if (this.getAttribute("aria-label") === "Close") calls.push(options);
+      return original.call(this, options);
+    };
+    function WithActions() {
+      const modal = useModalController();
+      const openedRef = useRef(false);
+      useEffect(() => {
+        if (openedRef.current) return;
+        openedRef.current = true;
+        modal.open();
+      }, [modal]);
+      return (
+        <Modal
+          modal={modal}
+          title="Comments"
+          headerActions={<button type="button">Subscribe</button>}
+        >
+          <p>Body</p>
+        </Modal>
+      );
+    }
+    try {
+      render(<WithActions />);
+      await waitFor(() => expect(calls.length).toBeGreaterThan(0));
+      expect(calls[0]).toEqual({ preventScroll: true });
+    } finally {
+      HTMLElement.prototype.focus = original;
+    }
+  });
+
+  // NOTE: happy-dom lays nothing out, so the heights are answered the way a capped title that
+  // overflows answers them.
+  test("a title that overflows takes a tab stop, one that fits takes none", () => {
+    const proto = HTMLElement.prototype;
+    const scroll = Object.getOwnPropertyDescriptor(proto, "scrollHeight");
+    const client = Object.getOwnPropertyDescriptor(proto, "clientHeight");
+    let overflow = false;
+    Object.defineProperty(proto, "scrollHeight", {
+      configurable: true,
+      get: () => (overflow ? 200 : 80),
+    });
+    Object.defineProperty(proto, "clientHeight", {
+      configurable: true,
+      get: () => 80,
+    });
+    try {
+      const { unmount } = render(<ControlledModal />);
+      expect(
+        screen
+          .getByRole("heading", { name: "Confirm" })
+          .getAttribute("tabindex"),
+      ).toBeNull();
+      unmount();
+      overflow = true;
+      render(<ControlledModal />);
+      expect(
+        screen
+          .getByRole("heading", { name: "Confirm" })
+          .getAttribute("tabindex"),
+      ).toBe("0");
+    } finally {
+      if (scroll) Object.defineProperty(proto, "scrollHeight", scroll);
+      else delete (proto as { scrollHeight?: number }).scrollHeight;
+      if (client) Object.defineProperty(proto, "clientHeight", client);
+      else delete (proto as { clientHeight?: number }).clientHeight;
+    }
   });
 
   // Radix computes aria-describedby from <Dialog.Description> and the caller's

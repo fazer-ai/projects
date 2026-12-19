@@ -1,0 +1,16 @@
+// Refuses an import of `@radix-ui/react-popover` in client code outside `<Popover>`
+// (src/client/components/Popover.tsx) and src/client/components/RadixPopover.tsx
+// (fazer-ai/projects#1252). Radix keeps a popover open when its trigger leaves the page or stops
+// being shown, and places the box against a rect of zeros, in the top left corner. `<Popover>`
+// watches its trigger, and RadixPopover.tsx gives the same parts with the watch built in, so a
+// component that builds its own popover imports from there.
+language js;
+
+`$source` where {
+    $source <: r"^['\"]@radix-ui/react-popover['\"]$",
+    $source <: within or { `import $_ from $_`, `export * from $_`, `export { $_ } from $_`, `export $_ from $_`, `import($_)` },
+    register_diagnostic(
+        span = $source,
+        message = "Import the popover parts from `@/client/components/RadixPopover` (or use `<Popover>`): they close the box when its trigger stops being shown, and Radix's own do not (docs/help-and-tooltips.md)."
+    )
+}

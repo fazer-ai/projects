@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useTakesEscapeUnderToast } from "@/client/lib/keyboard";
 import { useHidesPageBehind } from "@/client/lib/pageBehindDialog";
 import { useReturnFocus } from "@/client/lib/returnFocus";
+import { useScrollToTabbedControl } from "@/client/lib/tabScroll";
 import { Button } from "./Button";
 import { PortalContainerProvider } from "./PortalContainer";
 
@@ -42,6 +43,7 @@ export function DiscardDialog({
   const returnFocus = useReturnFocus(open);
   // NOTE: the modal under it and the page's live regions leave the accessibility tree (#334).
   const hidePageBehind = useHidesPageBehind();
+  const scrollToTabbed = useScrollToTabbedControl();
 
   return (
     <DialogPrimitive.Root
@@ -62,7 +64,21 @@ export function DiscardDialog({
           {...{ [DISCARD_DIALOG_ATTR]: "" }}
           {...escapeUnderToast}
           onCloseAutoFocus={returnFocus}
-          className="fixed top-[50dvh] left-1/2 z-(--z-modal) flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border border-border bg-bg-secondary focus:outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
+          // NOTE: fazer-ai/projects#1252. Scrolling, a button Tab wraps around to comes into view.
+          {...scrollToTabbed}
+          // NOTE: fazer-ai/projects#1252. Radix focuses Keep editing with `preventScroll`; below 30rem
+          // the footer can sit below the scrolled area, so it is focused here with a scroll to it.
+          onOpenAutoFocus={(event) => {
+            const keep = (
+              event.currentTarget as HTMLElement | null
+            )?.querySelector("button");
+            if (!keep) return;
+            event.preventDefault();
+            keep.focus();
+          }}
+          // NOTE: fazer-ai/projects#1252. Below 30rem of height (a short landscape screen, a high zoom)
+          // the dialog scrolls, as Modal does, so Keep editing and Discard stay reachable.
+          className="fixed top-[50dvh] left-1/2 z-(--z-modal) flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border border-border bg-bg-secondary focus:outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 [@media(max-height:30rem)]:overflow-y-auto"
         >
           <PortalContainerProvider>
             <div className="flex shrink-0 items-center justify-between border-b border-border px-6 py-4">

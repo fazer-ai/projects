@@ -1,9 +1,9 @@
-import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { Plus, SmilePlus } from "lucide-react";
 import { type KeyboardEvent, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { EmojiPicker } from "@/client/components/EmojiPicker";
 import { usePortalContainer } from "@/client/components/PortalContainer";
+import * as PopoverPrimitive from "@/client/components/RadixPopover";
 import { useToast } from "@/client/components/Toast";
 import { useMe } from "@/client/contexts/MeContext";
 import { type Comment, reactToComment } from "@/client/lib/tasks";

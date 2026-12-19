@@ -1,4 +1,3 @@
-import * as PopoverPrimitive from "@radix-ui/react-popover";
 import {
   type KeyboardEvent,
   type ReactNode,
@@ -10,6 +9,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { Input } from "@/client/components/Input";
 import { usePortalContainer } from "@/client/components/PortalContainer";
+import * as PopoverPrimitive from "@/client/components/RadixPopover";
 import { CAPTURES_ESCAPE_ATTR } from "@/client/lib/keyboard";
 import { cn } from "@/client/lib/utils";
 import { fold, type QuickAddMatch } from "@/shared/quick-add";
@@ -183,7 +183,14 @@ export function QuickAddInput({
   };
 
   return (
-    <PopoverPrimitive.Root open={open}>
+    <PopoverPrimitive.Root
+      open={open}
+      // NOTE: fazer-ai/projects#1252. Its anchor hidden or taken out, the list closes the way
+      // Escape closes it, so no row it no longer shows is picked by Enter.
+      onOpenChange={(next) => {
+        if (!next) setDismissed(queryKey);
+      }}
+    >
       <div
         className="relative"
         {...{ [CAPTURES_ESCAPE_ATTR]: open ? "true" : undefined }}

@@ -1,4 +1,3 @@
-import * as PopoverPrimitive from "@radix-ui/react-popover";
 import {
   AlignCenter,
   AlignLeft,
@@ -24,6 +23,7 @@ import {
   useOnModalOpen,
 } from "@/client/components/Modal";
 import { usePortalContainer } from "@/client/components/PortalContainer";
+import * as PopoverPrimitive from "@/client/components/RadixPopover";
 import {
   blockFromClipboard,
   escapeMarkdownText,

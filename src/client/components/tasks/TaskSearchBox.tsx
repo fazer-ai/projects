@@ -1,4 +1,3 @@
-import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { Search } from "lucide-react";
 import {
   type CSSProperties,
@@ -9,6 +8,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { usePortalContainer } from "@/client/components/PortalContainer";
+import * as PopoverPrimitive from "@/client/components/RadixPopover";
 import { Tooltip } from "@/client/components/Tooltip";
 import { TaskSearchField } from "@/client/components/tasks/TaskSearchField";
 import { LOADING_REVEAL_MS } from "@/client/hooks/useLoadOnOpen";
