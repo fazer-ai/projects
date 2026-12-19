@@ -1319,6 +1319,9 @@ describeIntegration("a suspended organization's socket (#887)", () => {
     );
     // NOTE: Codex r24 on #895. The periodic sweep the open started is stopped, so only this one closes.
     stopSuspensionSweepForTests();
+    // NOTE: fazer-ai/projects#1303. Stopping the timer leaves a tick already in flight running: it would
+    // read after the write below and close the socket before the sweep this test runs by hand.
+    await backgroundSettled();
     // NOTE: nothing suspended yet: the sweep closes nothing.
     expect(await sweepSuspendedSockets()).toBe(0);
     await prisma.organization.update({
@@ -1360,6 +1363,9 @@ describeIntegration("a suspended organization's socket (#887)", () => {
       }),
     );
     stopSuspensionSweepForTests();
+    // NOTE: fazer-ai/projects#1303. Stopping the timer leaves a tick already in flight running: it would
+    // read after the write below and close the socket before the sweep this test runs by hand.
+    await backgroundSettled();
     expect(await sweepRevokedSessionSockets()).toBe(0);
     await prisma.user.update({
       where: { id: w.ana.id },
