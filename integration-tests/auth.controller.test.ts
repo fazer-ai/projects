@@ -56,7 +56,12 @@ describeIntegration("auth against a real database", () => {
 
     expect(admin.role).toBe("ADMIN");
     expect(isSetupRequired()).toBe(false);
-    const stored = await prisma.user.findFirstOrThrow();
+    // NOTE: fazer-ai/projects#1271. The setup also creates the admin's default agent, which has no email,
+    // so the row is read by kind: with no filter the first tuple of the heap answers, and that is the
+    // agent whenever the admin's row sits after it.
+    const stored = await prisma.user.findFirstOrThrow({
+      where: { kind: "HUMAN" },
+    });
     // NOTE: The service lowercases on write; asserting it here is what proves
     // the value survived the round trip rather than being echoed by a mock.
     expect(stored.email).toBe("operator@example.com");
