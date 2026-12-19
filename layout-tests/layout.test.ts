@@ -6154,79 +6154,136 @@ describeIntegration("no control is painted over on the app's pages", () => {
           }
           // NOTE: review r1 of #1262. The discard confirmation is a dialog of its own, beside the
           // modal's content: with a name typed, Cancel opens it, and at 320x160 both of its answers
-          // have to be reachable too.
-          const page = await openAgentModal(context, origin);
-          await page.setViewportSize({ width: 320, height: 160 });
-          await page.waitForTimeout(500);
-          const nameField = page.getByRole("dialog").getByLabel("Name");
-          await nameField.scrollIntoViewIfNeeded();
-          await nameField.fill("Draft");
-          const cancel = page
-            .getByRole("dialog")
-            .getByRole("button", { name: "Cancel", exact: true });
-          await cancel.scrollIntoViewIfNeeded();
-          await cancel.click();
-          const confirm = page.getByRole("dialog", {
-            name: "Discard changes?",
-          });
-          await confirm.waitFor({ timeout: 10_000 });
-          await page.waitForTimeout(500);
-          // NOTE: review r2 of #1262. The keyboard reaches both answers too: the one focused on open,
-          // and the one Shift+Tab and Tab wrap around to, each in view when it takes the focus.
-          const focusedAnswer = () =>
-            page.evaluate(() => {
-              const dialog = document.querySelector(
-                "[data-discard-dialog]",
-              ) as HTMLElement;
-              const el = document.activeElement as HTMLElement | null;
-              if (!el || !dialog.contains(el))
-                return { name: "nothing in the dialog", inView: false };
-              const r = el.getBoundingClientRect();
-              const d = dialog.getBoundingClientRect();
-              return {
-                name: el.textContent?.trim() ?? "",
-                inView:
-                  r.top >= Math.max(d.top, 0) - 0.5 &&
-                  r.bottom <= Math.min(d.bottom, window.innerHeight) + 0.5,
-              };
+          // have to be reachable too. NOTE: fazer-ai/projects#1291 (review r6 of #1262). In Portuguese with the comfortable
+          // density the two answers do not fit one row at 320px: they wrap, Discard below Keep
+          // editing, and the dialog's scroll shows one row at a time, so the answer Shift+Tab wraps
+          // around to starts out of view and only the dialog's own scroll to it brings it in.
+          for (const words of [
+            {
+              language: "en",
+              density: null,
+              newAgent: "New agent",
+              name: "Name",
+              cancel: "Cancel",
+              title: "Discard changes?",
+              keep: "Keep editing",
+              discard: "Discard",
+            },
+            {
+              language: "pt-BR",
+              density: "comfortable",
+              newAgent: "Novo agente",
+              name: "Nome",
+              cancel: "Cancelar",
+              title: "Descartar alterações?",
+              keep: "Continuar editando",
+              discard: "Descartar",
+            },
+          ]) {
+            const at = `320x160 ${words.language} discard confirmation`;
+            const local =
+              words.language === "en"
+                ? null
+                : await (own ?? browser).newContext({
+                    locale: "pt-BR",
+                    viewport: { width: 1280, height: MODAL_VIEWPORT },
+                  });
+            if (local) {
+              await local.addCookies([
+                {
+                  name: "projects_auth_token",
+                  value: cookieValue,
+                  url: origin,
+                },
+              ]);
+              await local.addInitScript(
+                (stored: { language: string; density: string | null }) => {
+                  localStorage.setItem("@app:language", stored.language);
+                  if (stored.density)
+                    localStorage.setItem("@app:density", stored.density);
+                },
+                { language: words.language, density: words.density },
+              );
+            }
+            const page = await (local ?? context).newPage();
+            await page.goto(`${origin}/org/settings/agents`);
+            await page
+              .getByRole("button", { name: words.newAgent })
+              .click({ timeout: 15_000 });
+            await page.getByRole("dialog").waitFor({ timeout: 10_000 });
+            await page.waitForTimeout(500);
+            await page.setViewportSize({ width: 320, height: 160 });
+            await page.waitForTimeout(500);
+            const nameField = page
+              .getByRole("dialog")
+              .getByLabel(words.name)
+              .first();
+            await nameField.scrollIntoViewIfNeeded();
+            await nameField.fill("Draft");
+            const cancel = page
+              .getByRole("dialog")
+              .getByRole("button", { name: words.cancel, exact: true });
+            await cancel.scrollIntoViewIfNeeded();
+            await cancel.click();
+            const confirm = page.getByRole("dialog", {
+              name: words.title,
             });
-          for (const [step, key, expected] of [
-            ["on open", null, "Keep editing"],
-            ["Shift+Tab", "Shift+Tab", "Discard"],
-            ["Tab", "Tab", "Keep editing"],
-          ] as const) {
-            if (key) await page.keyboard.press(key);
-            const focused = await focusedAnswer();
-            if (focused.name !== expected)
-              found.push(
-                `320x160 discard confirmation, ${step}: focus on "${focused.name}", not ${expected}`,
-              );
-            if (!focused.inView)
-              found.push(
-                `320x160 discard confirmation, ${step}: "${focused.name}" out of view`,
-              );
+            await confirm.waitFor({ timeout: 10_000 });
+            await page.waitForTimeout(500);
+            // NOTE: review r2 of #1262. The keyboard reaches both answers too: the one focused on open,
+            // and the one Shift+Tab and Tab wrap around to, each in view when it takes the focus.
+            const focusedAnswer = () =>
+              page.evaluate(() => {
+                const dialog = document.querySelector(
+                  "[data-discard-dialog]",
+                ) as HTMLElement;
+                const el = document.activeElement as HTMLElement | null;
+                if (!el || !dialog.contains(el))
+                  return { name: "nothing in the dialog", inView: false };
+                const r = el.getBoundingClientRect();
+                const d = dialog.getBoundingClientRect();
+                return {
+                  name: el.textContent?.trim() ?? "",
+                  inView:
+                    r.top >= Math.max(d.top, 0) - 0.5 &&
+                    r.bottom <= Math.min(d.bottom, window.innerHeight) + 0.5,
+                };
+              });
+            for (const [step, key, expected] of [
+              ["on open", null, words.keep],
+              ["Shift+Tab", "Shift+Tab", words.discard],
+              ["Tab", "Tab", words.keep],
+            ] as const) {
+              if (key) await page.keyboard.press(key);
+              const focused = await focusedAnswer();
+              if (focused.name !== expected)
+                found.push(
+                  `${at}, ${step}: focus on "${focused.name}", not ${expected}`,
+                );
+              if (!focused.inView)
+                found.push(`${at}, ${step}: "${focused.name}" out of view`);
+            }
+            for (const name of [words.keep, words.discard]) {
+              const button = confirm.getByRole("button", { name, exact: true });
+              await button.scrollIntoViewIfNeeded();
+              const reachable = await button.evaluate((el) => {
+                const rect = el.getBoundingClientRect();
+                const x = rect.left + rect.width / 2;
+                const y = rect.top + rect.height / 2;
+                const inside =
+                  rect.top >= 0 &&
+                  rect.bottom <= window.innerHeight + 0.5 &&
+                  rect.left >= 0 &&
+                  rect.right <= window.innerWidth + 0.5;
+                const hit = document.elementFromPoint(x, y);
+                return inside && !!hit && (hit === el || el.contains(hit));
+              });
+              if (!reachable)
+                found.push(`${at}: ${name} cannot be brought into view`);
+            }
+            await page.close();
+            await local?.close();
           }
-          for (const name of ["Keep editing", "Discard"]) {
-            const button = confirm.getByRole("button", { name, exact: true });
-            await button.scrollIntoViewIfNeeded();
-            const reachable = await button.evaluate((el) => {
-              const rect = el.getBoundingClientRect();
-              const x = rect.left + rect.width / 2;
-              const y = rect.top + rect.height / 2;
-              const inside =
-                rect.top >= 0 &&
-                rect.bottom <= window.innerHeight + 0.5 &&
-                rect.left >= 0 &&
-                rect.right <= window.innerWidth + 0.5;
-              const hit = document.elementFromPoint(x, y);
-              return inside && !!hit && (hit === el || el.contains(hit));
-            });
-            if (!reachable)
-              found.push(
-                `320x160 discard confirmation: ${name} cannot be brought into view`,
-              );
-          }
-          await page.close();
         } finally {
           await context.close();
           await own?.close();

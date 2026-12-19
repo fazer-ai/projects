@@ -98,7 +98,10 @@ export function DiscardDialog({
                 )}
               </DialogPrimitive.Description>
             </div>
-            <div className="flex shrink-0 justify-end gap-2 border-t border-border px-6 py-4">
+            {/* NOTE: fazer-ai/projects#1291 (review r6 of #1262). In Portuguese with the comfortable density the two
+                answers are wider than the footer at 320px: they wrap, Discard below Keep editing,
+                instead of overflowing to the left, where no scroll reaches. */}
+            <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-border px-6 py-4">
               <Button variant="secondary" onClick={onKeep}>
                 {t("common.keepEditing", "Keep editing")}
               </Button>
