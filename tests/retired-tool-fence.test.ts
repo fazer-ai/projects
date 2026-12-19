@@ -40,26 +40,35 @@ describe("no file names the retired task tool", () => {
     expect(offending("x", "from VIKUNJA\nvikunja:12\nnothing")).toHaveLength(2);
   });
 
-  test("every file git sees, outside the applied migrations", async () => {
-    const files = trackedFiles().filter(
-      (file) =>
-        file !== SELF &&
-        !EXEMPT_PREFIXES.some((prefix) => file.startsWith(prefix)),
+  // NOTE: fazer-ai/projects#1307. Reading each of the ~2,000 files from the test, one await at a
+  // time, took this past bun's 5 s on a busy CI runner (513 ms alone on a Mac). `git grep` reads the
+  // same files (the working tree's copy of what git tracks, and the new files it does not ignore) in
+  // one native pass, skipping binaries as the loop did, so the fence still covers the whole tree.
+  test("every file git sees, outside the applied migrations", () => {
+    expect(trackedFiles().length).toBeGreaterThan(100);
+    const grep = Bun.spawnSync(
+      ["git", "grep", "-I", "-n", "-i", "--untracked", "-e", NAME.source],
+      { cwd: ROOT },
     );
-    expect(files.length).toBeGreaterThan(100);
-    const found: string[] = [];
-    let read = 0;
-    for (const file of files) {
-      const blob = Bun.file(`${ROOT}${file}`);
-      if (!(await blob.exists())) continue;
-      const bytes = new Uint8Array(await blob.arrayBuffer());
-      // NOTE: a binary file (an image, a font) holds no name a person reads.
-      if (bytes.includes(0)) continue;
-      read += 1;
-      found.push(...offending(file, new TextDecoder().decode(bytes)));
-    }
-    // NOTE: a scan that skipped every file would pass vacuously.
-    expect(read).toBeGreaterThan(100);
+    // NOTE: 1 is git grep's "no match", which with this file in the tree never happens.
+    expect(grep.exitCode).toBe(0);
+    const lines = grep.stdout.toString().split("\n").filter(Boolean);
+    // NOTE: this file names the tool, so a grep that read nothing would fail here, not pass vacuously.
+    expect(lines.some((line) => line.startsWith(`${SELF}:`))).toBe(true);
+    const found = lines
+      .map((line) => {
+        const [file = "", number = "", ...rest] = line.split(":");
+        return { file, number, text: rest.join(":") };
+      })
+      .filter(
+        ({ file }) =>
+          file !== SELF &&
+          !EXEMPT_PREFIXES.some((prefix) => file.startsWith(prefix)),
+      )
+      .map(
+        ({ file, number, text }) =>
+          `${file}:${number}: ${text.trim().slice(0, 160)}`,
+      );
     expect(found).toEqual([]);
   });
 });
