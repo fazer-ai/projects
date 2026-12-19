@@ -206,6 +206,20 @@ const SAMPLES: Record<string, string> = {
   "division-in-substitution.ts": sql(
     `DELETE FROM jobs WHERE id IN (SELECT id FROM queue WHERE n > ${"$"}{n / 2} LIMIT 5 FOR UPDATE)`,
   ),
+  // NOTE: #1247, fullstack-master#951. A template literal inside a substitution is read whole, so the quotes
+  // and the parentheses in it count neither for the SQL nor against it.
+  "nested-template-in-substitution.ts": sql(
+    `DELETE FROM jobs WHERE id IN (SELECT id FROM jobs WHERE run_at < now() - ${"$"}{sql\`interval '1 day'\`} LIMIT 5 FOR UPDATE)`,
+  ),
+  "nested-template-with-escape.ts": sql(
+    `DELETE FROM jobs WHERE id IN (SELECT id FROM jobs WHERE note = ${"$"}{sql\`it\\\`s\`} LIMIT 5 FOR UPDATE)`,
+  ),
+  "nested-template-with-dollar.ts": sql(
+    `DELETE FROM jobs WHERE id IN (SELECT id FROM jobs WHERE note = ${"$"}{sql\`costs $5\`} LIMIT 5 FOR UPDATE)`,
+  ),
+  "lock-inside-nested-template.ts": sql(
+    `SELECT id FROM jobs WHERE id IN (SELECT id FROM queue WHERE note = ${"$"}{sql\`(LIMIT 5 FOR UPDATE)\`})`,
+  ),
   // NOTE: fullstack-master#940. PostgreSQL nests block comments, so the first */ does not end the outer one.
   "nested-comment.ts": sql(
     "SELECT id FROM queue WHERE id IN (/* old query /* batch */ SELECT id FROM queue LIMIT 5 FOR UPDATE */ SELECT id FROM queue)",
@@ -259,6 +273,9 @@ const REFUSED = [
   "brace-in-js-line-comment.ts",
   "continued-js-string-in-substitution.ts",
   "division-in-substitution.ts",
+  "nested-template-in-substitution.ts",
+  "nested-template-with-escape.ts",
+  "nested-template-with-dollar.ts",
   "after-nested-comment.ts",
   "slash-and-star-in-nested-comment.ts",
 ];
