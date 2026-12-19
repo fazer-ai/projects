@@ -1,4 +1,4 @@
-import { Trash2 } from "lucide-react";
+import { Building2, Trash2, UserRound } from "lucide-react";
 import { type FormEvent, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { announceAccountDeletionChanged } from "@/client/components/AccountDeletionBanner";
@@ -523,10 +523,12 @@ export function AdminDeletions() {
           {
             key: "organization",
             label: t("admin.deletions.subjectOrganization", "Organization"),
+            icon: Building2,
           },
           {
             key: "account",
             label: t("admin.deletions.subjectAccount", "Account"),
+            icon: UserRound,
           },
         ]}
         value={subject}

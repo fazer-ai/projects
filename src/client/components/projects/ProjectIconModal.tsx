@@ -1,4 +1,10 @@
-import { ImageUp, Trash2 } from "lucide-react";
+import {
+  Image as ImageIcon,
+  ImageUp,
+  Palette,
+  Smile,
+  Trash2,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/client/components/Button";
@@ -139,9 +145,21 @@ export function ProjectIconModal({
             <Tabs
               aria-label={t("projects.icon.kinds", "Kind of icon")}
               items={[
-                { key: "color", label: t("projects.icon.tabColor", "Color") },
-                { key: "emoji", label: t("projects.icon.tabEmoji", "Emoji") },
-                { key: "image", label: t("projects.icon.tabImage", "Image") },
+                {
+                  key: "color",
+                  label: t("projects.icon.tabColor", "Color"),
+                  icon: Palette,
+                },
+                {
+                  key: "emoji",
+                  label: t("projects.icon.tabEmoji", "Emoji"),
+                  icon: Smile,
+                },
+                {
+                  key: "image",
+                  label: t("projects.icon.tabImage", "Image"),
+                  icon: ImageIcon,
+                },
               ]}
               value={tab}
               onChange={(key) => setTab(key as IconTab)}

@@ -1666,6 +1666,260 @@ describeIntegration("no control is painted over on the app's pages", () => {
     120_000,
   );
 
+  // NOTE: fazer-ai/fullstack-master#882, fazer-ai/projects#1253. A segmented control that did not fit wrapped onto a second line, its last option
+  // alone below the rest. It now never wraps: it condenses (the chosen option whole, the others icon
+  // and count) and, below that, becomes a menu button. happy-dom has no layout, so this narrows the
+  // real control in Chromium past each of its own natural widths and reads which layout it took.
+  test.skipIf(!browserInstalled)(
+    "a segmented control too wide for its room condenses, then becomes a menu, and never wraps",
+    async () => {
+      const { cookieValue } = await seeded();
+      const context = await browser.newContext({
+        viewport: { width: 1280, height: 900 },
+      });
+      try {
+        await context.addCookies([
+          { name: "projects_auth_token", value: cookieValue, url: origin },
+        ]);
+        await context.route(
+          (url) => url.origin !== new URL(origin).origin,
+          (route) => route.abort(),
+        );
+        const page = await context.newPage();
+        await page.goto(`${origin}/org/inbox`);
+        await page
+          .locator("main [role=radiogroup]")
+          .first()
+          .waitFor({ state: "attached", timeout: 15_000 });
+        const natural = await page.evaluate(() => {
+          const group = document.querySelector("main [role=radiogroup]");
+          const box = group?.parentElement;
+          if (!box?.parentElement) throw new Error("no segmented control");
+          box.parentElement.dataset.probe = "segmented";
+          // NOTE: the Inbox's row also holds the kind's native select, so what the control became is
+          // read inside its own box.
+          box.dataset.probeBox = "";
+          // NOTE: the first child of the box holds the two measured copies, full then condensed.
+          const [full, condensed] = Array.from(
+            box.firstElementChild?.children ?? [],
+          ) as HTMLElement[];
+          if (!full || !condensed) throw new Error("no hidden copies");
+          return { full: full.scrollWidth, condensed: condensed.scrollWidth };
+        });
+        expect(natural.condensed).toBeLessThan(natural.full);
+        const at = async (width: number) => {
+          await page.evaluate((w) => {
+            const holder = document.querySelector<HTMLElement>(
+              "[data-probe=segmented]",
+            );
+            if (holder) holder.style.width = `${w}px`;
+          }, width);
+          await page.waitForTimeout(150);
+          return page.evaluate(() => {
+            const holder = document.querySelector("[data-probe=segmented]");
+            const group = holder?.querySelector("[role=radiogroup]");
+            const shown = group
+              ? Array.from(group.querySelectorAll("label")).map((label) => {
+                  const name = label.querySelector("span");
+                  return name ? !name.classList.contains("sr-only") : false;
+                })
+              : [];
+            const tops = group
+              ? new Set(
+                  Array.from(group.querySelectorAll("label")).map((label) =>
+                    Math.round(label.getBoundingClientRect().top),
+                  ),
+                ).size
+              : 0;
+            return {
+              radios: group?.querySelectorAll("input[type=radio]").length ?? 0,
+              names: shown.filter(Boolean).length,
+              lines: tops,
+              menu: holder
+                ?.querySelector("[data-probe-box]")
+                ?.querySelectorAll("button[aria-haspopup=menu]").length,
+              select: holder
+                ?.querySelector("[data-probe-box]")
+                ?.querySelectorAll("select").length,
+            };
+          });
+        };
+        expect(await at(natural.full + 40)).toEqual({
+          radios: 3,
+          names: 3,
+          lines: 1,
+          menu: 0,
+          select: 0,
+        });
+        expect(await at(natural.condensed + 10)).toEqual({
+          radios: 3,
+          names: 1,
+          lines: 1,
+          menu: 0,
+          select: 0,
+        });
+        expect(await at(natural.condensed - 30)).toEqual({
+          radios: 0,
+          names: 0,
+          lines: 0,
+          menu: 1,
+          select: 0,
+        });
+        expect((await at(natural.full + 40)).names).toBe(3);
+        // NOTE: the measured copies are wider than a narrow control; they must not give the page a
+        // horizontal scrollbar.
+        await page.setViewportSize({ width: 240, height: 900 });
+        await page.evaluate(() => {
+          const holder = document.querySelector<HTMLElement>(
+            "[data-probe=segmented]",
+          );
+          if (holder) holder.style.width = "";
+        });
+        await page.waitForTimeout(150);
+        const overflow = await page.evaluate(() => {
+          const main = document.querySelector("main");
+          return main ? main.scrollWidth - main.clientWidth : -1;
+        });
+        expect(overflow).toBe(0);
+      } finally {
+        await context.close();
+      }
+    },
+    120_000,
+  );
+  // NOTE: fazer-ai/projects#1253 (Codex r4 on #1280). The scope tabs, with an icon each, pushed the
+  // board toolbar's last controls past the panel's edge on a person's page (whose four scopes have
+  // counts) above `sm`. Where they do not fit what the other controls leave, they are the menu.
+  test.skipIf(!browserInstalled)(
+    "the scope tabs never push a board toolbar's controls past the panel, at any width or density, with the search open or closed",
+    async () => {
+      const cookieValue = await modalSession();
+      const context = await browser.newContext({
+        viewport: { width: 640, height: 700 },
+      });
+      try {
+        await context.addCookies([
+          { name: "projects_auth_token", value: cookieValue, url: origin },
+        ]);
+        await context.route(
+          (url) => url.origin !== new URL(origin).origin,
+          (route) => route.abort(),
+        );
+        const past: string[] = [];
+        for (const density of ["comfortable", "compact"]) {
+          const page = await context.newPage();
+          await page.addInitScript((value: string) => {
+            localStorage.setItem("@app:language", "pt-BR");
+            localStorage.setItem("@app:density", value);
+          }, density);
+          for (const [path, search] of [
+            ["/org/pessoas/ana", false],
+            ["/org/minhas", false],
+            // NOTE: Codex r5 on #1280: on a phone the open search leaves the menu's button little
+            // room, and its field replaces the search button, which the tabs measure again.
+            ["/org/pessoas/ana", true],
+            ["/org/minhas", true],
+          ] as const) {
+            await page.setViewportSize({ width: 320, height: 700 });
+            await page.goto(`${origin}${path}`);
+            await page
+              .getByRole("toolbar")
+              .first()
+              .waitFor({ timeout: 15_000 });
+            if (search)
+              await page
+                .getByRole("toolbar")
+                .first()
+                .getByRole("button", { name: "Filtrar esta lista" })
+                .click();
+            // NOTE: below 400 px the open search's field (115 px at least) and the layout toggle
+            // leave no room even for the menu's icon and arrow in the comfortable density: main ran
+            // past the panel there before the icons (65 px at 320, 52 at 360), and this PR less.
+            for (let width = search ? 400 : 320; width <= 1280; width += 40) {
+              await page.setViewportSize({ width, height: 700 });
+              // NOTE: the layout settles over a frame or two after a resize: wait for the toolbar
+              // to fit rather than for a fixed time, and record the width where it never does.
+              const fits = await page
+                .waitForFunction(
+                  () => {
+                    const main = document.getElementById("main-content");
+                    const bar = document.querySelector("[role=toolbar]");
+                    if (!main || !bar) return false;
+                    const edge =
+                      main.getBoundingClientRect().right -
+                      Number.parseFloat(getComputedStyle(main).paddingRight);
+                    return [...bar.querySelectorAll("button, a, input")].every(
+                      (el) => {
+                        const r = el.getBoundingClientRect();
+                        return r.width === 0 || r.right <= edge + 1;
+                      },
+                    );
+                  },
+                  undefined,
+                  { timeout: 3_000 },
+                )
+                .then(() => true)
+                .catch(() => false);
+              if (!fits)
+                past.push(
+                  `${density} ${path}${search ? " search" : ""} ${width}`,
+                );
+            }
+          }
+          await page.close();
+        }
+        expect(past).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    },
+    120_000,
+  );
+  // NOTE: fazer-ai/fullstack-master#882, fazer-ai/projects#1253. In a settings row the control sits in a box sized to its content: a control that
+  // condensed on a phone kept the condensed width when the row widened again, because the box only
+  // ever saw the layout on screen. Narrow, then wide: every label is back.
+  test.skipIf(!browserInstalled)(
+    "a segmented control that condensed in a settings row shows every label again when the row widens",
+    async () => {
+      const { cookieValue } = await seeded();
+      const context = await browser.newContext({
+        viewport: { width: 1280, height: 900 },
+      });
+      try {
+        await context.addCookies([
+          { name: "projects_auth_token", value: cookieValue, url: origin },
+        ]);
+        await context.route(
+          (url) => url.origin !== new URL(origin).origin,
+          (route) => route.abort(),
+        );
+        const page = await context.newPage();
+        const labels = () =>
+          page.evaluate(
+            () =>
+              Array.from(
+                document.querySelectorAll(
+                  "main [role=radiogroup] label > span",
+                ),
+              ).filter((span) => !span.classList.contains("sr-only")).length,
+          );
+        await page.goto(`${origin}/org/settings/preferences`);
+        await page
+          .locator("main [role=radiogroup]")
+          .first()
+          .waitFor({ state: "attached", timeout: 15_000 });
+        const wide = await labels();
+        await page.setViewportSize({ width: 300, height: 900 });
+        await page.waitForTimeout(300);
+        await page.setViewportSize({ width: 1280, height: 900 });
+        await page.waitForTimeout(300);
+        expect(await labels()).toBe(wide);
+      } finally {
+        await context.close();
+      }
+    },
+    120_000,
+  );
   // NOTE: fazer-ai/projects#1112 (the template's #781). The Admin's sections and Settings' share one
   // navigation, with no tabs on top: where the screen's own area is 48rem wide or more, a column of
   // the sections in named groups beside the content; below it the root is the list of sections in a

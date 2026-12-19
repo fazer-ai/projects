@@ -1,19 +1,42 @@
 import type { LucideIcon } from "lucide-react";
-import { type ReactNode, useId, useRef } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useId,
+  useLayoutEffect,
+  useRef,
+} from "react";
+import { useEdgeFade } from "@/client/hooks/useEdgeFade";
 import { cn } from "@/client/lib/utils";
 
-export interface TabItem {
+interface TabItemBase {
   key: string;
   label: string;
-  icon?: LucideIcon;
   // NOTE: optional count pill, rendered only when greater than zero.
   badge?: number;
   // NOTE: "muted" is a count to read, not a call to act: a quiet grey pill instead of the accent one.
   badgeTone?: "accent" | "muted";
 }
 
-interface TabsProps {
-  items: TabItem[];
+/**
+ * A tab with its icon. The icon is required: it is what tells the tabs apart at a glance, and on a
+ * narrow screen it is what still shows of a tab scrolled half out of view. Pick the lucide icon the
+ * app already uses for the same thing (the sidebar, a page heading, an empty state), so the same
+ * concept has the same face everywhere. Name what each tab shows and search lucide.dev for it.
+ *
+ * A tablist with no icons at all is the rare exception (the labels are numbers, years or sizes,
+ * and an icon would say nothing the label does not). It is a different component,
+ * `<IconlessTabs reason="<why>">`, so the choice is written down where a reviewer reads it. Never
+ * mix tabs with and without icons.
+ */
+export type TabItem = TabItemBase & { icon: LucideIcon };
+export type IconlessTabItem = TabItemBase & { icon?: never };
+
+type TabsViewProps = TabsShared & {
+  items: (TabItemBase & { icon?: LucideIcon })[];
+};
+
+type TabsShared = {
   value: string;
   onChange: (key: string) => void;
   // NOTE: the active panel's content. When given, this renders the matching
@@ -26,14 +49,36 @@ interface TabsProps {
   className?: string;
   panelClassName?: string;
   "aria-label"?: string;
-}
+};
 
 // In-page tablist with roving focus: only the selected tab is tabbable, and the
 // arrow keys move the selection (the ARIA tabs pattern).
 //
 // NOTE: for sections that should be linkable and survive a refresh, use routes +
-// <Outlet> instead (see SettingsLayout). Tabs are for in-page state only.
-export function Tabs({
+// <Outlet> instead (see SettingsLayout). Tabs are for in-page state only, and they switch between
+// different content (a record's details, its history, its files). How the same content is shown
+// (a list's filter or order, a chart's period, a setting's value) is a <SegmentedControl>.
+//
+// NOTE: on a screen too narrow for every tab the row scrolls sideways, never wraps, and the edge
+// that hides a tab fades out so the row says there is more of it.
+export type TabsProps = TabsShared & { items: TabItem[] };
+
+export function Tabs(props: TabsProps) {
+  return <TabsView {...props} />;
+}
+
+/**
+ * Tabs with no icon on any of them, the exception to `TabItem`'s rule. `reason` says why in a few
+ * words a reviewer can judge ("page sizes, the number is the label"); it is not shown.
+ */
+export function IconlessTabs({
+  reason: _reason,
+  ...props
+}: TabsShared & { items: IconlessTabItem[]; reason: string }) {
+  return <TabsView {...props} />;
+}
+
+function TabsView({
   items,
   value,
   onChange,
@@ -41,11 +86,13 @@ export function Tabs({
   className,
   panelClassName,
   ...aria
-}: TabsProps) {
+}: TabsViewProps) {
+  const tabs = items;
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const listRef = useRef<HTMLDivElement | null>(null);
   const baseId = useId();
   const hasPanel = children !== undefined;
-  const selectedIndex = items.findIndex((item) => item.key === value);
+  const selectedIndex = tabs.findIndex((item) => item.key === value);
   // NOTE: roving focus needs exactly one tab in the tab order. When `value`
   // matches no item (dynamic items filtered or swapped out from under it),
   // every tab would be tabIndex={-1} and the keyboard could never enter the
@@ -62,12 +109,33 @@ export function Tabs({
   // own panel id would leave every inactive tab with a dangling aria-controls.
   const panelId = `${baseId}-panel`;
 
+  // NOTE: the selected tab is scrolled into the row's view when it changes (a tab chosen by
+  // keyboard past the edge, or a value set from outside) and when the row or its tabs change size
+  // (a narrowed window), by moving the row itself: scrollIntoView would also scroll the page.
+  const reveal = useCallback(() => {
+    const list = listRef.current;
+    const tab = refs.current[selectedIndex];
+    if (!list || !tab) return;
+    // NOTE: the row is `relative`, so in a browser it is the tab's offset parent and offsetLeft is
+    // already measured from it. From any other offset parent the row's own offset comes off.
+    const left =
+      tab.offsetParent === list
+        ? tab.offsetLeft
+        : tab.offsetLeft - list.offsetLeft;
+    const right = left + tab.offsetWidth;
+    if (left < list.scrollLeft) list.scrollLeft = left;
+    else if (right > list.scrollLeft + list.clientWidth)
+      list.scrollLeft = right - list.clientWidth;
+  }, [selectedIndex]);
+  useLayoutEffect(reveal, [reveal]);
+  const fade = useEdgeFade(listRef, tabs.length, reveal);
+
   function onKeyDown(event: React.KeyboardEvent, index: number) {
     if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
     event.preventDefault();
     const direction = event.key === "ArrowRight" ? 1 : -1;
-    const next = (index + direction + items.length) % items.length;
-    const target = items[next];
+    const next = (index + direction + tabs.length) % tabs.length;
+    const target = tabs[next];
     if (!target) return;
     onChange(target.key);
     refs.current[next]?.focus();
@@ -76,6 +144,7 @@ export function Tabs({
   return (
     <>
       <div
+        ref={listRef}
         role="tablist"
         aria-label={aria["aria-label"]}
         // NOTE: overflow-y-hidden is load-bearing. `overflow-x: auto` alone makes the
@@ -85,8 +154,9 @@ export function Tabs({
           "relative flex gap-1 overflow-x-auto overflow-y-hidden border-b border-border",
           className,
         )}
+        style={fade.style}
       >
-        {items.map((item, index) => {
+        {tabs.map((item, index) => {
           const active = item.key === value;
           const Icon = item.icon;
           return (

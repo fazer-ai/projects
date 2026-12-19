@@ -1,4 +1,4 @@
-import { CheckCircle2, UserRoundX } from "lucide-react";
+import { CheckCircle2, type LucideIcon, UserRoundX } from "lucide-react";
 import { type ReactNode, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useParams, useSearchParams } from "react-router";
@@ -8,6 +8,7 @@ import { DataBoundary } from "@/client/components/DataBoundary";
 import { EmptyState } from "@/client/components/EmptyState";
 import { EventTime } from "@/client/components/EventTime";
 import {
+  MY_TASKS_SCOPE_ICONS,
   type ScopeTab,
   ScopeTabs,
 } from "@/client/components/myTasks/ScopeSwitch";
@@ -53,6 +54,12 @@ import {
 // t('person.scope.upcomingLabel', 'Next 7 days')
 // t('person.scope.allLabel', 'All tasks')
 // t('person.scope.completedLabel', 'Completed in the last 7 days')
+// NOTE: My tasks' marks for the scopes they share, and the done mark for the completed ones.
+const SCOPE_ICONS: Record<PersonScope, LucideIcon> = {
+  ...MY_TASKS_SCOPE_ICONS,
+  completed: CheckCircle2,
+};
+
 const LABEL_KEYS: Record<PersonScope, { short: string; full: string }> = {
   today: { short: "person.scope.today", full: "person.scope.todayLabel" },
   upcoming: {
@@ -223,6 +230,7 @@ export function PersonPage({ scope }: { scope: PersonScope }) {
     (key): ScopeTab => ({
       key,
       to: personPath(handle, key),
+      icon: SCOPE_ICONS[key],
       // biome-ignore lint/plugin/no-dynamic-i18n-key: extracted via the magic comments above
       short: t(LABEL_KEYS[key].short),
       // biome-ignore lint/plugin/no-dynamic-i18n-key: extracted via the magic comments above

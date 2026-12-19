@@ -1,5 +1,12 @@
 import type { TFunction } from "i18next";
-import { Archive, Bell, Check, CheckCheck } from "lucide-react";
+import {
+  Archive,
+  Bell,
+  BellDot,
+  Check,
+  CheckCheck,
+  Inbox as InboxIcon,
+} from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
@@ -175,17 +182,22 @@ export function InboxPage() {
             setFilter("show", value === "all" ? undefined : value)
           }
           options={[
-            { value: "all", label: t("inbox.showAll", "All") },
+            {
+              value: "all",
+              label: t("inbox.showAll", "All"),
+              icon: InboxIcon,
+            },
             {
               value: "unread",
-              label:
-                unread > 0
-                  ? t("inbox.showUnreadCount", "Unread ({{count}})", {
-                      count: unread,
-                    })
-                  : t("inbox.showUnread", "Unread"),
+              label: t("inbox.showUnread", "Unread"),
+              icon: BellDot,
+              count: unread > 0 ? unread : undefined,
             },
-            { value: "archived", label: t("inbox.showArchived", "Archived") },
+            {
+              value: "archived",
+              label: t("inbox.showArchived", "Archived"),
+              icon: Archive,
+            },
           ]}
         />
         <div className="w-full sm:w-56">

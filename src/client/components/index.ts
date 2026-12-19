@@ -32,6 +32,8 @@ export { Popover } from "./Popover";
 export { type ProFeature, ProGate } from "./ProGate";
 export { ProtectedRoute } from "./ProtectedRoute";
 export {
+  IconlessSegmentedControl,
+  type IconlessSegmentedOption,
   SegmentedControl,
   type SegmentedOption,
 } from "./SegmentedControl";
@@ -40,7 +42,12 @@ export { Sidebar } from "./Sidebar";
 export { Skeleton } from "./Skeleton";
 export { Switch } from "./Switch";
 export { SwitchField } from "./SwitchField";
-export { type TabItem, Tabs } from "./Tabs";
+export {
+  type IconlessTabItem,
+  IconlessTabs,
+  type TabItem,
+  Tabs,
+} from "./Tabs";
 export { Textarea } from "./Textarea";
 export { TimeCell } from "./TimeCell";
 export { ToastProvider, useToast } from "./Toast";

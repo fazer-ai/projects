@@ -1,7 +1,9 @@
 import {
   BellRing,
   Check,
+  CheckCircle2,
   MessageSquareWarning,
+  Undo2,
   UserCheck,
   X,
 } from "lucide-react";
@@ -270,10 +272,12 @@ export function TaskReview({
               {
                 value: "complete",
                 label: t("review.onApprove.complete", "Complete the task"),
+                icon: CheckCircle2,
               },
               {
                 value: "return",
                 label: t("review.onApprove.return", "Return it to me"),
+                icon: Undo2,
               },
             ]}
           />

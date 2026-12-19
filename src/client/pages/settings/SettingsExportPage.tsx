@@ -1,4 +1,4 @@
-import { Download } from "lucide-react";
+import { Building2, Download, UserRound } from "lucide-react";
 import {
   type RefObject,
   useCallback,
@@ -449,10 +449,12 @@ function ExportSection({
               {
                 value: "organization",
                 label: t("exports.scope.organization", "Organization"),
+                icon: Building2,
               },
               {
                 value: "personal",
                 label: t("exports.scope.personal", "My Pessoal"),
+                icon: UserRound,
               },
             ]}
           />

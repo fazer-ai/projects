@@ -3,6 +3,7 @@ import {
   Shield,
   ShieldOff,
   UserCheck,
+  UserRoundSearch,
   Users,
   UserX,
 } from "lucide-react";
@@ -519,12 +520,14 @@ export function AdminUsersPage() {
               {
                 key: "all",
                 label: t("admin.usersAll", "All"),
+                icon: Users,
                 badge: stats?.totalUsers,
                 badgeTone: "muted",
               },
               {
                 key: "pending",
                 label: t("admin.pendingFilter", "Waiting for verification"),
+                icon: UserRoundSearch,
                 badge: pendingCount,
                 badgeTone: "muted",
               },

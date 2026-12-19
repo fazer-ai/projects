@@ -1243,8 +1243,6 @@
     "showAll": "All",
     "showArchived": "Archived",
     "showUnread": "Unread",
-    "showUnreadCount_one": "Unread ({{count}})",
-    "showUnreadCount_other": "Unread ({{count}})",
     "title": "Inbox",
     "unread": "Unread"
   },

@@ -2,12 +2,13 @@
 
 import { afterEach, describe, expect, test } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { type TabItem, Tabs } from "@/client/components/Tabs";
+import { FileText, History, Inbox, Paperclip } from "lucide-react";
+import { IconlessTabs, type TabItem, Tabs } from "@/client/components/Tabs";
 
 const ITEMS: TabItem[] = [
-  { key: "first", label: "First" },
-  { key: "second", label: "Second" },
-  { key: "third", label: "Third", badge: 3 },
+  { key: "first", label: "First", icon: FileText },
+  { key: "second", label: "Second", icon: History },
+  { key: "third", label: "Third", badge: 3, icon: Paperclip },
 ];
 
 function renderTabs(
@@ -138,8 +139,8 @@ describe("Tabs", () => {
     render(
       <Tabs
         items={[
-          { key: "in progress", label: "In progress" },
-          { key: "done", label: "Done" },
+          { key: "in progress", label: "In progress", icon: History },
+          { key: "done", label: "Done", icon: FileText },
         ]}
         value="in progress"
         onChange={() => undefined}
@@ -192,7 +193,7 @@ describe("Tabs", () => {
 
     rerender(
       <Tabs
-        items={[{ key: "third", label: "Third", badge: 0 }]}
+        items={[{ key: "third", label: "Third", badge: 0, icon: Paperclip }]}
         value="third"
         onChange={() => undefined}
       />,
@@ -201,4 +202,127 @@ describe("Tabs", () => {
       "0",
     );
   });
+
+  // NOTE: happy-dom has no layout, so the row's geometry is set by hand: 100px of row over 400px of
+  // tabs, each tab 100px wide at 100px steps.
+  function layOut(list: HTMLElement) {
+    Object.defineProperty(list, "clientWidth", {
+      configurable: true,
+      value: 100,
+    });
+    Object.defineProperty(list, "scrollWidth", {
+      configurable: true,
+      value: 400,
+    });
+    Object.defineProperty(list, "offsetLeft", { configurable: true, value: 0 });
+    screen.getAllByRole("tab").forEach((tab, index) => {
+      Object.defineProperty(tab, "offsetLeft", {
+        configurable: true,
+        value: index * 100,
+      });
+      Object.defineProperty(tab, "offsetWidth", {
+        configurable: true,
+        value: 100,
+      });
+    });
+  }
+
+  const FOUR: TabItem[] = [
+    ...ITEMS,
+    { key: "fourth", label: "Fourth", icon: Inbox },
+  ];
+
+  // NOTE: a row that scrolls sideways hid its tabs with nothing to say so: the edge with tabs past
+  // it fades out, and only that edge.
+  test("the edge that hides tabs fades, and only while it hides them", () => {
+    render(<Tabs items={FOUR} value="first" onChange={() => undefined} />);
+    const list = screen.getByRole("tablist");
+    layOut(list);
+    const mask = () => list.style.maskImage;
+
+    list.scrollLeft = 0;
+    fireEvent.scroll(list);
+    expect(mask()).toContain("calc(100% - 24px), transparent 100%");
+    expect(mask()).not.toContain("transparent 0");
+
+    list.scrollLeft = 150;
+    fireEvent.scroll(list);
+    expect(mask()).toContain("transparent 0");
+    expect(mask()).toContain("transparent 100%");
+
+    list.scrollLeft = 300;
+    fireEvent.scroll(list);
+    expect(mask()).toContain("transparent 0");
+    expect(mask()).not.toContain("transparent 100%");
+
+    Object.defineProperty(list, "scrollWidth", {
+      configurable: true,
+      value: 100,
+    });
+    list.scrollLeft = 0;
+    fireEvent.scroll(list);
+    expect(mask()).toBe("");
+  });
+
+  test("a tab selected past the edge is scrolled into the row, by the row", () => {
+    const { rerender } = render(
+      <Tabs items={FOUR} value="first" onChange={() => undefined} />,
+    );
+    const list = screen.getByRole("tablist");
+    layOut(list);
+    list.scrollLeft = 0;
+
+    rerender(<Tabs items={FOUR} value="fourth" onChange={() => undefined} />);
+    expect(list.scrollLeft).toBe(300);
+
+    rerender(<Tabs items={FOUR} value="second" onChange={() => undefined} />);
+    expect(list.scrollLeft).toBe(100);
+  });
+
+  test("a tablist without icons names its reason and renders as tabs", () => {
+    render(
+      <IconlessTabs
+        reason="years, the number is the label"
+        items={[
+          { key: "2025", label: "2025" },
+          { key: "2026", label: "2026" },
+        ]}
+        value="2026"
+        onChange={() => undefined}
+      />,
+    );
+    expect(screen.getByRole("tab", { selected: true })).toHaveTextContent(
+      "2026",
+    );
+    expect(document.querySelector("svg")).toBeNull();
+  });
 });
+
+// NOTE: the rule is a type, so its test is the type-check: each line below must fail to compile,
+// and `@ts-expect-error` fails the check the day one of them compiles.
+export function typeRules() {
+  return [
+    <Tabs
+      key="missing"
+      // @ts-expect-error a tab without its icon
+      items={[{ key: "a", label: "A" }]}
+      value="a"
+      onChange={() => undefined}
+    />,
+    <IconlessTabs
+      key="mixed"
+      reason="years"
+      // @ts-expect-error an iconless tablist with an icon in it
+      items={[{ key: "a", label: "A", icon: Inbox }]}
+      value="a"
+      onChange={() => undefined}
+    />,
+    // @ts-expect-error an iconless tablist without its reason
+    <IconlessTabs
+      key="reason"
+      items={[{ key: "a", label: "A" }]}
+      value="a"
+      onChange={() => undefined}
+    />,
+  ];
+}

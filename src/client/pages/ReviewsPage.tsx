@@ -1,3 +1,4 @@
+import { Hourglass, UserCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
@@ -54,10 +55,13 @@ export function ReviewsPage({ side }: { side: ReviewSide }) {
   // NOTE: a tab's number is its whole list's (`GET /views/counts`), so it is shown only while
   // nothing narrows the list under it: with a search the one number on the page is the list's own
   // (fazer-ai/projects#252).
+  // NOTE: the sidebar's Reviews mark for the reviews waiting on the reader, an hourglass for theirs
+  // waiting on others.
   const tabs: ScopeTab[] = [
     {
       key: "me",
       to: REVIEWS_PATHS.me,
+      icon: UserCheck,
       short: t("review.page.me", "Waiting on me"),
       full: t("review.page.me", "Waiting on me"),
       count: text === "" ? counts?.awaitingReview : undefined,
@@ -65,6 +69,7 @@ export function ReviewsPage({ side }: { side: ReviewSide }) {
     {
       key: "others",
       to: REVIEWS_PATHS.others,
+      icon: Hourglass,
       short: t("review.page.others", "Waiting on others"),
       full: t("review.page.others", "Waiting on others"),
       count: text === "" ? counts?.waitingOnOthers : undefined,

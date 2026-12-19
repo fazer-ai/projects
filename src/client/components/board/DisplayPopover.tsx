@@ -1,4 +1,27 @@
-import { ArrowDown, ArrowUp, Bookmark, SlidersHorizontal } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowDownAZ,
+  ArrowUp,
+  Bookmark,
+  Calendar,
+  CalendarCheck2,
+  CalendarClock,
+  CalendarDays,
+  CalendarPlus,
+  CalendarRange,
+  CircleDot,
+  Clock,
+  Flag,
+  Folder,
+  FolderTree,
+  GripVertical,
+  History,
+  List,
+  type LucideIcon,
+  SlidersHorizontal,
+  Tag,
+  UserRound,
+} from "lucide-react";
 import { type ReactNode, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/client/components/Button";
@@ -26,6 +49,29 @@ import {
 // stay apart in the URL (old links reopen in the order they always had) and are picked between
 // underneath it.
 type SortChoice = "manual" | "due" | "priority" | "recent" | "title";
+
+// NOTE: fazer-ai/projects#1253. Every segment has its icon, the one the board already draws for the
+// same thing where it has one: Flag for priority, the calendars of the due and Today groups, Folder
+// for a project, the person for an assignee.
+const GROUP_ICONS: Record<GroupBy | "none", LucideIcon> = {
+  status: CircleDot,
+  assignee: UserRound,
+  priority: Flag,
+  label: Tag,
+  due: CalendarClock,
+  bucket: CalendarCheck2,
+  day: CalendarDays,
+  project: Folder,
+  subproject: FolderTree,
+  none: List,
+};
+const SORT_ICONS: Record<SortChoice, LucideIcon> = {
+  manual: GripVertical,
+  due: CalendarClock,
+  priority: Flag,
+  recent: Clock,
+  title: ArrowDownAZ,
+};
 const SORT_CHOICES: readonly SortChoice[] = [
   "manual",
   "due",
@@ -135,17 +181,25 @@ export function DisplayPopover({
       value: key,
       // biome-ignore lint/plugin/no-dynamic-i18n-key: extracted via the magic comments above
       label: t(`board.group.${key}`),
+      icon: GROUP_ICONS[key],
     })),
     // NOTE: Kanban always has columns, so it offers no "none".
     ...(kanban
       ? []
-      : [{ value: "none" as const, label: t("board.group.none", "None") }]),
+      : [
+          {
+            value: "none" as const,
+            label: t("board.group.none", "None"),
+            icon: GROUP_ICONS.none,
+          },
+        ]),
   ];
   const sortOptions: SegmentedOption<SortChoice>[] = SORT_CHOICES.map(
     (key) => ({
       value: key,
       // biome-ignore lint/plugin/no-dynamic-i18n-key: extracted via the magic comments above
       label: t(`board.display.sort.${key}`),
+      icon: SORT_ICONS[key],
     }),
   );
   const pickSort = (sort: BoardSort) =>
@@ -191,8 +245,10 @@ export function DisplayPopover({
           // grouping whatever is chosen, so Space would change the grouping. Focus lands on the
           // chosen segment instead, the one a Tab into a radio group reaches.
           onOpenAutoFocus={(event) => {
-            const chosen = contentRef.current?.querySelector<HTMLInputElement>(
-              'input[type="radio"]:checked',
+            // NOTE: a control that became a menu has no checked radio, only its button, and the
+            // first control in the popover is the one focused whichever layout each one took.
+            const chosen = contentRef.current?.querySelector<HTMLElement>(
+              'input[type="radio"]:checked, [data-segmented-menu]',
             );
             if (!chosen) return;
             event.preventDefault();
@@ -214,11 +270,20 @@ export function DisplayPopover({
                 aria-labelledby={scaleLabelId}
                 value={query.scale}
                 options={[
-                  { value: "day", label: t("board.gantt.scaleDay", "Day") },
-                  { value: "week", label: t("board.gantt.scaleWeek", "Week") },
+                  {
+                    value: "day",
+                    label: t("board.gantt.scaleDay", "Day"),
+                    icon: CalendarDays,
+                  },
+                  {
+                    value: "week",
+                    label: t("board.gantt.scaleWeek", "Week"),
+                    icon: CalendarRange,
+                  },
                   {
                     value: "month",
                     label: t("board.gantt.scaleMonth", "Month"),
+                    icon: Calendar,
                   },
                 ]}
                 onChange={(scale) => onChange({ scale })}
@@ -267,10 +332,12 @@ export function DisplayPopover({
                     {
                       value: "created",
                       label: t("board.display.created", "Created"),
+                      icon: CalendarPlus,
                     },
                     {
                       value: "updated",
                       label: t("board.display.updated", "Changed"),
+                      icon: History,
                     },
                   ]}
                   onChange={pickSort}

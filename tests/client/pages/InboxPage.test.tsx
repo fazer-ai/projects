@@ -268,7 +268,7 @@ describe("InboxPage", () => {
   test("filtered by kind, the unread count is that kind's and Mark all read marks only that kind", async () => {
     const api = setup("/inbox?kind=mention");
     await screen.findByText("#101 Tarefa 1");
-    expect(screen.getByRole("radio", { name: "Unread (2)" })).toBeDefined();
+    expect(screen.getByRole("radio", { name: /^Unread\s*2$/ })).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: /mark all read/i }));
     await waitFor(() =>
       expect(api.writes().map((c) => c.body)).toEqual([
@@ -280,7 +280,7 @@ describe("InboxPage", () => {
   test("with no kind, the unread count is the whole one", async () => {
     setup();
     await screen.findByText("#101 Tarefa 1");
-    expect(screen.getByRole("radio", { name: "Unread (12)" })).toBeDefined();
+    expect(screen.getByRole("radio", { name: /^Unread\s*12$/ })).toBeDefined();
   });
 
   test("an empty Inbox says so", async () => {

@@ -1271,9 +1271,6 @@
     "showAll": "Todas",
     "showArchived": "Arquivadas",
     "showUnread": "Não lidas",
-    "showUnreadCount_one": "Não lidas ({{count}})",
-    "showUnreadCount_many": "Não lidas ({{count}})",
-    "showUnreadCount_other": "Não lidas ({{count}})",
     "title": "Caixa de entrada",
     "unread": "Não lida"
   },

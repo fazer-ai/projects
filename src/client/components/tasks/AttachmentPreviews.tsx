@@ -1,4 +1,13 @@
-import { Check, ChevronDown, ChevronRight, WrapText } from "lucide-react";
+import {
+  Braces,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Code,
+  Eye,
+  ListTree,
+  WrapText,
+} from "lucide-react";
 import {
   memo,
   type ReactNode,
@@ -241,6 +250,7 @@ function TextBody({
   const options = [
     {
       value: "rendered" as const,
+      icon: kind === "json" ? ListTree : Eye,
       label:
         kind === "json"
           ? t("task.attachments.viewer.tree", "Tree")
@@ -248,6 +258,7 @@ function TextBody({
     },
     {
       value: "source" as const,
+      icon: kind === "json" ? Braces : Code,
       label:
         kind === "json"
           ? t("task.attachments.viewer.raw", "Raw")

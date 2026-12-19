@@ -1,6 +1,13 @@
 import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu";
-import { Check, ChevronDown } from "lucide-react";
-import { useEffect, useRef } from "react";
+import {
+  CalendarCheck2,
+  CalendarRange,
+  Check,
+  ChevronDown,
+  ListChecks,
+  type LucideIcon,
+} from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router";
 import { usePortalContainer } from "@/client/components/PortalContainer";
@@ -30,15 +37,32 @@ const LABEL_KEYS: Record<MyTasksScope, { short: string; full: string }> = {
   },
 };
 
+// NOTE: the same marks as the sidebar's My tasks, Today and Next 7 days, and a person's page's tabs
+// of the same names.
+export const MY_TASKS_SCOPE_ICONS: Record<MyTasksScope, LucideIcon> = {
+  all: ListChecks,
+  today: CalendarCheck2,
+  upcoming: CalendarRange,
+};
+
 // NOTE: one scope of a page that has several, each a page of its own: the address it opens, its
-// short name (the tab), its full name (the accessible name and the menu) and, where the page shows
-// them, how many tasks it holds (a person's page, fazer-ai/projects#248).
+// icon (required, as on every tab, fazer-ai/projects#1253: on the tab, on the phone's button for the
+// current scope and on each option of its menu), its short name (the tab), its full name (the
+// accessible name and the menu) and, where the page shows them, how many tasks it holds (a person's
+// page, fazer-ai/projects#248).
 export interface ScopeTab {
   key: string;
   to: string;
+  icon: LucideIcon;
   short: string;
   full: string;
   count?: number;
+}
+
+function ScopeIcon({ tab }: { tab: ScopeTab | undefined }) {
+  if (!tab) return null;
+  const Icon = tab.icon;
+  return <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />;
 }
 
 const named = (tab: ScopeTab) =>
@@ -47,7 +71,9 @@ const named = (tab: ScopeTab) =>
 function TabCount({ count }: { count: number | undefined }) {
   if (count === undefined) return null;
   return (
-    <span className="ml-1.5 text-xs text-text-muted tabular-nums">{count}</span>
+    <span className="ml-1.5 shrink-0 text-xs text-text-muted tabular-nums">
+      {count}
+    </span>
   );
 }
 
@@ -63,6 +89,7 @@ export function ScopeSwitch({ scope }: { scope: MyTasksScope }) {
     (key): ScopeTab => ({
       key,
       to: MY_TASKS_PATHS[key],
+      icon: MY_TASKS_SCOPE_ICONS[key],
       // biome-ignore lint/plugin/no-dynamic-i18n-key: extracted via the magic comments above
       short: t(LABEL_KEYS[key].short),
       // biome-ignore lint/plugin/no-dynamic-i18n-key: extracted via the magic comments above
@@ -71,6 +98,34 @@ export function ScopeSwitch({ scope }: { scope: MyTasksScope }) {
   );
   return <ScopeTabs tabs={tabs} current={scope} />;
 }
+
+// NOTE: the room the tabs have in their row. In a row that wraps, the row's own width: the tabs can
+// take a line of their own. In a row that does not (a board's toolbar), what the other controls
+// leave: the tabs would push the last of them past the panel's edge (Codex r4 on #1280).
+function roomFor(nav: HTMLElement) {
+  const row = nav.parentElement;
+  if (!row) return nav.clientWidth;
+  const style = getComputedStyle(row);
+  const width =
+    row.clientWidth -
+    Number.parseFloat(style.paddingLeft || "0") -
+    Number.parseFloat(style.paddingRight || "0");
+  if (style.display.includes("flex") && style.flexWrap === "nowrap") {
+    const gap = Number.parseFloat(style.columnGap) || 0;
+    const others = [...row.children].filter(
+      (child) => child !== nav && (child as HTMLElement).offsetParent !== null,
+    );
+    const taken = others.reduce(
+      (sum, child) => sum + child.getBoundingClientRect().width + gap,
+      0,
+    );
+    return width - taken;
+  }
+  return width;
+}
+
+const tabCls =
+  "inline-flex h-6.5 items-center gap-1.5 rounded-sm px-2.5 text-sm whitespace-nowrap transition-colors";
 
 export function ScopeTabs({
   tabs,
@@ -81,9 +136,72 @@ export function ScopeTabs({
 }) {
   const { t } = useTranslation();
   const { search } = useLocation();
+  const navRef = useRef<HTMLElement>(null);
+  const copyRef = useRef<HTMLDivElement>(null);
+  // NOTE: where the tabs do not fit their room they are the menu, as below `sm`, rather than push
+  // the controls beside them out of the panel.
+  const [fits, setFits] = useState(true);
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    const copy = copyRef.current;
+    if (!nav || !copy) return;
+    const measure = () => setFits(copy.scrollWidth <= roomFor(nav) + 0.5);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    const row = nav.parentElement;
+    // NOTE: the controls beside the tabs are observed as they are now: a control that replaces its
+    // element (the board's search, a button that becomes a field and back) is observed again, or a
+    // change of its width would go unmeasured (Codex r5 on #1280).
+    const watch = () => {
+      observer.disconnect();
+      observer.observe(copy);
+      if (!row) return;
+      observer.observe(row);
+      for (const child of row.children) observer.observe(child);
+    };
+    watch();
+    // NOTE: observing a new element reports its size once, which measures again.
+    const children = new MutationObserver(watch);
+    if (row) children.observe(row, { childList: true });
+    return () => {
+      observer.disconnect();
+      children.disconnect();
+    };
+  }, []);
   return (
-    <nav aria-label={t("myTasks.scope.label", "Scope")} className="shrink-0">
-      <div className="inline-flex gap-0.5 rounded-md border border-border bg-bg-tertiary p-0.5 max-sm:hidden">
+    <nav
+      ref={navRef}
+      aria-label={t("myTasks.scope.label", "Scope")}
+      // NOTE: the menu's button may shrink, its name cut short, where even it has little room (a
+      // phone with the search open), never below its icon and arrow (`min-w-14`); the tabs never do, they
+      // become the menu instead.
+      className="relative min-w-14 shrink"
+    >
+      {/* NOTE: the tabs at their natural width, measured against the room. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none invisible absolute top-0 left-0 h-0 overflow-hidden"
+      >
+        <div
+          ref={copyRef}
+          className="inline-flex w-max gap-0.5 rounded-md border border-border p-0.5"
+        >
+          {tabs.map((tab) => (
+            <span key={tab.key} className={cn(tabCls, "font-medium")}>
+              <ScopeIcon tab={tab} />
+              {tab.short}
+              <TabCount count={tab.count} />
+            </span>
+          ))}
+        </div>
+      </div>
+      <div
+        className={cn(
+          "gap-0.5 rounded-md border border-border bg-bg-tertiary p-0.5",
+          fits ? "inline-flex max-sm:hidden" : "hidden",
+        )}
+      >
         {tabs.map((tab) => {
           const isCurrent = tab.key === current;
           return (
@@ -92,21 +210,19 @@ export function ScopeTabs({
               to={{ pathname: tab.to, search }}
               aria-current={isCurrent ? "page" : undefined}
               aria-label={named(tab)}
-              className={cn(
-                "inline-flex h-6.5 items-center rounded-sm px-2.5 text-sm whitespace-nowrap transition-colors",
-                {
-                  "bg-bg-hover font-medium text-text-primary": isCurrent,
-                  "text-text-muted hover:text-text-primary": !isCurrent,
-                },
-              )}
+              className={cn(tabCls, {
+                "bg-bg-hover font-medium text-text-primary": isCurrent,
+                "text-text-muted hover:text-text-primary": !isCurrent,
+              })}
             >
+              <ScopeIcon tab={tab} />
               {tab.short}
               <TabCount count={tab.count} />
             </Link>
           );
         })}
       </div>
-      <ScopeMenu tabs={tabs} current={current} search={search} />
+      <ScopeMenu tabs={tabs} current={current} search={search} always={!fits} />
     </nav>
   );
 }
@@ -119,10 +235,13 @@ function ScopeMenu({
   tabs,
   current,
   search,
+  always,
 }: {
   tabs: readonly ScopeTab[];
   current: string;
   search: string;
+  // NOTE: shown at any width, where the tabs do not fit their room.
+  always: boolean;
 }) {
   const portalContainer = usePortalContainer();
   const { t } = useTranslation();
@@ -130,9 +249,28 @@ function ScopeMenu({
   const trigger = useRef<HTMLButtonElement>(null);
   const refocus =
     typeof state === "object" && state !== null && "focusScopeMenu" in state;
+  const handled = useRef(false);
+  // NOTE: the new page may first draw its tabs, then find they do not fit and show the button (or
+  // the reverse), after this effect ran: it runs again when that changes, until the focus is in
+  // the switch, on the button where it shows and on the current tab where the tabs do (Codex r5 on
+  // #1280). A focus the reader moved elsewhere meanwhile is left alone.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `always` is the trigger: the switch changed which of its two shows
   useEffect(() => {
-    if (refocus) trigger.current?.focus();
-  }, [refocus]);
+    if (!refocus) return;
+    const button = trigger.current;
+    const nav = button?.closest("nav");
+    if (!button || nav?.contains(document.activeElement)) return;
+    if (
+      handled.current &&
+      document.activeElement &&
+      document.activeElement !== document.body
+    )
+      return;
+    handled.current = true;
+    button.focus();
+    if (document.activeElement !== button)
+      nav?.querySelector<HTMLElement>("a[aria-current=page]")?.focus();
+  }, [refocus, always]);
   const active = tabs.find((tab) => tab.key === current);
   return (
     <DropdownMenuPrimitive.Root>
@@ -143,13 +281,17 @@ function ScopeMenu({
           aria-label={t("myTasks.scope.menu", "Scope: {{scope}}", {
             scope: active ? named(active) : "",
           })}
-          className="group inline-flex h-8 items-center gap-1 rounded-md border border-border bg-bg-tertiary pr-1.5 pl-2.5 text-sm font-medium whitespace-nowrap text-text-primary transition-colors hover:bg-bg-hover data-[state=open]:bg-bg-hover sm:hidden"
+          className={cn(
+            "group inline-flex h-8 max-w-full min-w-0 items-center gap-1 rounded-md border border-border bg-bg-tertiary pr-1.5 pl-2.5 text-sm font-medium whitespace-nowrap text-text-primary transition-colors hover:bg-bg-hover data-[state=open]:bg-bg-hover",
+            { "sm:hidden": !always },
+          )}
         >
-          {active?.short}
+          <ScopeIcon tab={active} />
+          <span className="min-w-0 truncate">{active?.short}</span>
           <TabCount count={active?.count} />
           <ChevronDown
             aria-hidden="true"
-            className="h-3.5 w-3.5 text-text-muted transition-transform group-data-[state=open]:rotate-180"
+            className="h-3.5 w-3.5 shrink-0 text-text-muted transition-transform group-data-[state=open]:rotate-180"
           />
         </button>
       </DropdownMenuPrimitive.Trigger>
@@ -169,9 +311,12 @@ function ScopeMenu({
                   aria-current={isCurrent ? "page" : undefined}
                   className={cn(menuItemCls, "justify-between")}
                 >
-                  <span>
-                    {tab.full}
-                    <TabCount count={tab.count} />
+                  <span className="flex items-center gap-2">
+                    <ScopeIcon tab={tab} />
+                    <span>
+                      {tab.full}
+                      <TabCount count={tab.count} />
+                    </span>
                   </span>
                   {isCurrent && (
                     <Check aria-hidden="true" className="h-3.5 w-3.5" />

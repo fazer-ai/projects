@@ -22,6 +22,7 @@ import {
   type ManualInstallMethod,
 } from "@/client/components/InstallAppModal";
 import { useModalController } from "@/client/components/Modal";
+import { menuContentCls, menuItemCls } from "@/client/components/menu-classes";
 import { useConfirmLeave } from "@/client/components/NavGuard";
 import { usePortalContainer } from "@/client/components/PortalContainer";
 import { UpdateDot } from "@/client/components/UpdateDot";
@@ -51,12 +52,6 @@ const THEME_OPTIONS = [
   { value: "light" as const, icon: Sun, labelKey: "theme.light" },
   { value: "dark" as const, icon: Moon, labelKey: "theme.dark" },
 ];
-
-const menuItemCls =
-  "flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-text-secondary outline-none transition-colors data-[highlighted]:bg-bg-hover data-[highlighted]:text-text-primary data-[state=open]:bg-bg-hover data-[state=open]:text-text-primary";
-
-const menuContentCls =
-  "data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 z-(--z-dropdown) overflow-hidden rounded-lg border border-border-hover bg-bg-secondary p-1 shadow-lg data-[state=closed]:animate-out data-[state=open]:animate-in";
 
 const separatorCls = "-mx-1 my-1 h-px bg-border";
 
