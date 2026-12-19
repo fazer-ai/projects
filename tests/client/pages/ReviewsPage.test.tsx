@@ -1,7 +1,8 @@
 /// <reference lib="dom" />
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -30,6 +31,21 @@ import { makeTask } from "../utils/taskFixture";
 // (the same `ReviewQueue`). Its toolbar is the tabs and the search, and nothing else.
 
 const TZ = "America/Sao_Paulo";
+
+// NOTE: fazer-ai/projects#1285. The page waits a moment after the last keystroke before the search
+// reaches the address; that wait runs on a fake clock here, so what a test then waits for is the read
+// and its render, not a real timer that a slow runner stretches past the wait's ceiling.
+function search(field: HTMLElement, value: string) {
+  jest.useFakeTimers();
+  try {
+    fireEvent.change(field, { target: { value } });
+    act(() => {
+      jest.runOnlyPendingTimers();
+    });
+  } finally {
+    jest.useRealTimers();
+  }
+}
 const ME = { user: { id: "1", handle: "gabriel", timezone: TZ } };
 const COUNTS = {
   overdue: 0,
@@ -220,7 +236,7 @@ describe("the Reviews page", () => {
     await waitFor(() => expect(document.title).toMatch(/\(2\)/));
     const field = screen.getByRole("searchbox");
     expect(field).toHaveValue("contr");
-    fireEvent.change(field, { target: { value: "prop" } });
+    search(field, "prop");
     await waitFor(() => expect(titles()).toEqual(["Proposta"]));
     await waitFor(() => expect(router.state.location.search).toBe("?q=prop"));
     // NOTE: and it goes along to the other tab.
@@ -252,9 +268,7 @@ describe("the Reviews page", () => {
     expect(document.querySelector("[data-review-queue] ul")).toBeNull();
     // NOTE: the search is an icon until it is used, as on a board.
     fireEvent.click(screen.getByRole("button", { name: /^(Filter|Filtrar)/ }));
-    fireEvent.change(screen.getByRole("searchbox"), {
-      target: { value: "zzz" },
-    });
+    search(screen.getByRole("searchbox"), "zzz");
     expect(
       await screen.findByText(
         /^(No request matches the search|Nenhum pedido corresponde à busca)$/,
