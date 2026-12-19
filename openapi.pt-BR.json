@@ -49299,6 +49299,200 @@
         "operationId": "deleteV1MePush-subscription"
       }
     },
+    "/v1/me/push/test": {
+      "post": {
+        "tags": [
+          "Notifications"
+        ],
+        "summary": "Enviar um push de teste para os meus navegadores",
+        "description": "Envia um push para cada navegador ativo da conta e devolve o que o serviço de push respondeu em cada um: `sent`, `gone` (o navegador descartou a inscrição, que é apagada), `failed` ou `disabled` (essa foi a quinta falha seguida). `endpoint`, opcional, marca este navegador na resposta (`thisBrowser`). Lista vazia quando a conta não tem navegador ativo.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "type": "object",
+                "properties": {
+                  "endpoint": {
+                    "minLength": 1,
+                    "maxLength": 2048,
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "additionalProperties": true,
+                "type": "object",
+                "properties": {
+                  "endpoint": {
+                    "minLength": 1,
+                    "maxLength": 2048,
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "additionalProperties": true,
+                "type": "object",
+                "properties": {
+                  "endpoint": {
+                    "minLength": 1,
+                    "maxLength": 2048,
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "O resultado de cada navegador."
+          },
+          "400": {
+            "description": "Requisição inválida. Não foi possível interpretar o corpo como JSON. A resposta é enviada antes da execução da rota.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Acesso proibido. Há autenticação, mas falta permissão, ou a ação está desativada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Acesso proibido. Há autenticação, mas falta permissão, ou a ação está desativada.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflito. Há uma duplicata ou o recurso está em um estado incompatível com a operação.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Conflito. Há uma duplicata ou o recurso está em um estado incompatível com a operação.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Não foi possível processar a requisição. Ela não passou na validação do esquema da rota porque falta um campo obrigatório ou um campo tem o tipo errado. A resposta é enviada antes da execução da rota e identifica o campo no erro.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Requisições demais. Um dos limites foi atingido. Cada caminho sob /api está sujeito a RATE_LIMIT_PER_MIN por IP do cliente, a USER_RATE_LIMIT_PER_MIN por pessoa para uma sessão verificada ou a API_KEY_RATE_LIMIT_PER_MIN por chave de API válida. O endpoint de credenciais (POST /auth/google) também está sujeito ao limite adicional mais restrito STRICT_RATE_LIMIT_PER_MIN por IP. O limitador de requisições envia a resposta antes da execução da rota.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Serviço indisponível. Uma dependência está fora do ar. Tente novamente.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Serviço indisponível. Uma dependência está fora do ar. Tente novamente.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postV1MePushTest"
+      }
+    },
     "/mcp/oauth/register": {
       "post": {
         "tags": [

@@ -49299,6 +49299,200 @@
         "operationId": "deleteV1MePush-subscription"
       }
     },
+    "/v1/me/push/test": {
+      "post": {
+        "tags": [
+          "Notifications"
+        ],
+        "summary": "Send a test push to my browsers",
+        "description": "One push to every enabled browser of mine, with what the push service answered for each: `sent`, `gone` (the browser dropped the subscription, which is deleted), `failed`, or `disabled` (that failure was the fifth in a row). `endpoint`, optional, marks this browser in the answer (`thisBrowser`). An empty list when I have no enabled browser.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "type": "object",
+                "properties": {
+                  "endpoint": {
+                    "minLength": 1,
+                    "maxLength": 2048,
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "additionalProperties": true,
+                "type": "object",
+                "properties": {
+                  "endpoint": {
+                    "minLength": 1,
+                    "maxLength": 2048,
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "additionalProperties": true,
+                "type": "object",
+                "properties": {
+                  "endpoint": {
+                    "minLength": 1,
+                    "maxLength": 2048,
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The result for each browser."
+          },
+          "400": {
+            "description": "Bad request: the body could not be parsed as JSON. Answered before the route runs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized: missing or invalid credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Unauthorized: missing or invalid credentials.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden: authenticated but not allowed, or the action is disabled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Forbidden: authenticated but not allowed, or the action is disabled.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable: the request failed the route's schema (a required field missing, or a field of the wrong type). Answered before the route runs, with an error naming the field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests: a budget is exhausted. Every /api path is under RATE_LIMIT_PER_MIN per client IP, or USER_RATE_LIMIT_PER_MIN per person for a verified session, or API_KEY_RATE_LIMIT_PER_MIN per key for a valid API key; the credential endpoint (POST /auth/google) carries a second, tighter STRICT_RATE_LIMIT_PER_MIN budget per IP on top of it. Answered by the rate limiter before the route runs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable: a dependency is down, retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Service unavailable: a dependency is down, retry.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postV1MePushTest"
+      }
+    },
     "/mcp/oauth/register": {
       "post": {
         "tags": [

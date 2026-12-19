@@ -222,6 +222,7 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   "GET /api/v1/me/push": { none: BROWSER_PUSH },
   "PUT /api/v1/me/push-subscription": { none: BROWSER_PUSH },
   "DELETE /api/v1/me/push-subscription": { none: BROWSER_PUSH },
+  "POST /api/v1/me/push/test": { none: BROWSER_PUSH },
 
   "GET /api/v1/me/deletion": { tool: "account_deletion_get" },
   "POST /api/v1/me/deletion": { tool: "account_deletion_schedule" },

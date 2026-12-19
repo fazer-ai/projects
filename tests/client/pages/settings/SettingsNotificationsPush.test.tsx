@@ -114,6 +114,7 @@ function server({
   enabled = true,
   subscribed = false,
   putHeld = null as Promise<void> | null,
+  testResults = [] as unknown[],
 } = {}) {
   let prefs = {
     channels: Object.fromEntries(
@@ -163,6 +164,7 @@ function server({
       mine = false;
       return { subscribed: false };
     },
+    "POST /api/v1/me/push/test": () => ({ results: testResults }),
   });
   restores.push(api.restore);
   render(
@@ -551,5 +553,76 @@ describe("Settings → Notifications with Web Push", () => {
         name: "Push notifications in this browser",
       }),
     ).toBeNull();
+    expect(screen.queryByRole("button", { name: /Send test/ })).toBeNull();
+  });
+
+  // NOTE: fazer-ai/projects#1129. The test separates "the server did not send" from "the device did
+  // not show it": each browser of the person, named, with what its push service answered.
+  test("the test push sends this browser's endpoint and shows what each push service answered", async () => {
+    pushBrowser({ permission: "granted", subscribed: true });
+    const api = server({
+      subscribed: true,
+      testResults: [
+        {
+          outcome: "sent",
+          status: 201,
+          userAgent: "Mozilla/5.0 (Macintosh; Mac OS X 14_0) Chrome/131.0",
+          thisBrowser: true,
+        },
+        {
+          outcome: "gone",
+          status: 410,
+          userAgent: "Mozilla/5.0 (X11; Linux x86_64) Firefox/133.0",
+          thisBrowser: false,
+        },
+        {
+          outcome: "failed",
+          status: null,
+          userAgent: null,
+          thisBrowser: false,
+        },
+        { outcome: "failed", status: 500, userAgent: null, thisBrowser: false },
+        {
+          outcome: "disabled",
+          status: 403,
+          userAgent: "SomeEmbeddedWebView/1.0",
+          thisBrowser: false,
+        },
+      ],
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /Send test/ }));
+    const list = await screen.findByRole("status", { name: "Test results" });
+    const call = api
+      .writes()
+      .find((each) => each.path === "/api/v1/me/push/test");
+    expect(call?.method).toBe("POST");
+    expect(call?.body).toEqual({ endpoint: ENDPOINT });
+    const rows = [...list.querySelectorAll("li")].map((li) => li.textContent);
+    expect(rows).toEqual([
+      expect.stringMatching(
+        /^Chrome 131 · macOS \(this browser\)Accepted by the push service \(201\)/,
+      ),
+      expect.stringMatching(
+        /^Firefox 133 · LinuxThe push service says this browser dropped the subscription \(410\)/,
+      ),
+      "A browserThe push service did not answer.",
+      "A browserThe push service refused the push (500).",
+      "A browserThe push service refused the push (403). Push stopped in this browser after several failures in a row. Turn it on again there to resume.",
+    ]);
+  });
+
+  test("a test push with no browser on push says so, until push is turned on here", async () => {
+    pushBrowser();
+    server();
+    fireEvent.click(await screen.findByRole("button", { name: /Send test/ }));
+    expect(
+      await screen.findByText(/No browser of yours has push on/),
+    ).toBeInTheDocument();
+    const enable = screen.getByRole("switch", {
+      name: "Push notifications in this browser",
+    });
+    fireEvent.click(enable);
+    await waitFor(() => expect(enable).toHaveAttribute("aria-checked", "true"));
+    expect(screen.queryByText(/No browser of yours has push on/)).toBeNull();
   });
 });

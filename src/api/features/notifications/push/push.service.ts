@@ -13,7 +13,12 @@ import { pushText } from "@/api/features/notifications/push/push.text";
 import { excerptOf } from "@/api/features/tasks/comments/comments.service";
 import { visibleWhere } from "@/api/features/tasks/projects/projects.service";
 import { taskVisibleWhere } from "@/api/features/tasks/tasks/tasks.service";
-import { getLocaleFromHeader, inLocale, type Locale } from "@/api/lib/i18n";
+import {
+  getLocaleFromHeader,
+  inLocale,
+  type Locale,
+  translate,
+} from "@/api/lib/i18n";
 import logger from "@/api/lib/logger";
 import { isOrganizationSuspended } from "@/api/lib/organization-suspension";
 import prisma from "@/api/lib/prisma";
@@ -419,6 +424,139 @@ export type DeliveryOutcome =
   | { sent: number; gone: number; failed: number }
   | { skipped: string };
 
+type SubscriptionRow = {
+  id: bigint;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+};
+
+export type PushSendOutcome = "sent" | "gone" | "failed" | "disabled";
+
+// NOTE: One request to one browser's push service, and what its answer does to the subscription:
+// a 2xx clears the failures, a 404 or 410 deletes it (the browser dropped it), anything else (a
+// timeout included) counts toward disabling it, and the fifth in a row is `disabled`. Shared by the
+// delivery job and the test push (fazer-ai/projects#1129), so both read an answer the same way.
+async function sendToSubscription(
+  subscription: SubscriptionRow,
+  body: string,
+  options: {
+    push: NonNullable<typeof config.push>;
+    urgency: PushSendOptions["urgency"];
+    now: Date;
+  },
+): Promise<{ outcome: PushSendOutcome; status: number | null }> {
+  const { push, urgency, now } = options;
+  let status: number | null;
+  try {
+    status = (
+      await pushTransport.send(
+        {
+          endpoint: subscription.endpoint,
+          keys: { p256dh: subscription.p256dh, auth: subscription.auth },
+        },
+        body,
+        {
+          TTL: PUSH_TTL_SECONDS,
+          timeout: PUSH_REQUEST_TIMEOUT_MS,
+          urgency,
+          vapidDetails: {
+            subject: push.subject,
+            publicKey: push.publicKey,
+            privateKey: push.privateKey,
+          },
+        },
+      )
+    ).statusCode;
+  } catch (error) {
+    status = statusOf(error);
+    if (status === null) {
+      logger.warn(
+        { err: error, subscriptionId: subscription.id.toString() },
+        "push: delivery failed",
+      );
+    }
+  }
+  if (status !== null && status >= 200 && status < 300) {
+    await prisma.pushSubscription.updateMany({
+      where: { id: subscription.id },
+      data: { failures: 0, lastSuccessAt: now },
+    });
+    return { outcome: "sent", status };
+  }
+  if (status !== null && GONE_STATUSES.has(status)) {
+    await prisma.pushSubscription.deleteMany({
+      where: { id: subscription.id },
+    });
+    return { outcome: "gone", status };
+  }
+  const counted = await prisma.$queryRaw<{ disabled: boolean }[]>`
+    UPDATE push_subscriptions
+    SET failures = failures + 1,
+        disabled_at = CASE WHEN failures + 1 >= ${PUSH_MAX_FAILURES} THEN ${now} ELSE disabled_at END
+    WHERE id = ${subscription.id}
+    RETURNING disabled_at IS NOT NULL AS disabled
+  `;
+  return { outcome: counted[0]?.disabled ? "disabled" : "failed", status };
+}
+
+export interface TestPushResult {
+  outcome: PushSendOutcome;
+  // NOTE: the push service's status, or null when no answer came (a timeout, a refused connection).
+  status: number | null;
+  userAgent: string | null;
+  thisBrowser: boolean;
+}
+
+// NOTE: The path the test push opens: the screen it was sent from. Settings are the person's, not an
+// organization's, so the path carries no slug.
+export const TEST_PUSH_PATH = "/settings/notifications";
+
+// NOTE: fazer-ai/projects#1129. One push to every enabled browser of the person, sent at once and
+// answered with what each push service said, so a person can tell "the server did not send" from
+// "this device did not show it" without anyone reading the database. It goes straight through the
+// transport: a test is not an event, so it writes no notification and no job. `endpoint` is the
+// calling browser's, to mark its own row in the answer.
+export async function sendTestPush(
+  userId: bigint,
+  endpoint: string | null,
+  now: Date,
+): Promise<TestPushResult[]> {
+  const push = config.push;
+  if (!push) throw new PushChannelOffError();
+  const subscriptions = await prisma.pushSubscription.findMany({
+    where: { userId, disabledAt: null },
+    orderBy: { id: "asc" },
+  });
+  return Promise.all(
+    subscriptions.map(async (subscription) => {
+      const locale: Locale = subscription.locale === "en" ? "en" : "pt-BR";
+      const payload: PushPayload = inLocale(locale, () => ({
+        title: translate("push.test.title", "Test notification"),
+        body: translate(
+          "push.test.body",
+          "Push notifications reach this browser.",
+        ),
+        url: TEST_PUSH_PATH,
+        // NOTE: a tag of its own per test, so a second test alerts again instead of quietly replacing
+        // the first one's notification still on screen.
+        tag: `push-test-${crypto.randomUUID()}`,
+        notificationId: null,
+      }));
+      const result = await sendToSubscription(
+        subscription,
+        JSON.stringify(payload),
+        { push, urgency: "high", now },
+      );
+      return {
+        ...result,
+        userAgent: subscription.userAgent,
+        thisBrowser: endpoint !== null && subscription.endpoint === endpoint,
+      };
+    }),
+  );
+}
+
 async function closeRow(id: bigint, now: Date, error: string | null) {
   await prisma.notification.updateMany({
     where: { id, sentAt: null },
@@ -475,56 +613,12 @@ export async function deliverPush(
     subscriptions.map(async (subscription) => {
       const locale: Locale = subscription.locale === "en" ? "en" : "pt-BR";
       const body = JSON.stringify(pushPayloadOf(current, webId, locale, slug));
-      let status: number | null;
-      try {
-        status = (
-          await pushTransport.send(
-            {
-              endpoint: subscription.endpoint,
-              keys: { p256dh: subscription.p256dh, auth: subscription.auth },
-            },
-            body,
-            {
-              TTL: PUSH_TTL_SECONDS,
-              timeout: PUSH_REQUEST_TIMEOUT_MS,
-              urgency: row.kind === "reminder" ? "high" : "normal",
-              vapidDetails: {
-                subject: push.subject,
-                publicKey: push.publicKey,
-                privateKey: push.privateKey,
-              },
-            },
-          )
-        ).statusCode;
-      } catch (error) {
-        status = statusOf(error);
-        if (status === null) {
-          logger.warn(
-            { err: error, subscriptionId: subscription.id.toString() },
-            "push: delivery failed",
-          );
-        }
-      }
-      if (status !== null && status >= 200 && status < 300) {
-        await prisma.pushSubscription.updateMany({
-          where: { id: subscription.id },
-          data: { failures: 0, lastSuccessAt: now },
-        });
-        return "sent" as const;
-      }
-      if (status !== null && GONE_STATUSES.has(status)) {
-        await prisma.pushSubscription.deleteMany({
-          where: { id: subscription.id },
-        });
-        return "gone" as const;
-      }
-      await prisma.$executeRaw`
-        UPDATE push_subscriptions
-        SET failures = failures + 1,
-            disabled_at = CASE WHEN failures + 1 >= ${PUSH_MAX_FAILURES} THEN ${now} ELSE disabled_at END
-        WHERE id = ${subscription.id}
-      `;
-      return "failed" as const;
+      const result = await sendToSubscription(subscription, body, {
+        push,
+        urgency: row.kind === "reminder" ? "high" : "normal",
+        now,
+      });
+      return result.outcome === "disabled" ? "failed" : result.outcome;
     }),
   );
   const sent = outcomes.filter((each) => each === "sent").length;

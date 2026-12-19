@@ -1796,6 +1796,11 @@
         "endpoint": "Endpoint of the browser's own push subscription. Provide it to check whether the subscription belongs to the signed-in account and whether it was disabled.",
         "summary": "Read whether Web Push is on, and for this browser"
       },
+      "sendATestPushToMyBrowsers": {
+        "description": "One push to every enabled browser of mine, with what the push service answered for each: `sent`, `gone` (the browser dropped the subscription, which is deleted), `failed`, or `disabled` (that failure was the fifth in a row). `endpoint`, optional, marks this browser in the answer (`thisBrowser`). An empty list when I have no enabled browser.",
+        "ok": "The result for each browser.",
+        "summary": "Send a test push to my browsers"
+      },
       "subscribedWithThePreferencesAfter": "Returns `subscribed: true` and the account's updated `preferences`.",
       "subscribeThisBrowserToWebPush": {
         "description": "Subscribes the browser to Web Push, transferring its subscription to the signed-in account if needed and reactivating it after delivery failures. Notifications use `Accept-Language`. If no events are enabled for push, subscribing turns on reminders and mentions.",
@@ -2263,6 +2268,10 @@
         "stalledWith": "Your review request is still waiting with {{person}}"
       }
     },
-    "notifications": "Notifications"
+    "notifications": "Notifications",
+    "test": {
+      "body": "Push notifications reach this browser.",
+      "title": "Test notification"
+    }
   }
 }

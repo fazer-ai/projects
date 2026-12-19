@@ -7,6 +7,7 @@ import {
   PushEndpointRefusedError,
   pushSubscriptionState,
   savePushSubscription,
+  sendTestPush,
 } from "@/api/features/notifications/push/push.service";
 import { authPlugin } from "@/api/lib/auth";
 import { translate } from "@/api/lib/i18n";
@@ -217,5 +218,59 @@ export const pushController = new Elysia({
         }),
       },
       response: errors(401, 403, 503),
+    },
+  )
+  .post(
+    "/me/push/test",
+    async ({ requirePrincipal, body, set }) => {
+      const principal = await requirePrincipal();
+      try {
+        const results = await sendTestPush(
+          principal.user.id,
+          body?.endpoint ?? null,
+          new Date(),
+        );
+        return { results };
+      } catch (error) {
+        if (error instanceof PushChannelOffError) {
+          set.status = 409;
+          return channelOff();
+        }
+        throw error;
+      }
+    },
+    {
+      // NOTE: fazer-ai/projects#1129. A person's own test from Settings → Notifications: only the
+      // session, like the subscription it tests. Every request to a push service is bounded by
+      // PUSH_REQUEST_TIMEOUT_MS and all go at once, so the answer comes well inside Bun's 30 s idle
+      // timeout.
+      requireSessionScope: "write",
+      body: t.Optional(
+        t.Object(
+          { endpoint: t.Optional(Endpoint) },
+          { additionalProperties: true },
+        ),
+      ),
+      detail: {
+        ...sessionDoc(
+          docText(
+            "openapi.push.sendATestPushToMyBrowsers.summary",
+            "Send a test push to my browsers",
+          ),
+          docText(
+            "openapi.push.sendATestPushToMyBrowsers.description",
+            "One push to every enabled browser of mine, with what the push service answered for each: `sent`, `gone` (the browser dropped the subscription, which is deleted), `failed`, or `disabled` (that failure was the fifth in a row). `endpoint`, optional, marks this browser in the answer (`thisBrowser`). An empty list when I have no enabled browser.",
+          ),
+        ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.push.sendATestPushToMyBrowsers.ok",
+              "The result for each browser.",
+            ),
+          ),
+        }),
+      },
+      response: errors(401, 403, 409, 503),
     },
   );

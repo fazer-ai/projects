@@ -134,6 +134,7 @@ export const API_ROUTE_PATTERNS: readonly string[] = [
   "/api/v1/me/photo",
   "/api/v1/me/push",
   "/api/v1/me/push-subscription",
+  "/api/v1/me/push/test",
   "/api/v1/me/resume-command-templates",
   "/api/v1/notifications",
   "/api/v1/notifications/archive",

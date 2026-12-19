@@ -337,6 +337,27 @@ async function subscribe(publicKey: string, epoch: number) {
   }
 }
 
+export type TestPushResult = Awaited<ReturnType<typeof sendTestPush>>[number];
+
+// NOTE: fazer-ai/projects#1129. One push to every browser of mine, with what the push service said
+// for each (`POST /v1/me/push/test`); this browser's endpoint marks its own row. The answer can
+// change this browser's state (a fifth failure disables it, a 404 deletes it), so it is read again.
+export async function sendTestPush() {
+  const subscription =
+    pushSupport() === "supported"
+      ? await currentSubscription().catch(() => null)
+      : null;
+  try {
+    return unwrap(
+      await api.api.v1.me.push.test.post(
+        subscription ? { endpoint: subscription.endpoint } : {},
+      ),
+    ).results;
+  } finally {
+    announce();
+  }
+}
+
 // NOTE: the server's row goes first, so a browser that cannot unsubscribe (a worker gone) still
 // stops receiving; the browser's own subscription goes after, best effort.
 export function unsubscribeBrowserPush(): Promise<void> {

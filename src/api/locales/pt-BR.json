@@ -1796,6 +1796,11 @@
         "endpoint": "Endpoint da inscrição de push do próprio navegador. Informe-o para verificar se a inscrição pertence à conta conectada e se foi desativada.",
         "summary": "Consultar o estado do Web Push no servidor e no navegador"
       },
+      "sendATestPushToMyBrowsers": {
+        "description": "Envia um push para cada navegador ativo da conta e devolve o que o serviço de push respondeu em cada um: `sent`, `gone` (o navegador descartou a inscrição, que é apagada), `failed` ou `disabled` (essa foi a quinta falha seguida). `endpoint`, opcional, marca este navegador na resposta (`thisBrowser`). Lista vazia quando a conta não tem navegador ativo.",
+        "ok": "O resultado de cada navegador.",
+        "summary": "Enviar um push de teste para os meus navegadores"
+      },
       "subscribedWithThePreferencesAfter": "Retorna `subscribed: true` e as preferências atualizadas da conta em `preferences`.",
       "subscribeThisBrowserToWebPush": {
         "description": "Inscreve o navegador no Web Push, transfere a inscrição para a conta conectada quando necessário e a reativa após falhas de entrega. As notificações seguem `Accept-Language`. Se nenhum evento estiver habilitado para push, a inscrição ativa lembretes e menções.",
@@ -2263,6 +2268,10 @@
         "stalledWith": "Seu pedido de revisão continua esperando com {{person}}"
       }
     },
-    "notifications": "Notificações"
+    "notifications": "Notificações",
+    "test": {
+      "body": "As notificações push chegam a este navegador.",
+      "title": "Notificação de teste"
+    }
   }
 }
