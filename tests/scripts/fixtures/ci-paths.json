@@ -41,7 +41,16 @@
     "left": ".claude/l.md",
     "right": ".claude/r.md",
     "clientFile": "src/client/moved.ts",
-    "outOfClient": "src/moved.ts"
+    "outOfClient": "src/moved.ts",
+    "linkedDoc": "LINKED-787.md",
+    "anchoredDoc": ".claude/anchored-787.md",
+    "unlinkedDoc": "UNLINKED-787.md",
+    "mentionedDoc": "MENTIONED-787.md",
+    "movedDoc": "MOVED-787.md",
+    "newDoc": "NEW-787.md",
+    "rootLinked": "NOTES-787.md",
+    "dottedDoc": ".claude/dotted-787.md",
+    "rootedDoc": "ROOTED-787.md"
   },
   "screens": [
     "src/client/App.tsx",

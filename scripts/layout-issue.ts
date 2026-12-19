@@ -1,4 +1,5 @@
 import {
+  causeOf,
   defaultBranch,
   findOpenIssue,
   lastProcessedSha,
@@ -12,7 +13,8 @@ import { runUrl } from "./lib/run-url";
 // NOTE: called by layout-nightly.yml (both flavors). `gate` writes to the step's output whether the
 // failure issue is open (`open=true|false`, left out when the lookup fails) and the commit the last
 // successful run covered (`processed=<sha>`, `none` when no run is on record, `unknown` when the lookup
-// failed); the gate sweeps on a missing `open` and on `unknown`, and falls back to its window on `none`. `report` opens, comments on or closes the issue after the sweep
+// failed, or when a rerun finds no successful run, fullstack#873); the gate sweeps on a missing `open` and on
+// `unknown`, and falls back to its window on `none`. `report` opens, comments on or closes the issue after the sweep
 // (scripts/lib/layout-issue.ts says what each outcome does).
 const env = process.env;
 const command = process.argv[2];
@@ -40,8 +42,13 @@ if (command === "gate") {
   } catch (error) {
     console.error(`layout-issue: the issue lookup failed: ${error}`);
   }
+  // NOTE: fullstack#873. RUN_ATTEMPT is `github.run_attempt`, handed over by the workflow: 1 on a first run, more
+  // on a rerun, on both forges (on Forgejo it counts the job's attempts, models/actions/run_job.go).
+  const rerun = Number(env.RUN_ATTEMPT || env.GITHUB_RUN_ATTEMPT || "1") > 1;
   try {
-    const sha = await lastProcessedSha(access, await defaultBranch(access));
+    const sha = await lastProcessedSha(access, await defaultBranch(access), {
+      rerun,
+    });
     console.log(
       `layout-issue: last successful run covered ${sha ?? "nothing on record"}`,
     );
@@ -89,5 +96,6 @@ const result = await reportLayout({
   log,
   runUrl: runUrl(api, env),
   sha: env.GITHUB_SHA,
+  cause: inJob ? undefined : causeOf(env.CHANGES_RESULT, env.LAYOUT_RESULT),
 });
 console.log(`layout-issue: ${outcome}, ${result}`);

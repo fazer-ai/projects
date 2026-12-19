@@ -6,6 +6,10 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import {
+  evaluateCondition,
+  evaluateTemplate,
+} from "../utils/workflow-expression";
 
 const ROOT = resolve(import.meta.dir, "../..");
 // NOTE: the flavor the tree runs: `.forgejo/workflows` in the master and the Pro, `.github/workflows`
@@ -132,7 +136,40 @@ describe("layout-nightly.yml", () => {
   // to GitHub's rules (tests/scripts/github-flavor.test.ts).
   test("never two reporters at once", () => {
     expect(nightly.concurrency?.["cancel-in-progress"]).toBe(false);
-    expect(nightly.concurrency?.group).toBe(`\${{ github.workflow }}`);
+  });
+
+  // NOTE: fullstack#708. On GitHub `cancel-in-progress: false` protects only the running run, so a manual run on
+  // a branch in main's group would replace a pending scheduled run. The group is read as the runner
+  // writes it, for the payloads of each forge (Forgejo's schedule carries no repository).
+  test("main's scheduled and manual runs share one group, and a run on another branch has its own", () => {
+    const groupOf = (event: string, ref: string, repository?: object) =>
+      evaluateTemplate(nightly.concurrency?.group ?? "", {
+        contexts: {
+          github: {
+            workflow: "Layout sweep (nightly)",
+            event_name: event,
+            ref,
+            event: repository ? { repository } : {},
+          },
+        },
+      });
+    const main = { default_branch: "main" };
+    const scheduled = groupOf("schedule", "refs/heads/main", main);
+    expect(groupOf("schedule", "refs/heads/main")).toBe(scheduled);
+    expect(groupOf("schedule", "")).toBe(scheduled);
+    expect(groupOf("workflow_dispatch", "refs/heads/main", main)).toBe(
+      scheduled,
+    );
+    const branchA = groupOf("workflow_dispatch", "refs/heads/fix-a", main);
+    const branchB = groupOf("workflow_dispatch", "refs/heads/fix-b", main);
+    expect(new Set([scheduled, branchA, branchB]).size).toBe(3);
+    expect(scheduled.startsWith("Layout sweep (nightly)-")).toBe(true);
+    // NOTE: a trunk named otherwise is the default branch too.
+    expect(
+      groupOf("workflow_dispatch", "refs/heads/trunk", {
+        default_branch: "trunk",
+      }),
+    ).toBe(scheduled);
   });
 
   // NOTE: #1144, from fullstack#796. Two sweeps on one VM of the shared pool took 81 to 98 s on the
@@ -247,19 +284,47 @@ describe("layout-nightly.yml", () => {
 
   // NOTE: its own job, so a sweep job whose steps never started (a service that failed its health
   // check) is reported too, and only once: it skips a run the sweep job already reported.
+  // NOTE: fullstack#708. In each fallback job a Bun that does not install ends neither the job nor the report:
+  // the Bun reporter runs when the install succeeded, the Node one when it did not, and exactly one of
+  // the two runs.
+  const reporters = (job: Job | undefined) => {
+    const steps = job?.steps ?? [];
+    const install = steps.find((s) => s.uses?.startsWith("oven-sh/setup-bun"));
+    expect(install?.id).toBe("bun");
+    expect(install?.["continue-on-error"]).toBe(true);
+    const after = steps.slice(steps.indexOf(install as Step) + 1);
+    expect(after.length).toBe(2);
+    for (const outcome of ["success", "failure"]) {
+      const runs = after.filter((s) =>
+        evaluateCondition(s.if ?? "", {
+          contexts: { steps: { bun: { outcome } } },
+        }),
+      );
+      expect(runs.map((s) => s.run)).toEqual([
+        outcome === "success"
+          ? "bun scripts/layout-issue.ts report"
+          : "node scripts/layout-issue-fallback.mjs",
+      ]);
+    }
+    return after;
+  };
+
   test("a failed sweep job has a fallback reporter that reads both jobs' results", () => {
     expect(report?.needs).toEqual(["changes", "layout"]);
     expect(report?.if).toBe(
       `\${{ !cancelled() && needs.layout.result == 'failure' && ${MAIN} }}`,
     );
-    const step = report?.steps?.at(-1);
+    const [step, fallback] = reporters(report);
     expect(step?.run).toBe("bun scripts/layout-issue.ts report");
-    expect(step?.env).toMatchObject({
-      TOKEN: `\${{ github.token }}`,
-      CHANGES_RESULT: `\${{ needs.changes.result }}`,
-      LAYOUT_RESULT: `\${{ needs.layout.result }}`,
-    });
-    expect(step?.env).not.toHaveProperty("FAILED_TESTS");
+    expect(fallback?.run).toBe("node scripts/layout-issue-fallback.mjs");
+    for (const s of [step, fallback]) {
+      expect(s?.env).toMatchObject({
+        TOKEN: `\${{ github.token }}`,
+        CHANGES_RESULT: `\${{ needs.changes.result }}`,
+        LAYOUT_RESULT: `\${{ needs.layout.result }}`,
+      });
+      expect(s?.env).not.toHaveProperty("FAILED_TESTS");
+    }
   });
 
   // NOTE: on Forgejo a job that needs a skipped job is skipped whatever its condition, so a failed gate,
@@ -270,10 +335,13 @@ describe("layout-nightly.yml", () => {
     expect(gateReport?.if).toBe(
       `\${{ !cancelled() && needs.changes.result == 'failure' && ${MAIN} }}`,
     );
-    const step = gateReport?.steps?.at(-1);
+    const [step, fallback] = reporters(gateReport);
     expect(step?.run).toBe("bun scripts/layout-issue.ts report");
-    expect(step?.env?.CHANGES_RESULT).toBe(`\${{ needs.changes.result }}`);
-    expect(step?.env).not.toHaveProperty("LAYOUT_RESULT");
+    expect(fallback?.run).toBe("node scripts/layout-issue-fallback.mjs");
+    for (const s of [step, fallback]) {
+      expect(s?.env?.CHANGES_RESULT).toBe(`\${{ needs.changes.result }}`);
+      expect(s?.env).not.toHaveProperty("LAYOUT_RESULT");
+    }
   });
 
   test("the gate's lookups run only on a schedule, and nothing before the decision can end the gate red", () => {
@@ -281,6 +349,8 @@ describe("layout-nightly.yml", () => {
     const lookup = steps.find((step) => step.id === "lookup");
     expect(lookup?.run).toBe("bun scripts/layout-issue.ts gate");
     expect(lookup?.if).toBe("github.event_name == 'schedule'");
+    // NOTE: fullstack#873. Without the attempt, a rerun of a failed first run reads an empty history.
+    expect(lookup?.env?.RUN_ATTEMPT).toBe(`\${{ github.run_attempt }}`);
     const before = steps.slice(0, steps.indexOf(classify as Step));
     expect(before.length).toBe(3);
     for (const step of before)

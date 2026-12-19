@@ -1,16 +1,13 @@
 // NOTE: Which HTTP route has an MCP tool, and why the others do not. Every route the app mounts under
 // `/api/` is a key here, as `"METHOD /path"` exactly as Elysia lists it (`app.routes`), and its value
-// is one of three answers: `tool`, the tool that does what the route does (a tool may answer several
-// routes, and a route answered by part of a tool still names it); `none`, with the reason the route
-// does not belong on MCP; or `gap`, a route that should have a tool and does not have one yet.
-// `tests/api/features/mcp/route-coverage.test.ts` fails when a route has no entry, when an entry
-// outlives its route, and when a `tool` names a tool the registry does not have, so a new route
-// answers the question in its own PR. The shape is the one fazer-ai/agents keeps in
+// is one of two answers: `tool`, the tool that does what the route does (a tool may answer several
+// routes, and a route answered by part of a tool still names it), or `none`, with the reason the route
+// does not belong on MCP. There is no "not yet": a route that should have a tool gets it in the same
+// change (fullstack#701). `tests/api/features/mcp/route-coverage.test.ts` fails when a route has no
+// entry, when an entry outlives its route, when a `tool` names a tool the registry does not have, and
+// when a reason only puts the tool off, so a new route answers the question in its own PR. The shape is the one fazer-ai/agents keeps in
 // `src/modules/mcp/route-coverage.ts`.
-export type RouteCoverage =
-  | { tool: string }
-  | { none: string }
-  | { gap: string };
+export type RouteCoverage = { tool: string } | { none: string };
 
 const AUTH =
   "signing a person in to the web app, or managing how they sign in (password, Google, two-step verification, passkeys); an agent has no session";

@@ -61,6 +61,20 @@ jobs:
               *) return 1 ;;
             esac
           }
+          # NOTE: a prose path removed by the change (deleted, or the old name of a rename) that AGENTS.md
+          # still links in the tree the suites would test is code (fullstack#787): the change breaks that
+          # link, and only the suite's agents-md.test.ts sees it. Any other removed prose stays prose. Both
+          # reads are of the checkout, not of $HEAD, since a GitHub pull_request run tests the head merged
+          # into the base, whose AGENTS.md may link more than the branch's. A link is written from the
+          # root, bare, with `./` or with `/`, with or without a fragment.
+          agents_at_head=$(git show HEAD:AGENTS.md 2>/dev/null || true)
+          breaks_agents_link() {
+            git cat-file -e "HEAD:$1" 2>/dev/null && return 1
+            case "$agents_at_head" in
+              *"]($1)"*|*"]($1#"*|*"](./$1)"*|*"](./$1#"*|*"](/$1)"*|*"](/$1#"*) return 0 ;;
+            esac
+            return 1
+          }
           code=true
           if [ "$EVENT" = pull_request ]; then
             range="$BASE...$HEAD"
@@ -84,7 +98,7 @@ jobs:
             IFS='
           '
             for file in $files; do
-              if is_prose "$file"; then
+              if is_prose "$file" && ! breaks_agents_link "$file"; then
                 echo "prose: $file"
               else
                 echo "code:  $file"

@@ -25,10 +25,14 @@ on:
         type: boolean
         default: false
 
-# NOTE: one run at a time for the whole repository, queued and never cancelled: two reporters at once
-# could both find no open issue and open two (the same rule as the template's audit.yml).
+# NOTE: one run of main at a time, queued and never cancelled: two reporters at once could both find no
+# open issue and open two (the same rule as the template's audit.yml). Main's scheduled and manual runs
+# share the group, and a manual run on another branch, which reports nothing, has a group of its own
+# (fullstack#708): on GitHub `cancel-in-progress: false` protects only the running run, and a branch
+# dispatch in main's group would replace a pending scheduled run, losing that night. Forgejo's schedule
+# payload carries no repository, so a scheduled run is main's by its event.
 concurrency:
-  group: ${{ github.workflow }}
+  group: ${{ github.workflow }}-${{ (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && 'default' || github.ref }}
   cancel-in-progress: false
 
 # NOTE: read-only by default: the gate reads the issues and the run history. The three jobs that report
@@ -81,6 +85,10 @@ jobs:
           API: ${{ github.api_url }}
           REPO: ${{ github.repository }}
           TOKEN: ${{ github.token }}
+          # NOTE: fullstack#873. A rerun of a run that failed sweeps when no run of main succeeded yet:
+          # the rerun takes that run out of the history, which would read as empty, and the window would
+          # skip it.
+          RUN_ATTEMPT: ${{ github.run_attempt }}
         run: bun scripts/layout-issue.ts gate
 
       - name: Decide whether the sweep runs
@@ -272,10 +280,15 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v7
 
+      # NOTE: fullstack#708. A Bun that does not install must not leave a red night without an issue: the
+      # step after it reports with the Node every runner has for its JavaScript actions.
       - name: Install Bun
+        id: bun
+        continue-on-error: true
         uses: oven-sh/setup-bun@v2
 
       - name: Report a sweep job that never reported itself
+        if: steps.bun.outcome == 'success'
         env:
           API: ${{ github.api_url }}
           REPO: ${{ github.repository }}
@@ -283,6 +296,16 @@ jobs:
           CHANGES_RESULT: ${{ needs.changes.result }}
           LAYOUT_RESULT: ${{ needs.layout.result }}
         run: bun scripts/layout-issue.ts report
+
+      - name: Report without Bun
+        if: steps.bun.outcome != 'success'
+        env:
+          API: ${{ github.api_url }}
+          REPO: ${{ github.repository }}
+          TOKEN: ${{ github.token }}
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          LAYOUT_RESULT: ${{ needs.layout.result }}
+        run: node scripts/layout-issue-fallback.mjs
 
   # NOTE: a gate that failed skips the sweep, and on Forgejo a job that needs a skipped job is skipped
   # whatever its condition (publish-image.yml says where that was measured), so `report` would
@@ -300,12 +323,24 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Install Bun
+        id: bun
+        continue-on-error: true
         uses: oven-sh/setup-bun@v2
 
       - name: Open or comment on the failure issue
+        if: steps.bun.outcome == 'success'
         env:
           API: ${{ github.api_url }}
           REPO: ${{ github.repository }}
           TOKEN: ${{ github.token }}
           CHANGES_RESULT: ${{ needs.changes.result }}
         run: bun scripts/layout-issue.ts report
+
+      - name: Report without Bun
+        if: steps.bun.outcome != 'success'
+        env:
+          API: ${{ github.api_url }}
+          REPO: ${{ github.repository }}
+          TOKEN: ${{ github.token }}
+          CHANGES_RESULT: ${{ needs.changes.result }}
+        run: node scripts/layout-issue-fallback.mjs
