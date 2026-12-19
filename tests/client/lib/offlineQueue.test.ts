@@ -194,6 +194,10 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 let releaseScreen: (() => void) | undefined;
 
 beforeEach(async () => {
+  // NOTE: fazer-ai/projects#1277. What another test file left in the cache's module state (a write it
+  // saw confirmed a moment ago) goes too: the afterEach below only clears what this file made, and
+  // `setOfflineUser` keeps the state of the person already signed in.
+  await cache.clearOfflineData();
   releaseScreen = cache.serveScreenFromCopy();
   // NOTE: the queue reads the snapshots too (`setKnownTask`): none is left from another test.
   (await import("@/client/lib/taskMutations")).resetTaskMutationsForTests();
