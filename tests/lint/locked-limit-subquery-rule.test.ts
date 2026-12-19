@@ -364,7 +364,10 @@ test("no file under src/ has it", () => {
 // regex on it. Half of the templates have LIMIT and half FOR ... UPDATE, so each filter has to do
 // its part: with both, 12000 such templates lint in about the time of the same lines with
 // no template (1.1 to 1.2 times), and with the regex on every one in 3 to 8 times. Each side is the
-// median of three runs, taken in turns so that the load of the machine weighs on both.
+// fastest of five runs, taken in turns (#1289, fullstack-master#956). Load only ever adds time to a run, so the fastest is
+// the one nearest the real cost, while the median carries the load: at load 127 to 390 a median of
+// three gave 2.03 to 2.41 with the filters. On a larger source tree at load around 200 the fastest of
+// five gave 1.22 to 1.58 with the filters and 3.6 to 7.3 without them.
 test("a template that cannot hold the lock costs about what plain code costs", () => {
   const dir = `${SRC}/.probe-locked-limit-cost-${process.pid}`;
   const lines = (line: (i: number) => string) =>
@@ -394,16 +397,15 @@ test("a template that cannot hold the lock costs about what plain code costs", (
     };
     const templates: number[] = [];
     const plain: number[] = [];
-    for (let run = 0; run < 3; run++) {
+    for (let run = 0; run < 5; run++) {
       templates.push(time("templates.ts"));
       plain.push(time("plain.ts"));
     }
-    const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[1] as number;
-    expect(median(templates) / median(plain)).toBeLessThan(2);
+    expect(Math.min(...templates) / Math.min(...plain)).toBeLessThan(2);
   } finally {
     rmSync(join(ROOT, dir), { recursive: true, force: true });
   }
-}, 60_000);
+}, 120_000);
 
 test("the message names the CTE to use instead", () => {
   expect(messages.length).toBeGreaterThan(0);
