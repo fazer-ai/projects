@@ -1002,7 +1002,8 @@
     "unreachable": "A forja não respondeu. Tente de novo em instantes.",
     "viewAs": "Mostrar o arquivo como",
     "viewCode": "Código",
-    "viewRendered": "Formatado"
+    "viewRendered": "Formatado",
+    "wrapLines": "Quebrar linhas"
   },
   "imports": {
     "agentFollowsOwner": "agente: o que ele escreveu vai para a correspondência do dono, com o nome dele",

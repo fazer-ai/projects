@@ -987,7 +987,8 @@
     "unreachable": "The forge did not answer. Try again in a moment.",
     "viewAs": "Show the file as",
     "viewCode": "Source",
-    "viewRendered": "Formatted"
+    "viewRendered": "Formatted",
+    "wrapLines": "Wrap lines"
   },
   "imports": {
     "agentFollowsOwner": "agent: what it wrote goes to its owner's match, with its name on it",

@@ -11,12 +11,14 @@ import {
   Maximize2,
   Minimize2,
   TriangleAlert,
+  WrapText,
 } from "lucide-react";
 import {
   createContext,
   useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -35,6 +37,7 @@ import {
   refreshForgeConnections,
   useForgeConnections,
 } from "@/client/lib/forgeConnections";
+import { useForgeFileWrap } from "@/client/lib/forgeFileWrap";
 import { appHref } from "@/client/lib/pageOrganization";
 import { useReaderGeneration } from "@/client/lib/references";
 import { cn } from "@/client/lib/utils";
@@ -113,7 +116,9 @@ function ForgeFileEmbed({
       : undefined;
   const connected = forge?.connected === true;
   const label = forge?.label ?? "";
-  const lines = lineRangeOf(href);
+  // NOTE: one object per link, so a rerender (the wrap toggle) does not scroll a range link back to its
+  // first line (Codex r2 on #1304).
+  const lines = useMemo(() => lineRangeOf(href), [href]);
   // NOTE: the router strips the organization from the path; the forge returns to the full address
   // (comment fragment included), or the slug-less one would open the task of another organization.
   const returnTo = appHref(
@@ -160,6 +165,7 @@ function ForgeFileEmbed({
   const markdown = ok ? ok.markdown : isMarkdownPath(path);
   const [view, setView] = useState<View>(lines ? "code" : "rendered");
   const shownView: View = markdown ? view : "code";
+  const [wrap, setWrap] = useForgeFileWrap();
 
   const header = (expanded: boolean) => (
     <Header
@@ -174,6 +180,8 @@ function ForgeFileEmbed({
       href={href}
       view={ok && markdown ? view : null}
       onView={setView}
+      wrap={ok ? wrap : null}
+      onWrap={setWrap}
       expanded={expanded}
       onExpand={ok ? () => (expanded ? modal.close() : modal.open()) : null}
     />
@@ -192,6 +200,7 @@ function ForgeFileEmbed({
         load={load}
         lines={lines}
         view={shownView}
+        wrap={wrap}
         markdown={markdown}
         connectUrl={connectHref(fileRef.forge, returnTo)}
       />
@@ -200,7 +209,13 @@ function ForgeFileEmbed({
         <Modal modal={modal} ariaLabel={path} size="xl">
           <div data-forge-file-expanded="" className="flex flex-col text-sm">
             <div className="sticky top-0 z-10">{header(true)}</div>
-            <FileContent answer={ok} lines={lines} view={shownView} full />
+            <FileContent
+              answer={ok}
+              lines={lines}
+              view={shownView}
+              wrap={wrap}
+              full
+            />
           </div>
         </Modal>
       ) : null}
@@ -220,6 +235,8 @@ function Header({
   href,
   view,
   onView,
+  wrap,
+  onWrap,
   expanded,
   onExpand,
 }: {
@@ -234,6 +251,8 @@ function Header({
   href: string;
   view: View | null;
   onView: (view: View) => void;
+  wrap: boolean | null;
+  onWrap: (wrap: boolean) => void;
   expanded: boolean;
   onExpand: (() => void) | null;
 }) {
@@ -314,25 +333,46 @@ function Header({
                 })}
           </span>
         ) : null}
-        {view ? (
-          <div className="ml-auto">
-            <SegmentedControl
-              value={view}
-              onChange={onView}
-              aria-label={t("forgeFile.viewAs", "Show the file as")}
-              options={[
-                {
-                  value: "rendered",
-                  label: t("forgeFile.viewRendered", "Formatted"),
-                  icon: Eye,
-                },
-                {
-                  value: "code",
-                  label: t("forgeFile.viewCode", "Source"),
-                  icon: Code,
-                },
-              ]}
-            />
+        {view || wrap !== null ? (
+          <div className="ml-auto flex flex-wrap items-center gap-1">
+            {wrap !== null ? (
+              <button
+                type="button"
+                aria-pressed={wrap}
+                onClick={() => onWrap(!wrap)}
+                // NOTE: drawn like one segment of the view switch beside it, so "on" reads the same way there.
+                className={cn(
+                  "inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-sm transition-colors [&_svg]:size-3.5",
+                  {
+                    "bg-bg-hover font-medium text-text-primary": wrap,
+                    "bg-bg-tertiary text-text-muted hover:text-text-primary":
+                      !wrap,
+                  },
+                )}
+              >
+                <WrapText aria-hidden="true" />
+                {t("forgeFile.wrapLines", "Wrap lines")}
+              </button>
+            ) : null}
+            {view ? (
+              <SegmentedControl
+                value={view}
+                onChange={onView}
+                aria-label={t("forgeFile.viewAs", "Show the file as")}
+                options={[
+                  {
+                    value: "rendered",
+                    label: t("forgeFile.viewRendered", "Formatted"),
+                    icon: Eye,
+                  },
+                  {
+                    value: "code",
+                    label: t("forgeFile.viewCode", "Source"),
+                    icon: Code,
+                  },
+                ]}
+              />
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -346,6 +386,7 @@ function Body({
   load,
   lines,
   view,
+  wrap,
   markdown,
   connectUrl,
 }: {
@@ -354,6 +395,7 @@ function Body({
   load: Load;
   lines: LineRange;
   view: View;
+  wrap: boolean;
   markdown: boolean;
   connectUrl: string;
 }) {
@@ -387,7 +429,7 @@ function Body({
   const answer = load.answer;
   switch (answer.status) {
     case "ok":
-      return <Inline answer={answer} lines={lines} view={view} />;
+      return <Inline answer={answer} lines={lines} view={view} wrap={wrap} />;
     case "notConnected":
       return (
         <Obscured
@@ -467,35 +509,65 @@ function Body({
 // NOTE: the file inline, clipped to a fixed height with a fade. "Show the whole file" grows the card in
 // place instead of scrolling inside it: a scroll box inside the scrolling task panel catches the wheel
 // halfway down the page. A link to a line range shows only those lines, as GitHub's permalink does.
+// With wrapping off this box is also what scrolls sideways, so its scrollbar sits at the bottom of the
+// clipped card and not under the hidden part of the file (fazer-ai/projects#1302).
 function Inline({
   answer,
   lines,
   view,
+  wrap,
 }: {
   answer: OkAnswer;
   lines: LineRange;
   view: View;
+  wrap: boolean;
 }) {
   const { t } = useTranslation();
   const box = useRef<HTMLDivElement>(null);
   const [clipped, setClipped] = useState(false);
   const [open, setOpen] = useState(false);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: measured again when the view changes
+  // biome-ignore lint/correctness/useExhaustiveDependencies: measured again when the view or the wrapping changes
   useLayoutEffect(() => {
     const el = box.current;
-    if (el && !open) setClipped(el.scrollHeight > el.clientHeight + 1);
-  }, [view, open]);
+    if (!el || open) return;
+    const measure = () => setClipped(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    // NOTE: wrapped lines take more rows when the card narrows (a panel resized, a phone turned), so
+    // the clip is measured again on every change of size, not only of view (Codex r1 on #1304).
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    if (el.firstElementChild) observer.observe(el.firstElementChild);
+    return () => observer.disconnect();
+  }, [view, open, wrap]);
   return (
     <div className="relative">
-      <div ref={box} className={cn({ "max-h-80 overflow-hidden": !open })}>
-        <FileContent answer={answer} lines={lines} view={view} />
+      <div
+        ref={box}
+        data-forge-file-box=""
+        className={cn({
+          "max-h-80 overflow-hidden": !open && wrap,
+          "relative max-h-80 overflow-x-auto overflow-y-hidden": !open && !wrap,
+          "relative overflow-x-auto": open && !wrap,
+        })}
+      >
+        <FileContent answer={answer} lines={lines} view={view} wrap={wrap} />
       </div>
       {clipped && !open ? (
-        <div className="absolute inset-x-0 bottom-0 flex justify-center bg-linear-to-t from-bg-secondary to-transparent pt-10 pb-2">
+        <div
+          className={cn(
+            "pointer-events-none absolute inset-x-0 flex justify-center bg-linear-to-t from-bg-secondary to-transparent pt-10 pb-2",
+            // NOTE: unwrapped, the fade stops above the box's horizontal scrollbar so it stays visible.
+            { "bottom-0": wrap, "bottom-3": !wrap },
+          )}
+        >
           <button
             type="button"
             onClick={() => setOpen(true)}
-            className={buttonClasses("secondary", "sm")}
+            className={cn(
+              buttonClasses("secondary", "sm"),
+              "pointer-events-auto",
+            )}
           >
             <ChevronDown aria-hidden="true" />
             {t("forgeFile.showAll", "Show the whole file")}
@@ -525,22 +597,41 @@ function FileContent({
   answer,
   lines,
   view,
+  wrap,
   full = false,
 }: {
   answer: OkAnswer;
   lines: LineRange;
   view: View;
+  wrap: boolean;
   full?: boolean;
 }) {
   if (answer.markdown && view === "rendered")
     return (
-      <div className={cn("px-4 py-3", { "px-6 py-4": full })}>
+      <div
+        data-forge-file-wrap={wrap ? "on" : "off"}
+        className={cn(
+          // NOTE: a wide table keeps its columns at their natural width and scrolls on its own, as on the
+          // forges, instead of squeezing every cell into several rows (holdout s7 of #1302).
+          "px-4 py-3 [&_table]:w-max [&_table]:min-w-full",
+          {
+            "px-6 py-4": full,
+            "[&_pre]:wrap-anywhere [&_pre]:whitespace-pre-wrap": wrap,
+            // NOTE: unwrapped, a fence grows to its widest line instead of scrolling on its own, so the clipped
+            // box around the card owns the sideways scroll and its scrollbar stays visible (Codex r1 on #1304).
+            "[&_pre]:w-max [&_pre]:min-w-full [&_pre]:overflow-visible":
+              !wrap && !full,
+          },
+        )}
+      >
         <InsideForgeFileContext.Provider value={true}>
           <MarkdownView markdown={answer.content} />
         </InsideForgeFileContext.Provider>
       </div>
     );
-  return <CodeLines content={answer.content} lines={lines} full={full} />;
+  return (
+    <CodeLines content={answer.content} lines={lines} wrap={wrap} full={full} />
+  );
 }
 
 // NOTE: text as written, with line numbers. Inline, a range shows only its lines; in the larger view
@@ -548,10 +639,12 @@ function FileContent({
 function CodeLines({
   content,
   lines,
+  wrap,
   full,
 }: {
   content: string;
   lines: LineRange;
+  wrap: boolean;
   full: boolean;
 }) {
   const all = content.replace(/\n$/, "").split("\n");
@@ -565,9 +658,11 @@ function CodeLines({
   return (
     <div
       data-forge-file-text=""
-      className={cn(
-        "relative overflow-x-auto py-2 font-mono text-xs leading-relaxed",
-      )}
+      data-forge-file-wrap={wrap ? "on" : "off"}
+      className={cn("relative py-2 font-mono text-xs leading-relaxed", {
+        "relative overflow-x-auto": !wrap && full,
+        "w-max min-w-full": !wrap && !full,
+      })}
     >
       {shown.map((text, i) => {
         const n = first + i;
@@ -584,7 +679,14 @@ function CodeLines({
             >
               {n}
             </span>
-            <span className="pr-4 whitespace-pre">{text || " "}</span>
+            <span
+              className={cn("pr-4", {
+                "min-w-0 flex-1 wrap-anywhere whitespace-pre-wrap": wrap,
+                "whitespace-pre": !wrap,
+              })}
+            >
+              {text || " "}
+            </span>
           </div>
         );
       })}
