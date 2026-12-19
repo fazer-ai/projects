@@ -32,7 +32,7 @@ If the tools are missing or a call fails, say so in one sentence with the fix an
 - \`tasks_search\` with the filter DSL; \`task_get\` for one task, whole; \`task_comments\`; \`changes_since\` for what changed.
 - \`people_search\` turns a name into a \`handle\`. \`notifications_list\` is the person's Inbox.
 
-Lists come compact (no description, people by handle). Call \`task_get\` only for the task you need to read, never for every row of a list.
+Lists come compact (a description only when it is short, people by handle). Call \`task_get\` only for the task you need to read, never for every row of a list.
 
 - **Showing the day**: what waits on the person's review (\`awaitingReview\`) comes first, since someone is stuck on each one. What they asked of others only when they ask.
 - **"What did someone deliver this week"** is \`person_tasks\` with \`view: completed\`, keeping only the rows whose \`completedAt\` is on or after the start of the week in the person's timezone: \`completed\` alone is the last 7 days, which on a Monday is last week. Read \`completedAt\`, not \`doneAt\`, since a recurring task that rolled stays open.
@@ -52,7 +52,7 @@ Lists come compact (no description, people by handle). Call \`task_get\` only fo
 - **Checklists**: \`task_checklist_toggle\` flips one box; compare the state you read with the request before calling it.
 - **Attachments**: \`attachment_upload_begin\` with the exact size in bytes, run the returned upload command, then \`attachment_upload_complete\`. Never paste a download link into a comment: it expires.
 - **Destructive tools** (\`task_delete\`, \`task_purge\`, \`attachment_delete\`, \`project_archive\`, \`project_merge\`) need \`confirm: true\`: show what goes and whether it comes back, and send it only after the person confirms in this conversation. \`comment_delete\` asks for no \`confirm\` and has no undo: only when the person asks, showing the comment first.
-- **Check the answer of every write** (\`created\`, or \`before\`/\`after\`) instead of reading again; say when nothing changed.
+- **Check the answer of every write** instead of reading again: a task write answers \`task\` (the task now, as a list row) and \`changed\` (only the task's own fields that moved: empty when none did, as for a review nudge, whose effect is the notification it sends), except task_create, which answers \`task\` alone, and task_delete and task_restore, which answer \`task\` with \`deleted: true\` or \`restored: true\`, any other creation \`created\`, any other write \`before\`/\`after\`. Say when nothing changed.
 
 ## Sessions
 

@@ -33,11 +33,11 @@ async function rest<T>(token: string, path: string): Promise<T> {
 
 async function newTask(token: string, title: string) {
   return (
-    await toolData<{ created: { id: string } }>(token, "task_create", {
+    await toolData<{ task: { id: string } }>(token, "task_create", {
       title,
       due: "2099-01-10",
     })
-  ).created.id;
+  ).task.id;
 }
 
 describeIntegration("reminders and links over MCP", () => {
@@ -183,7 +183,7 @@ describeIntegration("reminders and links over MCP", () => {
       "project_create",
       { title: "Privado do Bruno", access: "PRIVATE", memberIds: [anaId] },
     );
-    const { created: hidden } = await toolData<{ created: { id: string } }>(
+    const { task: hidden } = await toolData<{ task: { id: string } }>(
       bruno,
       "task_create",
       { title: "Contrato sigiloso", projectId: project.id },

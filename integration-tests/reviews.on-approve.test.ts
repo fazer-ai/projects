@@ -335,12 +335,13 @@ describeIntegration("what approving a review request does", () => {
     const completed = await taskOfLucas(ctx, { title: "Concluir" });
 
     // NOTE: Lucas's agent, for a task assigned to Lucas: back to him by default.
-    const byDefault = await toolData<{ after: ReviewTask }>(
-      lucas,
-      "task_review_request",
-      { taskId: returned.id, approverHandle: "gabriel" },
-    );
-    expect(byDefault.after.review?.onApprove).toBe("return");
+    const byDefault = await toolData<{
+      task: { review: { onApprove: string } | null };
+    }>(lucas, "task_review_request", {
+      taskId: returned.id,
+      approverHandle: "gabriel",
+    });
+    expect(byDefault.task.review?.onApprove).toBe("return");
     await toolData(lucas, "task_review_request", {
       taskId: completed.id,
       approverHandle: "gabriel",
@@ -363,7 +364,7 @@ describeIntegration("what approving a review request does", () => {
     ).toEqual({ Devolver: "return", Concluir: "complete" });
 
     const back = await toolData<{
-      after: ReviewTask;
+      task: { isOpen: boolean; review: unknown };
       rolled: unknown;
       effect: string;
     }>(gabriel, "task_review_approve", {
@@ -372,8 +373,8 @@ describeIntegration("what approving a review request does", () => {
       idempotencyKey: "mcp-aprova-1",
     });
     expect(back.effect).toBe("return");
-    expect(back.after.isOpen).toBe(true);
-    expect(back.after.review).toBeNull();
+    expect(back.task.isOpen).toBe(true);
+    expect(back.task.review).toBeNull();
     expect(back.rolled).toBeNull();
     const replayed = await toolData<{ effect: string }>(
       gabriel,
@@ -386,16 +387,15 @@ describeIntegration("what approving a review request does", () => {
     );
     expect(replayed.effect).toBe("return");
 
-    const done = await toolData<{ after: ReviewTask; effect: string }>(
-      gabriel,
-      "task_review_approve",
-      {
-        taskId: completed.id,
-        reviewId: (await reviewOf(ctx.asGabriel, completed.id))?.id,
-      },
-    );
+    const done = await toolData<{
+      task: { isOpen: boolean };
+      effect: string;
+    }>(gabriel, "task_review_approve", {
+      taskId: completed.id,
+      reviewId: (await reviewOf(ctx.asGabriel, completed.id))?.id,
+    });
     expect(done.effect).toBe("complete");
-    expect(done.after.isOpen).toBe(false);
+    expect(done.task.isOpen).toBe(false);
     expect(await prisma.taskCompletion.count()).toBe(0);
     expect((await readTask(ctx.asLucas, completed.id)).isOpen).toBe(false);
 

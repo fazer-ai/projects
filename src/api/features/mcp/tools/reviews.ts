@@ -4,6 +4,7 @@ import {
   idOfHandle,
   requireToolId,
 } from "@/api/features/mcp/tools/args";
+import { TASK_WRITE_ANSWER } from "@/api/features/mcp/tools/compact-task";
 import { defineTool, McpToolError } from "@/api/features/mcp/tools/define";
 import {
   existingTask,
@@ -47,7 +48,7 @@ const staleRequest = () => new ReviewConflictError("changed");
 
 const TASK_REVIEW_REQUEST = defineTool({
   name: "task_review_request",
-  description: `Ask someone to approve a task whose work is done: the task stays open, marked as under review with that person (task_get's review), and leaves Today for whoever is assigned or asked until it is answered. Name the approver by approverId or approverHandle (@ana or ana), one of them: a person or an agent who can see the task. Refused (unprocessable) for yourself, for someone who cannot see the task (asking grants no access) and on a closed task; conflict while another request is open. You may ask your own owner. onApprove says what approving will do: complete (the approval completes the task, as the approver; a recurring task records the occurrence and rolls) or return (the request ends as approved and the task stays open, back with you, and you are told). Leave it out and it is return when you (or your owner) are one of the task's assignees, complete otherwise; say complete when nothing is left to do after the review, return when a step remains (sending what was reviewed, for instance). Returns { before, after }, the task as task_get shows it, whose review.onApprove is what was decided.`,
+  description: `Ask someone to approve a task whose work is done: the task stays open, marked as under review with that person (task_get's review), and leaves Today for whoever is assigned or asked until it is answered. Name the approver by approverId or approverHandle (@ana or ana), one of them: a person or an agent who can see the task. Refused (unprocessable) for yourself, for someone who cannot see the task (asking grants no access) and on a closed task; conflict while another request is open. You may ask your own owner. onApprove says what approving will do: complete (the approval completes the task, as the approver; a recurring task records the occurrence and rolls) or return (the request ends as approved and the task stays open, back with you, and you are told). Leave it out and it is return when you (or your owner) are one of the task's assignees, complete otherwise; say complete when nothing is left to do after the review, return when a step remains (sending what was reviewed, for instance). Returns ${TASK_WRITE_ANSWER}; task.review.onApprove is what was decided.`,
   mode: "write",
   scope: "write",
   input: Type.Object({
@@ -113,7 +114,7 @@ const TASK_REVIEW_REQUEST = defineTool({
 
 const TASK_REVIEW_APPROVE = defineTool({
   name: "task_review_approve",
-  description: `Approve a task that is waiting on your review (views_reviews with waitingOn me lists them). What approving does was declared by whoever asked, and the task says it before you act (review.onApprove in task_get and views_reviews): complete completes the task as you, exactly like task_complete (a recurring task records the occurrence and rolls to its next date with no request, rolled is { previousDueAt, nextDueAt }, null for a plain task, and task_reopen undoes it); return ends the request as approved and leaves the task open, on the same occurrence and with its assignees, back with whoever asked, who is told (rolled is null). forbidden unless the request is with you; conflict when the task has no open request. ${WHO_NOTE} Returns { before, after, rolled, effect }, effect being which of the two was applied. ${REVIEW_ID_NOTE}`,
+  description: `Approve a task that is waiting on your review (views_reviews with waitingOn me lists them). What approving does was declared by whoever asked, and the task says it before you act (review.onApprove in task_get and views_reviews): complete completes the task as you, exactly like task_complete (a recurring task records the occurrence and rolls to its next date with no request, rolled is { previousDueAt, nextDueAt }, null for a plain task, and task_reopen undoes it); return ends the request as approved and leaves the task open, on the same occurrence and with its assignees, back with whoever asked, who is told (rolled is null). forbidden unless the request is with you; conflict when the task has no open request. ${WHO_NOTE} Returns ${TASK_WRITE_ANSWER}, plus rolled and effect, which of the two was applied. ${REVIEW_ID_NOTE}`,
   mode: "write",
   scope: "write",
   input: Type.Object({
@@ -141,7 +142,7 @@ const TASK_REVIEW_APPROVE = defineTool({
 
 const TASK_REVIEW_REQUEST_CHANGES = defineTool({
   name: "task_review_request_changes",
-  description: `Send a task that is waiting on your review back for changes. comment is required and says what to change: it is written as a comment on the task, the request is cleared and the task stays open with its assignees, who are notified along with whoever asked. Nothing is completed and a recurring task does not roll. forbidden unless the request is with you; conflict when the task has no open request. ${WHO_NOTE} Returns { before, after, comment }. ${REVIEW_ID_NOTE}`,
+  description: `Send a task that is waiting on your review back for changes. comment is required and says what to change: it is written as a comment on the task, the request is cleared and the task stays open with its assignees, who are notified along with whoever asked. Nothing is completed and a recurring task does not roll. forbidden unless the request is with you; conflict when the task has no open request. ${WHO_NOTE} Returns ${TASK_WRITE_ANSWER}, plus comment. ${REVIEW_ID_NOTE}`,
   mode: "write",
   scope: "write",
   input: Type.Object({
@@ -173,8 +174,7 @@ const TASK_REVIEW_REQUEST_CHANGES = defineTool({
 
 const TASK_REVIEW_CANCEL = defineTool({
   name: "task_review_cancel",
-  description:
-    "Cancel a review request you (or your owner, or another of their agents) made: the task goes back to being plain open work and the approver is told it is no longer needed. forbidden for anyone else's request. With no open request the task comes back unchanged. Returns { before, after }. reviewId is optional here: sent, the open request has to be that one, or the call is a conflict and nothing is cancelled.",
+  description: `Cancel a review request you (or your owner, or another of their agents) made: the task goes back to being plain open work and the approver is told it is no longer needed. forbidden for anyone else's request. With no open request the task comes back unchanged. Returns ${TASK_WRITE_ANSWER}. reviewId is optional here: sent, the open request has to be that one, or the call is a conflict and nothing is cancelled.`,
   mode: "write",
   scope: "write",
   input: Type.Object({
@@ -200,7 +200,7 @@ const TASK_REVIEW_CANCEL = defineTool({
 
 const TASK_REVIEW_NUDGE = defineTool({
   name: "task_review_nudge",
-  description: `Tell the approver again about a review request you (or your owner, or another of their agents) made, when it has been sitting: they are notified once more, as from you. forbidden for anyone else's request; conflict when the task has no open request, and when the approver was already told about it today (the day it was made, a reminder, an earlier nudge): one signal a day, and that refusal carries nudgeAvailableAt, the start of the approver's next day, when one can go again. The app reminds the approver on its own every 2 business days and tells you after 5. Returns { before, after }, the task unchanged. ${REVIEW_ID_NOTE}`,
+  description: `Tell the approver again about a review request you (or your owner, or another of their agents) made, when it has been sitting: they are notified once more, as from you. forbidden for anyone else's request; conflict when the task has no open request, and when the approver was already told about it today (the day it was made, a reminder, an earlier nudge): one signal a day, and that refusal carries nudgeAvailableAt, the start of the approver's next day, when one can go again. The app reminds the approver on its own every 2 business days and tells you after 5. Returns ${TASK_WRITE_ANSWER}, with nothing changed. ${REVIEW_ID_NOTE}`,
   mode: "write",
   scope: "write",
   input: Type.Object({ taskId: TaskIdArg, reviewId: ReviewIdArg }),

@@ -100,11 +100,10 @@ describeIntegration("projects and task activity over MCP", () => {
   test("project_delete trashes the tasks, needs confirm, refuses a stranger, and ifEmpty refuses a project with tasks", async () => {
     const ana = await keyFor("ana");
     const id = await newProject(ana, "Rascunho");
-    const task = await toolData<{ created: { id: string } }>(
-      ana,
-      "task_create",
-      { title: "Uma tarefa", projectId: id },
-    );
+    const task = await toolData<{ task: { id: string } }>(ana, "task_create", {
+      title: "Uma tarefa",
+      projectId: id,
+    });
 
     expect(
       (await toolError(ana, "project_delete", { projectId: id })).code,
@@ -141,7 +140,7 @@ describeIntegration("projects and task activity over MCP", () => {
       ana,
       "tasks_trash",
     );
-    expect(trash.data.map((t) => t.id)).toContain(task.created.id);
+    expect(trash.data.map((t) => t.id)).toContain(task.task.id);
 
     const replay = await toolData(ana, "project_delete", {
       projectId: id,
@@ -153,7 +152,7 @@ describeIntegration("projects and task activity over MCP", () => {
 
   test("task_activity is GET /tasks/:id/activity, paged, and not_found for a task the key cannot see", async () => {
     const ana = await keyFor("ana");
-    const { created } = await toolData<{ created: { id: string } }>(
+    const { task: created } = await toolData<{ task: { id: string } }>(
       ana,
       "task_create",
       { title: "Revisar proposta" },

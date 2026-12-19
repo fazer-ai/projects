@@ -80,7 +80,7 @@ export const OffsetArg = Type.Integer({
 
 // NOTE: fazer-ai/projects#395. What every list tool says about its rows (compact-task.ts).
 export const ROW_NOTE =
-  "Each task is a compact row: { id, title, project: { id, title, kind }, status: { id, name, category }, priority, startAt, dueAt, allDay, timezone, isOpen, doneAt, assignees: [{ id, handle, kind }], labels: [title], recurrence (the rule as one string, or null), review ({ id, approver, requestedBy, requestedAt, note, onApprove }, the people by handle, or null), hasDescription, commentsCount, attachmentsCount, linksCount, updatedAt }. task_get reads one task in full: its description, links and people.";
+  "Each task is a compact row: { id, title, project: { id, title, kind }, status: { id, name, category }, priority, startAt, dueAt, allDay, timezone, isOpen, doneAt, assignees: [{ id, handle, kind }], labels: [title], recurrence (the rule as one string, or null), review ({ id, approver, requestedBy, requestedAt, note, onApprove }, the people by handle, or null), hasDescription, description (only when it has at most 280 characters), commentsCount, attachmentsCount, linksCount, updatedAt }. task_get reads one task in full: its description, links and people.";
 
 const MINE_NOTE =
   "Mine is assigned to me, or created by me or one of my agents and assigned to nobody; open is neither completed nor cancelled. A task whose own project is archived is left out until the project is unarchived.";

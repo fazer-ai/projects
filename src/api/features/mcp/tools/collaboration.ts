@@ -6,6 +6,7 @@ import {
   requireTaskToolId,
   requireToolId,
 } from "@/api/features/mcp/tools/args";
+import { withoutAvatars } from "@/api/features/mcp/tools/compact-task";
 import {
   defineTool,
   type McpToolContext,
@@ -132,7 +133,10 @@ async function writeComment(
           writeClient(context),
           context.changes,
         );
-  return { created: comment, mentionedHandles: comment.mentionedHandles };
+  return withoutAvatars({
+    created: comment,
+    mentionedHandles: comment.mentionedHandles,
+  });
 }
 
 const TASK_COMMENT = defineTool({
@@ -313,12 +317,12 @@ const COMMENT_UPDATE = defineTool({
       writeClient(context),
       context.changes,
     );
-    return {
+    return withoutAvatars({
       before,
       after,
       mentionedHandles: after.mentionedHandles,
       notifications,
-    };
+    });
   },
 });
 
@@ -342,7 +346,7 @@ const COMMENT_CHECKLIST_TOGGLE = defineTool({
       writeClient(context),
       context.changes,
     );
-    return { before, after };
+    return withoutAvatars({ before, after });
   },
 });
 
@@ -370,13 +374,15 @@ const COMMENT_REACT = defineTool({
     return id;
   },
   handler: async (args, context) =>
-    reactToComment(
-      context.prepared,
-      args.emoji,
-      args.remove !== true,
-      actorOf(context.principal),
-      writeClient(context),
-      context.changes,
+    withoutAvatars(
+      await reactToComment(
+        context.prepared,
+        args.emoji,
+        args.remove !== true,
+        actorOf(context.principal),
+        writeClient(context),
+        context.changes,
+      ),
     ),
 });
 
@@ -398,7 +404,7 @@ const COMMENT_DELETE = defineTool({
       writeClient(context),
       context.changes,
     );
-    return { before, after: null, notifications };
+    return withoutAvatars({ before, after: null, notifications });
   },
 });
 

@@ -35,6 +35,9 @@ export interface CompactTask {
     onApprove: NonNullable<TaskDetail["review"]>["onApprove"];
   } | null;
   hasDescription: boolean;
+  // NOTE: fazer-ai/projects#1239. The description itself when it is short, so a small task needs
+  // no task_get; a longer one is left to task_get, and hasDescription says it is there.
+  description?: string;
   commentsCount: number;
   attachmentsCount: number;
   linksCount: number;
@@ -132,12 +135,30 @@ export function compactTask<T extends TaskDetail>(
       onApprove: task.review.onApprove,
     },
     hasDescription: !!task.description?.trim(),
+    ...shortDescriptionOf(task.description),
     commentsCount: task.commentsCount,
     attachmentsCount: task.attachmentsCount,
     linksCount: task.linksCount,
     updatedAt: task.updatedAt,
   };
   return { ...compact, ...extras } as CompactTask & ViewExtras<T>;
+}
+
+export const SHORT_DESCRIPTION_MAX_LENGTH = 280;
+
+// NOTE: fazer-ai/projects#1239. How every task write's answer reads, said once for the tools.
+export const TASK_WRITE_ANSWER =
+  "{ task, changed }: task is the task now as a list row shows it (task_get reads it whole), and changed holds only the task's own fields this call moved, each { before, after } (a description that changed gives its lengths, not its text). A write whose effect is elsewhere, such as a review nudge's notification, answers changed: {}";
+
+function shortDescriptionOf(
+  description: string | null,
+): { description: string } | Record<string, never> {
+  // NOTE: trimmed only to tell a blank one apart: the text goes as written, since leading spaces
+  // are markdown (four of them make a code block, not a list).
+  return description?.trim() &&
+    description.length <= SHORT_DESCRIPTION_MAX_LENGTH
+    ? { description }
+    : {};
 }
 
 function isTaskDetail(value: object): value is TaskDetail {
@@ -157,4 +178,74 @@ export function compactTasksIn<T>(
   return Object.fromEntries(
     Object.entries(answer).map(([key, value]) => [key, compactTasksIn(value)]),
   ) as T;
+}
+
+// NOTE: fazer-ai/projects#1239. A person's avatarUrl is a URL a model never opens, and a Google one
+// is about 1,100 characters: two of them were 55% of a task_get. REST keeps them, the web app
+// draws them. Every key named avatarUrl goes, wherever it sits in the answer.
+export function withoutAvatars<T>(value: T): T {
+  if (Array.isArray(value))
+    return value.map((item) => withoutAvatars(item)) as T;
+  if (value === null || typeof value !== "object" || value instanceof Date)
+    return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([key]) => key !== "avatarUrl")
+      .map(([key, item]) => [key, withoutAvatars(item)]),
+  ) as T;
+}
+
+// NOTE: fazer-ai/projects#1239. task_get for a model: the description once (descriptionText is the
+// same text without markdown, for the web app's previews) and no avatars.
+export function taskForModel<T extends TaskDetail>(
+  task: T,
+): Omit<T, "descriptionText"> {
+  const { descriptionText: _descriptionText, ...rest } = task;
+  return withoutAvatars(rest);
+}
+
+type Changed = Record<string, { before: unknown; after: unknown }>;
+
+const NOT_DIFFED = new Set(["updatedAt", "hasDescription", "description"]);
+
+// NOTE: fazer-ai/projects#1239. What a write moved, field by field, read on the compact rows of
+// the two snapshots, so it costs what moved and not the whole task twice. The description says
+// only that it changed and its lengths: the text is what task_get is for.
+export function changedFields(before: TaskDetail, after: TaskDetail): Changed {
+  const was = compactTask(before) as unknown as Record<string, unknown>;
+  const now = compactTask(after) as unknown as Record<string, unknown>;
+  const changed: Changed = {};
+  for (const key of Object.keys(now)) {
+    if (NOT_DIFFED.has(key) || !(key in was)) continue;
+    if (JSON.stringify(was[key]) !== JSON.stringify(now[key]))
+      changed[key] = { before: was[key], after: now[key] };
+  }
+  // NOTE: null and "" are two stored values, and a write between them is a write.
+  if (before.description !== after.description)
+    changed.description = {
+      before: { length: before.description?.length ?? 0 },
+      after: { length: after.description?.length ?? 0 },
+    };
+  return changed;
+}
+
+// NOTE: fazer-ai/projects#1239. A task write's answer, from what the ledger recorded ({ before,
+// after } of the full shape, plus whatever else the tool returns, e.g. task_complete's rolled):
+// { task, changed } where task is the compact row as it is now. A delete answers the row as it was
+// with deleted: true, a restore the row with restored: true; neither has a changed.
+export function taskWriteAnswer(recorded: Record<string, unknown>) {
+  const { before, after, ...rest } = recorded as {
+    before: TaskDetail | null;
+    after: TaskDetail | null;
+  } & Record<string, unknown>;
+  const extras = withoutAvatars(rest);
+  if (before && after)
+    return {
+      task: compactTask(after),
+      changed: changedFields(before, after),
+      ...extras,
+    };
+  if (after) return { task: compactTask(after), restored: true, ...extras };
+  if (before) return { task: compactTask(before), deleted: true, ...extras };
+  return { task: null, ...extras };
 }

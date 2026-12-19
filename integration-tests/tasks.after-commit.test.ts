@@ -137,8 +137,7 @@ describeIntegration(
       expect(await rowsTitled("alvo")).toBe(1);
       expect(result.isError).toBeFalsy();
       expect(
-        (result.structuredContent as { created: { title: string } }).created
-          .title,
+        (result.structuredContent as { task: { title: string } }).task.title,
       ).toBe("alvo");
     });
 

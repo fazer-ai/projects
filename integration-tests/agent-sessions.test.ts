@@ -237,7 +237,7 @@ describeIntegration("agent sessions (fazer-ai/projects#1033)", () => {
 
   test("task_create links the task named in its answer, in either client's shape", async () => {
     const { token, asGabriel } = await team();
-    const created = await toolData<{ created: { id: string } }>(
+    const created = await toolData<{ task: { id: string } }>(
       token,
       "task_create",
       {
@@ -249,7 +249,7 @@ describeIntegration("agent sessions (fazer-ai/projects#1033)", () => {
       "agent_session_touch",
       claudeTouch("task_create", { title: "Nova" }, created),
     );
-    const rows = (await sessionsOf(asGabriel, created.created.id)).data;
+    const rows = (await sessionsOf(asGabriel, created.task.id)).data;
     expect(rows.map((r) => [r.client, r.wrote])).toEqual([
       ["claude-code", true],
     ]);

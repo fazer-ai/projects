@@ -53,10 +53,10 @@ async function rest<T>(
 
 async function newTask(token: string, title: string) {
   return (
-    await toolData<{ created: { id: string } }>(token, "task_create", {
+    await toolData<{ task: { id: string } }>(token, "task_create", {
       title,
     })
-  ).created.id;
+  ).task.id;
 }
 
 async function newProject(token: string, title: string) {

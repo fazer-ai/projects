@@ -100,26 +100,26 @@ describeIntegration("labels over MCP", () => {
       "label_create",
       { title: "urgente" },
     );
-    const task = await toolData<{ created: { id: string; labels: Label[] } }>(
+    const task = await toolData<{ task: { id: string; labels: string[] } }>(
       token,
       "task_create",
       { title: "Pagar DAS", labels: ["Urgente"] },
     );
-    expect(task.created.labels.map((l) => l.id)).toEqual([created.id]);
+    expect(task.task.labels).toEqual(["urgente"]);
 
     await toolData(token, "label_delete", {
       labelId: created.id,
       confirm: true,
     });
     const after = await toolData<{ labels: Label[] }>(token, "task_get", {
-      taskId: task.created.id,
+      taskId: task.task.id,
     });
     expect(after.labels).toEqual([]);
     expect(
       await prisma.activity.count({
         where: {
           entityType: "TASK",
-          entityId: BigInt(task.created.id),
+          entityId: BigInt(task.task.id),
           action: "task.updated",
         },
       }),

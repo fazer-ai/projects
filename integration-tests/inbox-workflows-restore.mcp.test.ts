@@ -48,7 +48,7 @@ describeIntegration("the Inbox and workflows over MCP", () => {
       "project_create",
       { title: "Time" },
     );
-    const { created } = await toolData<{ created: { id: string } }>(
+    const { task: created } = await toolData<{ task: { id: string } }>(
       ana.token,
       "task_create",
       {
@@ -207,7 +207,7 @@ describeWithBucket("attachment_restore against a real bucket", () => {
 
     test("attachment_restore brings back a removed file, and a stranger cannot", async () => {
       const ana = await keyFor("ana");
-      const { created: task } = await toolData<{ created: { id: string } }>(
+      const { task } = await toolData<{ task: { id: string } }>(
         ana.token,
         "task_create",
         { title: "Com anexo" },

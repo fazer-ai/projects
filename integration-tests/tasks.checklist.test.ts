@@ -355,13 +355,22 @@ describeIntegration("ticking a task list box", () => {
       name: "claude",
       scopes: ["read", "write"],
     });
-    const result = await toolData<{ before: Task; after: Task }>(
-      token,
-      "task_checklist_toggle",
-      { taskId: task.id, index: 0, checked: false, text: "revisar contrato" },
-    );
-    expect(result.before.description).toBe(DESCRIPTION);
-    expect(result.after.description).toContain("- [x] revisar contrato");
+    const result = await toolData<{
+      task: { id: string };
+      changed: { description: unknown };
+    }>(token, "task_checklist_toggle", {
+      taskId: task.id,
+      index: 0,
+      checked: false,
+      text: "revisar contrato",
+    });
+    expect(result.task.id).toBe(task.id);
+    expect(result.changed.description).toEqual({
+      before: { length: DESCRIPTION.length },
+      after: { length: DESCRIPTION.length },
+    });
+    const read = await toolData<Task>(token, "task_get", { taskId: task.id });
+    expect(read.description).toContain("- [x] revisar contrato");
     const stale = await toolError(token, "task_checklist_toggle", {
       taskId: task.id,
       index: 0,

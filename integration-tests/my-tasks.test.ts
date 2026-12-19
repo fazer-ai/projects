@@ -855,11 +855,11 @@ describeIntegration("My tasks", () => {
       kind: "PERSONAL",
     });
 
-    const viaMcp = await toolData<{ created: Task }>(key.token, "task_create", {
+    const viaMcp = await toolData<{ task: Task }>(key.token, "task_create", {
       title: "pelo mcp",
       idempotencyKey: "k-84",
     });
-    expect(viaMcp.created.project).toEqual({
+    expect(viaMcp.task.project).toEqual({
       id: personal,
       title: "Pessoal",
       kind: "PERSONAL",

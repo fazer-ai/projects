@@ -378,12 +378,13 @@ describeIntegration("the task trash", () => {
       {},
     );
     expect(listed.data).toEqual((await trash(asGabriel)).data);
-    const restored = await toolData<{ before: null; after: Task }>(
+    const restored = await toolData<{ task: { id: string }; restored: true }>(
       key.token,
       "task_restore",
       { taskId: task.id },
     );
-    expect(restored.after.id).toBe(task.id);
+    expect(restored.task.id).toBe(task.id);
+    expect(restored.restored).toBe(true);
     await deleteTask(asGabriel, task.id);
     expect(
       (await toolError(key.token, "task_purge", { taskId: task.id })).code,

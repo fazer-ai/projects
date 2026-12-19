@@ -615,7 +615,7 @@ describeIntegration("agents owned by people (#80)", () => {
     );
     expect(byAgent.status).toBe(201);
     const task = (await byAgent.json()) as { id: string };
-    const viaMcp = await toolData<{ created: { id: string } }>(
+    const viaMcp = await toolData<{ task: { id: string } }>(
       anaKey.token,
       "task_create",
       { title: "pelo agente da ana via mcp" },
@@ -626,7 +626,7 @@ describeIntegration("agents owned by people (#80)", () => {
       { title: "pelo agente da bia" },
       withBearer(biaKey.token),
     );
-    const expected = [task.id, viaMcp.created.id].sort();
+    const expected = [task.id, viaMcp.task.id].sort();
 
     // NOTE: fazer-ai/projects#229: the undated view is gone; My tasks' noDate group is the same cut.
     const noDateIds = async (headers: Record<string, string>) => {

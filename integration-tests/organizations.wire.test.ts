@@ -296,12 +296,10 @@ describeIntegration(
         { taskId: `#${task}` },
       );
       expect(got).toMatchObject({ id: task, projectId: project });
-      const moved = await toolData<{ after: { projectId: string } }>(
-        token,
-        "task_move",
-        { taskId: Number(task), projectId: other },
-      );
-      expect(moved.after.projectId).toBe(other);
+      const moved = await toolData<{
+        task: { id: string; project: { id: string } };
+      }>(token, "task_move", { taskId: Number(task), projectId: other });
+      expect(moved.task).toMatchObject({ id: task, project: { id: other } });
       const detail = await toolData<{ id: string }>(token, "project_get", {
         projectId: other,
       });

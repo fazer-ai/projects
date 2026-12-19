@@ -262,11 +262,13 @@ describeIntegration(
       });
       expect(patched.status).toBe(200);
       expect(((await patched.json()) as Row).lastAgentSession).toBeNull();
-      const viaMcp = await toolData<{ after: Row }>(writeOnly, "task_update", {
+      const viaMcp = await toolData<{ task: Row }>(writeOnly, "task_update", {
         taskId: task.id,
         title: "Site novo 3",
       });
-      expect(viaMcp.after.lastAgentSession).toBeNull();
+      // NOTE: fazer-ai/projects#1239. An MCP task write answers the compact list row, which leaves the
+      // session out for every key (task_get carries it), so nothing here can leak it.
+      expect(viaMcp.task).not.toHaveProperty("lastAgentSession");
       // NOTE: the same write by a key that reads carries it.
       const readWrite = await api(`/api/v1/tasks/${task.id}`, {
         method: "PATCH",
@@ -312,19 +314,21 @@ describeIntegration(
         title: "Site novo 3",
         idempotencyKey: "rename-2",
       };
-      const first = await toolData<{ before: Row; after: Row }>(
-        token,
-        "task_update",
-        args,
-      );
-      expect(first.after.lastAgentSession?.sessionId).toBe(CLAUDE_SESSION);
-      const again = await toolData<{ before: Row; after: Row }>(
-        writeOnly,
-        "task_update",
-        args,
-      );
-      expect(again.before.lastAgentSession).toBeNull();
-      expect(again.after.lastAgentSession).toBeNull();
+      // NOTE: fazer-ai/projects#1239. An MCP task write answers { task, changed } with the compact
+      // list row, which leaves the session out for every key; the replay by the narrower key must not
+      // bring it back through either field.
+      const first = await toolData<{
+        task: Row;
+        changed: Record<string, unknown>;
+      }>(token, "task_update", args);
+      expect(first.task).not.toHaveProperty("lastAgentSession");
+      const again = await toolData<{
+        task: Row;
+        changed: Record<string, unknown>;
+      }>(writeOnly, "task_update", args);
+      expect(again.task).not.toHaveProperty("lastAgentSession");
+      expect(again.changed).not.toHaveProperty("lastAgentSession");
+      expect(again.changed).toEqual(first.changed);
     });
   },
 );

@@ -114,8 +114,12 @@ export function taskNumbersOf(
       }
     }
   }
-  if (tool.createdTask && payload && isRecord(payload.created)) {
-    const created = numberOf(payload.created.id);
+  // NOTE: task_create answers { task } since fazer-ai/projects#1239; { created } is a client of an
+  // older server that still reports it.
+  const made =
+    payload && (isRecord(payload.task) ? payload.task : payload.created);
+  if (tool.createdTask && isRecord(made)) {
+    const created = numberOf(made.id);
     if (created !== null) numbers.push(created);
   }
   return [...new Set(numbers)].slice(0, max);

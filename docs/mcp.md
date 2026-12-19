@@ -112,7 +112,7 @@ A key is minted by its agent's owner in the web app, Settings → Agents (`POST 
 
 - **A suspended organization** (fazer-ai/projects#887, `organizations.md` section 8.5): every request of a key or an OAuth token of an organization the instance operator suspended is an HTTP 403 with `{ error, code: "organization_suspended" }` (and the `X-Organization-Error` header, with the organization's id on `X-Organization-Error-Id`) before any tool runs, `tools/list` included. Nothing is revoked, so the same credential works again once the organization is reactivated
 - **Scope per tool.** Reads need `read`, writes need `write`, and the admin tools need `admin`. A key without the scope gets `forbidden` and nothing runs. `tools/list` shows the `read` and `write` tools to every key, so a read-only key learns from the refusal what it would need; a tool whose scope is `admin` is **not listed at all** for a key without it (`visibleTools` in `mcp.server.ts`), because a model shown a tool will try it. Calling one anyway is still `forbidden`.
-- **Writes** run inside `withRequestIdempotency`, the same wrapper the REST writes use, and accept an optional `idempotencyKey` (1 to 128 characters). The same key with the same arguments replays the first result without running again, flagged with `_meta: { idempotentReplayed: true }`; the same key with different arguments is `unprocessable`; one still running is `conflict`. The ledger is keyed by principal, shared with REST, and the request hash names the tool, so a key reused across transports or tools is refused rather than replayed. Every write returns `before` and `after` (or `created`).
+- **Writes** run inside `withRequestIdempotency`, the same wrapper the REST writes use, and accept an optional `idempotencyKey` (1 to 128 characters). The same key with the same arguments replays the first result without running again, flagged with `_meta: { idempotentReplayed: true }`; the same key with different arguments is `unprocessable`; one still running is `conflict`. The ledger is keyed by principal, shared with REST, and the request hash names the tool, so a key reused across transports or tools is refused rather than replayed. Every write returns `before` and `after` (or `created`), except the task writes, which return `{ task, changed }` (below).
 - **Confirmed writes** (`task_delete`, `task_purge`, `attachment_delete`, `project_archive`, `project_merge`, `project_delete`, `label_delete`, `workflow_delete`, `operator_organization_suspend`, `operator_pending_account_verify`, `operator_pending_account_reject`) require `confirm: true`; without it they return `confirmation_required` and do nothing. They are the writes a person should approve first, and not all of them are final: each tool's `confirm` argument says what undoes it (fazer-ai/projects#466), and the refusal says only that `confirm: true` is missing. `task_delete` moves the task to the trash, where `task_restore` brings it back for 30 days; `attachment_delete` removes the file, which `attachment_restore` brings back for 7 days; `project_archive` can be unarchived in the app; `task_purge`, `project_merge`, `project_delete`, `label_delete` and `workflow_delete` cannot be undone (a deleted project's tasks come back from the trash one by one). `operator_organization_suspend` is lifted by `operator_organization_reactivate`, but the changes members made offline and had not synced are discarded from the devices that learn of the suspension (a device offline through the whole suspension sends them after the reactivation) and do not come back. There is no `dry_run`: for task management, doubling every call costs more than it protects.
 
 ## Tools
@@ -271,15 +271,17 @@ Which HTTP route has a tool, and why the others do not, is `src/api/features/mcp
 ### Conventions
 
 - **The payloads are the REST payloads**, except that a list answers compact rows (below). A tool calls the same service as its REST twin and serializes with the same function, and the integration suite compares the two for the same key, a list against the REST answer passed through the same compaction (`compactTasksIn`). What a key cannot see through REST (a private project, its tasks, their activity) it cannot see here, with the same `not_found`.
-- **A list answers one compact row per task, and `task_get` reads one in full** (fazer-ai/projects#395). `tasks_search`, `views_mine`, `views_today` (all five lists), `views_upcoming`, `views_reviews` and every view of `person_tasks` answer each task as `{ id, title, project: { id, title, kind }, status: { id, name, category }, priority, startAt, dueAt, allDay, timezone, isOpen, doneAt, assignees: [{ id, handle, kind }], labels: [title], recurrence, review, hasDescription, commentsCount, attachmentsCount, linksCount, updatedAt }`, plus what the view adds (`due`, `overdue`, `reason`, `completedAt`, `completionId`); groups, counts, totals and paging are untouched. `recurrence` is the rule in one string (its shorthand, else the RRULE) or `null`; `review` is `{ id, approver, requestedBy, requestedAt, note, onApprove }` with the two people by handle, or `null`. The description, the links, people's names and pictures, agents' owners and the internal fields (`sortOrder`, external ids, mention ids, who created it) are left out. The full shape was about 4,700 characters a task, so `views_mine`'s default page of 50 came to hundreds of thousands, past what Claude Code takes from one tool call (about 25k tokens): it saved the answer to a file for the model to dig through. Measured on 50 tasks with long descriptions, three assignees with pictures and links: 664,469 characters before, 32,691 after. The single-task tools (`task_get`, every write's `before` and `after`) and the REST API keep the full shape.
+- **A list answers one compact row per task, and `task_get` reads one in full** (fazer-ai/projects#395). `tasks_search`, `views_mine`, `views_today` (all five lists), `views_upcoming`, `views_reviews` and every view of `person_tasks` answer each task as `{ id, title, project: { id, title, kind }, status: { id, name, category }, priority, startAt, dueAt, allDay, timezone, isOpen, doneAt, assignees: [{ id, handle, kind }], labels: [title], recurrence, review, hasDescription, description?, commentsCount, attachmentsCount, linksCount, updatedAt }`, plus what the view adds (`due`, `overdue`, `reason`, `completedAt`, `completionId`); groups, counts, totals and paging are untouched. `recurrence` is the rule in one string (its shorthand, else the RRULE) or `null`; `review` is `{ id, approver, requestedBy, requestedAt, note, onApprove }` with the two people by handle, or `null`. `description` is there only when it has at most 280 characters (fazer-ai/projects#1239), so a small task needs no `task_get`, and a longer one is left out and `hasDescription` says it exists. The links, people's names and pictures, agents' owners and the internal fields (`sortOrder`, external ids, mention ids, who created it) are left out. The full shape was about 4,700 characters a task, so `views_mine`'s default page of 50 came to hundreds of thousands, past what Claude Code takes from one tool call (about 25k tokens): it saved the answer to a file for the model to dig through. Measured on 50 tasks with long descriptions, three assignees with pictures and links: 664,469 characters before, 32,691 after. `task_get` reads the full shape and the REST API keeps it.
 - **Ids** are accepted as `123`, `"123"` or `"#123"` (the way a task is written wherever a person reads it), and always returned as strings. A JSON number past 2^53 has already lost digits, so send a long id as a string.
 - **People and labels by name.** `assigneeHandles` (and `addAssigneeHandles`/`removeAssigneeHandles`) take `@lucas` or `lucas`, without regard to case, next to or instead of the id lists; the two are merged. `labels` (and `addLabels`/`removeLabels`) take existing titles, without regard to case. A handle or a title nobody has is `unprocessable`, naming it, and nothing is written: a label is never created by a typo. Names are resolved inside the write's transaction.
 - **Dates** take what REST takes: an ISO timestamp with an offset, a `YYYY-MM-DD` date (a whole day, stored as 12:00 in the task's zone), or `hoje`, `amanhã`, `today`, `tomorrow` in the caller's zone. The issue's `due`/`start` and the REST spellings `dueAt`/`startAt` are both accepted; sending both spellings of one date is `invalid_arguments`. `null` clears.
-- **Every write returns `before` and `after`**, or `created` for a creation. `before` is read when the call starts, from the key's point of view. For a project, `before` omits `path`, `accessFromId` and `canManage` (each is computed for whoever reads it, and a replay may be read by a narrower key) and `after` is read again for the key asking, as the REST routes do. For a task, both are the `task_get` shape. `task_delete` and `task_recurrence_remove` return `after: null`; the recurrence tools return the rule, not the task. `task_link` returns `before: null` for a new link and the existing link when it was already there. `task_subscribe` and `project_subscribe` return the caller's own subscription, `null` when there is none, so an unsubscribe returns `after: null`. A call that changes nothing returns `before` equal to `after`.
+- **`task_get` leaves out what only the web app reads** (fazer-ai/projects#1239): every `avatarUrl`, at any depth, and `descriptionText`, the description again without markdown. A Google avatar URL is about 1,100 characters, and two of them were 55% of a `task_get`. The comment writes (`task_comment`, `project_comment`, `comment_update`, `comment_checklist_toggle`, `comment_react`, `comment_delete`) leave out `avatarUrl` the same way. REST keeps both.
+- **A task write returns `{ task, changed }`** (fazer-ai/projects#1239): `task_update`, `task_complete`, `task_reopen`, `task_move`, `task_checklist_toggle` and the five review writes. `task` is the task as it is now, as a list row (the compact row above, short description included), and `changed` holds only the fields the call moved, each `{ before, after }` in the row's form, `updatedAt` aside. A description that changed is `{ before: { length }, after: { length } }`, never its text. Changing a task's priority used to return its description twice. What else a tool returns stays beside them (`rolled`, `effect`, `comment`). `task_delete` returns `{ task, deleted: true }` with the row as it was, `task_restore` `{ task, restored: true }`, and `task_create` `{ task }` alone. `task_get` reads the whole task. The ledger still records the full `before` and `after`, so a replay answers the same.
+- **Every other write returns `before` and `after`**, or `created` for a creation. `before` is read when the call starts, from the key's point of view. For a project, `before` omits `path`, `accessFromId` and `canManage` (each is computed for whoever reads it, and a replay may be read by a narrower key) and `after` is read again for the key asking, as the REST routes do. `task_recurrence_remove` returns `after: null`; the recurrence tools return the rule, not the task. `task_link` returns `before: null` for a new link and the existing link when it was already there. `task_subscribe` and `project_subscribe` return the caller's own subscription, `null` when there is none, so an unsubscribe returns `after: null`. A call that changes nothing returns `before` equal to `after`.
 - **Realtime.** A task write publishes the same `tasks.changed` events as REST, after its transaction commits and never for a replay.
 - **Attachments are off without a bucket.** Without the `ATTACHMENTS_S3_*` variables every attachment tool but `attachment_limits` answers `unavailable` with a message that says so ([`attachments.md`](attachments.md)); `attachment_limits` answers `configured: false`, which is how an agent learns the feature is off, and `task_get` carries an empty `attachments`. The transport reads a request of up to twice the base64 of the `attachment_upload` limit (`mcpMaxRequestBodySize`), so a call somewhat over that limit still reaches the tool and is refused with the pointer to `attachment_upload_begin`. The batch guard in `mcp.controller.ts` reads the body up to the same bound (`src/api/features/mcp/mcp.limits.ts`), the one size every check of an MCP request reads, so a batch padded past the SDK's 4 MiB default is still refused as a batch (Codex r4 on #234); a unit test fails on any file that names the SDK's own constant.
 
-Task payloads below are abridged to the fields that matter for the example; the single-task tools return the whole `task_get` shape and the lists the compact row.
+Task payloads below are abridged to the fields that matter for the example; `task_get` returns the whole shape, and the lists and the task writes the compact row.
 
 ### `whoami`
 
@@ -590,7 +592,7 @@ The filter DSL of [`api.md`](api.md); the tool's `filter` description lists ever
 ```
 
 ```json
-{ "id": "4", "projectId": "3", "project": { "id": "3", "title": "Acme Corp", "kind": "STANDARD" }, "status": { "id": "2", "name": "A fazer", "category": "TODO", "color": "#3b82f6" }, "title": "Revisar proposta", "description": null, "priority": 3, "startAt": null, "dueAt": null, "allDay": false, "timezone": "America/Sao_Paulo", "doneAt": null, "assignees": [], "labels": [], "recurrence": null, "links": [], "attachmentsCount": 1, "attachments": [{ "id": "7", "fileName": "proposta.pdf", "url": "/api/v1/attachments/7/content", "...": "..." }], "createdBy": { "id": "1", "handle": "gabriel", "kind": "HUMAN", "name": "Gabriel", "avatarUrl": null, "owner": null }, "createdVia": "MCP", "...": "..." }
+{ "id": "4", "projectId": "3", "project": { "id": "3", "title": "Acme Corp", "kind": "STANDARD" }, "status": { "id": "2", "name": "A fazer", "category": "TODO", "color": "#3b82f6" }, "title": "Revisar proposta", "description": null, "priority": 3, "startAt": null, "dueAt": null, "allDay": false, "timezone": "America/Sao_Paulo", "doneAt": null, "assignees": [], "labels": [], "recurrence": null, "links": [], "attachmentsCount": 1, "attachments": [{ "id": "7", "fileName": "proposta.pdf", "url": "/api/v1/attachments/7/content", "...": "..." }], "createdBy": { "id": "1", "handle": "gabriel", "kind": "HUMAN", "name": "Gabriel", "owner": null }, "createdVia": "MCP", "...": "..." }
 ```
 
 Each entry of `links` names the linked task, and gives it a `news` when other people acted on it after this task last changed (fazer-ai/projects#1238): its newest comments inline (up to 400 characters, `truncated` when cut, `by` naming the author and, for an agent, whose agent it is) and what else moved in `changed`, each `{ what, by, at }` with who moved it last and when. Read a link's `news` before acting on this task: a parent's comment newer than the subtask can change what the subtask asks. Only this read carries it, never a list or a write's answer, and only with the read scope. The fields and the rules are in [`collaboration.md`](collaboration.md), "What changed on a linked task".
@@ -618,7 +620,7 @@ The task's own history, newest first, in the shape of `changes_since`: every act
 ```
 
 ```json
-{ "created": { "id": "1", "project": { "id": "1", "title": "Pessoal", "kind": "PERSONAL" }, "title": "Ligar para o cliente", "dueAt": "2026-09-24T12:00:00-03:00", "allDay": true, "assignees": [{ "id": "2", "handle": "lucas", "name": "Lucas", "kind": "HUMAN" }], "createdVia": "MCP", "...": "..." } }
+{ "task": { "id": "1", "project": { "id": "1", "title": "Pessoal", "kind": "PERSONAL" }, "title": "Ligar para o cliente", "dueAt": "2026-09-24T12:00:00-03:00", "allDay": true, "assignees": [{ "id": "2", "handle": "lucas", "kind": "HUMAN" }], "hasDescription": false, "...": "..." } }
 ```
 
 Without `projectId` the task lands in the personal project of the person the key sees as: an agent's goes to its owner's, authored by the agent. `recurrence` takes a spec (`daily`, `weekly:sex`, `monthly-last`, `every:30d`, a raw RRULE) and is set in the same transaction: a spec that does not parse, or a task with no date to anchor it, creates nothing. The same call again with the same `idempotencyKey` returns the same task, flagged `_meta.idempotentReplayed`.
@@ -631,8 +633,13 @@ Without `projectId` the task lands in the personal project of the person the key
 
 ```json
 {
-  "before": { "id": "4", "dueAt": null, "allDay": false, "priority": 3, "assignees": [], "...": "..." },
-  "after": { "id": "4", "dueAt": "2026-10-05T12:00:00-03:00", "allDay": true, "priority": 4, "assignees": [{ "id": "2", "handle": "lucas", "name": "Lucas", "kind": "HUMAN" }], "...": "..." }
+  "task": { "id": "4", "title": "Revisar proposta", "priority": 4, "dueAt": "2026-10-05T12:00:00-03:00", "allDay": true, "assignees": [{ "id": "2", "handle": "lucas", "kind": "HUMAN" }], "hasDescription": true, "...": "..." },
+  "changed": {
+    "priority": { "before": 3, "after": 4 },
+    "dueAt": { "before": null, "after": "2026-10-05T12:00:00-03:00" },
+    "allDay": { "before": false, "after": true },
+    "assignees": { "before": [], "after": [{ "id": "2", "handle": "lucas", "kind": "HUMAN" }] }
+  }
 }
 ```
 
@@ -646,8 +653,8 @@ An omitted argument never changes; `null` clears `description` and the dates and
 
 ```json
 {
-  "before": { "id": "3", "title": "Relatório semanal", "dueAt": "2026-09-23T12:00:00-03:00", "doneAt": null, "recurrence": { "shorthand": "weekly", "...": "..." }, "...": "..." },
-  "after": { "id": "3", "title": "Relatório semanal", "dueAt": "2026-09-30T12:00:00-03:00", "doneAt": null, "...": "..." },
+  "task": { "id": "3", "title": "Relatório semanal", "dueAt": "2026-09-30T12:00:00-03:00", "doneAt": null, "recurrence": "weekly", "...": "..." },
+  "changed": { "dueAt": { "before": "2026-09-23T12:00:00-03:00", "after": "2026-09-30T12:00:00-03:00" } },
   "rolled": { "previousDueAt": "2026-09-23T12:00:00-03:00", "nextDueAt": "2026-09-30T12:00:00-03:00" }
 }
 ```
@@ -662,8 +669,12 @@ A recurring task rolls to its next date and stays open; a plain one is stamped `
 
 ```json
 {
-  "before": { "id": "4", "doneAt": "2026-09-23T20:39:08.374Z", "status": { "name": "Concluído", "category": "DONE", "...": "..." }, "...": "..." },
-  "after": { "id": "4", "doneAt": null, "status": { "name": "A fazer", "category": "TODO", "...": "..." }, "...": "..." }
+  "task": { "id": "4", "isOpen": true, "doneAt": null, "status": { "id": "1", "name": "A fazer", "category": "TODO" }, "...": "..." },
+  "changed": {
+    "status": { "before": { "id": "3", "name": "Concluído", "category": "DONE" }, "after": { "id": "1", "name": "A fazer", "category": "TODO" } },
+    "isOpen": { "before": false, "after": true },
+    "doneAt": { "before": "2026-09-23T20:39:08.374Z", "after": null }
+  }
 }
 ```
 
@@ -676,7 +687,7 @@ On an open recurring task it undoes the last roll; with no roll to undo, or a da
 ```
 
 ```json
-{ "before": { "id": "4", "projectId": "3", "...": "..." }, "after": { "id": "4", "projectId": "2", "...": "..." } }
+{ "task": { "id": "4", "project": { "id": "2", "title": "Time", "kind": "STANDARD" }, "...": "..." }, "changed": { "project": { "before": { "id": "3", "title": "Acme Corp", "kind": "STANDARD" }, "after": { "id": "2", "title": "Time", "kind": "STANDARD" } } } }
 ```
 
 ### `task_delete`
@@ -686,7 +697,7 @@ On an open recurring task it undoes the last roll; with no roll to undo, or a da
 ```
 
 ```json
-{ "before": { "id": "2", "title": "vai junto", "...": "..." }, "after": null }
+{ "task": { "id": "2", "title": "vai junto", "...": "..." }, "deleted": true }
 ```
 
 From then on the task is `not_found` everywhere. Without `confirm: true` nothing is deleted.
@@ -698,7 +709,7 @@ From then on the task is `not_found` everywhere. Without `confirm: true` nothing
 ```
 
 ```json
-{ "before": null, "after": { "id": "2", "title": "vai junto", "...": "..." } }
+{ "task": { "id": "2", "title": "vai junto", "...": "..." }, "restored": true }
 ```
 
 Rules in [`data-model.md`](data-model.md) ("The trash").
@@ -808,7 +819,7 @@ Who may change a comment: its author, the author's owner (a person changes their
 ```
 
 ```json
-{ "before": { "id": "4", "description": "- [x] revisar contrato\n- [ ] enviar proposta", "...": "..." }, "after": { "id": "4", "description": "- [x] revisar contrato\n- [x] enviar proposta", "...": "..." } }
+{ "task": { "id": "4", "description": "- [x] revisar contrato\n- [x] enviar proposta", "...": "..." }, "changed": { "description": { "before": { "length": 43 }, "after": { "length": 43 } } } }
 ```
 
 Ticks one box of a task list (fazer-ai/projects#454) without rewriting the markdown: `index` counts the task list items from 0 in document order, as the parser reads them (code is not an item, a quote or a nested list is), `checked` is the state you saw, `text` the item's text without the markup. Only that box's character changes; when the item is no longer there as you saw it, nothing is written and the refusal is `conflict`, with `current`. It is a description edit: `task.updated`, and no mention is notified again.
@@ -1104,7 +1115,7 @@ Oldest first, each as `task_reminder_add` created it, with `nextFireAt` read now
 {}
 ```
 
-Called by the `PostToolUse` hook the client's plugin installs (docs/agent-sessions.md), never by a model. `input` and `response` arrive as JSON text from Claude Code and as objects from Codex. The task comes from `taskId` or `taskIds` in the arguments of any tool that takes them, and from `created.id` in `task_create`'s answer; a call this server refused, a search, a task the key cannot see, any argument left empty or out of shape (a session id other than letters, digits, `.`, `-`, `:` or `_`, a directory that is not absolute) link nothing, and the answer is `{}` either way. No fixed scope is needed, but a call is recorded only when the key holds the scope the reported tool needs (a read-only key reporting `task_update` records nothing). A write tool marks the link `wrote`. The directory stored is the session's, not the call's: `transcript` (Claude Code's `transcript_path`, never stored) names the directory the session was opened in, `/home/ana/work/site` above, and that one stays, also when the call names no task. Without it, the first directory received stays (fazer-ai/projects#1121). Arguments it does not know are accepted and dropped, so a newer plugin's hook never fails on it. Outside the request budget.
+Called by the `PostToolUse` hook the client's plugin installs (docs/agent-sessions.md), never by a model. `input` and `response` arrive as JSON text from Claude Code and as objects from Codex. The task comes from `taskId` or `taskIds` in the arguments of any tool that takes them, and from `task.id` in `task_create`'s answer (`created.id` from an older server); a call this server refused, a search, a task the key cannot see, any argument left empty or out of shape (a session id other than letters, digits, `.`, `-`, `:` or `_`, a directory that is not absolute) link nothing, and the answer is `{}` either way. No fixed scope is needed, but a call is recorded only when the key holds the scope the reported tool needs (a read-only key reporting `task_update` records nothing). A write tool marks the link `wrote`. The directory stored is the session's, not the call's: `transcript` (Claude Code's `transcript_path`, never stored) names the directory the session was opened in, `/home/ana/work/site` above, and that one stays, also when the call names no task. Without it, the first directory received stays (fazer-ai/projects#1121). Arguments it does not know are accepted and dropped, so a newer plugin's hook never fails on it. Outside the request budget.
 
 ### `agent_session_context`
 
@@ -1209,7 +1220,7 @@ Any subset of `task_reminder_add`'s fields (fazer-ai/projects#738). `remindAt` m
 ```
 
 ```json
-{ "before": { "id": "12", "review": null, "...": "..." }, "after": { "id": "12", "isOpen": true, "review": { "id": "3", "approver": { "id": "2", "handle": "lucas", "name": "Lucas", "kind": "HUMAN", "ownerId": null, "avatarUrl": null }, "requestedBy": { "id": "5", "handle": "gabriel-agente", "name": "Agente de Gabriel", "kind": "AGENT", "ownerId": "1" }, "requestedAt": "2026-10-09T18:00:00.000Z", "note": "Confere a página 2", "onApprove": "return" }, "...": "..." } }
+{ "task": { "id": "12", "isOpen": true, "review": { "id": "3", "approver": "lucas", "requestedBy": "gabriel-agente", "requestedAt": "2026-10-09T18:00:00.000Z", "note": "Confere a página 2", "onApprove": "return" }, "...": "..." }, "changed": { "review": { "before": null, "after": { "id": "3", "approver": "lucas", "requestedBy": "gabriel-agente", "requestedAt": "2026-10-09T18:00:00.000Z", "note": "Confere a página 2", "onApprove": "return" } } } }
 ```
 
 The work is done and someone has to sign it off ([`reviews.md`](reviews.md)). The task stays open and reads as under review with that person on every surface; it leaves `views_today`'s buckets for whoever was doing it and enters the approver's `awaitingReview`. `approverId` or `approverHandle`, one of them. `onApprove` says what approving will do: `complete` (the approval completes the task) or `return` (the request ends approved and the task stays open, back with you, who are told); left out, it is `return` when you (or your owner) are one of the task's assignees and `complete` otherwise, and any other value is `invalid_arguments`. `task_get` and `views_reviews` carry it as `review.onApprove`, so the approver knows before answering ([`reviews.md`](reviews.md)). `unprocessable` for yourself or one of your owner's agents (asking your own owner is allowed), for someone who cannot see the task (asking grants no access) and on a closed task; `conflict` while another request is open. A request belongs to the occurrence of a recurring task: completing it ends the request.
@@ -1221,7 +1232,7 @@ The work is done and someone has to sign it off ([`reviews.md`](reviews.md)). Th
 ```
 
 ```json
-{ "before": { "id": "12", "isOpen": true, "...": "..." }, "after": { "id": "12", "isOpen": false, "review": null, "...": "..." }, "rolled": null, "effect": "complete" }
+{ "task": { "id": "12", "isOpen": false, "review": null, "...": "..." }, "changed": { "isOpen": { "before": true, "after": false }, "review": { "before": { "id": "31", "...": "..." }, "after": null }, "...": "..." }, "rolled": null, "effect": "complete" }
 ```
 
 Approving does what the request declared (`review.onApprove`), and `effect` says which it applied. `complete` is completing, through the same path as `task_complete`: a recurring task rolls (`rolled`), and `task_reopen` undoes it (it takes no `undoCompletionId`, so it undoes whichever roll is last; REST's `POST /tasks/:id/reopen` takes one). `return` ends the request as approved and leaves the task open, on the same occurrence and with its assignees (`rolled` null, nothing completed), and whoever asked hears it is back with them. `forbidden` unless the request is with you (your person, or any of their agents), an admin included; `conflict` when the task has no open request. `reviewId` is required: the `review.id` you read on the task (`task_get`, `views_reviews`). An answer is to that request, and when the task's open request is another one by now (the one you read ended and a new one was made) the call is a `conflict` and nothing is written; read the task again.
@@ -1233,7 +1244,7 @@ Approving does what the request declared (`review.onApprove`), and `effect` says
 ```
 
 ```json
-{ "before": { "id": "12", "...": "..." }, "after": { "id": "12", "isOpen": true, "review": null, "...": "..." }, "comment": { "id": "40", "body": "Falta o anexo do contrato", "...": "..." } }
+{ "task": { "id": "12", "isOpen": true, "review": null, "...": "..." }, "changed": { "review": { "before": { "id": "31", "...": "..." }, "after": null }, "commentsCount": { "before": 0, "after": 1 } }, "comment": { "id": "40", "body": "Falta o anexo do contrato", "...": "..." } }
 ```
 
 `comment` is required and becomes a comment on the task, and `reviewId` is required as in `task_review_approve`, with the same `conflict` for a request that is no longer the task's. The request ends, the task stays open with its assignees and they are notified with whoever asked. Nothing is completed and a recurring task does not roll.
@@ -1245,7 +1256,7 @@ Approving does what the request declared (`review.onApprove`), and `effect` says
 ```
 
 ```json
-{ "before": { "id": "12", "...": "..." }, "after": { "id": "12", "review": null, "...": "..." } }
+{ "task": { "id": "12", "review": null, "...": "..." }, "changed": { "review": { "before": { "id": "31", "...": "..." }, "after": null } } }
 ```
 
 Only whoever asked (the person, or one of their agents). With nothing open it returns the task as it is and writes nothing. `reviewId` is optional here: sent, the open request has to be that one, or the call is a `conflict` and nothing is cancelled.
@@ -1257,7 +1268,7 @@ Only whoever asked (the person, or one of their agents). With nothing open it re
 ```
 
 ```json
-{ "before": { "id": "12", "...": "..." }, "after": { "id": "12", "review": { "id": "31", "...": "..." }, "...": "..." } }
+{ "task": { "id": "12", "review": { "id": "31", "...": "..." }, "...": "..." }, "changed": {} }
 ```
 
 "Cobrar": only whoever asked (the person, or one of their agents). The approver is notified again, as from the caller, and the count to their next reminder restarts. `conflict` when the task has no open request, when `reviewId` is not the open one, when the request no longer stands, and when the approver was already told about it today on their own calendar (the day it was made, a reminder, an earlier nudge): one signal a day, and that refusal carries `nudgeAvailableAt` beside `code` and `message`, the start of the approver's next day, when one can go again. The task comes back unchanged. The app also reminds on its own: the approver every 2 business days while the request sits, whoever asked after 5 ([`reviews.md`](reviews.md)).

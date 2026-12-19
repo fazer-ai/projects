@@ -9,7 +9,7 @@ import { dispatchPending } from "@/api/features/notifications/notifications.disp
 import config from "@/config";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import { type Comment, people, postTaskComment } from "./helpers/collaboration";
-import { toolData } from "./helpers/mcp";
+import { toolData, withoutAvatars } from "./helpers/mcp";
 import {
   api,
   createKeyByCookie,
@@ -358,9 +358,10 @@ describeIntegration(
         "task_get",
         { taskId: task.id },
       );
+      // NOTE: fazer-ai/projects#1239. MCP names the owner and leaves the pictures to the web app.
       expect(
         viaMcp.assignees.find((a) => a.handle === agent.handle)?.owner,
-      ).toEqual(gabrielOwner);
+      ).toEqual(withoutAvatars(gabrielOwner));
     });
 
     test("a comment's author", async () => {

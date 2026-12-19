@@ -271,13 +271,11 @@ describeIntegration(
       ).toBe("conflict");
       expect((await reviewOf(ctx.asLucas, task.id))?.id).toBe(second);
       expect((await commentList(ctx.asLucas, task.id)).data).toEqual([]);
-      const approved = await toolData<{ after: ReviewTask }>(
-        gabriel,
-        "task_review_approve",
-        { taskId: task.id, reviewId: second },
-      );
-      expect(approved.after.review).toBeNull();
-      expect(approved.after.isOpen).toBe(false);
+      const approved = await toolData<{
+        task: { review: unknown; isOpen: boolean };
+      }>(gabriel, "task_review_approve", { taskId: task.id, reviewId: second });
+      expect(approved.task.review).toBeNull();
+      expect(approved.task.isOpen).toBe(false);
       void okJson;
     });
   },

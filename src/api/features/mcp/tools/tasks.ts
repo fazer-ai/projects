@@ -16,6 +16,12 @@ import {
   TitleListArg,
   toolIds,
 } from "@/api/features/mcp/tools/args";
+import {
+  compactTask,
+  TASK_WRITE_ANSWER,
+  taskForModel,
+  taskWriteAnswer,
+} from "@/api/features/mcp/tools/compact-task";
 import { defineTool, writeClient } from "@/api/features/mcp/tools/define";
 import {
   createLabel,
@@ -193,19 +199,19 @@ async function withCurrentSnapshotFields(
 export async function reauthorizeTaskSnapshot(
   recorded: Record<string, unknown>,
   principal: Principal,
-): Promise<Record<string, unknown>> {
+): Promise<object> {
   const viewer = viewerOf(principal);
-  return {
+  return taskWriteAnswer({
     ...recorded,
     before: await withCurrentSnapshotFields(recorded.before, viewer),
     after: await withCurrentSnapshotFields(recorded.after, viewer),
-  };
+  });
 }
 
 const TASK_GET = defineTool({
   name: "task_get",
   description:
-    "One task by its id, which never changes (not even when the task moves): title, description (markdown), status, priority 0 to 5, startAt/dueAt/allDay/timezone, doneAt, project { id, title, kind } (kind PERSONAL is the personal project), assignees, labels, recurrence (the rule, or null), review (the open review request { id, approver, requestedBy, requestedAt, note, onApprove, approverToldToday, nudgeAvailableAt }, or null: the task is waiting on approver, onApprove is what approving does (complete: completes the task; return: leaves it open, back with requestedBy, or requestedBy.owner for an agent), and approverToldToday means task_review_nudge would be refused until nudgeAvailableAt, the start of the approver's next day), links (each linked task carries news when other people changed it after this task last changed: its newest comments, inline up to 400 characters, and the names of the fields that moved; read it before acting, it may change what this task asks), createdBy and createdVia, plus attachmentsCount and attachments (the task's files, as task_attachments_list shows them; empty when attachments are not configured). Same answer as GET /api/v1/tasks/:id plus the attachments; a task in a project you cannot see is not_found.",
+    "One task by its id, which never changes (not even when the task moves): title, description (markdown), status, priority 0 to 5, startAt/dueAt/allDay/timezone, doneAt, project { id, title, kind } (kind PERSONAL is the personal project), assignees, labels, recurrence (the rule, or null), review (the open review request { id, approver, requestedBy, requestedAt, note, onApprove, approverToldToday, nudgeAvailableAt }, or null: the task is waiting on approver, onApprove is what approving does (complete: completes the task; return: leaves it open, back with requestedBy, or requestedBy.owner for an agent), and approverToldToday means task_review_nudge would be refused until nudgeAvailableAt, the start of the approver's next day), links (each linked task carries news when other people changed it after this task last changed: its newest comments, inline up to 400 characters, and the names of the fields that moved; read it before acting, it may change what this task asks), createdBy and createdVia, plus attachmentsCount and attachments (the task's files, as task_attachments_list shows them; empty when attachments are not configured). Same answer as GET /api/v1/tasks/:id plus the attachments, without the people's avatarUrl and the plain-text copy of the description (descriptionText). A task in a project you cannot see is not_found.",
   mode: "read",
   scope: "read",
   input: Type.Object({ taskId: TaskIdArg }),
@@ -225,13 +231,13 @@ const TASK_GET = defineTool({
       { news: true },
     );
     if (!task) throw taskNotFound();
-    return task;
+    return taskForModel(task);
   },
 });
 
 const TASK_CREATE = defineTool({
   name: "task_create",
-  description: `Create a task. Without projectId the task lands in the personal project of your owner (the person this key works for), authored by you. statusId must be a status of the project's workflow (GET /api/v1/statuses?projectId=) and defaults to its default status. Assignees by id and/or handle (@ana or ana), labels by id and/or title (existing labels only; labels_list shows them). recurrence is a spec such as daily, weekly:sex, monthly-last, every:30d or a raw RRULE (it needs a date on the task). ${DATES_NOTE} Pass idempotencyKey if you might retry. Returns { created }, the task as task_get shows it.`,
+  description: `Create a task. Without projectId the task lands in the personal project of your owner (the person this key works for), authored by you. statusId must be a status of the project's workflow (GET /api/v1/statuses?projectId=) and defaults to its default status. Assignees by id and/or handle (@ana or ana), labels by id and/or title (existing labels only; labels_list shows them). recurrence is a spec such as daily, weekly:sex, monthly-last, every:30d or a raw RRULE (it needs a date on the task). ${DATES_NOTE} Pass idempotencyKey if you might retry. Returns { task }, the task as a list row shows it (task_get reads it whole).`,
   mode: "write",
   scope: "write",
   input: Type.Object({
@@ -342,13 +348,13 @@ const TASK_CREATE = defineTool({
       (await idOfNumber("task", principal.orgId, id)) ?? NO_SUCH_ID,
     );
     if (!fresh) throw taskNotFound();
-    return { created: fresh };
+    return { task: compactTask(fresh) };
   },
 });
 
 const TASK_UPDATE = defineTool({
   name: "task_update",
-  description: `Change a task, partially like the REST PATCH: an omitted field never changes; null clears description and the dates and sets priority back to 0. assigneeIds/assigneeHandles replace the assignees and addAssignee*/removeAssignee* edit them (not both kinds in one call); the same for labels (labelIds/labels, addLabel*/removeLabel*). Moving statusId into a DONE status completes the task and out of it reopens it. ${DATES_NOTE} A call that changes nothing records nothing. ifUpdatedAt makes it conditional (conflict, with current, when the task changed since). Returns { before, after }.`,
+  description: `Change a task, partially like the REST PATCH: an omitted field never changes; null clears description and the dates and sets priority back to 0. assigneeIds/assigneeHandles replace the assignees and addAssignee*/removeAssignee* edit them (not both kinds in one call); the same for labels (labelIds/labels, addLabel*/removeLabel*). Moving statusId into a DONE status completes the task and out of it reopens it. ${DATES_NOTE} A call that changes nothing records nothing. ifUpdatedAt makes it conditional (conflict, with current, when the task changed since). Returns ${TASK_WRITE_ANSWER}.`,
   mode: "write",
   scope: "write",
   input: Type.Object({
@@ -441,8 +447,7 @@ const TASK_UPDATE = defineTool({
 
 const TASK_COMPLETE = defineTool({
   name: "task_complete",
-  description:
-    "Complete a task: doneAt is stamped and it moves to the first DONE status. Idempotent: an already done task comes back unchanged. A recurring task rolls instead: the occurrence goes to its completions, the task moves to its next date and stays open, and rolled is { previousDueAt, nextDueAt } (null for a plain task). note is kept on the activity. Returns { before, after, rolled }.",
+  description: `Complete a task: doneAt is stamped and it moves to the first DONE status. Idempotent: an already done task comes back unchanged. A recurring task rolls instead: the occurrence goes to its completions, the task moves to its next date and stays open, and rolled is { previousDueAt, nextDueAt } (null for a plain task). note is kept on the activity. Returns ${TASK_WRITE_ANSWER}, plus rolled.`,
   mode: "write",
   scope: "write",
   input: Type.Object({
@@ -466,8 +471,7 @@ const TASK_COMPLETE = defineTool({
 
 const TASK_REOPEN = defineTool({
   name: "task_reopen",
-  description:
-    "Reopen a completed or cancelled task: doneAt is cleared and it goes back to the default status. An open task comes back unchanged, except a recurring one, where reopen undoes its last roll (its dates go back and that completion is removed) or is refused when there is none to undo. Returns { before, after }.",
+  description: `Reopen a completed or cancelled task: doneAt is cleared and it goes back to the default status. An open task comes back unchanged, except a recurring one, where reopen undoes its last roll (its dates go back and that completion is removed) or is refused when there is none to undo. Returns ${TASK_WRITE_ANSWER}.`,
   mode: "write",
   scope: "write",
   input: Type.Object({ taskId: TaskIdArg }),
@@ -482,8 +486,7 @@ const TASK_REOPEN = defineTool({
 
 const TASK_MOVE = defineTool({
   name: "task_move",
-  description:
-    "Move a task to another project; its id stays the same and it goes last there. The project must be one you can see, and cannot be someone else's personal project or a merged project. Returns { before, after }.",
+  description: `Move a task to another project; its id stays the same and it goes last there. The project must be one you can see, and cannot be someone else's personal project or a merged project. Returns ${TASK_WRITE_ANSWER}.`,
   mode: "write",
   scope: "write",
   input: Type.Object({
@@ -516,8 +519,7 @@ const TASK_MOVE = defineTool({
 
 const TASK_DELETE = defineTool({
   name: "task_delete",
-  description:
-    "Delete a task (to the trash): from then on it is not_found and leaves every list and view. Needs confirm: true. Returns { before, after: null }.",
+  description: `Delete a task (to the trash): from then on it is not_found and leaves every list and view. Needs confirm: true. Returns { task, deleted: true }, the task as it was.`,
   mode: "write",
   scope: "write",
   requiresConfirm: {
@@ -557,8 +559,7 @@ const TASKS_TRASH = defineTool({
 
 const TASK_RESTORE = defineTool({
   name: "task_restore",
-  description:
-    "Bring a task back from the trash (tasks_trash lists it) as it was, with its comments, links, files, labels, assignees and dates. A task of a deleted or archived project goes to the project it was merged into when you see it, otherwise to your personal project. A task not in the trash comes back as it is. Returns { before: null, after }.",
+  description: `Bring a task back from the trash (tasks_trash lists it) as it was, with its comments, links, files, labels, assignees and dates. A task of a deleted or archived project goes to the project it was merged into when you see it, otherwise to your personal project. A task not in the trash comes back as it is. Returns { task, restored: true }.`,
   mode: "write",
   scope: "write",
   input: Type.Object({ taskId: TaskIdArg }),
@@ -728,7 +729,7 @@ export const CHECKLIST_TOOL_NOTE =
 
 const TASK_CHECKLIST_TOGGLE = defineTool({
   name: "task_checklist_toggle",
-  description: `Tick or untick one box of a task's description, without rewriting the description. ${CHECKLIST_TOOL_NOTE} It is a description edit (task.updated, the same notifications; mentions already there are not notified again). Returns { before, after }. Same rules as POST /api/v1/tasks/:id/description/checkbox.`,
+  description: `Tick or untick one box of a task's description, without rewriting the description. ${CHECKLIST_TOOL_NOTE} It is a description edit (task.updated, the same notifications; mentions already there are not notified again). Returns ${TASK_WRITE_ANSWER}. Same rules as POST /api/v1/tasks/:id/description/checkbox.`,
   mode: "write",
   scope: "write",
   input: Type.Object({ taskId: TaskIdArg, ...ChecklistArgs }),

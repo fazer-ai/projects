@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { compactTasksIn } from "@/api/features/mcp/tools/compact-task";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import { commentList } from "./helpers/collaboration";
-import { rpc, toolData, toolError } from "./helpers/mcp";
+import { rpc, toolData, toolError, withoutAvatars } from "./helpers/mcp";
 import { api, createKeyByCookie, withBearer } from "./helpers/principals";
 import {
   inReview,
@@ -20,9 +20,20 @@ import { okJson, readTask } from "./helpers/tasks";
 
 const NOW = "2026-09-23T22:00:00-03:00";
 
+// NOTE: fazer-ai/projects#1239. A task write answers the compact row, whose review names its people
+// by handle, and only the fields that moved.
+interface RowReview {
+  id: string;
+  approver: string;
+  requestedBy: string;
+  requestedAt: string;
+  note: string | null;
+  onApprove: string;
+}
+
 interface Written {
-  before: ReviewTask;
-  after: ReviewTask;
+  task: { id: string; isOpen: boolean; review: RowReview | null };
+  changed: { review?: { before: RowReview | null; after: RowReview | null } };
 }
 
 async function keys(ctx: Awaited<ReturnType<typeof scene>>) {
@@ -84,32 +95,48 @@ describeIntegration("review requests over MCP", () => {
       // test is about the approval that completes.
       onApprove: "complete",
     });
-    expect(asked.before.review).toBeNull();
-    expect(asked.after.review).toMatchObject({
-      approver: { handle: "gabriel" },
-      requestedBy: { kind: "AGENT" },
+    expect(asked.changed.review?.before).toBeNull();
+    expect(asked.task.review).toMatchObject({
+      approver: "gabriel",
       note: "Olha a cláusula 4",
+      onApprove: "complete",
     });
+    expect(asked.changed.review?.after).toEqual(asked.task.review);
 
     const got = await toolData<ReviewTask>(token.ana, "task_get", {
       taskId: task.id,
     });
-    expect(got.review).toEqual(asked.after.review);
-    expect(await reviewOf(ctx.asAna, task.id)).toEqual(asked.after.review);
+    expect(got.review).toMatchObject({
+      id: asked.task.review?.id,
+      approver: { handle: "gabriel" },
+      requestedBy: { kind: "AGENT" },
+      note: "Olha a cláusula 4",
+    });
+    expect(withoutAvatars(await reviewOf(ctx.asAna, task.id))).toEqual(
+      got.review,
+    );
+    expect(asked.task.review?.requestedBy).toBe(
+      (got.review as { requestedBy: { handle: string } }).requestedBy.handle,
+    );
 
     const approved = await toolData<Written & { rolled: unknown }>(
       token.gabriel,
       "task_review_approve",
       { taskId: task.id, reviewId: await idOf(task.id), note: "ok" },
     );
-    expect(approved.before.review?.approver.handle).toBe("gabriel");
-    expect(approved.after.review).toBeNull();
-    expect(approved.after.isOpen).toBe(false);
-    // NOTE: Codex r18 on #392. The answer carries the approval that just closed the task, though
-    // its activity is written after the answer is read.
+    expect(approved.changed.review?.before?.approver).toBe("gabriel");
+    expect(approved.task.review).toBeNull();
+    expect(approved.task.isOpen).toBe(false);
+    // NOTE: Codex r18 on #392. The task carries the approval that just closed it, though its
+    // activity is written after the answer is read: task_get reads it whole since #1239.
     expect(
-      (approved.after as { lastApproval?: { by: { handle: string } } | null })
-        .lastApproval?.by.handle,
+      (
+        await toolData<{ lastApproval: { by: { handle: string } } | null }>(
+          token.gabriel,
+          "task_get",
+          { taskId: task.id },
+        )
+      ).lastApproval?.by.handle,
     ).toBe("gabriel-agente");
     expect(approved.rolled).toBeNull();
     const last = (await reviewActivities(task.id)).at(-1);
@@ -130,8 +157,8 @@ describeIntegration("review requests over MCP", () => {
         comment: "Trocar o prazo",
       },
     );
-    expect(changes.after.review).toBeNull();
-    expect(changes.after.isOpen).toBe(true);
+    expect(changes.task.review).toBeNull();
+    expect(changes.task.isOpen).toBe(true);
     const comments = await commentList(ctx.asLucas, task.id);
     expect(comments.data.map((c) => [c.id, c.body])).toEqual([
       [changes.comment.id, "Trocar o prazo"],
@@ -143,8 +170,8 @@ describeIntegration("review requests over MCP", () => {
       "task_review_cancel",
       { taskId: task.id },
     );
-    expect(cancelled.before.review?.approver.handle).toBe("gabriel");
-    expect(cancelled.after.review).toBeNull();
+    expect(cancelled.changed.review?.before?.approver).toBe("gabriel");
+    expect(cancelled.task.review).toBeNull();
     expect((await readTask(ctx.asLucas, task.id)).isOpen).toBe(true);
   });
 

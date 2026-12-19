@@ -437,13 +437,13 @@ describeIntegration("Cobrar: whoever asked tells the approver again", () => {
       (await toolError(ana, "task_review_nudge", { taskId: task.id, reviewId }))
         .code,
     ).toBe("forbidden");
-    const done = await toolData<{ after: { id: string; review: unknown } }>(
-      lucas,
-      "task_review_nudge",
-      { taskId: task.id, reviewId },
-    );
-    expect(done.after.id).toBe(task.id);
-    expect(done.after.review).not.toBeNull();
+    const done = await toolData<{
+      task: { id: string; review: unknown };
+      changed: object;
+    }>(lucas, "task_review_nudge", { taskId: task.id, reviewId });
+    expect(done.task.id).toBe(task.id);
+    expect(done.task.review).not.toBeNull();
+    expect(done.changed).toEqual({});
     const refused = (await toolError(lucas, "task_review_nudge", {
       taskId: task.id,
       reviewId,

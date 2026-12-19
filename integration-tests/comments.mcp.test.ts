@@ -11,7 +11,7 @@ import {
   postTaskComment,
   reasonsByHandle,
 } from "./helpers/collaboration";
-import { toolData, toolError } from "./helpers/mcp";
+import { toolData, toolError, withoutAvatars } from "./helpers/mcp";
 import {
   createKeyByCookie,
   defaultAgentOf,
@@ -210,7 +210,11 @@ describeIntegration(
         after: null;
         notifications: unknown[];
       }>(token, "comment_delete", { commentId: gone.id });
-      expect(removed).toEqual({ before: gone, after: null, notifications: [] });
+      expect(removed).toEqual({
+        before: withoutAvatars(gone),
+        after: null,
+        notifications: [],
+      });
       const row = await prisma.comment.findUniqueOrThrow({
         where: { id: BigInt(gone.id) },
       });
@@ -290,10 +294,14 @@ describeIntegration(
       expect(viaAgent.after.editedBy?.id).toBe(agent.id.toString());
       // NOTE: a page of the thread carries each root's replies (fazer-ai/projects#458).
       const root = { replies: [], repliesCount: 0, deleted: false };
-      expect((await commentList(asGabriel, task.id)).data).toEqual([
-        { ...fixed, ...root },
-        { ...viaAgent.after, ...root },
-      ]);
+      expect(
+        withoutAvatars((await commentList(asGabriel, task.id)).data),
+      ).toEqual(
+        withoutAvatars([
+          { ...fixed, ...root },
+          { ...viaAgent.after, ...root },
+        ]),
+      );
 
       // NOTE: the author editing again takes the mark back.
       const own = await okJson<Comment>(

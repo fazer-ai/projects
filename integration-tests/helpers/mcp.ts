@@ -91,3 +91,13 @@ export async function toolError(
   }
   return result.structuredContent as { code: string; message: string };
 }
+
+// NOTE: fazer-ai/projects#1239. What a REST answer reads as through MCP's task_get and comment
+// writes, which leave out every avatarUrl: for comparing the two transports.
+export function withoutAvatars<T>(value: T): T {
+  return JSON.parse(
+    JSON.stringify(value, (key, item) =>
+      key === "avatarUrl" ? undefined : item,
+    ),
+  ) as T;
+}

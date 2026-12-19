@@ -173,7 +173,7 @@ describeIntegration("MCP list tools answer compact rows (#395)", () => {
     });
   });
 
-  test("every list tool answers compact rows, and the single-task tools and REST keep the full shape", async () => {
+  test("every list tool and every task write answer compact rows, and task_get and REST keep the full shape", async () => {
     const { gabriel, asGabriel, token } = await people();
     const mine = [String(gabriel.id)];
     const project = await createProject(asGabriel, { title: "Operação" });
@@ -202,14 +202,24 @@ describeIntegration("MCP list tools answer compact rows (#395)", () => {
       projectId: project.id,
       assigneeIds: mine,
     });
-    const { after: reviewed } = await toolData<{
-      after: Record<string, unknown>;
+    // NOTE: fazer-ai/projects#1239. A write answers the compact row too, its long description only
+    // as hasDescription; task_get still reads the whole task.
+    const { task: reviewed } = await toolData<{
+      task: Record<string, unknown>;
     }>(token, "task_review_request", {
       taskId: today.id,
       approverHandle: "ana",
       onApprove: "return",
     });
-    expect(reviewed.description).toBe(DESCRIPTION);
+    expect(reviewed.hasDescription).toBe(true);
+    expect("description" in reviewed).toBe(false);
+    expect(
+      (
+        await toolData<{ description: string }>(token, "task_get", {
+          taskId: today.id,
+        })
+      ).description,
+    ).toBe(DESCRIPTION);
     const done = await createTask(asGabriel, {
       title: "Feita",
       projectId: project.id,
@@ -267,7 +277,7 @@ describeIntegration("MCP list tools answer compact rows (#395)", () => {
 
     // NOTE: a task with no description says so, and the rule is one string: the shorthand when the
     // task has one, the RRULE when it was written raw (mutations on #396 survived without these).
-    const shorthand = await toolData<{ created: { id: string } }>(
+    const shorthand = await toolData<{ task: { id: string } }>(
       token,
       "task_create",
       {
@@ -278,17 +288,13 @@ describeIntegration("MCP list tools answer compact rows (#395)", () => {
         recurrence: "weekly:seg",
       },
     );
-    const raw = await toolData<{ created: { id: string } }>(
-      token,
-      "task_create",
-      {
-        title: "Mensal",
-        projectId: project.id,
-        assigneeHandles: ["gabriel"],
-        dueAt: "amanhã",
-        recurrence: "FREQ=MONTHLY;BYMONTHDAY=15",
-      },
-    );
+    const raw = await toolData<{ task: { id: string } }>(token, "task_create", {
+      title: "Mensal",
+      projectId: project.id,
+      assigneeHandles: ["gabriel"],
+      dueAt: "amanhã",
+      recurrence: "FREQ=MONTHLY;BYMONTHDAY=15",
+    });
     const rows = await toolData<{ data: Array<Record<string, unknown>> }>(
       token,
       "views_mine",
@@ -302,11 +308,11 @@ describeIntegration("MCP list tools answer compact rows (#395)", () => {
     const rawFull = await toolData<{ recurrence: { rrule: string } }>(
       token,
       "task_get",
-      { taskId: raw.created.id },
+      { taskId: raw.task.id },
     );
     expect(rowOf("Mensal").recurrence).toBe(rawFull.recurrence.rrule);
     expect(rowOf("Mensal").recurrence).toContain("FREQ=MONTHLY");
-    expect(shorthand.created.id).not.toBe(raw.created.id);
+    expect(shorthand.task.id).not.toBe(raw.task.id);
 
     const full = await toolData<Record<string, unknown>>(token, "task_get", {
       taskId: today.id,

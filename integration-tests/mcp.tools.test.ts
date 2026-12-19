@@ -1,9 +1,31 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { compactTasksIn } from "@/api/features/mcp/tools/compact-task";
+import {
+  type CompactTask,
+  compactTasksIn,
+} from "@/api/features/mcp/tools/compact-task";
+
+type Row = CompactTask;
+
+// NOTE: a REST task through the same compaction as a list row or a task write's `task`.
+const rowOf = (task: Task) => compactTasksIn(task) as unknown as Row;
+
+interface Written {
+  task: Row;
+  changed: Record<string, { before: unknown; after: unknown } | undefined>;
+}
+
+// NOTE: fazer-ai/projects#1239. A REST task as MCP's task_get reads it.
+function forModel(task: Task) {
+  const { descriptionText: _plain, ...rest } = withoutAvatars(task) as Task & {
+    descriptionText?: unknown;
+  };
+  return rest;
+}
+
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import { ageChanges } from "./helpers/changes";
 import type { Change, Comment, Link } from "./helpers/collaboration";
-import { callTool, toolData, toolError } from "./helpers/mcp";
+import { callTool, toolData, toolError, withoutAvatars } from "./helpers/mcp";
 import {
   api,
   createHuman,
@@ -158,22 +180,23 @@ describeIntegration("the MCP domain tools against their REST twins", () => {
       idempotencyKey: "k1",
     };
 
-    const first = await toolData<{ created: Task }>(token, "task_create", args);
+    const first = await toolData<{ task: Row }>(token, "task_create", args);
     const second = await callTool(token, "task_create", args);
     expect(second.structuredContent).toEqual(first);
     expect(second._meta).toEqual({ idempotentReplayed: true });
 
-    const created = first.created;
+    const created = first.task;
     expect(
       await prisma.task.count({ where: { title: "Ligar para o cliente" } }),
     ).toBe(1);
     expect(created.assignees.map((a) => a.id)).toEqual([lucas.id.toString()]);
     expect(created.dueAt).toBe(noon(today().add({ days: 1 })));
     expect(created.allDay).toBe(true);
-    expect(created.createdVia).toBe("MCP");
+    const read = await readTask(bearer, created.id);
+    expect(read.createdVia).toBe("MCP");
     // NOTE: without a project, a person's task lands in their personal project, as through REST.
     expect(created.project.title).toBe("Pessoal");
-    expect(await readTask(bearer, created.id)).toEqual(created);
+    expect(rowOf(read)).toEqual(created);
 
     await ageChanges();
     const createdRows = (await changes(bearer)).filter(
@@ -255,7 +278,7 @@ describeIntegration("the MCP domain tools against their REST twins", () => {
   test("a recurring task: task_complete rolls it and returns rolled.nextDueAt; the preview of monthly-last has five dates; changes_since from 0 has a nextCursor", async () => {
     const { token, bearer, asGabriel } = await team();
     const project = await createProject(asGabriel, { title: "Rotina" });
-    const { created } = await toolData<{ created: Task }>(
+    const { task: created } = await toolData<{ task: Row }>(
       token,
       "task_create",
       {
@@ -265,19 +288,20 @@ describeIntegration("the MCP domain tools against their REST twins", () => {
         recurrence: "daily",
       },
     );
-    expect(created.recurrence).toMatchObject({ shorthand: "daily" });
-    expect(await readTask(bearer, created.id)).toEqual(created);
+    expect(created.recurrence).toBe("daily");
+    expect(rowOf(await readTask(bearer, created.id))).toEqual(created);
 
     const completed = await toolData<{
-      before: Task;
-      after: Task;
+      task: Row;
+      changed: Record<string, { before: unknown; after: unknown }>;
       rolled: { previousDueAt: string; nextDueAt: string } | null;
     }>(token, "task_complete", { taskId: `#${created.id}`, note: "feito" });
-    expect(completed.before.dueAt).toBe(noon(today()));
+    expect(completed.changed.dueAt?.before).toBe(noon(today()));
     expect(completed.rolled?.previousDueAt).toBe(noon(today()));
     expect(completed.rolled?.nextDueAt).toBe(noon(today().add({ days: 1 })));
-    expect(completed.after.dueAt).toBe(completed.rolled?.nextDueAt ?? "");
-    expect(completed.after.doneAt).toBeNull();
+    expect(completed.task.dueAt).toBe(completed.rolled?.nextDueAt ?? "");
+    expect(completed.task.doneAt).toBeNull();
+    expect(completed.changed.doneAt).toBeUndefined();
 
     const preview = await toolData<{ next: string[] }>(
       token,
@@ -439,7 +463,7 @@ describeIntegration("the MCP domain tools against their REST twins", () => {
     expect(locked.code).toBe("unprocessable");
   });
 
-  test("the task tools answer what the task routes answer, with before and after on every write", async () => {
+  test("the task tools answer what the task routes answer: task_get whole for a model, every write { task, changed }", async () => {
     const { token, bearer, asGabriel, lucas, ana } = await team();
     const project = await createProject(asGabriel, { title: "Operação" });
     const other = await createProject(asGabriel, { title: "Outro" });
@@ -449,69 +473,82 @@ describeIntegration("the MCP domain tools against their REST twins", () => {
       projectId: project.id,
     });
 
-    // NOTE: task_get is the task route plus the task's files (fazer-ai/projects#210).
+    // NOTE: task_get is the task route plus the task's files (fazer-ai/projects#210), without the
+    // avatars and the plain-text copy of the description (fazer-ai/projects#1239).
     const { attachments, ...got } = await toolData<
       Task & { attachments: unknown[] }
     >(token, "task_get", {
       taskId: `#${task.id}`,
     });
-    expect(got).toEqual(await readTask(bearer, task.id));
+    expect(got as unknown).toEqual(forModel(await readTask(bearer, task.id)));
     expect(attachments).toEqual([]);
 
     const restBefore = await readTask(bearer, task.id);
-    const updated = await toolData<BeforeAfter<Task>>(token, "task_update", {
+    const updated = await toolData<Written>(token, "task_update", {
       taskId: Number(task.id),
       labels: ["urgente"],
       addAssigneeHandles: ["@Lucas", "ana"],
       priority: 4,
       dueAt: "2026-12-01",
     });
-    expect(updated.before).toEqual(restBefore);
-    expect(updated.after).toEqual(await readTask(bearer, task.id));
-    expect(updated.after.labels.map((l) => l.title)).toEqual(["Urgente"]);
-    expect(updated.after.assignees.map((a) => a.id).sort()).toEqual(
+    const restAfter = await readTask(bearer, task.id);
+    expect(updated.task).toEqual(rowOf(restAfter));
+    expect(Object.keys(updated.changed).sort()).toEqual(
+      ["allDay", "assignees", "dueAt", "labels", "priority"].sort(),
+    );
+    expect(updated.changed.priority).toEqual({
+      before: restBefore.priority,
+      after: 4,
+    });
+    expect(updated.changed.labels).toEqual({ before: [], after: ["Urgente"] });
+    expect(updated.task.assignees.map((a) => a.id).sort()).toEqual(
       [lucas.id.toString(), ana.id.toString()].sort(),
     );
     const [assignedActivity] = await taskActivities(task.id, "task.assigned");
     expect(assignedActivity?.actorVia).toBe("MCP");
 
-    const cleared = await toolData<BeforeAfter<Task>>(token, "task_update", {
+    const cleared = await toolData<Written>(token, "task_update", {
       taskId: task.id,
       due: null,
       removeAssigneeHandles: ["ana"],
     });
-    expect(cleared.before.dueAt).toBe("2026-12-01T12:00:00-03:00");
-    expect(cleared.after.dueAt).toBeNull();
-    expect(cleared.after.assignees.map((a) => a.handle)).toEqual(["lucas"]);
+    expect(cleared.changed.dueAt).toEqual({
+      before: "2026-12-01T12:00:00-03:00",
+      after: null,
+    });
+    expect(cleared.task.dueAt).toBeNull();
+    expect(cleared.task.assignees.map((a) => a.handle)).toEqual(["lucas"]);
 
-    const done = await toolData<BeforeAfter<Task> & { rolled: null }>(
+    const done = await toolData<Written & { rolled: null }>(
       token,
       "task_complete",
       { taskId: task.id },
     );
-    expect(done.before.doneAt).toBeNull();
-    expect(typeof done.after.doneAt).toBe("string");
+    expect(done.changed.doneAt?.before).toBeNull();
+    expect(typeof done.task.doneAt).toBe("string");
     expect(done.rolled).toBeNull();
-    expect(done.after.status).toEqual(
-      expect.objectContaining({
-        id: (await statusNamed(bearer, "Concluído")).id,
-      }),
+    expect(done.task.status.id).toBe(
+      (await statusNamed(bearer, "Concluído")).id,
     );
 
-    const reopened = await toolData<BeforeAfter<Task>>(token, "task_reopen", {
+    const reopened = await toolData<Written>(token, "task_reopen", {
       taskId: task.id,
     });
-    expect(reopened.before.doneAt).toBe(done.after.doneAt);
-    expect(reopened.after.doneAt).toBeNull();
-    expect(reopened.after).toEqual(await readTask(bearer, task.id));
+    expect(reopened.changed.doneAt).toEqual({
+      before: done.task.doneAt,
+      after: null,
+    });
+    expect(reopened.task).toEqual(rowOf(await readTask(bearer, task.id)));
 
-    const moved = await toolData<BeforeAfter<Task>>(token, "task_move", {
+    const moved = await toolData<Written>(token, "task_move", {
       taskId: task.id,
       projectId: other.id,
     });
-    expect(moved.before.projectId).toBe(project.id);
-    expect(moved.after.projectId).toBe(other.id);
-    expect(moved.after.id).toBe(task.id);
+    expect(moved.changed.project).toEqual({
+      before: { id: project.id, title: "Operação", kind: "STANDARD" },
+      after: { id: other.id, title: "Outro", kind: "STANDARD" },
+    });
+    expect(moved.task.id).toBe(task.id);
 
     const unconfirmed = await toolError(token, "task_delete", {
       taskId: task.id,
@@ -520,13 +557,12 @@ describeIntegration("the MCP domain tools against their REST twins", () => {
     expect((await api(`${TASKS}/${task.id}`, { headers: bearer })).status).toBe(
       200,
     );
-    const deleted = await toolData<{ before: Task; after: null }>(
+    const deleted = await toolData<{ task: Row; deleted: true }>(
       token,
       "task_delete",
       { taskId: task.id, confirm: true },
     );
-    expect(deleted.before).toEqual(moved.after);
-    expect(deleted.after).toBeNull();
+    expect(deleted).toEqual({ task: moved.task, deleted: true });
     expect((await api(`${TASKS}/${task.id}`, { headers: bearer })).status).toBe(
       404,
     );
@@ -574,11 +610,11 @@ describeIntegration("the MCP domain tools against their REST twins", () => {
     // NOTE: the key is gabriel's default agent. With no project the task goes to the Inbox of the
     // person the agent sees as (fazer-ai/projects#80), still authored by the agent.
     const agent = await defaultAgentOf(gabriel.id);
-    const inboxed = await toolData<{ created: Task }>(token, "task_create", {
+    const inboxed = await toolData<{ task: Task }>(token, "task_create", {
       title: "sem projeto",
     });
     const row = await prisma.task.findUniqueOrThrow({
-      where: { id: BigInt(inboxed.created.id) },
+      where: { id: BigInt(inboxed.task.id) },
       select: {
         createdById: true,
         createdVia: true,
@@ -620,7 +656,8 @@ describeIntegration("the MCP domain tools against their REST twins", () => {
         deleted: boolean;
       })[];
     }>(bearer, `${TASKS}/${a.id}/comments`);
-    expect(listed.data).toEqual([
+    // NOTE: the write leaves out the author's avatar (fazer-ai/projects#1239); the list keeps it.
+    expect(withoutAvatars(listed.data)).toEqual([
       // NOTE: a root of the thread carries its replies (fazer-ai/projects#458).
       { ...commented.created, replies: [], repliesCount: 0, deleted: false },
     ]);
@@ -1000,22 +1037,19 @@ describeIntegration("the MCP domain tools against their REST twins", () => {
       priority: 3,
       idempotencyKey: "peek-update",
     };
-    const wide = await toolData<BeforeAfter<Task>>(
-      admin.token,
-      "task_update",
-      args,
-    );
-    expect(wide.before.links.map((l) => l.task.id)).toContain(hidden.id);
-    expect(wide.after.links.map((l) => l.task.id)).toContain(hidden.id);
+    // NOTE: since fazer-ai/projects#1239 a write answers the compact row, which counts the links
+    // instead of naming them: the count is what must not still say the hidden partner is there.
+    const wide = await toolData<Written>(admin.token, "task_update", args);
+    expect(wide.task.linksCount).toBe(1);
+    expect(wide.changed).toEqual({ priority: { before: 0, after: 3 } });
 
     const replayed = await callTool(plain.token, "task_update", args);
     expect(replayed._meta).toEqual({ idempotentReplayed: true });
-    const narrowed = replayed.structuredContent as unknown as BeforeAfter<Task>;
-    expect(narrowed.after.title).toBe(wide.after.title);
-    expect(narrowed.before.links).toEqual([]);
-    expect(narrowed.before.linksCount).toBe(0);
-    expect(narrowed.after.links).toEqual([]);
-    expect(narrowed.after.linksCount).toBe(0);
+    const narrowed = replayed.structuredContent as unknown as Written;
+    expect(narrowed.task.title).toBe(wide.task.title);
+    expect(narrowed.task.linksCount).toBe(0);
+    expect(narrowed.changed).toEqual(wide.changed);
+    expect(JSON.stringify(narrowed)).not.toContain("tarefa privada");
 
     // NOTE: task_delete's `after` is null and has no links to filter; `before` still must not leak.
     const deleteArgs = {
@@ -1023,23 +1057,23 @@ describeIntegration("the MCP domain tools against their REST twins", () => {
       confirm: true,
       idempotencyKey: "peek-del",
     };
-    const deleted = await toolData<BeforeAfter<Task | null>>(
+    const deleted = await toolData<{ task: Row; deleted: true }>(
       admin.token,
       "task_delete",
       deleteArgs,
     );
-    expect((deleted.before as Task).links.map((l) => l.task.id)).toContain(
-      hidden.id,
-    );
+    expect(deleted.task.linksCount).toBe(1);
     const replayedDelete = await callTool(
       plain.token,
       "task_delete",
       deleteArgs,
     );
-    const narrowedDelete =
-      replayedDelete.structuredContent as unknown as BeforeAfter<Task | null>;
-    expect((narrowedDelete.before as Task).links).toEqual([]);
-    expect(narrowedDelete.after).toBeNull();
+    const narrowedDelete = replayedDelete.structuredContent as unknown as {
+      task: Row;
+      deleted: true;
+    };
+    expect(narrowedDelete.task.linksCount).toBe(0);
+    expect(narrowedDelete.deleted).toBe(true);
   });
 
   test("a replay of task_move does not still name the source project only the wider key could see", async () => {
@@ -1056,7 +1090,7 @@ describeIntegration("the MCP domain tools against their REST twins", () => {
       scopes: ["read", "write"],
     });
     // NOTE: `secret` (admin scope only) is the SOURCE; `shared` (both keys) is the destination. Once
-    // moved, `plain` can see the task, but `before.project` still names where it came from.
+    // moved, `plain` can see the task, but `changed.project.before` still names where it came from.
     const secret = await createProject(asAna, {
       title: "Segredo da Ana",
       isPrivate: true,
@@ -1072,23 +1106,21 @@ describeIntegration("the MCP domain tools against their REST twins", () => {
       projectId: shared.id,
       idempotencyKey: "peek-move",
     };
-    const wide = await toolData<BeforeAfter<Task>>(
-      admin.token,
-      "task_move",
-      args,
-    );
-    expect(wide.before.project.title).toBe("Segredo da Ana");
-    expect(wide.after.project.title).toBe("Compartilhado");
+    const wide = await toolData<Written>(admin.token, "task_move", args);
+    expect(wide.changed.project?.before).toMatchObject({
+      title: "Segredo da Ana",
+    });
+    expect(wide.task.project.title).toBe("Compartilhado");
 
     const replayed = await callTool(plain.token, "task_move", args);
     expect(replayed._meta).toEqual({ idempotentReplayed: true });
-    const narrowed = replayed.structuredContent as unknown as BeforeAfter<Task>;
-    expect(narrowed.before.project).toEqual({
+    const narrowed = replayed.structuredContent as unknown as Written;
+    expect(narrowed.changed.project?.before).toEqual({
       id: secret.id,
       title: "",
       kind: "STANDARD",
     });
-    expect(narrowed.after.project).toEqual(wide.after.project);
+    expect(narrowed.task.project).toEqual(wide.task.project);
   });
 
   // NOTE: r8's finding: `task_create` had no `present`, unlike every other write tool here and
@@ -1122,7 +1154,7 @@ describeIntegration("the MCP domain tools against their REST twins", () => {
       projectId: visible.id,
       idempotencyKey: "create-then-move",
     };
-    const { created } = await toolData<{ created: Task }>(
+    const { task: created } = await toolData<{ task: Task }>(
       admin.token,
       "task_create",
       args,

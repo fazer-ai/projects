@@ -72,6 +72,16 @@ describe("reading a hooked tool call", () => {
     expect(taskNumbersOf(CREATE, {}, codexAnswer(created), 10)).toEqual([40n]);
   });
 
+  // NOTE: fazer-ai/projects#1239: task_create answers { task }; { created } stays for a client
+  // still talking to an older server.
+  test("task_create's answer as { task } links the task too", () => {
+    const answer = { task: { id: "41", title: "Nova" } };
+    expect(taskNumbersOf(CREATE, "{}", claudeAnswer(answer), 10)).toEqual([
+      41n,
+    ]);
+    expect(taskNumbersOf(CREATE, {}, codexAnswer(answer), 10)).toEqual([41n]);
+  });
+
   test("a refused call names nothing, in both shapes", () => {
     const refusal = { code: "not_found", message: "Task not found" };
     expect(
