@@ -359,7 +359,15 @@ function applyDefaultPrismaMockImplementations() {
   mockUpdate.mockImplementation(() => Promise.resolve(mockUser));
   mockUpdateMany.mockImplementation(() => Promise.resolve({ count: 1 }));
   mockCount.mockImplementation(() => Promise.resolve(0));
-  mockQueryRaw.mockImplementation(() => Promise.resolve([{ 1: 1 }]));
+  // NOTE: a task's latest agent session (fazer-ai/projects#1237) is read by every task answer, and
+  // a mocked task has none: the `SELECT 1` row would read as a session.
+  mockQueryRaw.mockImplementation((sql) =>
+    Promise.resolve(
+      Array.isArray(sql) && sql.join("").includes('FROM "agent_sessions"')
+        ? []
+        : [{ 1: 1 }],
+    ),
+  );
   mockPasswordFailureCreate.mockImplementation(() =>
     Promise.resolve({ id: BigInt(1) }),
   );

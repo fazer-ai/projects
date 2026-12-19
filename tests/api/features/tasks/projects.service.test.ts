@@ -125,7 +125,13 @@ describe("viewerOf", () => {
         scopes: ["read", "write", "admin"],
         keyId: null,
       }),
-    ).toEqual({ userId: 3n, visibleAs: 3n, isAdmin: true, orgId: 1n });
+    ).toEqual({
+      userId: 3n,
+      visibleAs: 3n,
+      isAdmin: true,
+      orgId: 1n,
+      readsAgentSessions: true,
+    });
   });
 
   test("an agent acts as itself and sees as its owner; admin reach only with the admin scope", () => {
@@ -137,7 +143,13 @@ describe("viewerOf", () => {
         scopes: ["read", "write"],
         keyId: 1n,
       }),
-    ).toEqual({ userId: 4n, visibleAs: 3n, isAdmin: false, orgId: 1n });
+    ).toEqual({
+      userId: 4n,
+      visibleAs: 3n,
+      isAdmin: false,
+      orgId: 1n,
+      readsAgentSessions: true,
+    });
     expect(
       viewerOf({
         orgId: 1n,
@@ -146,7 +158,23 @@ describe("viewerOf", () => {
         scopes: ["read", "write", "admin"],
         keyId: 1n,
       }),
-    ).toEqual({ userId: 4n, visibleAs: 3n, isAdmin: true, orgId: 1n });
+    ).toEqual({
+      userId: 4n,
+      visibleAs: 3n,
+      isAdmin: true,
+      orgId: 1n,
+      readsAgentSessions: true,
+    });
+    // NOTE: fazer-ai/projects#1237. A key without read never reads the person's agent sessions.
+    expect(
+      viewerOf({
+        orgId: 1n,
+        user: agent,
+        via: "API_KEY",
+        scopes: ["write"],
+        keyId: 1n,
+      }).readsAgentSessions,
+    ).toBe(false);
   });
 });
 

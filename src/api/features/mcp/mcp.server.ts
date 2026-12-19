@@ -20,8 +20,12 @@ import { publishTaskChange } from "@/api/features/realtime/realtime.service";
 import {
   type ProjectChange,
   publishChange,
+  viewerOf,
 } from "@/api/features/tasks/projects/projects.service";
-import type { TaskChange } from "@/api/features/tasks/tasks/tasks.service";
+import {
+  hideUnreadableAgentSessions,
+  type TaskChange,
+} from "@/api/features/tasks/tasks/tasks.service";
 import { budgetRefusalBody } from "@/api/features/usage/budget-request";
 import { presentCommitted } from "@/api/lib/after-commit";
 import type { Principal } from "@/api/lib/auth";
@@ -374,17 +378,16 @@ export async function callTool(
     }
     const recorded = outcome.body as Record<string, unknown>;
     const present = tool.present;
-    return successResult(
-      present
-        ? toJson(
-            await presentCommitted<object>({
-              replayed: outcome.replayed,
-              reread: () => present(recorded, { principal, prepared }),
-            }),
-          )
-        : recorded,
-      outcome.replayed,
-    );
+    const answer = present
+      ? toJson(
+          await presentCommitted<object>({
+            replayed: outcome.replayed,
+            reread: () => present(recorded, { principal, prepared }),
+          }),
+        )
+      : recorded;
+    hideUnreadableAgentSessions(viewerOf(principal), answer);
+    return successResult(answer, outcome.replayed);
   } catch (error) {
     if (error instanceof McpToolError) {
       return errorResult(error.code, error.message);

@@ -89,6 +89,10 @@ export interface ProjectViewer {
   isAdmin: boolean;
   // NOTE: The principal's organization, which every write stamps on its rows (`org_id`).
   orgId: bigint;
+  // NOTE: fazer-ai/projects#1237. Whether the credential may read the person's agent sessions,
+  // which their own routes gate on `read`; a task a write-only key gets back carries none. Absent
+  // is no, so a viewer built for a job or a review never reads them.
+  readsAgentSessions?: boolean;
 }
 
 export function viewerOf(principal: Principal): ProjectViewer {
@@ -97,6 +101,7 @@ export function viewerOf(principal: Principal): ProjectViewer {
     visibleAs: visibilityUserIdOf(principal),
     isAdmin: isProjectAdmin(principal.scopes),
     orgId: principal.orgId,
+    readsAgentSessions: principal.scopes.includes("read"),
   };
 }
 

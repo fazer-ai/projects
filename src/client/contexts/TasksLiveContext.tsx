@@ -485,6 +485,13 @@ export function TasksLiveProvider({
         schedule();
         return;
       }
+      // NOTE: fazer-ai/projects#1237. A session linked, written, renamed or removed changes the
+      // `lastAgentSession` a row of its task shows its owner, the only person this event reaches. A
+      // touch that only moves `last_seen_at` sends nothing, so a row's "3h" waits for the next reread.
+      if (event.type === "agent-sessions.changed") {
+        schedule();
+        return;
+      }
       if (event.type !== "tasks.changed") return;
       // NOTE: fazer-ai/projects#297. The actions that can record a completion (a roll, or the last
       // occurrence of a series completing for good): a panel's zero `completionsCount` read before

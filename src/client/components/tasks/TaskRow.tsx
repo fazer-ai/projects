@@ -30,6 +30,11 @@ import { QueuedMark } from "@/client/components/offline/QueuedWrites";
 import { Popover } from "@/client/components/Popover";
 import { usePortalContainer } from "@/client/components/PortalContainer";
 import { Tooltip } from "@/client/components/Tooltip";
+import {
+  RowAgentSession,
+  RowSessionMenuBody,
+  useRowSessionAction,
+} from "@/client/components/tasks/RowAgentSession";
 import { SetDateButton } from "@/client/components/tasks/SetDateButton";
 import { TaskDateChip } from "@/client/components/tasks/TaskDateChip";
 import { useTaskActions } from "@/client/components/tasks/useTaskActions";
@@ -204,7 +209,8 @@ export function AssigneeAvatars({
 // - the priority shows its flag alone (its name still read out), as soon as the project name is
 //   squeezed below its own cap, so the project keeps its name before anything else of it goes;
 // - then, while the strip still overflows with the project down to its icon and an ellipsis (its
-//   link never leaves the line): the labels still showing, one at a time, into the "+N" chip that
+//   link never leaves the line): the agent session's time, down to the client's mark
+//   (fazer-ai/projects#1237); then the labels still showing, one at a time, into the "+N" chip that
 //   already holds those past the first two; then the comment count (still read out); then the date
 //   in its short form (the day said briefly, the time kept, the full wording still read out); and
 //   last the title goes below its own minimum, so what is left of the strip is never clipped.
@@ -215,11 +221,19 @@ export function AssigneeAvatars({
 // the strip and never folds (fazer-ai/projects#461).
 const MAX_LINE_LABELS = 2;
 
-type FoldStep = "priority" | "label" | "comments" | "date" | "title" | "stack";
+type FoldStep =
+  | "priority"
+  | "label"
+  | "session"
+  | "comments"
+  | "date"
+  | "title"
+  | "stack";
 
 export interface LineFold {
   labelCap: number;
   priorityCompact: boolean;
+  sessionFolded: boolean;
   commentsFolded: boolean;
   dateShort: boolean;
   titleYields: boolean;
@@ -257,10 +271,14 @@ function useLineFold(
   rowRef: RefObject<HTMLElement | null>,
   task: Pick<RowTask, "labels" | "priority" | "commentsCount">,
   hasDate: boolean,
+  hasSession = false,
 ): LineFold {
   const shown = Math.min(MAX_LINE_LABELS, task.labels.length);
   const steps: FoldStep[] = [
     ...(task.priority > 0 ? (["priority"] as const) : []),
+    // NOTE: fazer-ai/projects#1237. The session's time is the least the strip says about the task,
+    // so it goes before the labels, and its mark stays.
+    ...(hasSession ? (["session"] as const) : []),
     ...Array.from({ length: shown }, () => "label" as const),
     ...(task.commentsCount > 0 ? (["comments"] as const) : []),
     ...(hasDate ? (["date"] as const) : []),
@@ -305,6 +323,7 @@ function useLineFold(
       ? shown - done.filter((step) => step === "label").length
       : task.labels.length,
     priorityCompact: done.includes("priority"),
+    sessionFolded: done.includes("session"),
     commentsFolded: done.includes("comments"),
     dateShort: done.includes("date"),
     titleYields: done.includes("title"),
@@ -618,7 +637,7 @@ function RowMenu({ label, children }: { label: string; children: ReactNode }) {
           align="end"
           sideOffset={4}
           ref={content}
-          className="z-(--z-popover) min-w-52 overflow-hidden rounded-lg border border-border bg-bg-secondary p-1 shadow-lg data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0"
+          className="z-(--z-popover) max-w-[calc(100vw-2rem)] min-w-52 overflow-hidden rounded-lg border border-border bg-bg-secondary p-1 shadow-lg data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0"
         >
           {children}
         </DropdownMenuPrimitive.Content>
@@ -673,9 +692,13 @@ export function TaskRow({
   // NOTE: fazer-ai/projects#313. A comment written on the task since this row was read shows in its
   // count before the next reread of every view (`commentCounts.ts`).
   const commentsCount = useCommentsCount(task.id, task.commentsCount);
+  // NOTE: fazer-ai/projects#1237. The reader's latest session that wrote on the task, copied from
+  // the row; a delivered occurrence stands for what was done, and is the same task, so it has it too.
+  const session = useRowSessionAction(task.lastAgentSession ?? null);
   const {
     labelCap,
     priorityCompact,
+    sessionFolded,
     commentsFolded,
     dateShort,
     titleYields,
@@ -686,6 +709,7 @@ export function TaskRow({
     rowRef,
     { labels: task.labels, priority: task.priority, commentsCount },
     hasDate,
+    session !== null,
   );
   // NOTE: one line shared by title and strip from `sm` up, unless the row gave that up (`stack`).
   const shared = line && !stacked;
@@ -903,6 +927,9 @@ export function TaskRow({
               </span>
             </span>
           )}
+          {session && (
+            <RowAgentSession action={session} folded={sessionFolded} />
+          )}
           {showProject && (
             <Link
               to={projectPath(task.project.id)}
@@ -971,6 +998,17 @@ export function TaskRow({
           disabled={isTemporaryId(linkId)}
           onSelect={() => void copyLink(taskPath(linkId))}
         />
+        {session && (
+          <>
+            <DropdownMenuPrimitive.Separator className="my-1 h-px bg-border" />
+            <DropdownMenuPrimitive.Item
+              onSelect={() => void session.run()}
+              className="flex items-start gap-2 rounded-md px-2 py-1.5 text-sm text-text-secondary transition-colors outline-none data-[highlighted]:bg-bg-hover data-[highlighted]:text-text-primary"
+            >
+              <RowSessionMenuBody action={session} />
+            </DropdownMenuPrimitive.Item>
+          </>
+        )}
       </RowMenu>
     </li>
   );

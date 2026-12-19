@@ -2961,7 +2961,22 @@
       "open": "Abrir",
       "postpone": "Adiar para amanhã",
       "recurring": "Repete: {{spec}}",
-      "reopen": "Reabrir {{title}}"
+      "reopen": "Reabrir {{title}}",
+      "session": {
+        "copiedCommand": "Comando copiado: {{which}}",
+        "copiedId": "ID da sessão copiado: {{which}}",
+        "copyCommand": "Copiar o comando que reabre {{which}}",
+        "copyCommandItem": "Copiar comando da sessão de agente",
+        "copyId": "Copiar o ID da sessão {{which}}",
+        "copyIdItem": "Copiar ID da sessão de agente",
+        "hintCommand": "Clique para copiar o comando",
+        "hintId": "Clique para copiar o ID da sessão",
+        "hintOpen": "Clique para abrir a sessão",
+        "notReady": "Seus comandos de retomada ainda não carregaram. Tente de novo.",
+        "open": "Abrir a sessão {{which}}",
+        "openItem": "Abrir sessão de agente",
+        "seen": "vista {{when}}"
+      }
     },
     "setDate": {
       "apply": "Definir",

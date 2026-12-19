@@ -48,6 +48,7 @@ import {
 } from "@/api/features/tasks/statuses/statuses.service";
 import { IdSetConflictError } from "@/api/features/tasks/tasks/tasks.rules";
 import {
+  hideUnreadableAgentSessions,
   reauthorizeReplayedLinks,
   type TaskChange,
   TaskChecklistConflictError,
@@ -987,6 +988,7 @@ export async function taskWrite<T, P>(
       // reauthorizes them for the credential asking now (see `reauthorizeEmbeddedLinks`).
       await reauthorizeEmbeddedLinks(viewerOf(ctx.principal), body);
     }
+    hideUnreadableAgentSessions(viewerOf(ctx.principal), body);
     return body;
   } catch (error) {
     const refusal = tasksRefusal(error);

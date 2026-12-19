@@ -33,7 +33,11 @@ afterEach(() => {
 
 function fakeCtx() {
   return {
-    principal: { user: { id: 1n } } as unknown as Principal,
+    principal: {
+      user: { id: 1n },
+      orgId: 1n,
+      scopes: ["read", "write"],
+    } as unknown as Principal,
     request: new Request("http://localhost/api/v1/tasks/1"),
     headers: {},
     body: null,

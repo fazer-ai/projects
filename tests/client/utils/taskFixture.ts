@@ -39,6 +39,7 @@ export function makeTask(overrides: Partial<Task> = {}): Task {
     commentsCount: 0,
     attachmentsCount: 0,
     completionsCount: 0,
+    lastAgentSession: null,
     lastApproval: null,
     externalSource: null,
     externalId: null,

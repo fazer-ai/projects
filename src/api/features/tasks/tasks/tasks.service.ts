@@ -426,6 +426,9 @@ export interface TaskDetail {
   // NOTE: The occurrences recorded as completed (a recurring task's history, kept when its rule is
   // removed), so a panel reads that history only when there is some (fazer-ai/projects#297).
   completionsCount: number;
+  // NOTE: fazer-ai/projects#1237. The reader's own latest session that wrote on the task, for the
+  // row's shortcut that copies its resume command; null for everyone else (docs/agent-sessions.md).
+  lastAgentSession: TaskAgentSessionView | null;
   externalSource: string | null;
   externalId: string | null;
   createdAt: string;
@@ -449,14 +452,29 @@ export function compareTitles(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+export interface TaskAgentSessionView {
+  // NOTE: the person whose session it is, the reader (an agent reads as its person). The row offers
+  // it only to that person, so a list read before someone else signed in on this browser never
+  // hands the newcomer the session.
+  ownerId: string;
+  client: string;
+  sessionId: string;
+  // NOTE: the proved launch directory, else the first one the session sent, as the panel shows it.
+  cwd: string | null;
+  url: string | null;
+  title: string | null;
+  lastSeenAt: string;
+}
+
 // NOTE: What a task carries beyond its own row, and depends on who reads it: the links whose other
-// side the reader can see, and the comments that are not deleted.
+// side the reader can see, the comments that are not deleted, and the reader's own last session.
 interface TaskExtras {
   links: TaskLinkView[];
   commentsCount: number;
   attachmentsCount: number;
   completionsCount: number;
   lastApproval: ApprovalView | null;
+  lastAgentSession: TaskAgentSessionView | null;
 }
 
 function serializeTask(row: TaskRow, extras: TaskExtras): TaskDetail {
@@ -531,6 +549,7 @@ function serializeTask(row: TaskRow, extras: TaskExtras): TaskDetail {
     commentsCount: extras.commentsCount,
     attachmentsCount: extras.attachmentsCount,
     completionsCount: extras.completionsCount,
+    lastAgentSession: extras.lastAgentSession,
     externalSource: row.externalSource,
     externalId: row.externalId,
     createdAt: row.createdAt.toISOString(),
@@ -645,6 +664,74 @@ async function commentCounts(
     _count: { _all: true },
   });
   return new Map(rows.map((row) => [row.entityId, row._count._all]));
+}
+
+// NOTE: fazer-ai/projects#1237. A write's answer is recorded once and replayed to whoever retries
+// with the same key, and a narrower key of the same person may be the one retrying. Every write
+// answer, REST or MCP, fresh or replayed, passes here on its way out: a credential without `read`
+// gets no session, wherever a task detail sits in the body.
+export function hideUnreadableAgentSessions(
+  viewer: Pick<ProjectViewer, "readsAgentSessions">,
+  node: unknown,
+): void {
+  if (viewer.readsAgentSessions) return;
+  if (Array.isArray(node)) {
+    for (const item of node) hideUnreadableAgentSessions(viewer, item);
+    return;
+  }
+  if (typeof node !== "object" || node === null) return;
+  const record = node as Record<string, unknown>;
+  if ("lastAgentSession" in record) record.lastAgentSession = null;
+  for (const value of Object.values(record)) {
+    hideUnreadableAgentSessions(viewer, value);
+  }
+}
+
+// NOTE: fazer-ai/projects#1237. Per task, the reader's (an agent reads as its person) most recently
+// seen session that wrote on it: one that only read it is an agent looking, not working. Nobody
+// else's session is ever read here, as the task's own session list answers anyone else nothing.
+async function lastAgentSessions(
+  db: Db,
+  viewer: ProjectViewer,
+  ids: readonly bigint[],
+): Promise<Map<bigint, TaskAgentSessionView>> {
+  if (ids.length === 0 || !viewer.readsAgentSessions) return new Map();
+  const rows = await db.$queryRaw<
+    Array<{
+      taskId: bigint;
+      client: string;
+      sessionId: string;
+      cwd: string | null;
+      url: string | null;
+      title: string | null;
+      lastSeenAt: Date;
+    }>
+  >`
+    SELECT DISTINCT ON (s."task_id")
+           s."task_id" AS "taskId", s."client", s."session_id" AS "sessionId",
+           COALESCE(s."launch_dir", s."cwd") AS "cwd", s."url", s."title",
+           s."last_seen_at" AS "lastSeenAt"
+    FROM "agent_sessions" s
+    WHERE s."org_id" = ${viewer.orgId}
+      AND s."owner_id" = ${viewer.visibleAs}
+      AND s."task_id" = ANY(${[...ids]}::bigint[])
+      AND s."wrote"
+    ORDER BY s."task_id", s."last_seen_at" DESC, s."id" DESC
+  `;
+  return new Map(
+    rows.map((row) => [
+      row.taskId,
+      {
+        ownerId: viewer.visibleAs.toString(),
+        client: row.client,
+        sessionId: row.sessionId,
+        cwd: row.cwd,
+        url: row.url,
+        title: row.title,
+        lastSeenAt: row.lastSeenAt.toISOString(),
+      },
+    ]),
+  );
 }
 
 async function attachmentCounts(
@@ -844,6 +931,7 @@ async function detailsOf(
   const attachments = await attachmentCounts(db, ids);
   const completions = await completionCounts(db, ids);
   const approvals = await lastApprovals(db, rows);
+  const sessions = await lastAgentSessions(db, viewer, ids);
   return rows.map((row) =>
     serializeTask(row, {
       links: links.get(row.id) ?? [],
@@ -851,6 +939,7 @@ async function detailsOf(
       attachmentsCount: attachments.get(row.id) ?? 0,
       completionsCount: completions.get(row.id) ?? 0,
       lastApproval: approvals.get(row.id) ?? null,
+      lastAgentSession: sessions.get(row.id) ?? null,
     }),
   );
 }

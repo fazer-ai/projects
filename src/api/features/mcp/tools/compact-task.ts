@@ -78,6 +78,7 @@ const FULL_KEYS = {
   commentsCount: true,
   attachmentsCount: true,
   completionsCount: true,
+  lastAgentSession: true,
   externalSource: true,
   externalId: true,
   createdAt: true,

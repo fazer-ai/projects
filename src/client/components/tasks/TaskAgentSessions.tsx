@@ -25,6 +25,11 @@ import {
   fetchResumeTemplates,
   removeAgentSession,
 } from "@/client/lib/agentSessions";
+import {
+  clientName,
+  relativeTime,
+  shortCwd,
+} from "@/client/lib/agentSessionText";
 import { shortDateTime } from "@/client/lib/taskDates";
 import { newKey } from "@/client/lib/tasks";
 import { cn, errorMessage } from "@/client/lib/utils";
@@ -39,37 +44,10 @@ import {
 // a session that has one). Nobody else's sessions ever reach this list, and it draws nothing while
 // there are none: most tasks never had an agent on them.
 
-const CLIENT_NAMES = new Map([
-  ["claude-code", "Claude Code"],
-  ["codex", "Codex"],
-]);
-
-// NOTE: a Map, so a client named `constructor` is its own name, not an inherited property.
-export function clientName(client: string): string {
-  return CLIENT_NAMES.get(client) ?? client;
-}
-
 // NOTE: how many sessions the list shows at first, and how many more each "Show more" adds.
 const PAGE = 20;
 
-// NOTE: the last two folders of the directory, which is what tells two checkouts apart; a click (or
-// Enter) on it shows the whole path.
-// NOTE: "5 min ago", "3 h ago", "2 days ago" in the page's language.
-export function relativeTime(
-  iso: string,
-  language: string,
-  nowMs: number,
-): string {
-  // NOTE: always in the past: the page's clock ticks every few seconds, and a session seen since its
-  // last tick would read "in 20 seconds" (Codex r2 on #1043).
-  const diff = Math.min(0, (new Date(iso).getTime() - nowMs) / 1000);
-  const format = new Intl.RelativeTimeFormat(language, { numeric: "auto" });
-  const abs = Math.abs(diff);
-  if (abs < 60) return format.format(Math.round(diff), "second");
-  if (abs < 3600) return format.format(Math.round(diff / 60), "minute");
-  if (abs < 86400) return format.format(Math.round(diff / 3600), "hour");
-  return format.format(Math.round(diff / 86400), "day");
-}
+export { clientName, relativeTime, shortCwd };
 
 // NOTE: what the menu shows in full: the address or the command, then the folder and the session id
 // when that first line does not already carry them, so two sessions with the same short folder can
@@ -83,12 +61,6 @@ export function previewsOf(
   if (session.cwd && !first?.includes(session.cwd)) lines.push(session.cwd);
   if (!first?.includes(session.sessionId)) lines.push(session.sessionId);
   return lines;
-}
-
-export function shortCwd(cwd: string): string {
-  const parts = cwd.split(/[\\/]+/).filter(Boolean);
-  if (parts.length <= 2) return cwd;
-  return `…/${parts.slice(-2).join("/")}`;
 }
 
 export function TaskAgentSessions({

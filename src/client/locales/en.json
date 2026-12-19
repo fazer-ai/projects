@@ -2889,7 +2889,22 @@
       "open": "Open",
       "postpone": "Postpone to tomorrow",
       "recurring": "Repeats: {{spec}}",
-      "reopen": "Reopen {{title}}"
+      "reopen": "Reopen {{title}}",
+      "session": {
+        "copiedCommand": "Command copied: {{which}}",
+        "copiedId": "Session ID copied: {{which}}",
+        "copyCommand": "Copy the command that reopens {{which}}",
+        "copyCommandItem": "Copy agent session command",
+        "copyId": "Copy the session ID of {{which}}",
+        "copyIdItem": "Copy agent session ID",
+        "hintCommand": "Click to copy the command",
+        "hintId": "Click to copy the session ID",
+        "hintOpen": "Click to open the session",
+        "notReady": "Your resume commands were not loaded yet. Try again.",
+        "open": "Open the session {{which}}",
+        "openItem": "Open agent session",
+        "seen": "last seen {{when}}"
+      }
     },
     "setDate": {
       "apply": "Set",
