@@ -2,11 +2,22 @@
 
 ## In short
 
-tables paged by number (fazer-ai/projects#957): **`page` and `pageSize` in, `{ items, total, page, pageSize, totalPages }` out, an order that always ends on `id`, a page past the end answering the last page and a `pageSize` past 100 refused with 422 `page_size_too_large` naming the ceiling** (`offsetPage` and `readPageSize` in `src/api/lib/offset-page.ts`), what an offset does when rows change between two pages, and on the page `usePagedList` plus `<PagedListBoundary>` and `<Pagination>` (numbers with ellipses, previous and next, "Showing X to Y of Z"). The feeds keep "Load more" with their own reads (the notification Inbox by cursor, `before`, #974, and trash and comments by offset). Read before adding a table or a list that can grow.
+tables paged by number (fazer-ai/projects#957): **`page` and `pageSize` in, `{ items, total, page, pageSize, totalPages }` out, an order that always ends on `id`, a page past the end answering the last page and a `pageSize` past 100 refused with 422 `page_size_too_large` naming the ceiling** (`offsetPage` and `readPageSize` in `src/api/lib/offset-page.ts`), what an offset does when rows change between two pages, and on the page `usePagedList` plus `<PagedListBoundary>` and `<Pagination>` (numbers with ellipses, previous and next, "Showing X to Y of Z"). The feeds keep "Load more" with their own reads (the notification Inbox by cursor, `before`, #974, and trash and comments by offset). Paged is the default: the `require-paged-table` lint refuses a `<table>` outside `<PagedListBoundary>` unless a suppression on its line says why it stays small. Read before adding a table or a list that can grow.
 
 fazer-ai/projects#957. A table that can grow (the Admin's organizations, users, scheduled deletions, agents and keys, and MCP clients, and the exports in Settings → Export and import) is paged by number: one page on screen, the numbers of the pages around it, previous and next, and "Showing X to Y of Z". The design follows the template's own Admin users page (fullstack-master, `AdminUsersPage`), so it can go back there as is.
 
 The feeds (the notifications, the trash and the comments of a task or a project) are not tables and are not paged this way. They keep "Load more" with their own reads: the Inbox continues by cursor (`before`, the last notification's id, fazer-ai/projects#974, docs/notifications.md), the trash and the comments by `limit` and `offset`, all unchanged by #957.
+
+## Paged is the default
+
+fazer-ai/projects#1255, from the template's #880. Every list whose size grows with use is paged: a table, a list of cards, any read behind a screen or an MCP tool. Reading every row is the exception, and it is declared where the list is drawn.
+
+- **A table**: `biome-plugins/require-paged-table.grit` refuses a `<table>` in `src/client/` outside a `<PagedListBoundary>` (`tests/lint/paged-table-rule.test.ts` probes it through the real Biome). A table bounded by construction suppresses the rule on the line before it, with the reason it stays small: `{/* biome-ignore lint/plugin/require-paged-table: one row per day of the last 30 days, a fixed window */}` inside JSX, or `// biome-ignore lint/plugin/require-paged-table: ...` when the table is the branch of a `&&` or a ternary. "Few rows today" or "only admins see it" is not a bound. A fixed set in the code, a list the build ships with, a cap the code enforces or a table the author wrote in markdown is.
+- **The rule is syntactic**: the `<PagedListBoundary>` must wrap the `<table>` in the same component. A table drawn by a child component that the boundary wraps one level up suppresses with that reason.
+- **Any other list that grows** (cards, a stacked list without a table) follows the same rule with nothing to catch it: `usePagedList` and the bar, or the same suppression reasoning in a `// NOTE:` beside it.
+- **A feed** read with "Load more" (the notifications, the trash, the comments) is not a table: it keeps its own reads (above).
+
+When the rule arrived it found eight tables. Six are bounded and carry their reason: a markdown table and the editor's grid of one, a spreadsheet preview cut to `TABLE_MAX_ROWS`, the fields of one queued offline write, the dependency credits and the 30 days of API usage. Two are not bounded and are exempted as known exceptions, since paging either changes the route that answers it whole: one agent's keys in Settings, Agents (`GET /api/v1/agents/:id/api-keys`, revoked keys included) and the people whose agents used the API in the last 30 days (`GET /api/v1/organization/usage`, people who left included). Their suppressions open with "not bounded", so a later change that pages them finds them.
 
 ## On the server
 

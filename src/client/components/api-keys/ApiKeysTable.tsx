@@ -66,6 +66,7 @@ export function ApiKeysTable({ keys, onRevoke }: ApiKeysTableProps) {
   return (
     <div>
       <div className="relative overflow-x-auto">
+        {/* biome-ignore lint/plugin/require-paged-table: not bounded: one agent's keys, revoked ones included, answered whole by GET /api/v1/agents/:id/api-keys; paging it would change that route and put a pager in each agent's card (fazer-ai/projects#1255) */}
         <table className={cn("w-full table-fixed text-sm", MIN_TABLE_WIDTH)}>
           <thead>
             <tr className="border-b border-border text-left">

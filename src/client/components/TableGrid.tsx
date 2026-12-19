@@ -481,6 +481,7 @@ export function TableGridDialog({
     >
       <div className="flex flex-col gap-3">
         <div className="relative max-w-full overflow-x-auto">
+          {/* biome-ignore lint/plugin/require-paged-table: the markdown editor's cell grid of the one table being edited, not a list read from the server */}
           <table ref={gridRef} className="border-separate border-spacing-0">
             <thead>
               <tr>

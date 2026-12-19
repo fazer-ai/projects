@@ -248,6 +248,7 @@ function RequestsByDay({ usage }: { usage: Usage }) {
           )}
         </p>
       ) : (
+        // biome-ignore lint/plugin/require-paged-table: one row per day of the last 30 days, a fixed window
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-text-muted">
@@ -312,6 +313,7 @@ function RequestsByPerson({ people }: { people: PersonUsage[] }) {
           )}
         </p>
       ) : (
+        // biome-ignore lint/plugin/require-paged-table: not bounded: one row per person whose agents called the API in the last 30 days, people who left included, answered whole by the usage read; paging it would change GET /api/v1/organization/usage (fazer-ai/projects#1255)
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-text-muted">

@@ -1140,6 +1140,7 @@ const COMPONENTS: Components = {
   },
   table: ({ node: _node, ...props }) => (
     <div className="relative my-2 overflow-x-auto">
+      {/* biome-ignore lint/plugin/require-paged-table: a table the author wrote in the markdown itself, drawn as written, not a list read from the server */}
       <table className="w-full border-collapse text-sm" {...props} />
     </div>
   ),

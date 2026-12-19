@@ -36,7 +36,7 @@ A doc that was summarized here before opens with an "In short" carrying its load
 - [`docs/modals.md`](docs/modals.md): `<Modal>`, the always-render rule and every floating layer. Read before adding a modal, popover, menu or toast.
 - [`docs/help-and-tooltips.md`](docs/help-and-tooltips.md): `<Tooltip>` labels, `<HelpPopover>` explains. Read before adding any `?`, tooltip or helper text.
 - [`docs/unsaved-changes.md`](docs/unsaved-changes.md): the discard-confirmation guard. Read when a form holds input a user could lose.
-- [`docs/pagination.md`](docs/pagination.md): tables paged by number. Read before adding a table or a list that can grow.
+- [`docs/pagination.md`](docs/pagination.md): tables paged by number, by default, and the `require-paged-table` lint. Read before adding a table or a list that can grow.
 - [`docs/pwa.md`](docs/pwa.md): installable app, service worker and the connection screen. Read before touching `build.ts`, `/sw.js` or code splitting.
 - [`docs/frontend-env-vars.md`](docs/frontend-env-vars.md): how a `BUN_PUBLIC_*` variable reaches the browser.
 - [`docs/cdn-r2-setup.md`](docs/cdn-r2-setup.md): the optional CDN, a worker on the app's own host in front of `/assets/build/`, filled by `bun cdn:upload`. Read before touching where the build writes a file or its cache policy.
@@ -71,7 +71,7 @@ Scalar at `/api/docs`, dev only, mounted on the API instance with `servers: [{ u
 
 ## Frontend
 
-`ProtectedRoute` is the only place that renders `<Layout>`; every top-level page wraps its root in `<PageContainer>` (lint-enforced). User-level actions live in `<UserMenu>`, form controls are one family (`<Input>`, `<Textarea>`, `<Select>` inside `<FormField>`), keyboard shortcuts go through `useShortcut`, and user markdown renders only through `<MarkdownView>` (never `dangerouslySetInnerHTML`, never `rehype-raw`). A list of tasks is `<TaskListProvider>` + `<TaskBoard>`, and the task panel is a route (`/t/:id`). Contracts: [`docs/frontend-architecture.md`](docs/frontend-architecture.md).
+`ProtectedRoute` is the only place that renders `<Layout>`; every top-level page wraps its root in `<PageContainer>` (lint-enforced). User-level actions live in `<UserMenu>`, form controls are one family (`<Input>`, `<Textarea>`, `<Select>` inside `<FormField>`), keyboard shortcuts go through `useShortcut`, and user markdown renders only through `<MarkdownView>` (never `dangerouslySetInnerHTML`, never `rehype-raw`). A list of tasks is `<TaskListProvider>` + `<TaskBoard>`, and the task panel is a route (`/t/:id`). A list that grows with use is paged by number (`usePagedList` with `<PagedListBoundary>`), and the `require-paged-table` lint refuses a `<table>` outside `<PagedListBoundary>`: a table bounded by construction suppresses it on its own line with `biome-ignore lint/plugin/require-paged-table: <why it stays small>` ([`docs/pagination.md`](docs/pagination.md)). Contracts: [`docs/frontend-architecture.md`](docs/frontend-architecture.md).
 
 Colors are CSS variables in `public/index.css`, each defined for both themes, with contrast held by `tests/client/theme-contrast.test.ts`; never a hardcoded Tailwind color or hex, never a pixel size literal (density scales `--spacing` and `--text-*`). Action buttons carry an icon and a text label. Details: [`docs/theming.md`](docs/theming.md).
 

@@ -207,6 +207,7 @@ function FailedWrite({ write }: { write: QueuedWrite }) {
                   ))}
       </p>
       {conflict && fields.length > 0 && (
+        // biome-ignore lint/plugin/require-paged-table: the fields of one queued write that conflict with the server, at most the task's own fields
         <table className="w-full text-xs">
           <thead>
             <tr className="text-left text-text-muted">

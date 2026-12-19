@@ -132,6 +132,7 @@ export function AboutCreditSection({
                 tabIndex={0}
                 className="max-h-[60dvh] overflow-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
               >
+                {/* biome-ignore lint/plugin/require-paged-table: the dependencies the build ships with, fixed per release and read in one scrolling box */}
                 <table className="w-full text-sm">
                   <thead className="sticky top-0 z-10 bg-bg-secondary">
                     <tr className="border-b border-border text-left">

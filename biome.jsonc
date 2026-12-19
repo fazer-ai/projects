@@ -183,6 +183,12 @@
       "plugins": ["./biome-plugins/require-page-container.grit"]
     },
     {
+      // NOTE: fazer-ai/projects#1255 (template #880). tests/lint/paged-table-rule.test.ts probes it
+      // through the real Biome.
+      "includes": ["src/client/**/*.tsx"],
+      "plugins": ["./biome-plugins/require-paged-table.grit"]
+    },
+    {
       // NOTE: fazer-ai/projects#1219 (template #902). tests/lint/locked-limit-subquery-rule.test.ts
       // probes it through the real Biome.
       "includes": ["src/**/*.{ts,tsx}"],

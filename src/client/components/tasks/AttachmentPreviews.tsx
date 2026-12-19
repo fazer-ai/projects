@@ -486,6 +486,7 @@ function DelimitedTable({ text, kind }: { text: string; kind: "csv" | "tsv" }) {
         kind={kind}
         className="min-h-0 w-full flex-1 overflow-auto rounded border border-border bg-bg-secondary"
       >
+        {/* biome-ignore lint/plugin/require-paged-table: the preview of a spreadsheet attachment, cut to TABLE_MAX_ROWS rows */}
         <table className="w-max min-w-full border-separate border-spacing-0 text-left text-xs">
           <thead>
             <tr>

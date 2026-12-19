@@ -1,0 +1,27 @@
+// fazer-ai/projects#1255, from the template #880 (docs/pagination.md). A list that grows is paged by
+// number, so every `<table>` in the client renders inside a `<PagedListBoundary>` (the rows of a
+// `usePagedList`). Without this rule a new table reads every row at once, and the nearest example an
+// agent copies decides whether it is paged.
+//
+// Scope (configured in `biome.jsonc`): `src/client/**/*.tsx`.
+//
+// Exception: a table bounded by construction (a fixed window of days, a list of credits, an enum)
+// suppresses the rule on the line before it with the reason, e.g.
+// `{/* biome-ignore lint/plugin/require-paged-table: one row per day of the last 30 days */}`, or as a
+// `//` comment when the table is the branch of a `&&` or a ternary.
+//
+// Limitations: syntactic. The `<PagedListBoundary>` must wrap the `<table>` in the same component;
+// a table drawn by a child component that the boundary wraps one level up suppresses with that
+// reason.
+language js;
+
+or {
+    `<table $attrs>$_</table>`,
+    `<table $attrs />`
+} as $table where {
+    not $table <: within `<PagedListBoundary $...>$_</PagedListBoundary>`,
+    register_diagnostic(
+        span = $table,
+        message = "A <table> must render inside <PagedListBoundary>: a list that grows is paged by number (usePagedList, PagedListBar, see docs/pagination.md). A table bounded by construction suppresses with `biome-ignore lint/plugin/require-paged-table: <why it stays small>`."
+    )
+}
