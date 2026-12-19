@@ -49,6 +49,8 @@ interface GoogleCodeClientConfig {
   client_id: string;
   scope: string;
   ux_mode: "popup";
+  include_granted_scopes?: boolean;
+  select_account?: boolean;
   callback: (response: GoogleCodeResponse) => void;
   error_callback?: (error: GoogleCodeClientError) => void;
 }
@@ -99,7 +101,10 @@ export function loadGsiScript(): Promise<GoogleAccountsId> {
   }
   if (loadPromise) return loadPromise;
 
-  loadPromise = new Promise((resolve, reject) => {
+  // NOTE: fazer-ai/projects#1063. A tag can fail while it is being appended (a refused load), before
+  // the promise is stored, and a failed load must never stay cached for the button's retry.
+  let failed = false;
+  const pending = new Promise<GoogleAccountsId>((resolve, reject) => {
     const existing = document.querySelector<HTMLScriptElement>(
       `script[src="${GSI_SCRIPT_SRC}"]`,
     );
@@ -117,7 +122,11 @@ export function loadGsiScript(): Promise<GoogleAccountsId> {
 
     const finishWithError = (err: Error) => {
       if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+      failed = true;
       loadPromise = null;
+      // NOTE: fazer-ai/projects#1063. A tag that failed never fires again, so the next load (the
+      // button's retry) appends a fresh one instead of waiting on it.
+      script.remove();
       reject(err);
     };
 
@@ -163,6 +172,7 @@ export function loadGsiScript(): Promise<GoogleAccountsId> {
 
     if (!existing) document.head.appendChild(script);
   });
+  loadPromise = failed ? null : pending;
 
-  return loadPromise;
+  return pending;
 }

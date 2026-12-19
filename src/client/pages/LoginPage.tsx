@@ -130,7 +130,7 @@ export function LoginPage() {
     inviteToken: signup.inviteToken,
   });
   const framedSignIn = useFramedSignIn({ redirectTo, refresh });
-  // NOTE: Synchronous lock so two ways in (a Google callback, One Tap, the form) cannot both pass
+  // NOTE: Synchronous lock so two ways in (a Google callback, the passkey, the form) cannot both pass
   // the guard before React commits the pending state update.
   const authInFlightRef = useRef(false);
   // NOTE: a Google credential or code that arrives while a password login is in flight (the button

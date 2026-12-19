@@ -73,6 +73,8 @@ describe("GoogleCodeSignInButton", () => {
       client_id: "client.apps",
       scope: "openid email profile",
       ux_mode: "popup",
+      include_granted_scopes: false,
+      select_account: true,
     });
     expect(requestCode).not.toHaveBeenCalled();
 
@@ -122,6 +124,60 @@ describe("GoogleCodeSignInButton", () => {
     });
 
     expect(onError).not.toHaveBeenCalled();
+  });
+
+  // NOTE: fazer-ai/projects#1063. The popup outlives the button when the person leaves the page or
+  // signs in another way, so a code or an error that arrives after the unmount is dropped.
+  test("a result that arrives after the button unmounted is dropped", async () => {
+    const onCode = mock((_code: string) => {});
+    const onError = mock((_error: unknown) => {});
+    const { unmount } = render(
+      <GoogleCodeSignInButton
+        clientId="client.apps"
+        onCode={onCode}
+        onError={onError}
+      />,
+    );
+    await waitFor(() => expect(config).not.toBeNull());
+    unmount();
+
+    config?.callback({ code: "4/late" });
+    config?.error_callback?.({ type: "popup_failed_to_open" });
+
+    expect(onCode).not.toHaveBeenCalled();
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  // NOTE: fazer-ai/projects#1063. On /setup without passwords this button is the only way in, and a
+  // reload would lose the setup token the page already took off the URL.
+  test("a client that could not be built leaves the button as a retry", async () => {
+    const google = (
+      window as unknown as {
+        google: { accounts: { oauth2?: unknown } };
+      }
+    ).google;
+    const oauth2 = google.accounts.oauth2;
+    delete google.accounts.oauth2;
+    const onError = mock((_error: unknown) => {});
+    render(
+      <GoogleCodeSignInButton
+        clientId="client.apps"
+        onCode={() => {}}
+        onError={onError}
+      />,
+    );
+
+    await waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
+    expect(button()).not.toBeDisabled();
+    expect(config).toBeNull();
+
+    google.accounts.oauth2 = oauth2;
+    fireEvent.click(button());
+    await waitFor(() => expect(config).not.toBeNull());
+    expect(requestCode).not.toHaveBeenCalled();
+
+    fireEvent.click(button());
+    expect(requestCode).toHaveBeenCalledTimes(1);
   });
 
   test("stays disabled while a sign-in is pending", async () => {
