@@ -76,6 +76,20 @@ Attachments stay disabled unless you set the first four variables. While attachm
 
 The browser uploads files directly to the bucket, so the bucket needs a CORS rule allowing `PUT` from `https://DOMAIN` with the `content-type` and `x-amz-checksum-sha256` headers.
 
+## Files from GitHub and Forgejo
+
+A link to a file on GitHub or on a listed Forgejo host shows the file inside the task, read with the account each person connects in Profile. Each forge is on only with its own OAuth app. Without it, its links stay plain links and Profile does not show it.
+
+| Variable | What it is for |
+| --- | --- |
+| `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET` | A GitHub OAuth App (Settings, Developer settings, OAuth Apps) with the callback `https://DOMAIN/api/forges/github/callback`. |
+| `FORGEJO_OAUTH_1_URL` | The Forgejo address, such as `https://git.example.com`. Each host gets a numbered group: `FORGEJO_OAUTH_1_*`, `FORGEJO_OAUTH_2_*` and so on. |
+| `FORGEJO_OAUTH_1_CLIENT_ID`, `FORGEJO_OAUTH_1_CLIENT_SECRET` | An OAuth2 application created on that Forgejo (Settings, Applications) with the callback `https://DOMAIN/api/forges/forgejo%3A{host}/callback`, where `{host}` is the address's host (`git.example.com`). |
+| `FORGEJO_OAUTH_1_NAME` | The name Profile shows. Empty shows the host. |
+| `FORGE_FILE_MAX_BYTES` | The largest file shown in a task. 500 KB by default. A larger one shows only its link. |
+
+Half a pair, an address without its app, a repeated host or an invalid address keep the app from starting, and the error names the variable. On Coolify, the template passes GitHub and the first Forgejo. A second Forgejo needs its `FORGEJO_OAUTH_2_*` lines added to the compose.
+
 ## Other settings
 
 | Variable | Default | What it does |

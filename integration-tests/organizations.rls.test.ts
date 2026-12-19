@@ -18,6 +18,8 @@ const GLOBAL_TABLES = [
   "bug_report_deliveries",
   "bug_report_destinations",
   "community_grants",
+  // NOTE: fazer-ai/projects#1235. A person's own forge accounts: a credential, like a passkey.
+  "forge_connections",
   "mcp_oauth_clients",
   "notification_preferences",
   "organizations",

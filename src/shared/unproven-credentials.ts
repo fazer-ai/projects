@@ -30,6 +30,10 @@ export async function dropUnprovenCredentials(
   await tx.passkey.deleteMany({ where: { userId } });
   await tx.twoFactorRecoveryCode.deleteMany({ where: { userId } });
   await tx.pushSubscription.deleteMany({ where: { userId } });
+  // NOTE: fazer-ai/projects#1235. A forge account connected under the unproven password is the link
+  // holder's, not the mailbox owner's: its repositories must not open for the owner (Codex r2 on
+  // #1246).
+  await tx.forgeConnection.deleteMany({ where: { userId } });
   // NOTE: Codex r4 on #1077. The codes still out are spent with it, as every password change spends them
   // (`updatePasswordHash`): a reset or sign-in code the link's holder asked for before the proof would
   // otherwise set a password or sign in after it.

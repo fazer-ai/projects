@@ -53,6 +53,9 @@ describe("the startup config log", () => {
       GOOGLE_CLIENT_ID: "client.apps.googleusercontent.com",
       ATTACHMENTS_S3_ENDPOINT: "https://account.r2.example.test",
       ATTACHMENTS_S3_BUCKET: "projects-attachments",
+      GITHUB_OAUTH_CLIENT_ID: "github-client",
+      FORGEJO_OAUTH_1_URL: "https://git.example.test",
+      FORGEJO_OAUTH_1_CLIENT_ID: "forgejo-client",
     };
     for (const name of names) env[name] = sentinel(name);
     env.DATABASE_URL = `postgres://app:${sentinel("DATABASE_URL")}@db.example.test:5432/projects`;

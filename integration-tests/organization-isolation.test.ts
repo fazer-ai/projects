@@ -264,6 +264,8 @@ const PARAM_KIND: Record<string, IdKind> = {
 // NOTE: the operations the sweep does not drive, each with why. A new operation is driven or listed
 // here, or the first test fails naming it.
 const EXEMPT: Record<string, string> = {
+  "/forges":
+    "a person's own GitHub and Forgejo accounts (#1235), in no organization; a file is read with the viewer's own token",
   "/admin/": "the instance's operator pages, behind requireOperator in S3b",
   "/v1/admin/":
     "the organization's oversight, split from the operator's in S3b",

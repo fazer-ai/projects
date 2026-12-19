@@ -1,3 +1,4 @@
+import type { Element as HastElement } from "hast";
 import { Image as ImageIcon } from "lucide-react";
 import type { Parent, Root, Text } from "mdast";
 import { findAndReplace } from "mdast-util-find-and-replace";
@@ -19,10 +20,17 @@ import ReactMarkdown, {
 import { useInRouterContext, useLocation, useNavigate } from "react-router";
 import type { Plugin } from "unified";
 import { FencedBlock } from "@/client/components/CodeBlock";
+import {
+  ForgeFileCard,
+  useInsideForgeFile,
+} from "@/client/components/forges/ForgeFileCard";
 import { useGuardedAction, useLeaveModal } from "@/client/components/Modal";
 import { PersonCard } from "@/client/components/people/PersonCard";
 import { AttachmentViewerContext } from "@/client/components/tasks/attachmentViewerContext";
-import { useSessionOrganization } from "@/client/contexts/AuthContext";
+import {
+  useForgeDirectory,
+  useSessionOrganization,
+} from "@/client/contexts/AuthContext";
 import { useProjectTitle } from "@/client/hooks/useProjectTitle";
 import { FILE_KIND_ICONS } from "@/client/lib/attachmentIcons";
 import {
@@ -60,6 +68,7 @@ import {
   visitChecklistItems,
 } from "@/shared/checklist";
 import { parseFragment } from "@/shared/deepLinks";
+import { parseForgeFileUrl } from "@/shared/forge-files";
 import {
   GFM_MDAST_EXTENSIONS,
   markdownTooComplexToRender,
@@ -822,7 +831,7 @@ function PlainMarkdownLink({
     );
   }
   const external = !href.startsWith("/") && !href.startsWith("#");
-  return (
+  const anchor = (
     <a
       {...props}
       href={href}
@@ -831,6 +840,61 @@ function PlainMarkdownLink({
     >
       {children}
     </a>
+  );
+  if (!external || !inRouter) return anchor;
+  return <ForgeFileLink href={href} anchor={anchor} />;
+}
+
+// NOTE: fazer-ai/projects#1235 (docs/forge-files.md). A link to a file on a forge this server configured
+// keeps its anchor and gets the card under it; inside a file already opened from a card, it stays a
+// link.
+function ForgeFileLink({ href, anchor }: { href: string; anchor: ReactNode }) {
+  const directory = useForgeDirectory();
+  const insideFile = useInsideForgeFile();
+  const fileRef = useMemo(
+    () => (insideFile ? null : parseForgeFileUrl(href, directory)),
+    [href, directory, insideFile],
+  );
+  if (!fileRef) return anchor;
+  return (
+    <>
+      {anchor}
+      <ForgeFileCard fileRef={fileRef} href={href} />
+    </>
+  );
+}
+
+// NOTE: fazer-ai/projects#1235. A paragraph holding a link that becomes a file card is drawn as a
+// `div`: the card is a block with the file inside it (headings, lists, code), which a `p` cannot hold.
+function Paragraph({
+  node,
+  ...props
+}: ComponentProps<"p"> & { node?: HastElement }) {
+  const directory = useForgeDirectory();
+  const insideFile = useInsideForgeFile();
+  const block =
+    !insideFile &&
+    node !== undefined &&
+    hasForgeFileLink(node, (href) => parseForgeFileUrl(href, directory));
+  const className = "my-2 leading-relaxed first:mt-0 last:mb-0";
+  return block ? (
+    <div className={className} {...(props as ComponentProps<"div">)} />
+  ) : (
+    <p className={className} {...props} />
+  );
+}
+
+function hasForgeFileLink(
+  node: HastElement,
+  parse: (href: string) => unknown,
+): boolean {
+  return node.children.some(
+    (child) =>
+      child.type === "element" &&
+      ((child.tagName === "a" &&
+        typeof child.properties?.href === "string" &&
+        parse(child.properties.href) !== null) ||
+        hasForgeFileLink(child, parse)),
   );
 }
 
@@ -1077,9 +1141,7 @@ const COMPONENTS: Components = {
     ) : (
       <ImageLink src={typeof src === "string" ? src : undefined} alt={alt} />
     ),
-  p: ({ node: _node, ...props }) => (
-    <p className="my-2 leading-relaxed first:mt-0 last:mb-0" {...props} />
-  ),
+  p: ({ node, ...props }) => <Paragraph node={node} {...props} />,
   h1: ({ node: _node, ...props }) => (
     <h1 className="mt-4 mb-2 text-lg font-semibold first:mt-0" {...props} />
   ),

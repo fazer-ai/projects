@@ -70,6 +70,7 @@ export const ACCOUNT_ERASURE: Record<string, ErasureFate> = {
   // the record of an export, naming the tombstone.
   "exports.person_id": "anonymized",
   "exports.requested_by_id": "anonymized",
+  "forge_connections.user_id": "deleted",
   "personal_export_requests.requested_by_id": "anonymized",
   // NOTE: the run of an import stays as its record, naming the tombstone (fazer-ai/projects#947).
   "imports.person_id": "anonymized",
@@ -686,6 +687,7 @@ export async function eraseAccount(
 
   // NOTE: sign-in and credentials, the person's and their agents'.
   await tx.passkey.deleteMany({ where: { userId: personId } });
+  await tx.forgeConnection.deleteMany({ where: { userId: personId } });
   await tx.webauthnChallenge.deleteMany({ where: { userId: personId } });
   await tx.twoFactorRecoveryCode.deleteMany({ where: { userId: personId } });
   await tx.twoFactorChallenge.deleteMany({ where: { userId: personId } });

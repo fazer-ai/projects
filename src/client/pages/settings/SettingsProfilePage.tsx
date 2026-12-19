@@ -20,6 +20,7 @@ import { api } from "@/client/lib/api";
 import { apiErrorMessage } from "@/client/lib/utils";
 import { HANDLE_RE, NAME_MAX_LENGTH, normalizeHandle } from "@/shared/handles";
 import { AccountDeletionSection } from "./AccountDeletionSection";
+import { ForgeConnectionsSection } from "./ForgeConnectionsSection";
 import { SettingsRow, SettingsSection } from "./SettingsSection";
 
 type MeResponse = Awaited<ReturnType<typeof api.api.v1.me.get>>["data"];
@@ -427,6 +428,7 @@ export function SettingsProfilePage() {
               </Badge>
             </SettingsRow>
           </SettingsSection>
+          <ForgeConnectionsSection />
           <AccountDeletionSection handle={me.user.handle} />
         </>
       )}

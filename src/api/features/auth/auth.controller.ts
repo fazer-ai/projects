@@ -62,6 +62,7 @@ import {
   NAME_MAX_LENGTH,
   updateOwnProfile,
 } from "@/api/features/core/principals/principals.service";
+import { forgeDirectory } from "@/api/features/forges/forges.service";
 import { originOf } from "@/api/features/mcp/oauth/metadata";
 import {
   inviteAdmitsSignup,
@@ -357,6 +358,9 @@ const baseAuthController = () =>
           // NOTE: fazer-ai/projects#654. Whether "Report a problem" is on (BUG_REPORTS_ENABLED): the
           // user menu's item, Settings → Reports and the Admin's two report sections follow it.
           bugReportsEnabled: config.bugReports.enabled,
+          // NOTE: fazer-ai/projects#1235 (docs/forge-files.md). The forges whose file links open inside a
+          // task: the card under a link and the rows of Profile follow it.
+          forges: forgeDirectory(),
           // NOTE: fazer-ai/projects#821. Whether a new MCP client registers itself (MCP_DCR_ENABLED):
           // off, the connect card says a client without a registered ID cannot sign in through the
           // browser, and points to the guide.

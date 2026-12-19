@@ -1148,6 +1148,10 @@ export const EXCLUDED_MODELS: Readonly<
     why: "a password reset code sent by e-mail (#642)",
   },
   Passkey: { excluded: "secret", why: "a person's passkey credential (#633)" },
+  ForgeConnection: {
+    excluded: "secret",
+    why: "a person's own GitHub or Forgejo token (#1235); they connect again on the destination",
+  },
   WebauthnChallenge: { excluded: "secret", why: "a WebAuthn challenge (#633)" },
   WebauthnConsumedChallenge: {
     excluded: "secret",

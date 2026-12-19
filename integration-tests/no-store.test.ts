@@ -80,6 +80,7 @@ interface Fixture {
   bugReportImage: string;
   webhookDestination: string;
   trackerDestination: string;
+  forge: string;
 }
 
 // NOTE: a route whose parameter needs a different row than its segment's: the viewer previews only
@@ -101,6 +102,9 @@ const FILL: Record<string, keyof Fixture> = {
   "attachments/:id": "attachment",
   "saved-views/:id": "view",
   "consent/:req": "consent",
+  // NOTE: fazer-ai/projects#1235. A forge key; none is configured here, so both routes answer with
+  // their redirect, which is no-store too.
+  "forges/:forge": "forge",
   "photos/:id": "photo",
   "icon/:iconId": "icon",
   "workflows/:id": "workflow",
@@ -358,6 +362,7 @@ async function fixtureFor(cookie: string): Promise<Fixture> {
     bugReportImage: filed.report.attachments[0]?.id ?? "",
     webhookDestination: webhook.destination.id,
     trackerDestination: tracker.destination.id,
+    forge: "github",
   };
 }
 
@@ -386,6 +391,7 @@ test("a GET parameter the fixture cannot fill is named, with its route", () => {
     bugReportImage: "15",
     webhookDestination: "16",
     trackerDestination: "17",
+    forge: "github",
   };
   expect(
     [

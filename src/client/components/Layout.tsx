@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AccountDeletionBanner } from "@/client/components/AccountDeletionBanner";
 import { SavedViewsNav } from "@/client/components/board/SavedViewsNav";
+import { ForgeConnectOutcome } from "@/client/components/forges/ForgeConnectOutcome";
 import { Header } from "@/client/components/Header";
 import { NamingOffer } from "@/client/components/NamingOffer";
 import { OfflineBanner } from "@/client/components/OfflineBanner";
@@ -71,6 +72,7 @@ export function Layout({ children }: LayoutProps) {
                   <UpdateBanner />
                   <OrganizationDeletionBanner />
                   <AccountDeletionBanner />
+                  <ForgeConnectOutcome />
                   {/* NOTE: `relative` makes the scroller the containing block of what it scrolls.
                     Without it an absolutely placed element inside (every `sr-only` label of a
                     task row) was placed against the page instead, outside this scroller's

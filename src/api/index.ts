@@ -25,6 +25,7 @@ import {
   organizationDeletionController,
 } from "@/api/features/deletion/deletion.controller";
 import { emojiController } from "@/api/features/emoji/emoji.controller";
+import { forgesController } from "@/api/features/forges/forges.controller";
 import { healthController } from "@/api/features/health/health.controller";
 import { i18nController } from "@/api/features/i18n/i18n.controller";
 import { mcpController } from "@/api/features/mcp/mcp.controller";
@@ -151,6 +152,13 @@ const api = new Elysia()
         // sync — a tag declared here with no operations shows as an empty group; an operation
         // with no tag shows loose at the bottom of the list.
         tags: [
+          {
+            name: "Forges",
+            description: docText(
+              "openapi.api.forges",
+              "Your own GitHub and Forgejo accounts, through which a linked file opens inside a task.",
+            ),
+          },
           {
             name: "Auth",
             description: docText(
@@ -291,6 +299,7 @@ const api = new Elysia()
   .use(authController)
   .use(twoFactorController)
   .use(passkeysController)
+  .use(forgesController)
   .use(principalsController)
   .use(organizationsController)
   .use(organizationDeletionController)

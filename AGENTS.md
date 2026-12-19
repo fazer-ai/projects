@@ -22,6 +22,7 @@ A doc that was summarized here before opens with an "In short" carrying its load
 - [`docs/error-reporting.md`](docs/error-reporting.md): Sentry protocol reports, on only with `SENTRY_DSN`, scrubbed by allowlist. Read before calling `reportError`.
 - [`docs/notifications.md`](docs/notifications.md): the outbox dispatcher, the Inbox, preferences, reminders and Web Push. Read before adding a notification kind or scheduling anything per person.
 - [`docs/attachments.md`](docs/attachments.md): files in a private bucket, visible exactly when the task is, our own SigV4 presign, no bucket I/O in a transaction. Read before touching attachments or the bucket.
+- [`docs/forge-files.md`](docs/forge-files.md): a GitHub or Forgejo file link opens inside the task, read with the viewer's own connected account; agents get only the link. Read before touching the card, `/api/forges` or `forge_connections`.
 - [`docs/email.md`](docs/email.md): transactional mail providers, boot checks by variable name, `renderEmail`, and the signup and reset codes. Read before sending a message.
 - [`docs/auth.md`](docs/auth.md): the house model, account verification, first-run setup, signup control and the allowlists. Read before touching signup, login, setup or roles.
 - [`docs/two-factor.md`](docs/two-factor.md): optional TOTP and its per-account budget, a person's and never an agent's. Read before touching the login flow.

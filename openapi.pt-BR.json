@@ -1604,6 +1604,10 @@
   },
   "tags": [
     {
+      "name": "Forges",
+      "description": "Suas contas do GitHub e do Forgejo, pelas quais um arquivo linkado abre dentro da tarefa."
+    },
+    {
       "name": "Auth",
       "description": "Autenticação, vinculação de contas e configuração inicial."
     },
@@ -7011,6 +7015,670 @@
           }
         },
         "operationId": "deleteAuthPasskeysById"
+      }
+    },
+    "/forges": {
+      "get": {
+        "tags": [
+          "Forges"
+        ],
+        "summary": "Minhas contas de forja",
+        "description": "Uma linha por forja que este servidor configurou (GitHub, cada host de Forgejo), dizendo se a sua própria conta nela está conectada, com qual login e se a forja deixou de aceitá-la. Um link para arquivo numa forja conectada abre dentro da tarefa, lido com a sua conta.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Acesso proibido. Há autenticação, mas falta permissão, ou a ação está desativada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Acesso proibido. Há autenticação, mas falta permissão, ou a ação está desativada.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Requisições demais. Um dos limites foi atingido. Cada caminho sob /api está sujeito a RATE_LIMIT_PER_MIN por IP do cliente, a USER_RATE_LIMIT_PER_MIN por pessoa para uma sessão verificada ou a API_KEY_RATE_LIMIT_PER_MIN por chave de API válida. O endpoint de credenciais (POST /auth/google) também está sujeito ao limite adicional mais restrito STRICT_RATE_LIMIT_PER_MIN por IP. O limitador de requisições envia a resposta antes da execução da rota.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Serviço indisponível. Uma dependência está fora do ar. Tente novamente.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Serviço indisponível. Uma dependência está fora do ar. Tente novamente.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getForges"
+      }
+    },
+    "/forges/file": {
+      "get": {
+        "tags": [
+          "Forges"
+        ],
+        "summary": "Ler um arquivo linkado",
+        "description": "Lê o arquivo para o qual um link do GitHub ou do Forgejo aponta, com a sua própria conta conectada, no momento da chamada. Nada é guardado. `status` é `ok` com o texto, ou diz por que ele não aparece: `notConnected`, `noAccess`, `reconnect`, `binary`, `tooLarge`, `notAFile`, `unreachable` ou `unsupported` (não é link de arquivo de uma forja configurada).",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "url",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maxLength": 4000,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "O arquivo, ou o motivo de ele não aparecer."
+          },
+          "401": {
+            "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Acesso proibido. Há autenticação, mas falta permissão, ou a ação está desativada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Acesso proibido. Há autenticação, mas falta permissão, ou a ação está desativada.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Não foi possível processar a requisição. A sintaxe é válida, mas o conteúdo foi rejeitado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Não foi possível processar a requisição. A sintaxe é válida, mas o conteúdo foi rejeitado.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Requisições demais. Um dos limites foi atingido. Cada caminho sob /api está sujeito a RATE_LIMIT_PER_MIN por IP do cliente, a USER_RATE_LIMIT_PER_MIN por pessoa para uma sessão verificada ou a API_KEY_RATE_LIMIT_PER_MIN por chave de API válida. O endpoint de credenciais (POST /auth/google) também está sujeito ao limite adicional mais restrito STRICT_RATE_LIMIT_PER_MIN por IP. O limitador de requisições envia a resposta antes da execução da rota.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Serviço indisponível. Uma dependência está fora do ar. Tente novamente.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Serviço indisponível. Uma dependência está fora do ar. Tente novamente.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getForgesFile"
+      }
+    },
+    "/forges/{forge}/connect": {
+      "get": {
+        "tags": [
+          "Forges"
+        ],
+        "summary": "Conectar uma conta de forja",
+        "description": "Leva o navegador à tela de autorização da forja. Quando você aceita, a forja devolve você ao callback, que conecta a conta e volta para `returnTo`.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "forge",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "maxLength": 300,
+              "type": "string"
+            }
+          },
+          {
+            "name": "returnTo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maxLength": 2000,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Para a tela de autorização da forja. Destino em `Location`.",
+            "content": {
+              "type": "void",
+              "description": "Para a tela de autorização da forja. Destino em `Location`."
+            }
+          },
+          "401": {
+            "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Acesso proibido. Há autenticação, mas falta permissão, ou a ação está desativada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Acesso proibido. Há autenticação, mas falta permissão, ou a ação está desativada.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Não foi possível processar a requisição. A sintaxe é válida, mas o conteúdo foi rejeitado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Não foi possível processar a requisição. A sintaxe é válida, mas o conteúdo foi rejeitado.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Requisições demais. Um dos limites foi atingido. Cada caminho sob /api está sujeito a RATE_LIMIT_PER_MIN por IP do cliente, a USER_RATE_LIMIT_PER_MIN por pessoa para uma sessão verificada ou a API_KEY_RATE_LIMIT_PER_MIN por chave de API válida. O endpoint de credenciais (POST /auth/google) também está sujeito ao limite adicional mais restrito STRICT_RATE_LIMIT_PER_MIN por IP. O limitador de requisições envia a resposta antes da execução da rota.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Serviço indisponível. Uma dependência está fora do ar. Tente novamente.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Serviço indisponível. Uma dependência está fora do ar. Tente novamente.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getForgesByForgeConnect"
+      }
+    },
+    "/forges/{forge}/callback": {
+      "get": {
+        "tags": [
+          "Forges"
+        ],
+        "summary": "Concluir a conexão de uma conta de forja",
+        "description": "Para onde a forja devolve o navegador. Troca o código por um token, guarda o token cifrado e volta à página em que a conexão começou, com `forge=connected`, ou ao Perfil com o motivo da falha.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "forge",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "maxLength": 300,
+              "type": "string"
+            }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maxLength": 2000,
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maxLength": 4000,
+              "type": "string"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maxLength": 500,
+              "type": "string"
+            }
+          },
+          {
+            "name": "error_description",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maxLength": 2000,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "De volta ao app. Destino em `Location`.",
+            "content": {
+              "type": "void",
+              "description": "De volta ao app. Destino em `Location`."
+            }
+          },
+          "401": {
+            "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Acesso proibido. Há autenticação, mas falta permissão, ou a ação está desativada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Acesso proibido. Há autenticação, mas falta permissão, ou a ação está desativada.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Não foi possível processar a requisição. A sintaxe é válida, mas o conteúdo foi rejeitado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Não foi possível processar a requisição. A sintaxe é válida, mas o conteúdo foi rejeitado.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Requisições demais. Um dos limites foi atingido. Cada caminho sob /api está sujeito a RATE_LIMIT_PER_MIN por IP do cliente, a USER_RATE_LIMIT_PER_MIN por pessoa para uma sessão verificada ou a API_KEY_RATE_LIMIT_PER_MIN por chave de API válida. O endpoint de credenciais (POST /auth/google) também está sujeito ao limite adicional mais restrito STRICT_RATE_LIMIT_PER_MIN por IP. O limitador de requisições envia a resposta antes da execução da rota.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Serviço indisponível. Uma dependência está fora do ar. Tente novamente.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Serviço indisponível. Uma dependência está fora do ar. Tente novamente.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getForgesByForgeCallback"
+      }
+    },
+    "/forges/{forge}": {
+      "delete": {
+        "tags": [
+          "Forges"
+        ],
+        "summary": "Desconectar uma conta de forja",
+        "description": "Esquece o seu token desta forja. Os links de arquivo dela voltam a mostrar só o link até você conectar de novo. A autorização continua listada na forja até você revogá-la lá.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "forge",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "maxLength": 300,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Acesso proibido. Há autenticação, mas falta permissão, ou a ação está desativada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Acesso proibido. Há autenticação, mas falta permissão, ou a ação está desativada.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso não encontrado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Recurso não encontrado.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Não foi possível processar a requisição. A sintaxe é válida, mas o conteúdo foi rejeitado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Não foi possível processar a requisição. A sintaxe é válida, mas o conteúdo foi rejeitado.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Requisições demais. Um dos limites foi atingido. Cada caminho sob /api está sujeito a RATE_LIMIT_PER_MIN por IP do cliente, a USER_RATE_LIMIT_PER_MIN por pessoa para uma sessão verificada ou a API_KEY_RATE_LIMIT_PER_MIN por chave de API válida. O endpoint de credenciais (POST /auth/google) também está sujeito ao limite adicional mais restrito STRICT_RATE_LIMIT_PER_MIN por IP. O limitador de requisições envia a resposta antes da execução da rota.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Serviço indisponível. Uma dependência está fora do ar. Tente novamente.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Serviço indisponível. Uma dependência está fora do ar. Tente novamente.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "operationId": "deleteForgesByForge"
       }
     },
     "/v1/me": {

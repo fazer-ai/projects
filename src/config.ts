@@ -4,6 +4,7 @@ import {
   type AttachmentsConfig,
   parseAttachmentsConfig,
 } from "@/api/features/attachments/attachments.settings";
+import { parseForgesConfig } from "@/api/features/forges/forges.settings";
 import {
   type PushConfig,
   parsePushConfig,
@@ -735,6 +736,10 @@ const config = {
     inlineMaxBytes: ATTACHMENTS_INLINE_MAX_BYTES,
     urlTtlSeconds: ATTACHMENTS_URL_TTL_SECONDS,
   }) as AttachmentsConfig | null,
+  // NOTE: fazer-ai/projects#1235 (docs/forge-files.md). The forges whose file links open inside a
+  // task, read with each viewer's own connected account. Mutable on purpose, like `attachments`: the
+  // integration suite points it at fake forges.
+  forges: parseForgesConfig(process.env),
   // NOTE: fazer-ai/projects#677 (docs/portability.md 3.3). Where an export is spooled, and, on an
   // instance with no bucket, where its zip is kept. Mutable on purpose, for the integration suite.
   exports: {

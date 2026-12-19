@@ -180,6 +180,9 @@ describe("OpenAPI docs", () => {
       // NOTE: fazer-ai/projects#942. The notice of an open account deletion, read and cancelled with no
       // organization: the browser's own.
       "/v1/me/account-deletion",
+      // NOTE: fazer-ai/projects#1235. A forge account and the files read with it are the person's, in the
+      // browser: an agent gets only the link.
+      "/forges",
       "/auth/2fa",
       "/auth/passkeys/register",
       "/auth/passkeys/offer",

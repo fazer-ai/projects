@@ -172,6 +172,15 @@ async function addAgentKeyAndPush(userId: bigint): Promise<bigint> {
       auth: "auth",
     },
   });
+  // NOTE: fazer-ai/projects#1235. A forge account the holder connected (Codex r2 on #1246).
+  await prisma.forgeConnection.create({
+    data: {
+      userId,
+      forge: "github",
+      accountLogin: "quem-tinha-o-link",
+      credentials: "cipher",
+    },
+  });
   return key.id;
 }
 
@@ -182,6 +191,7 @@ async function expectAgentKeyAndPushGone(userId: bigint, keyId: bigint) {
   });
   expect(key.revokedAt).not.toBeNull();
   expect(await prisma.pushSubscription.count({ where: { userId } })).toBe(0);
+  expect(await prisma.forgeConnection.count({ where: { userId } })).toBe(0);
 }
 
 describeIntegration("pending accounts after #1053", () => {

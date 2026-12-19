@@ -51,6 +51,7 @@ import {
 } from "@/client/lib/push";
 import { clearTaskSnapshots } from "@/client/lib/taskMutations";
 import { resetUpdateStatus } from "@/client/lib/updateStatus";
+import type { ForgeDirectory } from "@/shared/forge-files";
 import type { ReferenceOrganization } from "@/shared/references";
 
 export interface User {
@@ -207,6 +208,8 @@ interface AuthContextType {
   // NOTE: fazer-ai/projects#654 (docs/bug-reports.md). BUG_REPORTS_ENABLED: "Report a problem", the
   // person's own reports and the Admin's sections render only when on.
   bugReportsEnabled: boolean;
+  // NOTE: fazer-ai/projects#1235 (docs/forge-files.md). The forges whose file links open inside a task.
+  forges: ForgeDirectory;
   // NOTE: fazer-ai/projects#821. MCP_DCR_ENABLED: off, no MCP client can sign in through the browser.
   mcpClientRegistration: boolean;
   // NOTE: fazer-ai/projects#1034. The slug of this instance's plugin; empty until /auth/me answers.
@@ -507,6 +510,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [codeSignInEnabled, setCodeSignInEnabled] = useState(false);
   const [codeSignupEnabled, setCodeSignupEnabled] = useState(false);
   const [bugReportsEnabled, setBugReportsEnabled] = useState(false);
+  const [forges, setForges] = useState<ForgeDirectory>(NO_FORGES);
   // NOTE: on until the server says otherwise, so the connect card never warns by default.
   const [mcpClientRegistration, setMcpClientRegistration] = useState(true);
   const [pluginSlug, setPluginSlug] = useState("");
@@ -795,6 +799,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setCodeSignInEnabled(data.codeSignInEnabled === true);
           setCodeSignupEnabled(data.codeSignupEnabled === true);
           setBugReportsEnabled(data.bugReportsEnabled === true);
+          setForges(forgeDirectoryOf(data.forges));
+          setForges(forgeDirectoryOf(data.forges));
           setMcpClientRegistration(data.mcpClientRegistration !== false);
           if (typeof data.pluginSlug === "string")
             setPluginSlug(data.pluginSlug);
@@ -1202,6 +1208,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         codeSignInEnabled,
         codeSignupEnabled,
         bugReportsEnabled,
+        forges,
         mcpClientRegistration,
         pluginSlug,
         signInMethods,
@@ -1267,6 +1274,31 @@ const NO_REFRESH = async () => {};
 // provider (the Admin's and Settings' section links in their tests): off there.
 export function useBugReportsEnabled(): boolean {
   return useContext(AuthContext)?.bugReportsEnabled ?? false;
+}
+
+// NOTE: fazer-ai/projects#1235. The forges whose file links open inside a task; none outside the
+// provider, where a link stays a link. A context of its own besides the session's, like the
+// organization's, so a test can name the forges without a session.
+export const ForgeDirectoryContext = createContext<ForgeDirectory | null>(null);
+
+export function useForgeDirectory(): ForgeDirectory {
+  const own = useContext(ForgeDirectoryContext);
+  const session = useContext(AuthContext)?.forges;
+  return own ?? session ?? NO_FORGES;
+}
+
+const NO_FORGES: ForgeDirectory = { github: null, forgejo: [] };
+
+function forgeDirectoryOf(raw: unknown): ForgeDirectory {
+  if (!raw || typeof raw !== "object") return NO_FORGES;
+  const value = raw as Partial<ForgeDirectory>;
+  return {
+    github:
+      value.github && typeof value.github.origin === "string"
+        ? { origin: value.github.origin }
+        : null,
+    forgejo: Array.isArray(value.forgejo) ? value.forgejo : [],
+  };
 }
 
 // NOTE: the signed-in id, or null outside the provider (a component that only uses it as a hint).

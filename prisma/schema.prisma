@@ -134,6 +134,7 @@ model User {
   passwordResetCodes  PasswordResetCode[]
   // NOTE: fazer-ai/projects#633, two-step verification and passkeys.
   passkeys            Passkey[]
+  forgeConnections    ForgeConnection[]
   webauthnChallenges  WebauthnChallenge[]
   recoveryCodes       TwoFactorRecoveryCode[]
   twoFactorChallenges TwoFactorChallenge[]
@@ -2153,6 +2154,27 @@ model Passkey {
 
   @@index([userId])
   @@map("passkeys")
+}
+
+// NOTE: fazer-ai/projects#1235 (docs/forge-files.md). A person's own account on a forge (GitHub, a
+// Forgejo host), through which the app reads a file a task links to, with that person's access and
+// nobody else's. The tokens are `encryptJson`'d and never leave the server. `invalidAt` set means the
+// forge refused the token (revoked, or a refresh refused): the card asks to connect again.
+model ForgeConnection {
+  id           BigInt    @id @default(autoincrement())
+  userId       BigInt    @map("user_id")
+  // NOTE: `github` or `forgejo:<host>`, the key of the installation's app (forges.settings.ts).
+  forge        String
+  accountLogin String    @map("account_login")
+  credentials  String
+  invalidAt    DateTime? @map("invalid_at") @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, forge])
+  @@map("forge_connections")
 }
 
 enum WebauthnChallengeType {

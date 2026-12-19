@@ -76,6 +76,20 @@ Sem as quatro primeiras variáveis, os anexos ficam desligados e o app não guar
 
 O navegador envia o arquivo direto ao bucket, então o bucket precisa de uma regra de CORS que permita `PUT` a partir de `https://DOMAIN`, com os cabeçalhos `content-type` e `x-amz-checksum-sha256`.
 
+## Arquivos do GitHub e do Forgejo
+
+Um link para um arquivo do GitHub ou de um Forgejo da lista mostra o arquivo dentro da tarefa, lido com a conta que cada pessoa conecta no Perfil. Cada forja só liga com o próprio app OAuth. Sem ele, os links dela continuam links comuns e o Perfil não mostra a forja.
+
+| Variável | Para que serve |
+| --- | --- |
+| `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET` | Um OAuth App do GitHub (Settings, Developer settings, OAuth Apps) com o callback `https://DOMAIN/api/forges/github/callback`. |
+| `FORGEJO_OAUTH_1_URL` | O endereço do Forgejo, como `https://git.exemplo.com`. Cada instância ganha um grupo numerado: `FORGEJO_OAUTH_1_*`, `FORGEJO_OAUTH_2_*` e assim por diante. |
+| `FORGEJO_OAUTH_1_CLIENT_ID`, `FORGEJO_OAUTH_1_CLIENT_SECRET` | Um aplicativo OAuth2 criado nesse Forgejo (Configurações, Aplicações) com o callback `https://DOMAIN/api/forges/forgejo%3A{host}/callback`, em que `{host}` é o host do endereço (`git.exemplo.com`). |
+| `FORGEJO_OAUTH_1_NAME` | O nome que o Perfil mostra. Vazio, mostra o host. |
+| `FORGE_FILE_MAX_BYTES` | Tamanho máximo do arquivo mostrado na tarefa. Padrão 500 KB. Um arquivo maior mostra só o link. |
+
+Metade de um par, um endereço sem app, um host repetido ou um endereço inválido impedem o app de subir, e o erro diz qual variável. No Coolify, o modelo passa o GitHub e o primeiro Forgejo. Um segundo Forgejo precisa das linhas `FORGEJO_OAUTH_2_*` acrescentadas ao compose.
+
 ## Outras
 
 | Variável | Padrão | Para que serve |

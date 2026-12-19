@@ -38,6 +38,10 @@ const ACCOUNT_NOTICE =
   "the web app's notice of a scheduled account deletion, reachable with no organization; an agent reads and cancels with account_deletion_get and account_deletion_cancel";
 const PICKER =
   "feeds a picker or a chip of the web editor; the tool that consumes the choice takes it as text";
+// NOTE: fazer-ai/projects#1235 (docs/forge-files.md). The person's own GitHub or Forgejo account and the
+// file read with it: an agent gets only the link, by decision, and these routes refuse its key.
+const FORGE_FILES =
+  "a person's own forge account and the file read with it, from the web session only: an agent receives only the link (docs/forge-files.md)";
 const INFRA =
   "infrastructure of the web app (health check, translations, realtime socket)";
 
@@ -67,6 +71,11 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   "POST /api/auth/password/verify": { none: AUTH },
   "POST /api/auth/password/reset": { none: AUTH },
   "GET /api/auth/me": { none: AUTH },
+  "GET /api/forges/": { none: FORGE_FILES },
+  "GET /api/forges/file": { none: FORGE_FILES },
+  "GET /api/forges/:forge/connect": { none: FORGE_FILES },
+  "GET /api/forges/:forge/callback": { none: FORGE_FILES },
+  "DELETE /api/forges/:forge": { none: FORGE_FILES },
   "PATCH /api/auth/me": { none: AUTH },
   "POST /api/auth/login/2fa": { none: AUTH },
   "GET /api/auth/2fa": { none: AUTH },
