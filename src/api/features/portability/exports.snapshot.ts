@@ -25,6 +25,7 @@ import {
   recurrenceIcal,
   SOURCELESS_EXTERNAL,
 } from "@/shared/portability/format";
+import { savedViewGroupOf } from "@/shared/saved-view-group";
 
 export type ExportScopeName = "organization" | "personal";
 
@@ -793,7 +794,7 @@ async function readSnapshotIn(
       slug: view.slug,
       filter: view.filter,
       sort: view.sort,
-      groupBy: view.groupBy,
+      groupBy: savedViewGroupOf(view),
       layout: view.layout,
       external: externalOf(view.externalSource, view.externalId),
       createdAt: iso(view.createdAt),

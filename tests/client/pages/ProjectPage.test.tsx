@@ -2906,3 +2906,182 @@ describe("the project's sub-projects", () => {
     );
   });
 });
+
+// NOTE: fazer-ai/projects#1236. A project with sub-projects offers "Include subprojects" in Display:
+// on, the board searches the whole subtree and can group by sub-project, the project's own column
+// first and its children in the tree's order, each holding its branch.
+describe("the board with the sub-projects in", () => {
+  const child = (
+    id: string,
+    title: string,
+  ): ProjectDetail["children"][number] => ({
+    id,
+    title,
+    color: null,
+    icon: { kind: "color" },
+    archivedAt: null,
+    openCount: 0,
+  });
+  const searches = () =>
+    api.calls
+      .filter((call) => call.path === "/api/v1/tasks/search")
+      .map((call) =>
+        JSON.stringify((call.body as { filter?: unknown }).filter),
+      );
+  async function openDisplay(): Promise<HTMLElement> {
+    if (!screen.queryByRole("dialog", { name: "Display" })) {
+      fireEvent.click(screen.getByRole("button", { name: /^Display/ }));
+    }
+    return screen.findByRole("dialog", { name: "Display" });
+  }
+
+  beforeEach(() => {
+    (projects.get("2") as ProjectDetail).children = [
+      child("3", "Clientes"),
+      child("12", "Propostas"),
+    ];
+    projects.set(
+      "12",
+      project("12", "Propostas", { parentId: "2", sortOrder: 512 }),
+    );
+    projects.set("13", project("13", "Rascunhos", { parentId: "3" }));
+  });
+
+  test("the switch writes sub=1 and the board searches the project with its sub-projects", async () => {
+    renderPage(["/p/2"]);
+    await screen.findByRole("heading", { level: 1, name: "fazer.ai" });
+    const display = await openDisplay();
+    const toggle = within(display).getByRole("switch", {
+      name: "Include subprojects",
+    });
+    expect(toggle).not.toBeChecked();
+    expect(
+      within(display).queryByRole("radio", { name: "Subproject" }),
+    ).toBeNull();
+    await act(async () => {
+      fireEvent.click(toggle);
+    });
+    expect(screen.getByTestId("location").textContent).toBe("/p/2?sub=1");
+    await waitFor(() =>
+      expect(searches().at(-1)).toContain('"includeChildren":true'),
+    );
+    expect(
+      within(await openDisplay()).getByRole("radio", { name: "Subproject" }),
+    ).toBeInTheDocument();
+  });
+
+  test("grouped by sub-project, the project comes first, then its children in the tree's order, a grandchild's task in its child's column", async () => {
+    api.restore();
+    const task = (id: string, projectId: string) => {
+      const found = projects.get(projectId) as ProjectDetail;
+      return {
+        id,
+        projectId,
+        project: { id: projectId, title: found.title, kind: "STANDARD" },
+        statusId: "2",
+        status: {
+          id: "2",
+          workflowId: "1",
+          name: "A fazer",
+          category: "TODO",
+          color: null,
+        },
+        title: `Tarefa ${id}`,
+        priority: 0,
+        assignees: [],
+        labels: [],
+        sortOrder: Number(id) * 1024,
+        isOpen: true,
+        doneAt: null,
+        startAt: null,
+        dueAt: null,
+        allDay: true,
+        timezone: "America/Sao_Paulo",
+        updatedAt: "2026-12-18T00:00:00.000Z",
+        createdAt: "2026-12-18T00:00:00.000Z",
+      };
+    };
+    api = installFakeApi({
+      ...routes(),
+      "POST /api/v1/tasks/search": () => ({
+        data: [task("1", "13"), task("2", "2")],
+        total: 2,
+        limit: 200,
+        offset: 0,
+      }),
+    });
+    renderPage(["/p/2?layout=list&sub=1&group=subproject"]);
+    const groupNames = () =>
+      screen
+        .queryAllByRole("heading", { level: 3 })
+        .map((heading) => heading.textContent ?? "");
+    // NOTE: the empty Propostas keeps its section, as it keeps its Kanban column.
+    await waitFor(() =>
+      expect(groupNames()).toEqual(["fazer.ai", "Propostas", "Clientes"]),
+    );
+    const clientes = screen.getByRole("heading", {
+      level: 3,
+      name: "Clientes",
+    });
+    expect(clientes.closest("section")?.textContent).toContain("Tarefa 1");
+    const own = screen.getByRole("heading", { level: 3, name: "fazer.ai" });
+    expect(own.closest("section")?.textContent).toContain("Tarefa 2");
+  });
+
+  test("on the Kanban an empty sub-project is a column too, in the tree's order, and a task created there goes to it", async () => {
+    api.restore();
+    api = installFakeApi({
+      ...routes(),
+      "POST /api/v1/tasks": (call: FakeCall) =>
+        reply(422, { error: JSON.stringify(call.body) }),
+    });
+    renderPage(["/p/2?layout=kanban&sub=1&group=subproject"]);
+    await waitFor(() =>
+      expect(
+        screen
+          .getAllByRole("region")
+          .map((region) => region.getAttribute("aria-label")),
+      ).toEqual(expect.arrayContaining(["fazer.ai", "Propostas", "Clientes"])),
+    );
+    const names = screen
+      .getAllByRole("region")
+      .map((region) => region.getAttribute("aria-label"))
+      .filter((name) =>
+        ["fazer.ai", "Propostas", "Clientes"].includes(name ?? ""),
+      );
+    expect(names).toEqual(["fazer.ai", "Propostas", "Clientes"]);
+    fireEvent.click(
+      within(screen.getByRole("region", { name: "Propostas" })).getByRole(
+        "button",
+        { name: "New task" },
+      ),
+    );
+    const input = screen.getByRole("textbox", {
+      name: "New task in Propostas",
+    });
+    fireEvent.change(input, { target: { value: "Nova proposta" } });
+    await act(async () => {
+      fireEvent.submit(input.closest("form") as HTMLFormElement);
+    });
+    await waitFor(() =>
+      expect(
+        api.calls.find(
+          (call) => call.method === "POST" && call.path === "/api/v1/tasks",
+        )?.body,
+      ).toEqual({ projectId: "12", title: "Nova proposta" }),
+    );
+  });
+
+  test("a project with no sub-project offers no switch", async () => {
+    renderPage(["/p/3?sub=1"]);
+    await screen.findByRole("heading", { level: 1, name: "Clientes" });
+    const display = await openDisplay();
+    expect(
+      within(display).queryByRole("switch", { name: "Include subprojects" }),
+    ).toBeNull();
+    await waitFor(() => expect(searches().length).toBeGreaterThan(0));
+    expect(
+      searches().every((filter) => !filter.includes("includeChildren")),
+    ).toBe(true);
+  });
+});

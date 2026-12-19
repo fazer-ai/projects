@@ -94,15 +94,20 @@ import {
   overdueOf,
   parseBoardQuery,
   planDrop,
+  readSubprojects,
   SAVED_GROUP_BYS,
+  type SubprojectNode,
   searchBoardTasks,
+  subtreeFilter,
   type TodayBucket,
   taskInGroup,
   writeBoardQuery,
+  writeSubprojects,
 } from "@/client/lib/taskBoard";
 import {
   AheadFailedError,
   isTaskBusy,
+  moveTaskTo,
   patchFields,
   readAfterReorders,
   reorderInProject,
@@ -127,6 +132,10 @@ const SKELETON_KEYS = ["board-0", "board-1", "board-2", "board-3"];
 // page's own key when tasks are created by `newTaskFields`).
 interface BoardDraft {
   key: string;
+  // NOTE: on a project's board, the project the slot it was typed in creates in (fazer-ai/projects#1236,
+  // Codex r1 to r3): the draft only ever shows, or is carried by an opened ghost row, where a create
+  // lands in that same project, since the audiences of a parent and its sub-projects can differ.
+  projectId?: string | null;
   title: string;
   focused: boolean;
   scope: string;
@@ -187,6 +196,7 @@ export function useGroupTitle(): (group: BoardGroup) => string {
       case "day":
         return dayHeading(String(group.value), today);
       case "project":
+      case "subproject":
         return group.project ? projectTitle(group.project) : "";
       case "status":
         return group.status?.name ?? "";
@@ -249,7 +259,7 @@ function GroupMark({ group }: { group: BoardGroup }) {
       />
     );
   }
-  if (group.groupBy === "project") {
+  if (group.groupBy === "project" || group.groupBy === "subproject") {
     return (
       <Folder aria-hidden="true" className="h-3.5 w-3.5 text-text-muted" />
     );
@@ -392,7 +402,7 @@ export interface TaskBoardProps {
   viewSort?: SortSpec[] | null;
   // NOTE: where a task created here goes; without it (or `newTaskFields`) the page offers no inline
   // creation.
-  projectId?: string;
+  projectId?: string | null;
   // NOTE: the project's workflow, whose statuses are the columns of the status grouping even with
   // nothing in them; without it, the default workflow's.
   workflowId?: string;
@@ -443,6 +453,12 @@ export interface TaskBoardProps {
   // its own header and count (Today's "Today" and "In progress", by `bucket`): Today's number is
   // Today's section alone (#220), so one "Tasks" header over both would not be the tab's number.
   flatSections?: GroupBy;
+  // NOTE: fazer-ai/projects#1236. A board over a project that has subprojects: `rootId` is that
+  // project. `switchable` (the project page) offers "Include subprojects" in Display, off by default
+  // and kept in the URL (`sub=1`), which widens the base filter to the whole subtree; without it (a
+  // view saved that way) the base filter already is the subtree. Either way, while the subprojects
+  // are in, the board offers the grouping by subproject.
+  subprojects?: { rootId: string; switchable: boolean };
 }
 
 // NOTE: each group's tasks in the order `tasks` has them.
@@ -476,17 +492,17 @@ export function TaskBoard(props: TaskBoardProps) {
 }
 
 function Board({
-  baseFilter,
+  baseFilter: ownBaseFilter,
   defaults,
   viewSort,
   projectId,
   workflowId,
-  showProject,
+  showProject: ownShowProject,
   load = searchBoardTasks,
   newTaskFields,
   draftScope,
   keepGroup,
-  groupBys = BOARD_GROUP_BYS,
+  groupBys: ownGroupBys = BOARD_GROUP_BYS,
   personal = false,
   leading,
   beforeGroups,
@@ -494,6 +510,7 @@ function Board({
   emptyTitle,
   tabTitle,
   flatSections,
+  subprojects,
 }: TaskBoardProps) {
   const { t } = useTranslation();
   const location = useLocation();
@@ -501,8 +518,45 @@ function Board({
   const { completeIntoStatus, patchStatus } = useTaskActions();
   const [params] = useSearchParams();
   const navigate = useNavigate();
+  const subprojectsOn =
+    subprojects !== undefined &&
+    (!subprojects.switchable || readSubprojects(params));
+  const groupBys = useMemo(
+    () =>
+      subprojectsOn ? [...ownGroupBys, "subproject" as const] : ownGroupBys,
+    [subprojectsOn, ownGroupBys],
+  );
+  const baseFilter =
+    subprojectsOn && subprojects.switchable
+      ? subtreeFilter(subprojects.rootId)
+      : ownBaseFilter;
+  const showProject = ownShowProject || subprojectsOn;
+  const projectTree = useOptionalProjectTree();
+  const treeNodes = projectTree?.nodes;
+  const subprojectContext = useMemo(
+    () =>
+      subprojectsOn && subprojects
+        ? {
+            rootId: subprojects.rootId,
+            // NOTE: a merged project is a redirect, never a place for a task (the sidebar's
+            // `buildProjectForest` leaves it out too): no column for it (Codex r1).
+            nodes: (treeNodes ?? [])
+              .filter((node) => !node.merged)
+              .map(
+                (node): SubprojectNode => ({
+                  id: node.id,
+                  parentId: node.parentId,
+                  title: node.title,
+                  kind: node.kind,
+                  sortOrder: node.sortOrder,
+                }),
+              ),
+          }
+        : undefined,
+    [subprojectsOn, subprojects, treeNodes],
+  );
   const query = parseBoardQuery(params, defaults, groupBys);
-  const personalProjectId = useOptionalProjectTree()?.forest.inbox?.id ?? null;
+  const personalProjectId = projectTree?.forest.inbox?.id ?? null;
   const projectTitle = useProjectTitle();
   const kanban = query.layout === "kanban";
   const gantt = query.layout === "gantt";
@@ -731,6 +785,11 @@ function Board({
     if (newTaskFields) {
       return newTaskFields(target, statusesOfWorkflow(all, home));
     }
+    // NOTE: a subproject column creates in its own project (fazer-ai/projects#1236).
+    // A saved view creates nowhere, so it offers no ghost row there either (Codex r1).
+    if (target?.groupBy === "subproject" && target.value !== null) {
+      return projectId ? { projectId: String(target.value) } : null;
+    }
     return projectId ? { projectId, ...createFields(target) } : null;
   };
   const creates = projectId !== undefined || newTaskFields !== undefined;
@@ -763,6 +822,7 @@ function Board({
       workflowId,
       personalProjectId,
       projectTitle,
+      subprojects: subprojectContext,
     });
     // NOTE: with no grouping the sections only split the list: each keeps the sort's order across
     // them (`flatOrder`), not a grouping's own (Today's overdue tasks first). A manual order keeps
@@ -780,6 +840,7 @@ function Board({
     workflowId,
     personalProjectId,
     projectTitle,
+    subprojectContext,
   ]);
 
   // NOTE: #61, Codex r6. After a drop that did not end clean (a write refused, a reorder not sent or
@@ -903,6 +964,37 @@ function Board({
       // group it was dropped in, so the drop is not reported as put back (#61, Codex r1).
       let patched = false;
       try {
+        // NOTE: fazer-ai/projects#1236. A move to another subproject goes alone (no reorder, see
+        // `planDrop`). When the destination's workflow has another set of statuses, the server
+        // gives the task its status of the same category there, and the toast says which.
+        if (plan.move) {
+          const saved = await moveTaskTo(task.id, plan.move.projectId);
+          patched = true;
+          if (saved.statusId !== task.statusId) {
+            showToast(
+              t(
+                "board.movedToStatus",
+                "Moved “{{title}}” to {{project}}, now in “{{status}}”.",
+                {
+                  title: task.title,
+                  project: projectTitle(saved.project),
+                  status: saved.status.name,
+                },
+              ),
+              "info",
+            );
+          }
+          void invalidate();
+          if (!taskInGroup(saved, to)) {
+            reconcile();
+            return {
+              kind: "moved",
+              groupKey:
+                groups.find((group) => taskInGroup(saved, group))?.key ?? null,
+            };
+          }
+          return { kind: "moved", groupKey: to.key };
+        }
         if (plan.patch) {
           const target = statuses.data?.find(
             (status) => status.id === plan.patch?.statusId,
@@ -1023,6 +1115,7 @@ function Board({
       statuses.data,
       completeIntoStatus,
       patchStatus,
+      projectTitle,
     ],
   );
 
@@ -1223,8 +1316,26 @@ function Board({
         group={effectiveGroup}
         kanban={kanban}
         gantt={gantt}
-        modified={displayDiffers(query, defaults)}
+        modified={
+          displayDiffers(query, defaults) ||
+          (subprojectsOn && !!subprojects?.switchable)
+        }
         onChange={update}
+        subprojects={
+          subprojects?.switchable
+            ? {
+                on: subprojectsOn,
+                onChange: (on) => {
+                  const next = writeSubprojects(latestParamsRef.current, on);
+                  latestParamsRef.current = next;
+                  navigate(
+                    { search: `?${next.toString()}`, hash: location.hash },
+                    { replace: true, state: location.state },
+                  );
+                },
+              }
+            : undefined
+        }
         onSaveView={openSaveView}
         groupBys={groupBys}
         showDoneOption={!personal}
@@ -1237,8 +1348,14 @@ function Board({
   // list group included, which then stays on screen for it), or else the end of the first column,
   // the first list group with tasks, or the flat list. A draft that moves takes its text along but
   // not the old slot's fields: it creates with what the slot it now sits in implies.
-  const keptGroups =
-    kanban || !keepGroup ? [] : groups.filter((group) => keepGroup(group));
+  // NOTE: a sub-project's section stays on the list while empty, as its Kanban column does
+  // (fazer-ai/projects#1236): the tree is the shape of the board.
+  const keptGroups = kanban
+    ? []
+    : groups.filter(
+        (group) =>
+          group.groupBy === "subproject" || (keepGroup?.(group) ?? false),
+      );
   // NOTE: a group's size, the API's when the load carries it (see `BoardTasks.groupTotals`), or
   // else how many of the answer's tasks it holds.
   const groupTotals = board.data?.groupTotals;
@@ -1249,12 +1366,17 @@ function Board({
   const draftSlot = ((): string | null => {
     if (!ghostDraft || !creates) return null;
     // NOTE: only a group that offers a ghost row can hold the draft (My tasks' Later offers none).
-    const creatable = groups.filter((group) => fieldsFor(group) !== null);
+    const binds = (fields: Omit<TaskCreate, "title"> | null) =>
+      fields !== null &&
+      (ghostDraft.projectId === undefined ||
+        fields.projectId === ghostDraft.projectId);
+    const creatable = groups.filter((group) => binds(fieldsFor(group)));
+    const flat = binds(fieldsFor(null)) ? FLAT_KEY : null;
     const known = creatable.some((group) => group.key === ghostDraft.key);
     if (kanban) return known ? ghostDraft.key : (creatable[0]?.key ?? null);
-    if (listGroup === null) return FLAT_KEY;
+    if (listGroup === null) return flat;
     if (known) return ghostDraft.key;
-    if (shown === 0 && keptGroups.length === 0) return FLAT_KEY;
+    if (shown === 0 && keptGroups.length === 0) return flat;
     return (
       creatable.find((group) => (drag.columns[group.key] ?? []).length > 0)
         ?.key ??
@@ -1325,6 +1447,11 @@ function Board({
     }
   };
 
+  // NOTE: a project's board binds a draft to the project it was typed for, the switch off included,
+  // since switching the sub-projects in later must not move it into a child (Codex r3). My tasks
+  // (`newTaskFields`) moves a draft between projects on purpose and binds none.
+  const boundProject = (fields: Omit<TaskCreate, "title">) =>
+    newTaskFields ? undefined : fields.projectId;
   const draftProps = (slot: string, fields: Omit<TaskCreate, "title">) => {
     const here = draftSlot === slot && ghostDraft !== null;
     const sending = ghostDraft !== null && ghostDraft.sending !== null;
@@ -1339,11 +1466,17 @@ function Board({
         setDraftState((current) => {
           // NOTE: never while a create is on its way: every other ghost row is `blocked` then, and
           // the draft's own row is the open field, not this button.
-          const mine = current && current.scope === scope;
+          const project = boundProject(fields);
+          // NOTE: one draft per board: opening another ghost row moves the one being typed
+          // there, text and all, rather than dropping it, but never into another project, where
+          // it would be created for another audience (Codex r3): there the row opens empty.
+          const mine =
+            current &&
+            current.scope === scope &&
+            (current.projectId === undefined || current.projectId === project);
           return {
             key: slot,
-            // NOTE: one draft per board: opening another ghost row moves the one being typed
-            // there, text and all, rather than dropping it.
+            projectId: project,
             title: mine ? current.title : "",
             focused: true,
             scope,
@@ -1353,6 +1486,7 @@ function Board({
       onTitleChange: (title: string) =>
         setDraftState((current) => ({
           key: slot,
+          projectId: boundProject(fields),
           title,
           focused: current?.focused ?? true,
           scope,

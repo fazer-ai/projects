@@ -1159,6 +1159,9 @@ model SavedView {
   filter         Json
   sort           Json              @default("[]")
   groupBy        SavedViewGroupBy? @map("group_by")
+  // NOTE: fazer-ai/projects#1236: grouped by subproject, with `groupBy` null. A column rather than
+  // an enum value so an older version reads the row (as ungrouped) instead of failing on it.
+  groupBySubproject Boolean        @default(false) @map("group_by_subproject")
   layout         SavedViewLayout   @default(list)
   // NOTE: fazer-ai/projects#947, as on `TaskStatus`: the API's key has no source.
   externalSource String?           @map("external_source")

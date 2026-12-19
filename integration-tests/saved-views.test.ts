@@ -388,6 +388,61 @@ describeIntegration("saved views", () => {
     expect(me).toBe(gabriel.id.toString());
   });
 
+  // NOTE: fazer-ai/projects#1236. A view saved from a project's board with its sub-projects in keeps
+  // the subtree in its filter and the grouping by subproject, and reads back the same.
+  test("a view grouped by subproject saves and reads back with its subtree filter", async () => {
+    const { asGabriel } = await people();
+    const filter = {
+      field: "project",
+      op: "eq",
+      value: "1",
+      includeChildren: true,
+    };
+    const view = await created(asGabriel, {
+      name: "Esteira",
+      filter,
+      layout: "kanban",
+      groupBy: "subproject",
+    });
+    const read = await okJson<SavedView>(
+      await api(`${VIEWS}/${view.id}`, { headers: asGabriel }),
+    );
+    expect(read).toMatchObject({ groupBy: "subproject", filter });
+    // NOTE: stored as a flag beside a null `group_by`, never an enum value a version from before it
+    // (the one serving during the swap, or a rollback's) would fail to read (Codex r1).
+    const [row] = await prisma.$queryRaw<
+      { group_by: string | null; group_by_subproject: boolean }[]
+    >`SELECT "group_by"::text, "group_by_subproject" FROM "saved_views" WHERE "id" = ${BigInt(view.id)}`;
+    expect(row).toEqual({ group_by: null, group_by_subproject: true });
+    const regrouped = await json(
+      `${VIEWS}/${view.id}`,
+      "PATCH",
+      { groupBy: "status" },
+      asGabriel,
+    );
+    expect(regrouped.status).toBe(200);
+    expect(
+      await prisma.savedView.findUniqueOrThrow({
+        where: { id: BigInt(view.id) },
+        select: { groupBy: true, groupBySubproject: true },
+      }),
+    ).toEqual({ groupBy: "status", groupBySubproject: false });
+    const activity = await prisma.activity.findFirstOrThrow({
+      where: { entityType: "SAVED_VIEW", action: "saved_view.updated" },
+    });
+    expect([activity.before, activity.after]).toEqual([
+      { groupBy: "subproject" },
+      { groupBy: "status" },
+    ]);
+    const bad = await json(
+      `${VIEWS}/${view.id}`,
+      "PATCH",
+      { groupBy: "project" },
+      asGabriel,
+    );
+    expect(bad.status).toBe(422);
+  });
+
   test("a DELETE replayed with its Idempotency-Key still answers the recorded 200, not a 404", async () => {
     const { asGabriel } = await people();
     const view = await created(asGabriel, {

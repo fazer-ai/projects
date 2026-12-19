@@ -353,6 +353,12 @@ function ProjectHeader({
 // The list is the detail's (`children`), which the API fills with what this reader sees, so it
 // follows `projects.changed` with the rest of the detail. Archived ones are left out, as the tree
 // leaves them out by default: this page has no control of its own to show them.
+// NOTE: whether the project has a sub-project this reader sees and that is not archived, the same
+// list `Subprojects` shows: only then does its board offer "Include subprojects" (#1236).
+function hasSubprojects(project: ProjectDetail): boolean {
+  return (project.children ?? []).some((child) => child.archivedAt === null);
+}
+
 function Subprojects({ project }: { project: ProjectDetail }) {
   const { t } = useTranslation();
   // NOTE: a detail read from somewhere that predates the field (the offline cache keeps a project's
@@ -845,6 +851,11 @@ export function ProjectPage() {
               workflowId={project.workflowId}
               showProject={false}
               tabTitle={projectTitle(project)}
+              subprojects={
+                hasSubprojects(project)
+                  ? { rootId: project.id, switchable: true }
+                  : undefined
+              }
             />
             <ProjectCommentsSheet
               key={`comments-${project.id}`}

@@ -13,6 +13,7 @@ import { TaskBoard } from "@/client/components/board/TaskBoard";
 import { useSavedViews } from "@/client/contexts/SavedViewsContext";
 import { findSavedView } from "@/client/lib/savedViews";
 import {
+  BOARD_GROUP_BYS,
   type BoardDefaults,
   fillsPage,
   type GroupBy,
@@ -20,6 +21,7 @@ import {
   savedLayout,
   sortOfSpec,
   splitSavedFilter,
+  subprojectRootOf,
 } from "@/client/lib/taskBoard";
 import { cn } from "@/client/lib/utils";
 import type { FilterNode, SortSpec } from "@/shared/filter-dsl";
@@ -73,7 +75,16 @@ export function SavedViewPage() {
     dir: saved.dir,
     group: (view?.groupBy ?? null) as GroupBy | null,
   };
-  const { layout } = parseBoardQuery(searchParams, defaults);
+  // NOTE: a view saved from a project's board with its subprojects in keeps them in its filter, and
+  // with them the grouping by subproject (fazer-ai/projects#1236).
+  const subprojectRoot = subprojectRootOf(split.base);
+  const { layout } = parseBoardQuery(
+    searchParams,
+    defaults,
+    subprojectRoot === null
+      ? BOARD_GROUP_BYS
+      : [...BOARD_GROUP_BYS, "subproject"],
+  );
 
   return (
     <PageContainer
@@ -117,6 +128,11 @@ export function SavedViewPage() {
               viewSort={defaults.sort === "manual" ? savedSort : null}
               showProject
               tabTitle={view.name}
+              subprojects={
+                subprojectRoot === null
+                  ? undefined
+                  : { rootId: subprojectRoot, switchable: false }
+              }
             />
           </>
         )}

@@ -43206,7 +43206,8 @@
                       "status",
                       "assignee",
                       "priority",
-                      "label"
+                      "label",
+                      "subproject"
                     ]
                   },
                   "layout": {
@@ -43266,7 +43267,8 @@
                       "status",
                       "assignee",
                       "priority",
-                      "label"
+                      "label",
+                      "subproject"
                     ]
                   },
                   "layout": {
@@ -43326,7 +43328,8 @@
                       "status",
                       "assignee",
                       "priority",
-                      "label"
+                      "label",
+                      "subproject"
                     ]
                   },
                   "layout": {
@@ -43707,7 +43710,8 @@
                       "status",
                       "assignee",
                       "priority",
-                      "label"
+                      "label",
+                      "subproject"
                     ]
                   },
                   "layout": {
@@ -43761,7 +43765,8 @@
                       "status",
                       "assignee",
                       "priority",
-                      "label"
+                      "label",
+                      "subproject"
                     ]
                   },
                   "layout": {
@@ -43815,7 +43820,8 @@
                       "status",
                       "assignee",
                       "priority",
-                      "label"
+                      "label",
+                      "subproject"
                     ]
                   },
                   "layout": {

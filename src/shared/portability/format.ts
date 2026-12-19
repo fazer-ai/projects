@@ -90,6 +90,7 @@ export const SAVED_VIEW_GROUP_BY = [
   "assignee",
   "priority",
   "label",
+  "subproject",
 ] as const;
 export const SAVED_VIEW_LAYOUTS = ["list", "kanban", "gantt"] as const;
 export const EXPORT_SCOPES = ["organization", "personal"] as const;
@@ -1043,6 +1044,8 @@ export const COLUMN_MAP: readonly ColumnMapping[] = [
       filter: "filter",
       sort: "sort",
       groupBy: "groupBy",
+      // NOTE: fazer-ai/projects#1236: the record's `groupBy: "subproject"`.
+      groupBySubproject: "groupBy",
       layout: "layout",
       externalSource: "external",
       externalId: "external",

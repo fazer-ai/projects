@@ -59,6 +59,7 @@ const GROUP_BY = t.Nullable(
     t.Literal("assignee"),
     t.Literal("priority"),
     t.Literal("label"),
+    t.Literal("subproject"),
   ]),
 );
 const LAYOUT = t.Union([

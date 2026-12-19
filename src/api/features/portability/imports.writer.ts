@@ -72,6 +72,7 @@ import {
 } from "@/shared/portability/format";
 import type { Loss, NeutralModel } from "@/shared/portability/neutral";
 import type { ZipReader } from "@/shared/portability/zip";
+import { savedViewGroupColumns } from "@/shared/saved-view-group";
 import type { ImportPlan } from "./imports.plan";
 import {
   type RewriteContext,
@@ -1931,7 +1932,7 @@ export class ImportWriter {
             slug,
             filter: remapped.filter as never,
             sort: (v.sort ?? []) as never,
-            groupBy: v.groupBy,
+            ...savedViewGroupColumns(v.groupBy),
             layout: v.layout,
             externalSource: key.source,
             externalId: key.id,

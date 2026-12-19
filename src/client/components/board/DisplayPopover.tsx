@@ -42,6 +42,7 @@ const SORT_CHOICES: readonly SortChoice[] = [
 // t('board.group.bucket', 'Urgency')
 // t('board.group.day', 'Day')
 // t('board.group.project', 'Project')
+// t('board.group.subproject', 'Subproject')
 // t('board.display.sort.manual', 'Manual')
 // t('board.display.sort.due', 'Due')
 // t('board.display.sort.priority', 'Priority')
@@ -88,6 +89,7 @@ export function DisplayPopover({
   groupBys = BOARD_GROUP_BYS,
   showDoneOption = true,
   groupNoteId,
+  subprojects,
 }: {
   query: BoardQuery;
   defaults: BoardDefaults;
@@ -107,6 +109,8 @@ export function DisplayPopover({
   // one assignee or label is in each of their groups), when it shows one: it describes this trigger
   // and the grouping control, so the keyboard reaches it from both.
   groupNoteId?: string;
+  // NOTE: fazer-ai/projects#1236. The project page's "Include subprojects", where the project has any.
+  subprojects?: { on: boolean; onChange: (on: boolean) => void };
 }) {
   const portalContainer = usePortalContainer();
   const { t } = useTranslation();
@@ -298,6 +302,13 @@ export function DisplayPopover({
                 onChange={(dir) => onChange({ dir })}
               />
             </Row>
+          )}
+          {subprojects && (
+            <SwitchField
+              checked={subprojects.on}
+              onCheckedChange={subprojects.onChange}
+              label={t("board.filters.subprojects", "Include subprojects")}
+            />
           )}
           {showDoneOption && (
             <SwitchField

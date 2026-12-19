@@ -60,7 +60,13 @@ const FilterArg = Type.Object(
   { additionalProperties: true, description: FILTER_DESCRIPTION },
 );
 const GroupByArg = Nullable(
-  literalUnion(["status", "assignee", "priority", "label"] as const),
+  literalUnion([
+    "status",
+    "assignee",
+    "priority",
+    "label",
+    "subproject",
+  ] as const),
   "How the web groups the view's tasks; null for no grouping.",
 );
 const LayoutArg = literalUnion(["list", "kanban", "gantt"] as const);

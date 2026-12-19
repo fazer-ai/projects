@@ -565,7 +565,8 @@
       "mineNote": "Mine: assigned to you, or created by you or your agents with nobody assigned.",
       "search": "Filter this list",
       "searchPlaceholder": "Filter this list",
-      "showDone": "Show completed"
+      "showDone": "Show completed",
+      "subprojects": "Include subprojects"
     },
     "gantt": {
       "barRole": "movable bar",
@@ -605,7 +606,8 @@
       "noPriority": "No priority",
       "priority": "Priority",
       "project": "Project",
-      "status": "Status"
+      "status": "Status",
+      "subproject": "Subproject"
     },
     "groupBy": "Group by",
     "groupOverlap": {
@@ -623,6 +625,7 @@
     },
     "loadError": "Could not load the tasks.",
     "loading": "Loading tasks…",
+    "movedToStatus": "Moved “{{title}}” to {{project}}, now in “{{status}}”.",
     "newTask": {
       "creating": "Creating task…",
       "failed": "Could not create the task.",

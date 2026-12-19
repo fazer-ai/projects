@@ -575,7 +575,8 @@
       "mineNote": "Minhas: atribuídas a você ou criadas por você ou seus agentes sem responsável.",
       "search": "Filtrar esta lista",
       "searchPlaceholder": "Filtrar esta lista",
-      "showDone": "Mostrar concluídas"
+      "showDone": "Mostrar concluídas",
+      "subprojects": "Incluir subprojetos"
     },
     "gantt": {
       "barRole": "barra móvel",
@@ -616,7 +617,8 @@
       "noPriority": "Sem prioridade",
       "priority": "Prioridade",
       "project": "Projeto",
-      "status": "Status"
+      "status": "Status",
+      "subproject": "Subprojeto"
     },
     "groupBy": "Agrupar por",
     "groupOverlap": {
@@ -634,6 +636,7 @@
     },
     "loadError": "Não foi possível carregar as tarefas.",
     "loading": "Carregando tarefas…",
+    "movedToStatus": "“{{title}}” foi para {{project}}, agora em “{{status}}”.",
     "newTask": {
       "creating": "Criando tarefa…",
       "failed": "Não foi possível criar a tarefa.",

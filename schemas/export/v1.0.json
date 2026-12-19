@@ -2278,6 +2278,10 @@
                 {
                   "const": "label",
                   "type": "string"
+                },
+                {
+                  "const": "subproject",
+                  "type": "string"
                 }
               ]
             },

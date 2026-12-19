@@ -4762,3 +4762,275 @@ describe("a drop in a DONE column completes like the checkbox (#378)", () => {
     expect(undoButton()).toBeNull();
   });
 });
+
+// NOTE: fazer-ai/projects#1236. A board over project 8 with its sub-projects in, grouped by
+// sub-project: a card dropped on another column moves the task to that project, alone (no reorder),
+// and when the destination's workflow gave it another status, a toast says which.
+const { ProjectTreeProvider } = await import(
+  "@/client/contexts/ProjectTreeContext"
+);
+const { subtreeFilter } = await import("@/client/lib/taskBoard");
+
+describe("dropping on a sub-project column", () => {
+  const node = (id: string, title: string, parentId: string | null) => ({
+    id,
+    title,
+    kind: "STANDARD",
+    parentId,
+    color: null,
+    icon: { kind: "color" },
+    isPrivate: false,
+    access: parentId ? "INHERIT" : "PUBLIC",
+    visibility: "public",
+    parentVisibility: parentId ? "public" : null,
+    accessFromId: null,
+    archivedAt: null,
+    mergedIntoId: null as string | null,
+    merged: false,
+    workflowId: "1",
+    sortOrder: Number(id),
+    openCount: 0,
+    hasClosedTasks: false,
+    memberIds: [],
+    canManage: true,
+    subtreeOpenCount: 0,
+  });
+  const inProject = (t: Task, id: string, title: string): Task => ({
+    ...t,
+    projectId: id,
+    project: { id, title, kind: "STANDARD" },
+  });
+
+  // NOTE: with the sub-projects in, each card also links its project; only the task titles count.
+  const PROJECT_NAMES = ["Projetos", "YouTube", "Ideias", "Edição"];
+  const cardTitles = (name: string) =>
+    columnTitles(name).filter((text) => !PROJECT_NAMES.includes(text));
+
+  let tree = () => [
+    node("8", "YouTube", null),
+    node("81", "Ideias", "8"),
+    node("82", "Edição", "8"),
+  ];
+
+  function renderSubtree(
+    url: string,
+    toStatus: string | null,
+    { saved = false, empty = false }: { saved?: boolean; empty?: boolean } = {},
+  ) {
+    api.restore();
+    server = empty
+      ? []
+      : [
+          task("1", "Roteiro do vídeo"),
+          inProject(task("2", "Corte"), "82", "Edição"),
+        ];
+    const base = routes();
+    api = installFakeApi({
+      ...base,
+      "GET /api/v1/projects/tree": () => ({ data: tree() }),
+      "POST /api/v1/tasks/search": () => {
+        const found = [...server].sort((a, b) => a.sortOrder - b.sortOrder);
+        return { data: found, total: found.length, limit: 200, offset: 0 };
+      },
+      "POST /api/v1/tasks/:id/move": (call: FakeCall) => {
+        const id = call.path.split("/")[4] as string;
+        const { projectId } = call.body as { projectId: string };
+        const title = projectId === "81" ? "Ideias" : "YouTube";
+        server = server.map((t) => {
+          if (t.id !== id) return t;
+          const moved = inProject(t, projectId, title);
+          return toStatus ? inStatus(moved, toStatus) : moved;
+        });
+        return server.find((t) => t.id === id);
+      },
+    });
+    const router = createMemoryRouter(
+      [
+        {
+          path: "/p/:id",
+          element: (
+            <TaskBoard
+              baseFilter={projectFilter("8")}
+              defaults={PROJECT_BOARD_DEFAULTS}
+              projectId={saved ? undefined : "8"}
+              showProject={false}
+              subprojects={{ rootId: "8", switchable: !saved }}
+            />
+          ),
+        },
+      ],
+      { initialEntries: [url] },
+    );
+    render(
+      <TooltipPrimitive.Provider>
+        <ToastProvider>
+          <MeContext.Provider
+            value={{
+              me: undefined,
+              timezone: "America/Sao_Paulo",
+              refresh: async () => {},
+            }}
+          >
+            <TasksLiveProvider enabled socket={null}>
+              <ProjectTreeProvider>
+                <SavedViewsProvider>
+                  <RouterProvider router={router} />
+                </SavedViewsProvider>
+              </ProjectTreeProvider>
+            </TasksLiveProvider>
+          </MeContext.Provider>
+        </ToastProvider>
+      </TooltipPrimitive.Provider>,
+    );
+    return router;
+  }
+
+  test("the card goes to the next column's project through a move, with no reorder", async () => {
+    renderSubtree("/p/8?layout=kanban&sub=1&group=subproject", null);
+    await waitFor(() =>
+      expect(cardTitles("YouTube")).toEqual(["Roteiro do vídeo"]),
+    );
+    expect(cardTitles("Ideias")).toEqual([]);
+    expect(
+      api.calls
+        .filter((call) => call.path === "/api/v1/tasks/search")
+        .every(
+          (call) =>
+            JSON.stringify((call.body as { filter?: FilterNode }).filter) !==
+              undefined &&
+            JSON.stringify(
+              (call.body as { filter?: FilterNode }).filter,
+            ).includes(JSON.stringify(subtreeFilter("8"))),
+        ),
+    ).toBe(true);
+    await keyboardMove("Roteiro do vídeo", ["ArrowRight"]);
+    await waitFor(() =>
+      expect(cardTitles("Ideias")).toEqual(["Roteiro do vídeo"]),
+    );
+    expect(cardTitles("YouTube")).toEqual([]);
+    const writes = api.calls.filter((call) => call.method !== "GET");
+    expect(
+      writes
+        .filter((call) => call.path !== "/api/v1/tasks/search")
+        .map((call) => [call.method, call.path, call.body]),
+    ).toEqual([["POST", "/api/v1/tasks/1/move", { projectId: "81" }]]);
+    expect(screen.queryByText(/now in/)).toBeNull();
+  });
+
+  test("a status the destination's workflow changed is named in a toast", async () => {
+    renderSubtree("/p/8?layout=kanban&sub=1&group=subproject", "4");
+    await waitFor(() =>
+      expect(cardTitles("YouTube")).toEqual(["Roteiro do vídeo"]),
+    );
+    await keyboardMove("Roteiro do vídeo", ["ArrowRight"]);
+    expect(
+      await screen.findByText(
+        "Moved “Roteiro do vídeo” to Ideias, now in “Em progresso”.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  test("a draft typed in a sub-project column that goes away waits, never moving to another project", async () => {
+    const full = tree;
+    try {
+      renderSubtree("/p/8?layout=kanban&sub=1&group=subproject", null);
+      await waitFor(() => expect(cardTitles("Ideias")).toEqual([]));
+      fireEvent.click(
+        within(column("Ideias")).getByRole("button", { name: "New task" }),
+      );
+      fireEvent.change(
+        screen.getByRole("textbox", { name: "New task in Ideias" }),
+        { target: { value: "Pauta restrita" } },
+      );
+      tree = () => full().filter((n) => n.id !== "81");
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await waitFor(() =>
+        expect(screen.queryByRole("region", { name: "Ideias" })).toBeNull(),
+      );
+      expect(screen.queryByDisplayValue("Pauta restrita")).toBeNull();
+      expect(
+        api.calls.some(
+          (call) => call.method === "POST" && call.path === "/api/v1/tasks",
+        ),
+      ).toBe(false);
+    } finally {
+      tree = full;
+    }
+  });
+
+  test("a merged sub-project gets no column, and a saved view offers no ghost row", async () => {
+    const full = tree;
+    try {
+      tree = () => [
+        ...full(),
+        { ...node("83", "Antigo", "8"), merged: true, mergedIntoId: "82" },
+      ];
+      renderSubtree("/p/8?layout=kanban&sub=1&group=subproject", null, {
+        saved: true,
+      });
+      await waitFor(() => expect(cardTitles("Edição")).toEqual(["Corte"]));
+      expect(screen.queryByRole("region", { name: "Antigo" })).toBeNull();
+      expect(
+        within(column("Ideias")).queryByRole("button", { name: "New task" }),
+      ).toBeNull();
+    } finally {
+      tree = full;
+    }
+  });
+
+  test("a draft typed in the parent's section of an empty subtree stays there when a child's first task arrives", async () => {
+    renderSubtree("/p/8?sub=1&group=subproject", null, { empty: true });
+    fireEvent.click(
+      within(await screen.findByRole("region", { name: "YouTube" })).getByRole(
+        "button",
+        { name: "New task" },
+      ),
+    );
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "New task in YouTube" }),
+      { target: { value: "Pauta do canal" } },
+    );
+    server = [inProject(task("5", "Ideia nova"), "81", "Ideias")];
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => expect(cardTitles("Ideias")).toEqual(["Ideia nova"]));
+    const input = screen.getByDisplayValue("Pauta do canal");
+    expect(input).toHaveAccessibleName("New task in YouTube");
+    await act(async () => {
+      fireEvent.submit(input.closest("form") as HTMLFormElement);
+    });
+    const post = api.calls.find(
+      (call) => call.method === "POST" && call.path === "/api/v1/tasks",
+    );
+    expect(post?.body).toMatchObject({ projectId: "8" });
+  });
+
+  test("a draft typed with the sub-projects out stays in the project when they are switched in", async () => {
+    const router = renderSubtree("/p/8", null);
+    await waitFor(() =>
+      expect(
+        screen.getByRole("link", { name: "Roteiro do vídeo" }),
+      ).toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "New task" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "New task" }), {
+      target: { value: "Pauta do canal" },
+    });
+    await act(async () => {
+      await router.navigate("/p/8?sub=1&group=subproject");
+    });
+    await waitFor(() => expect(cardTitles("Edição")).toEqual(["Corte"]));
+    const input = screen.getByDisplayValue("Pauta do canal");
+    expect(input).toHaveAccessibleName("New task in YouTube");
+    // NOTE: a ghost row opened in a child's slot opens empty: the parent's draft never goes there.
+    fireEvent.click(
+      within(column("Edição")).getByRole("button", { name: "New task" }),
+    );
+    expect(
+      screen.getByRole("textbox", { name: "New task in Edição" }),
+    ).toHaveValue("");
+  });
+});

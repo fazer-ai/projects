@@ -1,8 +1,4 @@
-import {
-  Prisma,
-  type SavedViewGroupBy,
-  type SavedViewLayout,
-} from "@/../generated/prisma/client";
+import { Prisma, type SavedViewLayout } from "@/../generated/prisma/client";
 import {
   type ActorVia,
   recordActivity,
@@ -21,6 +17,11 @@ import {
 import prisma from "@/api/lib/prisma";
 import type { TransactionClient } from "@/api/lib/tx";
 import type { FilterNode, SortSpec } from "@/shared/filter-dsl";
+import {
+  type SavedViewGrouping,
+  savedViewGroupColumns,
+  savedViewGroupOf,
+} from "@/shared/saved-view-group";
 
 // NOTE: A saved view is a named filter with its sort and presentation. Mine are mine alone: someone
 // else's personal view answers 404 on every route, to an admin too, exactly like a private project.
@@ -73,7 +74,7 @@ export interface SavedViewDetail {
   slug: string;
   filter: FilterNode;
   sort: SortSpec[];
-  groupBy: SavedViewGroupBy | null;
+  groupBy: SavedViewGrouping | null;
   layout: SavedViewLayout;
   externalId: string | null;
   createdAt: string;
@@ -88,6 +89,7 @@ const SELECT = {
   filter: true,
   sort: true,
   groupBy: true,
+  groupBySubproject: true,
   layout: true,
   externalId: true,
   deletedAt: true,
@@ -106,7 +108,7 @@ function serialize(row: Row): SavedViewDetail {
     slug: row.slug,
     filter: row.filter as unknown as FilterNode,
     sort: row.sort as unknown as SortSpec[],
-    groupBy: row.groupBy,
+    groupBy: savedViewGroupOf(row),
     layout: row.layout,
     externalId: row.externalId,
     createdAt: row.createdAt.toISOString(),
@@ -270,7 +272,7 @@ export interface SavedViewInput {
   slug?: string;
   filter: FilterNode;
   sort?: SortSpec[];
-  groupBy?: SavedViewGroupBy | null;
+  groupBy?: SavedViewGrouping | null;
   layout?: SavedViewLayout;
   shared?: boolean;
   externalId?: string | null;
@@ -296,7 +298,7 @@ export async function createSavedView(
       slug,
       filter: input.filter as unknown as Prisma.InputJsonValue,
       sort: (input.sort ?? []) as unknown as Prisma.InputJsonValue,
-      groupBy: input.groupBy ?? null,
+      ...savedViewGroupColumns(input.groupBy ?? null),
       layout: input.layout ?? "list",
       externalId: input.externalId ?? null,
     };
@@ -315,11 +317,32 @@ export async function createSavedView(
       actorId: viewer.userId,
       actorVia: actor.via,
       action: "saved_view.created",
-      after: { ...data, shared: ownerId === null },
+      after: activityOf({ ...data, shared: ownerId === null }),
       meta: { ownerId: ownerId?.toString() ?? null },
     });
     return serialize(row);
   });
+}
+
+// NOTE: an activity names the grouping as the API does, never the two columns it is stored in. `row`
+// fills the side of a change that names only one of them.
+function activityOf(
+  fields: Record<string, unknown>,
+  row?: Pick<Row, "groupBy" | "groupBySubproject">,
+): Record<string, unknown> {
+  if (!("groupBy" in fields) && !("groupBySubproject" in fields)) return fields;
+  const { groupBySubproject, ...rest } = fields;
+  return {
+    ...rest,
+    groupBy: savedViewGroupOf({
+      groupBy: ("groupBy" in fields
+        ? fields.groupBy
+        : row?.groupBy) as Row["groupBy"],
+      groupBySubproject: ("groupBySubproject" in fields
+        ? groupBySubproject
+        : row?.groupBySubproject) as boolean,
+    }),
+  };
 }
 
 export interface SavedViewPatch {
@@ -327,7 +350,7 @@ export interface SavedViewPatch {
   slug?: string;
   filter?: FilterNode;
   sort?: SortSpec[];
-  groupBy?: SavedViewGroupBy | null;
+  groupBy?: SavedViewGrouping | null;
   layout?: SavedViewLayout;
   externalId?: string | null;
 }
@@ -350,7 +373,8 @@ export async function updateSavedView(
     if (patch.slug !== undefined) next.slug = normalizeSlug(patch.slug);
     if (patch.filter !== undefined) next.filter = patch.filter;
     if (patch.sort !== undefined) next.sort = patch.sort;
-    if (patch.groupBy !== undefined) next.groupBy = patch.groupBy;
+    if (patch.groupBy !== undefined)
+      Object.assign(next, savedViewGroupColumns(patch.groupBy));
     if (patch.layout !== undefined) next.layout = patch.layout;
     if (patch.externalId !== undefined) next.externalId = patch.externalId;
     if (patch.filter !== undefined || patch.sort !== undefined) {
@@ -392,8 +416,8 @@ export async function updateSavedView(
       actorId: viewer.userId,
       actorVia: actor.via,
       action: "saved_view.updated",
-      before,
-      after,
+      before: activityOf(before, row),
+      after: activityOf(after, updated),
       meta: { ownerId: row.ownerId?.toString() ?? null },
     });
     return serialize(updated);

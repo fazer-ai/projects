@@ -23,6 +23,7 @@ import {
   type FilterNode,
   type SortSpec,
 } from "@/shared/filter-dsl";
+import { treeOrder } from "@/shared/project-tree-order";
 import { taskDay } from "@/shared/task-day";
 import {
   DUE_GROUPS,
@@ -65,6 +66,7 @@ export const GROUP_BYS = [
   "bucket",
   "day",
   "project",
+  "subproject",
 ] as const;
 export type GroupBy = (typeof GROUP_BYS)[number];
 
@@ -77,7 +79,10 @@ export const BOARD_GROUP_BYS: readonly GroupBy[] = [
 
 // NOTE: what a saved view can store (`SavedViewGroupBy` in the schema); saving a board grouped any
 // other way saves it ungrouped.
-export const SAVED_GROUP_BYS: readonly GroupBy[] = BOARD_GROUP_BYS;
+export const SAVED_GROUP_BYS: readonly GroupBy[] = [
+  ...BOARD_GROUP_BYS,
+  "subproject",
+];
 
 // NOTE: `created` and `updated` are two keys, not one: the Display popover shows them together as
 // "Recent" (with a choice between the two), but a URL from before it (`sort=created`,
@@ -348,6 +353,51 @@ export function projectFilter(projectId: string): FilterNode {
   return { field: "project", op: "eq", value: projectId };
 }
 
+// NOTE: fazer-ai/projects#1236. A project and every subproject the reader sees, at any depth: the
+// project page's board with "Include subprojects" on, and what a view saved from it keeps.
+export function subtreeFilter(projectId: string): FilterNode {
+  return {
+    field: "project",
+    op: "eq",
+    value: projectId,
+    includeChildren: true,
+  };
+}
+
+// NOTE: the project whose subtree a filter is, when it is one: the filter is that project with its
+// subprojects, alone or as one conjunct among others at the top level (a saved view's quick filters
+// sit next to it). Anything else, two such projects included, names none, and a board over it
+// offers no grouping by subproject.
+export function subprojectRootOf(filter: FilterNode | null): string | null {
+  if (filter === null) return null;
+  const parts = "and" in filter ? filter.and : [filter];
+  const roots = parts.flatMap((part) =>
+    "field" in part &&
+    part.field === "project" &&
+    part.op === "eq" &&
+    part.includeChildren === true
+      ? [String(part.value)]
+      : [],
+  );
+  return roots.length === 1 ? (roots[0] as string) : null;
+}
+
+// NOTE: the project page's "Include subprojects" switch lives in the URL as `sub=1`, off when absent,
+// so a link to the board says whether the subprojects are in it.
+export function readSubprojects(params: URLSearchParams): boolean {
+  return params.get("sub") === "1";
+}
+
+export function writeSubprojects(
+  params: URLSearchParams,
+  on: boolean,
+): URLSearchParams {
+  const next = new URLSearchParams(params);
+  if (on) next.set("sub", "1");
+  else next.delete("sub");
+  return next;
+}
+
 export function boardSort(
   { sort, dir }: Pick<BoardQuery, "sort" | "dir">,
   fallback?: SortSpec[] | null,
@@ -551,7 +601,19 @@ export interface BoardGroup {
   person?: BoardPerson;
   label?: Pick<Label, "id" | "title" | "color">;
   project?: Task["project"];
+  // NOTE: a subproject column holds the tasks of these projects: the child and every project under
+  // it (or the opened project alone, in its own column).
+  projectIds?: string[];
   taskIds: string[];
+}
+
+// NOTE: a project of the tree, as much of it as the grouping by subproject reads.
+export interface SubprojectNode {
+  id: string;
+  parentId: string | null;
+  title: string;
+  kind: Task["project"]["kind"];
+  sortOrder: number;
 }
 
 export interface GroupContext {
@@ -567,6 +629,8 @@ export interface GroupContext {
   personalProjectId?: string | null;
   // NOTE: orders the project groups by the title the reader sees.
   projectTitle?: (project: Task["project"]) => string;
+  // NOTE: the opened project and the tree the reader sees, for the grouping by subproject.
+  subprojects?: { rootId: string; nodes: readonly SubprojectNode[] };
 }
 
 // NOTE: the group a task of `GET /views/mine` came with; a task from anywhere else has none and
@@ -773,6 +837,8 @@ export function groupTasks(
       add({ value: task.projectId, project: task.project }).taskIds.push(
         task.id,
       );
+  } else if (groupBy === "subproject") {
+    groupBySubproject(tasks, context, add);
   } else if (groupBy === "assignee") {
     add({ value: null });
     const people = new Map(
@@ -813,6 +879,62 @@ export function groupTasks(
   return [...groups.values()];
 }
 
+// NOTE: fazer-ai/projects#1236. The opened project's own column, then one per child in the tree's
+// order (the sidebar's), each holding its whole branch, an empty one too: a pipeline in subprojects
+// reads in its own order, and an empty stage is still a place to drop a task. A task of a project
+// the tree does not show (an archived subproject while archived ones are hidden) gets a column of
+// its own after them rather than being left out.
+function groupBySubproject(
+  tasks: readonly Task[],
+  context: GroupContext,
+  add: (group: Omit<BoardGroup, "key" | "taskIds" | "groupBy">) => BoardGroup,
+): void {
+  const rootId = context.subprojects?.rootId;
+  const nodes = context.subprojects?.nodes ?? [];
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const asProject = (node: SubprojectNode): Task["project"] => ({
+    id: node.id,
+    title: node.title,
+    kind: node.kind,
+  });
+  const columnOf = new Map<string, string>();
+  const root = rootId === undefined ? undefined : byId.get(rootId);
+  if (rootId !== undefined) {
+    columnOf.set(rootId, rootId);
+    add({
+      value: rootId,
+      ...(root ? { project: asProject(root) } : {}),
+      projectIds: [rootId],
+    });
+    const branch = treeOrder(nodes).filter((item) =>
+      item.ancestors.some((ancestor) => ancestor.id === rootId),
+    );
+    for (const { node, ancestors } of branch) {
+      const index = ancestors.findIndex((ancestor) => ancestor.id === rootId);
+      const child = ancestors[index + 1] ?? node;
+      columnOf.set(node.id, child.id);
+      const group = add({
+        value: child.id,
+        project: asProject(child),
+        projectIds: [],
+      });
+      group.projectIds?.push(node.id);
+    }
+  }
+  for (const task of tasks) {
+    const column = columnOf.get(task.projectId);
+    if (column !== undefined) {
+      add({ value: column }).taskIds.push(task.id);
+      continue;
+    }
+    add({
+      value: task.projectId,
+      project: task.project,
+      projectIds: [task.projectId],
+    }).taskIds.push(task.id);
+  }
+}
+
 // NOTE: `POST /tasks/reorder` places the ids it gets as one block where the EARLIEST of them sits
 // today, and leaves every other task where it is. The smallest block that puts `moved` at its new
 // place without disturbing the group's other tasks is the stretch between where it sits now (among
@@ -846,6 +968,7 @@ export function applyReorder(
 }
 
 // NOTE: the groupings a drop cannot move a task between (see `planDrop`).
+// NOTE: a subproject column is not one: a drop there moves the task to that project (`planDrop`).
 export function fixedGroupBy(groupBy: GroupBy): boolean {
   return (
     groupBy === "due" ||
@@ -857,6 +980,8 @@ export function fixedGroupBy(groupBy: GroupBy): boolean {
 
 export interface DropPlan {
   patch?: TaskPatch;
+  // NOTE: a drop on another subproject's column moves the task there (fazer-ai/projects#1236).
+  move?: { projectId: string };
   reorder?: { ids: string[] };
 }
 
@@ -921,6 +1046,16 @@ export function planDrop(args: {
   // is where it lives; none is changed by a drop (the board offers no drag between those groups).
   if (fixedGroupBy(to.groupBy)) return null;
 
+  // NOTE: fazer-ai/projects#1236. A move goes alone: its place in the destination is the one the
+  // server gives a task moved in, and a reorder names one project at a time. A task already in the
+  // column's branch (a grandchild's task back in its child's column) stays where it is.
+  if (to.groupBy === "subproject") {
+    if (to.value === null || to.projectIds?.includes(task.projectId)) {
+      return null;
+    }
+    return { move: { projectId: String(to.value) } };
+  }
+
   if (to.groupBy === "status") {
     // NOTE: the column's status of the task's own workflow; a column its workflow has nothing like
     // takes no drop.
@@ -966,6 +1101,11 @@ export function applyDropToTask(
     };
   }
   if (to.groupBy === "priority") return { ...task, priority: Number(to.value) };
+  if (to.groupBy === "subproject") {
+    return to.project && to.value !== null
+      ? { ...task, projectId: String(to.value), project: to.project }
+      : task;
+  }
   if (fixedGroupBy(to.groupBy)) return task;
   if (to.groupBy === "assignee") {
     return { ...task, assignees: to.person ? [to.person] : [] };
@@ -1013,6 +1153,8 @@ export function taskInGroup(task: Task, group: BoardGroup): boolean {
       return group.value === null
         ? task.labels.length === 0
         : task.labels.some((label) => label.id === group.value);
+    case "subproject":
+      return group.projectIds?.includes(task.projectId) ?? false;
     default:
       return group.taskIds.includes(task.id);
   }
@@ -1048,6 +1190,7 @@ export function createFields(group: BoardGroup | null): Partial<{
     case "bucket":
     case "day":
     case "project":
+    case "subproject":
       return {};
   }
 }
