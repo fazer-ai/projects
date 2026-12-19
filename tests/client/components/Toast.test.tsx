@@ -149,6 +149,34 @@ describe("Toast", () => {
     expect(screen.queryByText("Task completed")).not.toBeInTheDocument();
   });
 
+  // NOTE: fazer-ai/projects#1102. The action is a filled button, as in the template and the collab
+  // (the update notice's Reload, an Undo), centered on the toast beside the message, not a text link
+  // on the first line. happy-dom lays nothing out, so the look is read from the classes.
+  test("the action is a filled button centered beside the message, as in the template", () => {
+    render(
+      <ToastProvider>
+        <Raise persistent />
+      </ToastProvider>,
+    );
+    act(() => screen.getByRole("button", { name: "fire" }).click());
+    const reload = screen.getByRole("button", { name: "Reload" });
+    const classes = reload.className.split(/\s+/);
+    expect(classes).toEqual(
+      expect.arrayContaining([
+        "bg-accent-solid",
+        "text-accent-foreground",
+        "hover:bg-accent-solid-hover",
+        "h-7",
+        "self-center",
+        "text-xs",
+      ]),
+    );
+    expect(classes).not.toContain("text-accent");
+    expect(reload.parentElement).toBe(
+      screen.getByText("New version").parentElement,
+    );
+  });
+
   test("an action button is single-use: a second click (during the exit animation) does not fire it again", () => {
     // NOTE: Radix keeps the toast mounted, and its action clickable, through the whole exit
     // animation once it starts closing; a double-click, or a click landing right as it starts

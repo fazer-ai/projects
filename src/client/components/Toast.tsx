@@ -226,22 +226,22 @@ function ToastItemView({
         {resolve(toast.message)}
       </ToastPrimitive.Title>
       {toast.action && (
-        <span className="flex h-lh shrink-0 items-center text-sm leading-snug">
-          <ToastPrimitive.Action
-            altText={announcedActionText(
-              resolve(toast.message),
-              resolve(toast.action.label),
-            )}
-            onClick={() => {
-              if (usedRef.current) return;
-              usedRef.current = true;
-              toast.action?.onClick();
-            }}
-            className="shrink-0 rounded-md px-2 py-0.5 text-sm font-medium text-accent transition-colors hover:bg-bg-hover"
-          >
-            {resolve(toast.action.label)}
-          </ToastPrimitive.Action>
-        </span>
+        // NOTE: fazer-ai/projects#1102. A filled button centered on the toast, 1:1 with the template
+        // and the collab (the update notice's Reload, an Undo), not a text link on the first line.
+        <ToastPrimitive.Action
+          altText={announcedActionText(
+            resolve(toast.message),
+            resolve(toast.action.label),
+          )}
+          onClick={() => {
+            if (usedRef.current) return;
+            usedRef.current = true;
+            toast.action?.onClick();
+          }}
+          className="h-7 shrink-0 self-center rounded-md bg-accent-solid px-2.5 text-xs font-medium text-accent-foreground transition-colors hover:bg-accent-solid-hover"
+        >
+          {resolve(toast.action.label)}
+        </ToastPrimitive.Action>
       )}
       <span className="flex h-lh shrink-0 items-center text-sm leading-snug">
         <ToastPrimitive.Close
