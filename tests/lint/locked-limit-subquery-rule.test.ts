@@ -25,6 +25,17 @@ const SAMPLES: Record<string, string> = {
   "any-no-key.ts": sql(
     "UPDATE jobs SET taken = true WHERE id = ANY (SELECT id FROM jobs LIMIT 5 FOR NO KEY UPDATE SKIP LOCKED)",
   ),
+  // NOTE: #1267, fullstack-master#954. The filters before the regex ignore case and what sits between the words.
+  "mixed-case-split-lock.ts": sql(
+    "DELETE FROM jobs WHERE id IN (SELECT id FROM jobs LiMiT 5 fOr /* the batch */\n  NO KEY uPdAtE SKIP LOCKED)",
+  ),
+  // NOTE: #1267, fullstack-master#954. The rule looks for FOR UPDATE and FOR NO KEY UPDATE only.
+  "share-lock.ts": sql(
+    "DELETE FROM jobs WHERE id IN (SELECT id FROM jobs LIMIT 5 FOR SHARE SKIP LOCKED)",
+  ),
+  "key-share-lock.ts": sql(
+    "DELETE FROM jobs WHERE id IN (SELECT id FROM jobs LIMIT 5 FOR KEY SHARE SKIP LOCKED)",
+  ),
   "lower-case.ts": sql(
     "delete from jobs where id in (select id from jobs limit $2 for update skip locked)",
   ),
@@ -212,6 +223,7 @@ const SAMPLES: Record<string, string> = {
 const REFUSED = [
   "in-skip-locked.ts",
   "any-no-key.ts",
+  "mixed-case-split-lock.ts",
   "lower-case.ts",
   "line-comment-semicolon.ts",
   "block-comment-semicolon.ts",
@@ -327,6 +339,51 @@ test("no file under src/ has it", () => {
   );
   expect(found).toEqual([]);
 });
+
+// NOTE: #1267, fullstack-master#954. A className or a message cannot hold the lock, so the rule must not cost its whole
+// regex on it. Half of the templates have LIMIT and half FOR ... UPDATE, so each filter has to do
+// its part: with both, 12000 such templates lint in about the time of the same lines with
+// no template (1.1 to 1.2 times), and with the regex on every one in 3 to 8 times. Each side is the
+// median of three runs, taken in turns so that the load of the machine weighs on both.
+test("a template that cannot hold the lock costs about what plain code costs", () => {
+  const dir = `${SRC}/.probe-locked-limit-cost-${process.pid}`;
+  const lines = (line: (i: number) => string) =>
+    `const w = 1;\nconst limit = 2;\n${Array.from({ length: 12000 }, (_, i) => line(i)).join("\n")}\n`;
+  mkdirSync(join(ROOT, dir), { recursive: true });
+  try {
+    writeFileSync(
+      join(ROOT, dir, "templates.ts"),
+      lines((i) =>
+        i % 2
+          ? `export const t${i} = \`w-\${limit} h-${i}\`;`
+          : `export const t${i} = \`for \${w} h-${i} to update\`;`,
+      ),
+    );
+    writeFileSync(
+      join(ROOT, dir, "plain.ts"),
+      lines((i) =>
+        i % 2
+          ? `export const t${i} = "w-" + limit + " h-${i}";`
+          : `export const t${i} = "for " + w + " h-${i} to update";`,
+      ),
+    );
+    const time = (file: string) => {
+      const start = performance.now();
+      lint([`${dir}/${file}`]);
+      return performance.now() - start;
+    };
+    const templates: number[] = [];
+    const plain: number[] = [];
+    for (let run = 0; run < 3; run++) {
+      templates.push(time("templates.ts"));
+      plain.push(time("plain.ts"));
+    }
+    const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[1] as number;
+    expect(median(templates) / median(plain)).toBeLessThan(2);
+  } finally {
+    rmSync(join(ROOT, dir), { recursive: true, force: true });
+  }
+}, 60_000);
 
 test("the message names the CTE to use instead", () => {
   expect(messages.length).toBeGreaterThan(0);
