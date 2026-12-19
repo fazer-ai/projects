@@ -649,6 +649,121 @@ describe("comment replies (fazer-ai/projects#458)", () => {
     ).toEqual(["/api/v1/comments/10/replies"]);
   });
 
+  // NOTE: fazer-ai/projects#1240 (Codex r2 on #1308). A reply written here is numbered in the order
+  // it was written: its root is the one whose shown replies are all numbered after it, read alone,
+  // even when a newer root also has replies not shown.
+  test("an address naming a reply written here reads only its own root, not a newer one with replies not shown", async () => {
+    const answers: (boolean | null)[] = [];
+    const api = show(
+      [
+        root(
+          comment("10", ME, "a raiz"),
+          [
+            comment("26", ANA, "sexta", "10"),
+            comment("27", ANA, "sétima", "10"),
+            comment("28", ME, "oitava", "10"),
+          ],
+          4,
+        ),
+        root(
+          comment("20", ANA, "outra raiz"),
+          [
+            comment("22", ANA, "b", "20"),
+            comment("23", ANA, "c", "20"),
+            comment("24", ANA, "d", "20"),
+          ],
+          4,
+        ),
+      ],
+      {
+        "GET /api/v1/comments/:id/replies": (call) => ({
+          data:
+            call.path === "/api/v1/comments/10/replies"
+              ? [
+                  comment("25", ANA, "a escondida", "10"),
+                  comment("26", ANA, "sexta", "10"),
+                  comment("27", ANA, "sétima", "10"),
+                  comment("28", ME, "oitava", "10"),
+                ]
+              : [
+                  comment("21", ANA, "a", "20"),
+                  comment("22", ANA, "b", "20"),
+                  comment("23", ANA, "c", "20"),
+                  comment("24", ANA, "d", "20"),
+                ],
+          total: 4,
+          limit: 200,
+          offset: 0,
+        }),
+      },
+      {
+        reveal: { key: "r1", commentId: "25" },
+        onRevealed: (_, found) => answers.push(found),
+      },
+    );
+    await waitFor(() => expect(answers).toEqual([true]));
+    expect(screen.getByText("a escondida")).toBeTruthy();
+    expect(
+      api.calls.filter((c) => c.path.endsWith("/replies")).map((c) => c.path),
+    ).toEqual(["/api/v1/comments/10/replies"]);
+  });
+
+  // NOTE: fazer-ai/projects#1240. A root shows its newest replies by date, which an imported reply's
+  // id does not follow: the address is looked for under every older root with replies not shown,
+  // the newest first.
+  test("an address naming an imported reply, numbered after the ones shown, reads the roots that can hold it until one does", async () => {
+    const answers: (boolean | null)[] = [];
+    const api = show(
+      [
+        root(
+          comment("10", ME, "a raiz"),
+          [
+            comment("13", ANA, "terceira", "10"),
+            comment("14", ANA, "quarta", "10"),
+            comment("15", ME, "quinta", "10"),
+          ],
+          4,
+        ),
+        root(
+          comment("20", ANA, "outra raiz"),
+          [comment("22", ANA, "da outra", "20")],
+          2,
+        ),
+      ],
+      {
+        "GET /api/v1/comments/:id/replies": (call) => ({
+          data:
+            call.path === "/api/v1/comments/10/replies"
+              ? [
+                  {
+                    ...comment("30", ANA, "a importada", "10"),
+                    createdAt: "2026-09-01T12:00:00.000Z",
+                  },
+                  comment("13", ANA, "terceira", "10"),
+                  comment("14", ANA, "quarta", "10"),
+                  comment("15", ME, "quinta", "10"),
+                ]
+              : [
+                  comment("21", ANA, "a primeira da outra", "20"),
+                  comment("22", ANA, "da outra", "20"),
+                ],
+          total: call.path === "/api/v1/comments/10/replies" ? 4 : 2,
+          limit: 200,
+          offset: 0,
+        }),
+      },
+      {
+        reveal: { key: "r1", commentId: "30" },
+        onRevealed: (_, found) => answers.push(found),
+      },
+    );
+    await waitFor(() => expect(answers).toEqual([true]));
+    expect(screen.getByText("a importada")).toBeTruthy();
+    expect(
+      api.calls.filter((c) => c.path.endsWith("/replies")).map((c) => c.path),
+    ).toEqual(["/api/v1/comments/20/replies", "/api/v1/comments/10/replies"]);
+  });
+
   test("a reply shows under its root as soon as its post answers, before the reread does", async () => {
     const held = deferred();
     let posted = false;

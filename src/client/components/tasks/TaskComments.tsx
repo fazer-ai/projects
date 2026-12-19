@@ -46,6 +46,7 @@ import {
   asThread,
   byCommentOrder,
   commentsOf,
+  isOlderId,
   mapThread,
 } from "@/client/lib/commentThreads";
 import { revealElement } from "@/client/lib/deepLink";
@@ -1362,16 +1363,29 @@ function CommentThread({
       });
       return () => cancelAnimationFrame(frame);
     }
-    // NOTE: fazer-ai/projects#458. A reply older than the few its root shows: ids grow, so it is
-    // under a root older than it whose shown replies are all newer, and that root's replies are read.
-    const named = { id: revealId } as Comment;
-    const holding = page.data.find(
+    // NOTE: fazer-ai/projects#458. A reply its root does not show: the address carries only its id,
+    // and a reply is written after its root, so it is under a root with a smaller id that has replies
+    // not shown. A reply written here is numbered in the order it was written, so its root is the one
+    // whose shown replies are all numbered after it, as before. Since fazer-ai/projects#1240 the shown
+    // ones are the newest by date, which an imported reply's id does not follow: when no root fits
+    // that way, the others are read newest first until one holds it.
+    const candidates = page.data.filter(
       (root) =>
         !(root.id in expanded) &&
         root.repliesCount > root.replies.length &&
-        byCommentOrder(root, named) < 0 &&
-        (!root.replies[0] || byCommentOrder(named, root.replies[0]) < 0),
+        isOlderId(root.id, revealId),
     );
+    const newestOf = (roots: typeof candidates) =>
+      roots.reduce<(typeof candidates)[number] | undefined>(
+        (best, root) => (!best || isOlderId(best.id, root.id) ? root : best),
+        undefined,
+      );
+    const holding =
+      newestOf(
+        candidates.filter((root) =>
+          root.replies.every((shown) => isOlderId(revealId, shown.id)),
+        ),
+      ) ?? newestOf(candidates);
     if (holding) {
       void expandRef.current(holding.id).then((ok) => {
         if (!ok) answer(null);

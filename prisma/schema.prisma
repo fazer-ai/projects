@@ -1229,8 +1229,9 @@ model Comment {
   @@unique([orgId, externalSource, externalId])
   // NOTE: fazer-ai/projects#645. The key a child names its parent by, with its organization.
   @@unique([orgId, id])
-  @@index([entityType, entityId, id])
-  @@index([parentId, id])
+  // NOTE: fazer-ai/projects#1240. A thread reads in the order it was written, the id breaking a tie.
+  @@index([entityType, entityId, createdAt, id])
+  @@index([parentId, createdAt, id])
   @@map("comments")
 }
 

@@ -64,16 +64,24 @@ export function mapThread(
   return { ...page, data, total: Math.max(0, page.total - removed) };
 }
 
-// NOTE: a comment's ids compare as the numbers they are; one still waiting (temporary) is newer than
-// any the server numbered.
+// NOTE: fazer-ai/projects#1240. The server's order: by when a comment was written, its id (compared
+// as the number it is) breaking a tie. One still waiting (temporary) is newer than any the server
+// numbered.
 export function byCommentOrder(a: Comment, b: Comment): number {
   const numeric = (id: string) => /^\d+$/.test(id);
-  if (numeric(a.id) && numeric(b.id)) {
-    const x = BigInt(a.id);
-    const y = BigInt(b.id);
-    return x < y ? -1 : x > y ? 1 : 0;
-  }
-  if (numeric(a.id)) return -1;
-  if (numeric(b.id)) return 1;
-  return a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0;
+  if (numeric(a.id) !== numeric(b.id)) return numeric(a.id) ? -1 : 1;
+  if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? -1 : 1;
+  if (!numeric(a.id)) return 0;
+  const x = BigInt(a.id);
+  const y = BigInt(b.id);
+  return x < y ? -1 : x > y ? 1 : 0;
+}
+
+// NOTE: fazer-ai/projects#1240. Whether comment `a` was numbered before `b`; an id still waiting for
+// the server (temporary) is numbered after every other.
+export function isOlderId(a: string, b: string): boolean {
+  const numeric = (id: string) => /^\d+$/.test(id);
+  if (!numeric(a)) return false;
+  if (!numeric(b)) return true;
+  return BigInt(a) < BigInt(b);
 }

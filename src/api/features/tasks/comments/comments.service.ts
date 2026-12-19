@@ -103,6 +103,13 @@ export const COMMENT_EXCERPT_LENGTH = 200;
 // shown oldest first; the rest come from `GET /comments/:id/replies`.
 export const REPLIES_SHOWN = 3;
 
+// NOTE: fazer-ai/projects#1240. Comments read in the order they were written, the id breaking a tie:
+// an import writes a comment's original date under a new id, so the id alone is not that order.
+const COMMENT_ORDER = [
+  { createdAt: "asc" },
+  { id: "asc" },
+] satisfies Prisma.CommentOrderByWithRelationInput[];
+
 const COMMENT_SELECT = {
   id: true,
   entityType: true,
@@ -344,7 +351,7 @@ async function threadsOf(
     }),
     db.$queryRaw<{ id: bigint }[]>`
       SELECT "id" FROM (
-        SELECT "id", ROW_NUMBER() OVER (PARTITION BY "parent_id" ORDER BY "id" DESC) AS "n"
+        SELECT "id", ROW_NUMBER() OVER (PARTITION BY "parent_id" ORDER BY "created_at" DESC, "id" DESC) AS "n"
         FROM "comments"
         WHERE "parent_id" IN (${Prisma.join(rootIds)}) AND "deleted_at" IS NULL
       ) AS "ranked"
@@ -355,7 +362,7 @@ async function threadsOf(
       ? []
       : await db.comment.findMany({
           where: { id: { in: newest.map((row) => row.id) } },
-          orderBy: { id: "asc" },
+          orderBy: COMMENT_ORDER,
           select: COMMENT_SELECT,
         });
   const [rootViews, replyViews] = await Promise.all([
@@ -633,7 +640,7 @@ export async function listComments(
         tx.comment.count({ where }),
         tx.comment.findMany({
           where,
-          orderBy: { id: "asc" },
+          orderBy: COMMENT_ORDER,
           skip: options.offset,
           take: options.limit,
           select: COMMENT_SELECT,
@@ -679,7 +686,7 @@ export async function listReplies(
         tx.comment.count({ where }),
         tx.comment.findMany({
           where,
-          orderBy: { id: "asc" },
+          orderBy: COMMENT_ORDER,
           skip: options.offset,
           take: options.limit,
           select: COMMENT_SELECT,

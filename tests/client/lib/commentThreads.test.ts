@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mapThread } from "@/client/lib/commentThreads";
+import { byCommentOrder, mapThread } from "@/client/lib/commentThreads";
 import type { Comment, CommentsPage } from "@/client/lib/tasks";
 
 // NOTE: fazer-ai/projects#458. What the panel does to a comment reaches a reply too, and the counts
@@ -66,5 +66,33 @@ describe("mapThread", () => {
   test("nothing changed answers the same page", () => {
     const before = page();
     expect(mapThread(before, (x) => x)).toBe(before);
+  });
+});
+
+// NOTE: fazer-ai/projects#1240. The panel places a reply against the server's order, which is by
+// date with the id breaking a tie.
+describe("byCommentOrder", () => {
+  const at = (id: string, createdAt: string) =>
+    ({ id, createdAt }) as unknown as Comment;
+
+  test("an older comment comes first even when its id is the larger one", () => {
+    const imported = at("900", "2026-01-01T10:00:00.000Z");
+    const recent = at("12", "2026-03-01T10:00:00.000Z");
+    expect([recent, imported].sort(byCommentOrder)).toEqual([imported, recent]);
+  });
+
+  test("two comments of the same instant go by id as numbers, not as text", () => {
+    const nine = at("9", "2026-03-01T10:00:00.000Z");
+    const ten = at("10", "2026-03-01T10:00:00.000Z");
+    expect([ten, nine].sort(byCommentOrder)).toEqual([nine, ten]);
+  });
+
+  test("a comment still waiting for the server comes after every numbered one, even an older-dated", () => {
+    const waiting = at("tmp-1", "2026-01-01T10:00:00.000Z");
+    const numbered = at("12", "2026-03-01T10:00:00.000Z");
+    expect([waiting, numbered].sort(byCommentOrder)).toEqual([
+      numbered,
+      waiting,
+    ]);
   });
 });
