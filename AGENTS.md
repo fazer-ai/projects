@@ -34,6 +34,7 @@ A doc that was summarized here before opens with an "In short" carrying its load
 - [`docs/frontend-architecture.md`](docs/frontend-architecture.md): the app shell, the shared components and their contracts. Read before adding a page, a form or a shared component.
 - [`docs/theming.md`](docs/theming.md): color tokens, contrast, density and the palette. Read before touching colors or `public/index.css`.
 - [`docs/csp.md`](docs/csp.md): the CSP, `FRAME_ANCESTORS`, COOP and the self-hosted fonts. Read before adding an external origin or editing an inline script.
+- [`docs/settings-navigation.md`](docs/settings-navigation.md): one navigation for every screen with sections (Settings, the Admin), a column in groups where wide and a list with "←" where narrow, no tabs on top. Read before adding a section.
 - [`docs/modals.md`](docs/modals.md): `<Modal>`, the always-render rule and every floating layer. Read before adding a modal, popover, menu or toast.
 - [`docs/help-and-tooltips.md`](docs/help-and-tooltips.md): `<Tooltip>` labels, `<HelpPopover>` explains. Read before adding any `?`, tooltip or helper text.
 - [`docs/unsaved-changes.md`](docs/unsaved-changes.md): the discard-confirmation guard. Read when a form holds input a user could lose.

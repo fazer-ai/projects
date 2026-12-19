@@ -26,6 +26,7 @@ import {
 } from "@/client/components";
 import { Avatar } from "@/client/components/Avatar";
 import {
+  FillerDash,
   PagedListBar,
   PagedListBoundary,
   PageFillerRows,
@@ -330,6 +331,134 @@ export function AdminUsersPage() {
     });
   };
 
+  // NOTE: fazer-ai/projects#1112. The pieces of a user's row, drawn by the table where the card is
+  // wide enough for it and by the list under that.
+  const emailOf = (user: AdminUser) => (
+    <span className="flex min-w-0 items-center gap-2">
+      <Avatar
+        name={user.name}
+        email={user.email ?? ""}
+        avatarUrl={user.avatarUrl}
+        size="sm"
+      />
+      {/* NOTE: an erased account keeps its row with no address
+          (docs/deletion.md): a dash, not an empty button (Codex r18 on
+          #986). */}
+      {user.email ? (
+        <Popover
+          content={user.email}
+          label={t("admin.fullEmail", "Full email")}
+          openOnFocus
+        >
+          <button
+            type="button"
+            data-user-email
+            className="min-w-0 truncate rounded-sm text-left focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+          >
+            {user.email}
+          </button>
+        </Popover>
+      ) : (
+        <span className="text-text-muted">{"-"}</span>
+      )}
+    </span>
+  );
+  const nameOf = (user: AdminUser) => (
+    <span className="flex flex-wrap items-center gap-2">
+      {/* NOTE: the dash stands for a missing name only when nothing else is in
+          the cell, never glued to a badge. */}
+      {user.name ? (
+        <span className="min-w-0 break-all">{user.name}</span>
+      ) : (
+        !user.deactivatedAt &&
+        !user.pending && <span className="min-w-0 break-all">{"-"}</span>
+      )}
+      {user.deactivatedAt && (
+        <Badge variant="warning">{t("admin.deactivated", "Deactivated")}</Badge>
+      )}
+      {user.pending && (
+        <Badge variant="warning">
+          {t("admin.pending", "Waiting for verification")}
+        </Badge>
+      )}
+    </span>
+  );
+  const actionsOf = (user: AdminUser) => {
+    const disabled = user.id === currentUser?.id && user.role === "ADMIN";
+    const isAdmin = user.role === "ADMIN";
+    const tooltip = disabled
+      ? t("admin.cannotDemoteSelf", "Cannot demote yourself")
+      : isAdmin
+        ? t("admin.demoteTooltip", "Demote to User")
+        : t("admin.promoteTooltip", "Promote to Admin");
+    return (
+      <>
+        {/* NOTE: <Tooltip>, never the HTML title attribute
+                (unstyled, no touch/keyboard support, collides with
+                this very primitive). See AGENTS.md → Code style. */}
+        {/* NOTE: aria-disabled, not the `disabled` attribute. A
+                disabled button leaves the tab order, and the tooltip
+                trigger IS this button, so keyboard users could never
+                reach the one thing that explains why the action is
+                unavailable. aria-disabled announces the state, keeps
+                it focusable, and the handler below is the real guard. */}
+        {user.pending ? (
+          <span className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => requestPending(user, "verify")}
+              className="inline-flex items-center gap-1 rounded border border-border bg-bg-tertiary px-2 py-1 text-xs font-medium whitespace-nowrap text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary"
+            >
+              <UserCheck className="h-3 w-3" aria-hidden="true" />
+              {t("admin.verify", "Verify")}
+            </button>
+            <button
+              type="button"
+              onClick={() => requestPending(user, "reject")}
+              className="inline-flex items-center gap-1 rounded border border-border bg-bg-tertiary px-2 py-1 text-xs font-medium whitespace-nowrap text-text-secondary transition-colors hover:bg-bg-hover hover:text-error"
+            >
+              <UserX className="h-3 w-3" aria-hidden="true" />
+              {t("admin.reject", "Refuse")}
+            </button>
+          </span>
+        ) : (
+          <Tooltip content={tooltip}>
+            <button
+              type="button"
+              onClick={() => {
+                if (disabled) return;
+                requestToggleRole(user);
+              }}
+              aria-disabled={disabled || undefined}
+              className={cn(
+                "inline-flex items-center gap-1 rounded border border-border px-2 py-1 text-xs font-medium whitespace-nowrap transition-colors",
+                {
+                  "bg-bg-tertiary text-text-secondary hover:bg-bg-hover hover:text-text-primary":
+                    !disabled,
+                  "cursor-not-allowed bg-bg-tertiary text-text-muted opacity-50":
+                    disabled,
+                },
+              )}
+              aria-label={tooltip}
+            >
+              {isAdmin ? (
+                <>
+                  <ShieldOff className="h-3 w-3" aria-hidden="true" />
+                  {t("admin.demote", "Demote")}
+                </>
+              ) : (
+                <>
+                  <Shield className="h-3 w-3" aria-hidden="true" />
+                  {t("admin.promote", "Promote")}
+                </>
+              )}
+            </button>
+          </Tooltip>
+        )}
+      </>
+    );
+  };
+
   return (
     <div className="flex flex-col gap-6">
       {statsLoading ? (
@@ -380,7 +509,7 @@ export function AdminUsersPage() {
         </div>
       ) : null}
 
-      <Card ref={usersRef} className="@container">
+      <Card ref={usersRef} className="@container/users">
         {/* NOTE: fazer-ai/projects#1032. The status tabs, with the search at their right when the card
           is 48rem wide and below them under that, by the card's width only. */}
         <div className="mb-4 flex flex-col gap-3 @3xl:flex-row @3xl:items-end">
@@ -473,7 +602,55 @@ export function AdminUsersPage() {
             />
           }
         >
-          <div className="relative overflow-x-auto">
+          {/* NOTE: fazer-ai/projects#1112. The table needs 180 spacing steps (720 px compact, 864 px
+              comfortable), and beside the Admin's column of sections a laptop leaves the card less
+              than that: below 54rem of the card's own width, never the window's, the users are a
+              list, so nothing scrolls sideways and the actions stay in view. Both mark their rows
+              `data-page-row`: the one this width hides measures 0 and is left out of the fit. */}
+          <ul className="flex flex-col @min-[54rem]/users:hidden">
+            {users.items.map((user) => (
+              <li
+                key={user.id}
+                data-page-row
+                className="flex flex-col gap-2 border-t border-border/50 py-3 first:border-t-0 first:pt-0"
+              >
+                <div className="min-w-0 text-sm text-text-primary">
+                  {emailOf(user)}
+                </div>
+                <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-text-secondary">
+                  {nameOf(user)}
+                  <Badge
+                    variant={user.role === "ADMIN" ? "primary" : "secondary"}
+                  >
+                    {user.role}
+                  </Badge>
+                </div>
+                {/* NOTE: the table's two dates, each with its column's name. */}
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-muted">
+                  <span className="flex min-w-0 gap-1">
+                    {t("admin.createdAt", "Created")}
+                    <TimeCell value={user.createdAt} />
+                  </span>
+                  <span className="flex min-w-0 gap-1">
+                    {t("admin.lastLogin", "Last Login")}
+                    <TimeCell value={user.lastLoginAt} />
+                  </span>
+                </div>
+                <div>{actionsOf(user)}</div>
+              </li>
+            ))}
+            <PageFillerRows
+              as="li"
+              className="flex-col items-start justify-center gap-2 border-t"
+              fields={
+                <>
+                  <FillerDash />
+                  <FillerDash />
+                </>
+              }
+            />
+          </ul>
+          <div className="relative hidden overflow-x-auto @min-[54rem]/users:block">
             {/* NOTE: fixed columns, so a page of other addresses never moves them. */}
             <table className="w-full min-w-180 table-fixed text-sm">
               {/* NOTE: fazer-ai/projects#1053. The last column holds the two actions of a pending
@@ -509,172 +686,36 @@ export function AdminUsersPage() {
                 </tr>
               </thead>
               <tbody>
-                {users.items.map((user) => {
-                  const disabled =
-                    user.id === currentUser?.id && user.role === "ADMIN";
-                  const isAdmin = user.role === "ADMIN";
-                  const tooltip = disabled
-                    ? t("admin.cannotDemoteSelf", "Cannot demote yourself")
-                    : isAdmin
-                      ? t("admin.demoteTooltip", "Demote to User")
-                      : t("admin.promoteTooltip", "Promote to Admin");
-                  return (
-                    <tr
-                      key={user.id}
-                      data-page-row
-                      className="border-b border-border/50 hover:bg-bg-tertiary/50"
-                    >
-                      <td className="px-2 py-3 text-text-primary">
-                        {/* NOTE: an email reads in one line: a long one ends in an ellipsis
-                            instead of breaking mid-word (verifier on #986). The whole address is
-                            the button's name, and the box it opens on tap, click, Enter or hover
-                            shows it to a phone and a keyboard too, where a tooltip does not open
-                            (Codex r17 on #986). */}
-                        <span className="flex min-w-0 items-center gap-2">
-                          <Avatar
-                            name={user.name}
-                            email={user.email ?? ""}
-                            avatarUrl={user.avatarUrl}
-                            size="sm"
-                          />
-                          {/* NOTE: an erased account keeps its row with no address
-                              (docs/deletion.md): a dash, not an empty button (Codex r18 on
-                              #986). */}
-                          {user.email ? (
-                            <Popover
-                              content={user.email}
-                              label={t("admin.fullEmail", "Full email")}
-                              openOnFocus
-                            >
-                              <button
-                                type="button"
-                                data-user-email
-                                className="min-w-0 truncate rounded-sm text-left focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
-                              >
-                                {user.email}
-                              </button>
-                            </Popover>
-                          ) : (
-                            <span className="text-text-muted">{"-"}</span>
-                          )}
-                        </span>
-                      </td>
-                      <td className="px-2 py-3 text-text-secondary">
-                        {/* NOTE: fazer-ai/projects#274. A deactivated person cannot sign in
-                                and is no one to assign or mention; the row says so in words,
-                                next to the name, whatever the role. */}
-                        <span className="flex flex-wrap items-center gap-2">
-                          {/* NOTE: the dash stands for a missing name only when nothing else is in
-                              the cell, never glued to a badge. */}
-                          {user.name ? (
-                            <span className="min-w-0 break-all">
-                              {user.name}
-                            </span>
-                          ) : (
-                            !user.deactivatedAt &&
-                            !user.pending && (
-                              <span className="min-w-0 break-all">{"-"}</span>
-                            )
-                          )}
-                          {user.deactivatedAt && (
-                            <Badge variant="warning">
-                              {t("admin.deactivated", "Deactivated")}
-                            </Badge>
-                          )}
-                          {user.pending && (
-                            <Badge variant="warning">
-                              {t("admin.pending", "Waiting for verification")}
-                            </Badge>
-                          )}
-                        </span>
-                      </td>
-                      <td className="px-2 py-3">
-                        <Badge variant={isAdmin ? "primary" : "secondary"}>
-                          {user.role}
-                        </Badge>
-                      </td>
-                      <td className="px-2 py-3 text-text-secondary">
-                        <TimeCell value={user.createdAt} />
-                      </td>
-                      <td className="px-2 py-3 text-text-secondary">
-                        <TimeCell value={user.lastLoginAt} />
-                      </td>
-                      <td className="px-2 py-3">
-                        {/* NOTE: <Tooltip>, never the HTML title attribute
-                                (unstyled, no touch/keyboard support, collides with
-                                this very primitive). See AGENTS.md → Code style. */}
-                        {/* NOTE: aria-disabled, not the `disabled` attribute. A
-                                disabled button leaves the tab order, and the tooltip
-                                trigger IS this button, so keyboard users could never
-                                reach the one thing that explains why the action is
-                                unavailable. aria-disabled announces the state, keeps
-                                it focusable, and the handler below is the real guard. */}
-                        {user.pending ? (
-                          <span className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => requestPending(user, "verify")}
-                              className="inline-flex items-center gap-1 rounded border border-border bg-bg-tertiary px-2 py-1 text-xs font-medium whitespace-nowrap text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary"
-                            >
-                              <UserCheck
-                                className="h-3 w-3"
-                                aria-hidden="true"
-                              />
-                              {t("admin.verify", "Verify")}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => requestPending(user, "reject")}
-                              className="inline-flex items-center gap-1 rounded border border-border bg-bg-tertiary px-2 py-1 text-xs font-medium whitespace-nowrap text-text-secondary transition-colors hover:bg-bg-hover hover:text-error"
-                            >
-                              <UserX className="h-3 w-3" aria-hidden="true" />
-                              {t("admin.reject", "Refuse")}
-                            </button>
-                          </span>
-                        ) : (
-                          <Tooltip content={tooltip}>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (disabled) return;
-                                requestToggleRole(user);
-                              }}
-                              aria-disabled={disabled || undefined}
-                              className={cn(
-                                "inline-flex items-center gap-1 rounded border border-border px-2 py-1 text-xs font-medium whitespace-nowrap transition-colors",
-                                {
-                                  "bg-bg-tertiary text-text-secondary hover:bg-bg-hover hover:text-text-primary":
-                                    !disabled,
-                                  "cursor-not-allowed bg-bg-tertiary text-text-muted opacity-50":
-                                    disabled,
-                                },
-                              )}
-                              aria-label={tooltip}
-                            >
-                              {isAdmin ? (
-                                <>
-                                  <ShieldOff
-                                    className="h-3 w-3"
-                                    aria-hidden="true"
-                                  />
-                                  {t("admin.demote", "Demote")}
-                                </>
-                              ) : (
-                                <>
-                                  <Shield
-                                    className="h-3 w-3"
-                                    aria-hidden="true"
-                                  />
-                                  {t("admin.promote", "Promote")}
-                                </>
-                              )}
-                            </button>
-                          </Tooltip>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
+                {users.items.map((user) => (
+                  <tr
+                    key={user.id}
+                    data-page-row
+                    className="border-b border-border/50 hover:bg-bg-tertiary/50"
+                  >
+                    <td className="px-2 py-3 text-text-primary">
+                      {emailOf(user)}
+                    </td>
+                    <td className="px-2 py-3 text-text-secondary">
+                      {nameOf(user)}
+                    </td>
+                    <td className="px-2 py-3">
+                      <Badge
+                        variant={
+                          user.role === "ADMIN" ? "primary" : "secondary"
+                        }
+                      >
+                        {user.role}
+                      </Badge>
+                    </td>
+                    <td className="px-2 py-3 text-text-secondary">
+                      <TimeCell value={user.createdAt} />
+                    </td>
+                    <td className="px-2 py-3 text-text-secondary">
+                      <TimeCell value={user.lastLoginAt} />
+                    </td>
+                    <td className="px-2 py-3">{actionsOf(user)}</td>
+                  </tr>
+                ))}
                 <PageFillerRows as="tr" columns={6} />
               </tbody>
             </table>

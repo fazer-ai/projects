@@ -49,6 +49,19 @@ function person(id: string, email: string, deactivatedAt: string | null) {
   };
 }
 
+// NOTE: fazer-ai/projects#1112. The users are drawn twice, as the table and as the list a narrow card
+// shows instead, told apart by a container query happy-dom does not apply: these tests read the
+// table, once it is drawn.
+async function tableDrawn() {
+  return within(await screen.findByRole("table"));
+}
+const inTable = () => ({
+  findByText: async (...args: Parameters<typeof screen.findByText>) =>
+    (await tableDrawn()).findByText(...args),
+  findByRole: async (...args: Parameters<typeof screen.findByRole>) =>
+    (await tableDrawn()).findByRole(...args),
+});
+
 // NOTE: fazer-ai/projects#274. A deactivated person is listed like anyone else, and the row says so
 // in words next to the name; an active person's row carries no such mark.
 describe("AdminUsersPage: deactivated people", () => {
@@ -82,8 +95,10 @@ describe("AdminUsersPage: deactivated people", () => {
         </TooltipPrimitive.Provider>
       </ToastProvider>,
     );
-    const gone = (await screen.findByText("saiu@example.com")).closest("tr");
-    const active = screen.getByText("gabriel@example.com").closest("tr");
+    const gone = (await inTable().findByText("saiu@example.com")).closest("tr");
+    const active = within(screen.getByRole("table"))
+      .getByText("gabriel@example.com")
+      .closest("tr");
     expect(
       within(gone as HTMLElement).getByText("Deactivated"),
     ).toBeInTheDocument();
@@ -144,7 +159,7 @@ describe("AdminUsersPage: a role change and a read of the list in flight", () =>
         </TooltipPrimitive.Provider>
       </ToastProvider>,
     );
-    const row = (await screen.findByText("ana@example.com")).closest(
+    const row = (await inTable().findByText("ana@example.com")).closest(
       "tr",
     ) as HTMLElement;
     // NOTE: the same search submitted again reads the list; that read takes the old role and stays out.
@@ -206,7 +221,7 @@ describe("AdminUsersPage: a refused promotion", () => {
         </TooltipPrimitive.Provider>
       </ToastProvider>,
     );
-    const row = (await screen.findByText("ana@example.com")).closest(
+    const row = (await inTable().findByText("ana@example.com")).closest(
       "tr",
     ) as HTMLElement;
     fireEvent.click(within(row).getByRole("button", { name: /promote/i }));
@@ -246,7 +261,7 @@ describe("AdminUsersPage: a long email", () => {
         </TooltipPrimitive.Provider>
       </ToastProvider>,
     );
-    const button = await screen.findByRole("button", { name: email });
+    const button = await inTable().findByRole("button", { name: email });
     expect(screen.queryByRole("dialog")).toBeNull();
     fireEvent.click(button);
     const box = await screen.findByRole("dialog", { name: "Full email" });
@@ -279,7 +294,7 @@ describe("AdminUsersPage: a long email", () => {
         </TooltipPrimitive.Provider>
       </ToastProvider>,
     );
-    const row = (await screen.findByText("-")).closest("tr") as HTMLElement;
+    const row = (await inTable().findByText("-")).closest("tr") as HTMLElement;
     expect(within(row).queryByRole("button", { name: /^$/ })).toBeNull();
     expect(row.querySelector("[data-user-email]")).toBeNull();
   });
@@ -324,11 +339,13 @@ describe("AdminUsersPage: accounts waiting for verification", () => {
         </TooltipPrimitive.Provider>
       </ToastProvider>,
     );
-    const row = (await screen.findByText("nova@example.com")).closest("tr");
+    const row = (await inTable().findByText("nova@example.com")).closest("tr");
     expect(
       within(row as HTMLElement).getByText("Waiting for verification"),
     ).toBeInTheDocument();
-    const other = screen.getByText("gabriel@example.com").closest("tr");
+    const other = within(screen.getByRole("table"))
+      .getByText("gabriel@example.com")
+      .closest("tr");
     expect(within(other as HTMLElement).queryByText("Verify")).toBeNull();
 
     fireEvent.click(
@@ -387,7 +404,7 @@ describe("AdminUsersPage: accounts waiting for verification", () => {
       </ToastProvider>
     );
     const { rerender } = render(view("first"));
-    const row = (await screen.findByText("nova@example.com")).closest("tr");
+    const row = (await inTable().findByText("nova@example.com")).closest("tr");
     expect(
       screen.getByRole("tab", { name: /Waiting for verification/ }),
     ).toHaveAttribute("aria-selected", "true");
@@ -440,14 +457,16 @@ describe("AdminUsersPage: accounts waiting for verification", () => {
         </TooltipPrimitive.Provider>
       </ToastProvider>,
     );
-    await screen.findByText("nova@example.com");
+    await inTable().findByText("nova@example.com");
     users = [{ ...person("3", "outra@example.com", null), pending: true }];
     totalUsers = 47;
     await act(async () => {
       window.dispatchEvent(new Event("focus"));
     });
-    expect(await screen.findByText("outra@example.com")).toBeInTheDocument();
-    expect(screen.queryByText("nova@example.com")).not.toBeInTheDocument();
+    expect(await inTable().findByText("outra@example.com")).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("table")).queryByText("nova@example.com"),
+    ).not.toBeInTheDocument();
     // NOTE: Codex r3 on #1077. The "Total users" card with it.
     expect((await screen.findAllByText("47")).length).toBeGreaterThan(0);
   });
@@ -481,7 +500,7 @@ describe("AdminUsersPage: accounts waiting for verification", () => {
         </TooltipPrimitive.Provider>
       </ToastProvider>,
     );
-    const row = (await screen.findByText("nova@example.com")).closest("tr");
+    const row = (await inTable().findByText("nova@example.com")).closest("tr");
     fireEvent.click(
       within(row as HTMLElement).getByRole("button", { name: "Verify" }),
     );
@@ -493,5 +512,58 @@ describe("AdminUsersPage: accounts waiting for verification", () => {
     expect(
       await screen.findByText("No account is waiting for verification."),
     ).toBeInTheDocument();
+  });
+});
+
+// NOTE: fazer-ai/projects#1112. Beside the Admin's column of sections a laptop leaves the card
+// narrower than the table, which shows the list instead: each user is an item with the address, the
+// name, the role, both of the table's dates under their columns' names, and the same actions.
+describe("AdminUsersPage: the list a narrow card shows", () => {
+  test("each user is an item with the address, the role, both dates named, and the actions", async () => {
+    const users = [
+      person("1", "gabriel@example.com", null),
+      person("2", "ana@example.com", null),
+    ];
+    const fake = installFakeApi({
+      "GET /api/admin/stats": () => ({
+        stats: { totalUsers: 2, admins: 1, activeToday: 0 },
+      }),
+      "GET /api/admin/users": () => ({
+        users,
+        total: users.length,
+        page: 1,
+        pageSize: 20,
+        totalPages: 1,
+      }),
+    });
+    restore = fake.restore;
+    render(
+      <ToastProvider>
+        <TooltipPrimitive.Provider>
+          <MemoryRouter>
+            <AdminUsersPage />
+          </MemoryRouter>
+        </TooltipPrimitive.Provider>
+      </ToastProvider>,
+    );
+    await inTable().findByText("ana@example.com");
+    const items = Array.from(
+      document.querySelectorAll<HTMLElement>("ul > li[data-page-row]"),
+    );
+    expect(items).toHaveLength(2);
+    const [me, ana] = items as [HTMLElement, HTMLElement];
+    expect(
+      within(ana).getByRole("button", { name: "ana@example.com" }),
+    ).toBeInTheDocument();
+    expect(within(ana).getByText("USER")).toBeInTheDocument();
+    expect(ana.textContent).toContain("Created");
+    expect(ana.textContent).toContain("Last Login");
+    expect(
+      within(ana).getByRole("button", { name: "Promote to Admin" }),
+    ).toBeInTheDocument();
+    // NOTE: the self-demote guard holds in the list as in the table.
+    expect(
+      within(me).getByRole("button", { name: "Cannot demote yourself" }),
+    ).toHaveAttribute("aria-disabled", "true");
   });
 });

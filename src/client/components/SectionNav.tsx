@@ -1,187 +1,413 @@
-import type { LucideIcon } from "lucide-react";
-import { Link } from "react-router";
+import { ArrowLeft, ChevronRight, type LucideIcon } from "lucide-react";
+import {
+  type HTMLAttributes,
+  type ReactNode,
+  type RefObject,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { Link, Navigate } from "react-router";
+import { routeMatchPath } from "@/client/lib/routePath";
+import { DrawnBehindPanelContext } from "@/client/lib/unsavedGuard";
 import { cn } from "@/client/lib/utils";
 import { UpdateDot } from "./UpdateDot";
 
-export interface SectionNavItem {
+// NOTE: fazer-ai/projects#1112 (the template's #781), the one navigation of every screen split into
+// sections with a route each (Settings, the Admin), with no tabs on top
+// (docs/settings-navigation.md). Where the screen is wide, a sticky column of the sections in named
+// groups beside the content. Where it is narrow, the parent/detail pattern of GitHub's settings
+// (Primer, "sidebar as index of links to detail pages"): the screen's root is the list of sections,
+// and a section opens alone with a link back to it.
+
+export type SectionItem = {
+  // NOTE: the section's route, which names it: the active one is matched against it.
   to: string;
+  // NOTE: where the link leads when that is not the bare route (the Admin's users open on their
+  // pending tab while an account waits, fazer-ai/projects#1032).
+  href?: string;
   label: string;
-  // NOTE: the label in the phone's row, where a column of the whole label does not fit 390 px
-  // ("Agentes e chaves", "Exclusões agendadas"). The side column shows `label`, and the link is
-  // named by `label` in both, so the short label must be a part of it (WCAG 2.5.3, label in name: a
-  // voice user says the word on screen).
-  shortLabel?: string;
   icon: LucideIcon;
-  // NOTE: fazer-ai/projects#654. A dot over the icon, in both layouts (Settings' "update in your
-  // reports").
-  dot?: boolean;
-  // NOTE: a number beside the label in the column, and a dot over the icon in the row, where the
-  // columns leave no room for it. `countLabel` says it in words for a screen reader in both.
+  // NOTE: a number beside the label in both layouts (the Admin's new reports, the accounts waiting
+  // for verification), and what a screen reader says for it.
   count?: number;
   countLabel?: string;
+  // NOTE: a dot beside the label (Settings' "update in your reports"), which says itself.
+  dot?: boolean;
+};
+// NOTE: a group's name shows only where the screen has two groups or more: one name over every
+// section says nothing.
+export type SectionGroup = { id: string; label?: string; items: SectionItem[] };
+
+// NOTE: the breakpoint, in rem so it follows the root font size: the screen's own width, never the
+// window's, since the app's sidebar takes its share.
+export const SECTIONS_WIDE_MIN_REM = 48;
+
+export function sectionsWideAt(width: number, rootFontPx: number) {
+  return width >= SECTIONS_WIDE_MIN_REM * rootFontPx;
 }
 
-// NOTE: every class is written out per breakpoint so Tailwind sees it. Both follow the width of a
-// named size container around the nav, not the viewport: beside the app's sidebar a wide window
-// still leaves the content too narrow for a side column (Settings, review round 1 of #79). The
-// Admin's breakpoint is in `em` of its container, whose font-size is four steps of `--spacing`
-// (AdminLayout), so it grows with the density like the column and the users table beside it do.
-// NOTE: no gap between the links of the phone's row, in both layouts, so they read the same and a
-// label gets the width a gap would take. The column keeps its gap. The row's labels are `text-2xs`:
-// Settings' five columns at 390 px leave about 70 px a label, which "Notificações" and
-// "Preferências" overflow at `text-xs` in either density (measured on #986).
-const CLASSES = {
-  settings: {
-    nav: "@3xl/settings:flex @3xl/settings:w-48 @3xl/settings:shrink-0 @3xl/settings:flex-col @3xl/settings:gap-1",
-    link: "@3xl/settings:flex-row @3xl/settings:gap-2 @3xl/settings:px-2.5 @3xl/settings:py-1.5 @3xl/settings:text-sm",
-    label: "@3xl/settings:truncate @3xl/settings:text-left",
-    short: "@3xl/settings:hidden",
-    long: "hidden @3xl/settings:inline",
-    count: "hidden @3xl/settings:inline",
-    countDot: "@3xl/settings:hidden",
-  },
-  admin: {
-    nav: "@min-[64em]/admin:flex @min-[64em]/admin:w-52 @min-[64em]/admin:shrink-0 @min-[64em]/admin:flex-col @min-[64em]/admin:gap-1",
-    link: "@min-[64em]/admin:flex-row @min-[64em]/admin:gap-2 @min-[64em]/admin:px-2.5 @min-[64em]/admin:py-1.5 @min-[64em]/admin:text-sm",
-    label: "@min-[64em]/admin:truncate @min-[64em]/admin:text-left",
-    short: "@min-[64em]/admin:hidden",
-    long: "hidden @min-[64em]/admin:inline",
-    count: "hidden @min-[64em]/admin:inline",
-    countDot: "@min-[64em]/admin:hidden",
-  },
-} as const;
+function rootFontPx() {
+  return (
+    Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+  );
+}
 
-// NOTE: the phone's row is a grid of equal columns in at most two rows, the second aligned under
-// the first from the left: as many columns as half the sections, rounded up (the Admin's seven are
-// 4 + 3, Settings' nine are 5 + 4). Content-sized columns spread the second row apart and out of
-// line with the first (verifier on #986). Indexed by the number of sections; every class is written
-// out so Tailwind sees it.
-const GRID_COLUMNS = [
-  "grid-cols-1",
-  "grid-cols-1",
-  "grid-cols-1",
-  "grid-cols-2",
-  "grid-cols-2",
-  "grid-cols-3",
-  "grid-cols-3",
-  "grid-cols-4",
-  "grid-cols-4",
-  "grid-cols-5",
-  "grid-cols-5",
-  "grid-cols-6",
-  "grid-cols-6",
-] as const;
+// NOTE: null until the first measure, so neither layout flashes before the other.
+export function useSectionsWide(ref: RefObject<HTMLElement | null>) {
+  const [wide, setWide] = useState<boolean | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const read = () => setWide(sectionsWideAt(el.clientWidth, rootFontPx()));
+    read();
+    const observer = new ResizeObserver(read);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref]);
+  return wide;
+}
 
-// NOTE: on a phone a label wraps inside its column, between words and, in a word longer than the
-// column (320 px leaves Settings about 56 px a link in the comfortable density), inside it, so it is
-// read whole; beside the content each section has a row of its own and truncates (Codex r9 on #986).
-const LABEL =
-  "max-w-full text-center leading-tight wrap-break-word hyphens-auto";
+// NOTE: the address as the router matched it (routeMatchPath: escapes decoded, no trailing slash,
+// any letter case), with the root as "/".
+export function sectionPath(pathname: string) {
+  return routeMatchPath(pathname) || "/";
+}
 
-// NOTE: the section links of a layout with one route per section (Settings, the Admin panel). On a
-// phone every section stays visible as a column (icon over label), instead of a strip that scrolls
-// with no hint that more sections exist past the edge, or a select that hides them. From the
-// container's breakpoint up, a column of rows beside the content.
-export function SectionNav({
+// NOTE: the item whose route is the longest prefix of the address, so Report destinations
+// (`/admin/bug-reports/destinations`) wins over Reported problems (`/admin/bug-reports`).
+export function activeSection(groups: SectionGroup[], pathname: string) {
+  const path = sectionPath(pathname);
+  let best: SectionItem | null = null;
+  for (const group of groups)
+    for (const item of group.items)
+      if (
+        (path === item.to || path.startsWith(`${item.to}/`)) &&
+        (!best || item.to.length > best.to.length)
+      )
+        best = item;
+  return best;
+}
+
+function Marks({ item }: { item: SectionItem }) {
+  return (
+    <>
+      {item.dot && <UpdateDot className="shrink-0" />}
+      {!!item.count && (
+        <span
+          data-section-count=""
+          className="shrink-0 rounded-full bg-accent-solid px-1.5 text-xs leading-5 font-semibold text-accent-foreground tabular-nums"
+        >
+          <span aria-hidden="true">{item.count}</span>
+          <span className="sr-only">{item.countLabel ?? item.count}</span>
+        </span>
+      )}
+    </>
+  );
+}
+
+function SectionRail({
   label,
-  items,
-  current,
-  layout,
+  groups,
+  active,
 }: {
   label: string;
-  items: SectionNavItem[];
-  // NOTE: the `to` of the section on screen; the caller decides how its path matches.
-  current: string | undefined;
-  layout: keyof typeof CLASSES;
+  groups: SectionGroup[];
+  active: SectionItem | null;
 }) {
-  const classes = CLASSES[layout];
+  const named = groups.length > 1;
+  const ref = useRef<HTMLElement>(null);
+  // NOTE: the verifier on #1265. No taller than the scroller's room below its padding: a taller
+  // column stuck at the top reached past the row's end at the bottom of a long section, and the row
+  // pushed it up by the difference. What does not fit scrolls inside the column.
+  useLayoutEffect(() => {
+    const rail = ref.current;
+    const scroller = scrollerOf(rail);
+    if (!rail || !(scroller instanceof HTMLElement)) return;
+    const fit = () => {
+      const style = getComputedStyle(scroller);
+      const room =
+        scroller.clientHeight -
+        Number.parseFloat(style.paddingTop) -
+        Number.parseFloat(style.paddingBottom);
+      rail.style.maxHeight = room > 0 ? `${room}px` : "";
+    };
+    fit();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(fit);
+    observer.observe(scroller);
+    return () => observer.disconnect();
+  }, []);
+  // NOTE: Codex r4 on #1265. The column scrolls on its own once capped, so the active link is
+  // brought into it (and only it: the page and the focus stay where they are) on arrival, on
+  // history navigation and when the room changes.
+  const activeTo = active?.to;
+  useLayoutEffect(() => {
+    const rail = ref.current;
+    if (!rail || !activeTo) return;
+    const show = () => {
+      const link = rail.querySelector<HTMLElement>(
+        `[data-section-to="${CSS.escape(activeTo)}"]`,
+      );
+      if (!link) return;
+      const box = rail.getBoundingClientRect();
+      const at = link.getBoundingClientRect();
+      if (at.top < box.top) rail.scrollTop -= box.top - at.top;
+      else if (at.bottom > box.bottom) rail.scrollTop += at.bottom - box.bottom;
+    };
+    show();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(show);
+    observer.observe(rail);
+    return () => observer.disconnect();
+  }, [activeTo]);
+  return (
+    <nav
+      ref={ref}
+      aria-label={label}
+      data-section-rail=""
+      // NOTE: the column stays in view while the section scrolls, at the same height from the first
+      // pixel: it is the first thing in the scroller's content, so it starts where it sticks.
+      className="sticky top-0 flex max-h-dvh w-52 shrink-0 flex-col gap-4 self-start overflow-y-auto"
+    >
+      {groups.map((group) => (
+        <div key={group.id} className="flex flex-col gap-0.5">
+          {named && group.label && (
+            <p className="px-2.5 pb-1 text-xs font-medium text-text-muted">
+              {group.label}
+            </p>
+          )}
+          {group.items.map((item) => {
+            const Icon = item.icon;
+            const on = item.to === active?.to;
+            return (
+              <Link
+                key={item.to}
+                to={item.href ?? item.to}
+                data-section-to={item.to}
+                aria-current={on ? "page" : undefined}
+                className={cn(
+                  "flex items-center gap-2 rounded-md px-2.5 py-1.5 text-sm transition-colors",
+                  {
+                    "bg-bg-hover font-medium text-text-primary": on,
+                    "text-text-secondary hover:bg-bg-tertiary hover:text-text-primary":
+                      !on,
+                  },
+                )}
+              >
+                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span data-label className="min-w-0 flex-1 wrap-break-word">
+                  {item.label}
+                </span>
+                <Marks item={item} />
+              </Link>
+            );
+          })}
+        </div>
+      ))}
+    </nav>
+  );
+}
+
+function SectionIndex({
+  label,
+  groups,
+}: {
+  label: string;
+  groups: SectionGroup[];
+}) {
+  const named = groups.length > 1;
   return (
     <nav
       aria-label={label}
-      className={cn(
-        "grid",
-        GRID_COLUMNS[Math.min(items.length, GRID_COLUMNS.length - 1)],
-        classes.nav,
-      )}
+      data-section-index=""
+      className="flex flex-col gap-5"
     >
-      {items.map((item) => {
-        const Icon = item.icon;
-        const active = item.to === current;
-        const count = item.count ?? 0;
-        const countLabel = count > 0 ? item.countLabel : undefined;
-        return (
-          <Link
-            key={item.to}
-            to={item.to}
-            aria-current={active ? "page" : undefined}
-            aria-label={
-              item.shortLabel
-                ? [item.label, countLabel].filter(Boolean).join(", ")
-                : undefined
-            }
-            className={cn(
-              "flex min-w-0 flex-col items-center gap-1 rounded-md px-0 py-2 text-2xs font-medium transition-colors",
-              classes.link,
-              {
-                "bg-bg-hover text-text-primary": active,
-                "text-text-muted hover:bg-bg-tertiary hover:text-text-primary":
-                  !active,
-              },
-            )}
-          >
-            <span className="relative shrink-0">
-              <Icon className="h-4 w-4" aria-hidden="true" />
-              {item.dot && (
-                <UpdateDot className="absolute -top-0.5 -right-0.5 ring-2 ring-bg-secondary" />
-              )}
-              {count > 0 && (
-                <span data-new-dot className={classes.countDot}>
-                  <UpdateDot
-                    label={false}
-                    className="absolute -top-0.5 -right-0.5 ring-2 ring-bg-secondary"
-                  />
-                </span>
-              )}
-            </span>
-            {item.shortLabel ? (
-              <>
-                <span
-                  data-label
-                  className={cn(LABEL, classes.label, classes.short)}
-                >
-                  {item.shortLabel}
-                </span>
-                <span
-                  data-label
-                  className={cn(LABEL, classes.label, classes.long)}
-                >
-                  {item.label}
-                </span>
-              </>
-            ) : (
-              <span data-label className={cn(LABEL, classes.label)}>
-                {item.label}
-              </span>
-            )}
-            {count > 0 && (
-              <>
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "rounded-full bg-accent-solid px-1.5 text-xs leading-5 text-accent-foreground tabular-nums",
-                    classes.count,
-                  )}
-                >
-                  {count}
-                </span>
-                {countLabel && !item.shortLabel && (
-                  <span className="sr-only">{countLabel}</span>
-                )}
-              </>
-            )}
-          </Link>
-        );
-      })}
+      {groups.map((group) => (
+        <div key={group.id} className="flex flex-col gap-2">
+          {named && group.label && (
+            <h2 className="px-1 text-xs font-medium text-text-muted">
+              {group.label}
+            </h2>
+          )}
+          <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-bg-secondary">
+            {group.items.map((item) => {
+              const Icon = item.icon;
+              return (
+                <li key={item.to}>
+                  <Link
+                    to={item.href ?? item.to}
+                    data-section-to={item.to}
+                    className="flex min-h-12 items-center gap-3 px-4 py-3 transition-colors hover:bg-bg-tertiary"
+                  >
+                    <Icon
+                      className="h-5 w-5 shrink-0 text-text-secondary"
+                      aria-hidden="true"
+                    />
+                    <span
+                      data-label
+                      className="min-w-0 flex-1 text-sm font-medium wrap-break-word text-text-primary"
+                    >
+                      {item.label}
+                    </span>
+                    <Marks item={item} />
+                    <ChevronRight
+                      className="h-4 w-4 shrink-0 text-text-muted"
+                      aria-hidden="true"
+                    />
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
     </nav>
+  );
+}
+
+// NOTE: a section opened alone on a narrow screen: the way back to the list, and the section's name
+// as the page's title.
+export function SectionDetailHeading({
+  backTo,
+  backLabel,
+  title,
+}: {
+  backTo: string;
+  backLabel: string;
+  title: string;
+}) {
+  return (
+    <div className="flex flex-col gap-2" data-section-detail="">
+      <Link
+        to={backTo}
+        data-section-back=""
+        className="inline-flex w-fit items-center gap-1 text-sm text-accent"
+      >
+        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+        {backLabel}
+      </Link>
+      <h1
+        tabIndex={-1}
+        data-section-title=""
+        className="text-2xl font-semibold wrap-break-word text-text-primary focus:outline-none"
+      >
+        {title}
+      </h1>
+    </div>
+  );
+}
+
+function scrollerOf(el: HTMLElement | null) {
+  for (let node = el?.parentElement; node; node = node.parentElement) {
+    const { overflowY } = getComputedStyle(node);
+    if (overflowY === "auto" || overflowY === "scroll") return node;
+  }
+  return document.scrollingElement;
+}
+
+export type SectionsView = { wide: boolean | null; detail: boolean };
+
+// NOTE: the screen below its header: the column beside the content (wide), or the list of sections
+// at the root and one section alone elsewhere (narrow). `atRoot` is the screen's own address with no
+// section named, which opens the first section where the screen is wide. `header` gets the layout,
+// so a narrow section can put its way back in place of the screen's title.
+export function SectionsLayout({
+  header,
+  navLabel,
+  groups,
+  atRoot,
+  active,
+  contentAttrs,
+  fullContent,
+  children,
+}: {
+  header: (view: SectionsView) => ReactNode;
+  navLabel: string;
+  groups: SectionGroup[];
+  atRoot: boolean;
+  active: SectionItem | null;
+  contentAttrs?: HTMLAttributes<HTMLDivElement> &
+    Record<`data-${string}`, string>;
+  // NOTE: the content takes the whole width left by the column (the Admin's tables), instead of
+  // the reading column of a form.
+  fullContent?: boolean;
+  children: ReactNode;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const wide = useSectionsWide(box);
+  const first = groups[0]?.items[0];
+  // NOTE: Codex r2 on #1265. The root redirects only when it is reached on a wide screen, as part of
+  // the navigation that reached it. A list already shown stays the list when the window widens: a
+  // redirect then would be a navigation nobody made, replacing the entry a draft's guard protects (a
+  // New task open over the list) or the task panel's own. The root drawn behind a task panel never
+  // redirects either, and does once the panel closes, if it was never the list.
+  const [listShown, setListShown] = useState(false);
+  useEffect(() => {
+    if (!atRoot) setListShown(false);
+    else if (wide === false) setListShown(true);
+  }, [atRoot, wide]);
+  const behindPanel = useContext(DrawnBehindPanelContext) !== undefined;
+  const redirect =
+    wide === true && atRoot && !listShown && !behindPanel && first;
+  const showIndex = atRoot && (wide === false || (wide === true && listShown));
+  // NOTE: the verifier on #1265. Beside the column, the screen's title heads the content, not the
+  // row: above the row it put the column that far down the page, and the column scrolled up with
+  // the content by the title's height before it stuck.
+  const railShown = wide === true && !showIndex;
+  // NOTE: a new section, or the list again, opens at its top. The screen scrolls in an ancestor that
+  // stays mounted (the app's <main>), so without this a section reached from the sticky column would
+  // open as far down as the last one was scrolled. A resize or an update inside the same section
+  // leaves the scroll alone.
+  const shown = atRoot ? "" : (active?.to ?? "");
+  const lastShown = useRef(shown);
+  // NOTE: on a narrow screen the link that was used unmounts with the list (or the way back with the
+  // section), so the focus goes where the person arrived: the section's title, or the list's link to
+  // the section they left. Neither exists where the screen is wide, whose column stays mounted and
+  // keeps its focus.
+  useEffect(() => {
+    const left = lastShown.current;
+    if (left === shown) return;
+    lastShown.current = shown;
+    scrollerOf(box.current)?.scrollTo({ top: 0 });
+    const target = shown
+      ? box.current?.querySelector<HTMLElement>("[data-section-title]")
+      : [
+          ...(box.current?.querySelectorAll<HTMLElement>(
+            "nav[data-section-index] a",
+          ) ?? []),
+        ].find((link) => link.dataset.sectionTo === left);
+    // NOTE: a section's title is at the top just scrolled to. The list's link may sit below a short
+    // screen's fold, so it scrolls into view with the focus.
+    target?.focus({ preventScroll: !!shown });
+  }, [shown]);
+  return (
+    <div ref={box} data-sections="" className="flex flex-col gap-6">
+      {redirect && <Navigate to={first.href ?? first.to} replace />}
+      {!railShown && header({ wide, detail: wide === false && !atRoot })}
+      {showIndex && <SectionIndex label={navLabel} groups={groups} />}
+      {/* NOTE: the content stays mounted under the list too (hidden), so a section that keeps its state
+          while hidden loses nothing going back and forth. */}
+      <div
+        hidden={wide === null || showIndex || !!redirect}
+        className="flex gap-10"
+      >
+        {wide && (
+          <SectionRail label={navLabel} groups={groups} active={active} />
+        )}
+        <div
+          {...contentAttrs}
+          data-section-body=""
+          className={cn("flex min-w-0 flex-1 flex-col gap-8", {
+            "max-w-3xl": !fullContent,
+          })}
+        >
+          {railShown && header({ wide, detail: false })}
+          {children}
+        </div>
+      </div>
+    </div>
   );
 }

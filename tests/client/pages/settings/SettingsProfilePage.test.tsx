@@ -21,6 +21,7 @@ import {
 import { MemoryRouter, NavLink, Route, Routes } from "react-router";
 import { NavGuardProvider } from "@/client/components/NavGuard";
 import { ToastProvider } from "@/client/components/Toast";
+import { setSectionsWidth } from "@/tests/utils/sections-width";
 import { stubModule } from "@/tests/utils/stub-module";
 
 await stubModule("react-i18next", {
@@ -476,13 +477,20 @@ describe("SettingsProfilePage: leaving with unsaved edits", () => {
   type HappyDomWindow = Window & { happyDOM: { setURL(url: string): void } };
   const happyDom = () => (window as unknown as HappyDomWindow).happyDOM;
 
+  // NOTE: fazer-ai/projects#1112. Wide, so the section column beside the profile holds the
+  // Preferences link.
+  let restoreWidth = () => {};
   beforeEach(() => {
+    restoreWidth = setSectionsWidth(1024);
     happyDom().setURL("http://localhost:3000/settings/profile");
     mockMeGet.mockClear();
     mockMeGet.mockImplementation(async () => ({ data: ME, error: null }));
     mockAuthMePatch.mockClear();
   });
-  afterEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+    restoreWidth();
+  });
   afterAll(() => happyDom().setURL("about:blank"));
 
   async function renderInSettings() {

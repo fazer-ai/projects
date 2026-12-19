@@ -11,6 +11,7 @@ import {
 } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { i18nWrapper } from "@/tests/utils/i18n";
+import { setSectionsWidth } from "@/tests/utils/sections-width";
 import { stubModule } from "@/tests/utils/stub-module";
 
 // NOTE: #524. A report of the person with an update they have not seen puts a dot, with no count, on
@@ -162,13 +163,31 @@ test("without an unseen update there is no dot and no label anywhere", async () 
   expect(screen.queryByText("Update in your reports")).toBeNull();
 });
 
-test("the Settings → Reports tab carries the dot, and only that tab", () => {
+// NOTE: fazer-ai/projects#1112. In both layouts of the sections: the column beside the content and
+// the list at the root.
+test("the Settings → Reports section carries the dot, and only that section, in both layouts", () => {
+  for (const [width, path] of [
+    [1024, "/settings/profile"],
+    [390, "/settings"],
+  ] as const) {
+    const restoreWidth = setSectionsWidth(width);
+    try {
+      expectReportsDotOnly(path);
+    } finally {
+      cleanup();
+      restoreWidth();
+    }
+  }
+});
+
+function expectReportsDotOnly(path: string) {
   active = true;
   updates = true;
   render(
-    <MemoryRouter initialEntries={["/settings/profile"]}>
+    <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/settings" element={<SettingsLayout />}>
+          <Route index element={null} />
           <Route path="profile" element={<div>Profile</div>} />
         </Route>
       </Routes>
@@ -181,7 +200,8 @@ test("the Settings → Reports tab carries the dot, and only that tab", () => {
   const marked = links.filter((a) =>
     a.textContent?.includes("Update in your reports"),
   );
-  expect(marked.map((a) => a.getAttribute("href"))).toEqual([
-    "/settings/bug-reports",
-  ]);
-});
+  expect(
+    marked.map((a) => a.getAttribute("href")),
+    path,
+  ).toEqual(["/settings/bug-reports"]);
+}

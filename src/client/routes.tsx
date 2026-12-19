@@ -152,10 +152,8 @@ export const appRoutes = (
     {/* NOTE: fazer-ai/projects#632. Password signup by emailed code, and the reset by code. */}
     <Route path="/signup" element={<SignupPage />} />
     <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-    {/* NOTE: fazer-ai/projects#703. One route per section of the Admin; /admin itself is the users,
-    so the sidebar's Admin item and the trail's "Admin" land on a section without a redirect that
-    would stack a second entry and remount it (Codex r4 on #986). /admin/agents, an old bookmark of
-    the oversight screen (#80), is its section again. */}
+    {/* NOTE: fazer-ai/projects#703. One route per section of the Admin. /admin/agents, an old bookmark
+    of the oversight screen (#80), is its section again. */}
     <Route
       path="/admin"
       element={
@@ -164,7 +162,11 @@ export const appRoutes = (
         </ProtectedRoute>
       }
     >
-      <Route index element={<AdminUsersPage />} />
+      {/* NOTE: fazer-ai/projects#1112. The root is the panel itself: SectionsLayout opens the first
+          section (the users) where the panel is wide and lists the sections where it is narrow
+          (docs/settings-navigation.md). */}
+      <Route index element={null} />
+      <Route path="users" element={<AdminUsersPage />} />
       <Route path="organizations" element={<AdminOrganizations />} />
       <Route path="agents" element={<AdminAgentsOversight />} />
       {/* NOTE: fazer-ai/projects#654. The reports to the operator and where they go; with
@@ -186,7 +188,8 @@ export const appRoutes = (
         </ProtectedRoute>
       }
     >
-      <Route index element={<Navigate to="profile" replace />} />
+      {/* NOTE: fazer-ai/projects#1112, as the Admin's root above. */}
+      <Route index element={null} />
       <Route path="profile" element={<SettingsProfilePage />} />
       <Route path="security" element={<SettingsSecurityPage />} />
       <Route path="preferences" element={<SettingsPreferencesPage />} />

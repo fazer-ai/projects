@@ -105,7 +105,10 @@ export const LAYOUT_ROUTES: Record<string, LayoutRoute> = {
     visit: at("/forgot-password", "Forgot your password?", true),
   },
   // NOTE: fazer-ai/projects#703. One route per section of the Admin, each read once its data landed.
-  "/admin": { visit: at("/admin", "ana@example.com") },
+  // NOTE: fazer-ai/projects#1112. The root is the panel itself: the list of sections where the
+  // screen is narrow, and the users opened beside the column where it is wide. "Users" reads in both.
+  "/admin": { visit: at("/admin", "Users") },
+  "/admin/users": { visit: at("/admin/users", "ana@example.com") },
   // NOTE: organization 1 is "Organização" (the organizations migration).
   "/admin/organizations": { visit: at("/admin/organizations", "Organização") },
   "/admin/agents": { visit: at("/admin/agents", "ana-agente") },
@@ -123,7 +126,9 @@ export const LAYOUT_ROUTES: Record<string, LayoutRoute> = {
   "/admin/bug-reports/destinations": {
     visit: at("/admin/bug-reports/destinations", "No destinations"),
   },
-  "/settings": { exempt: "redirects to /settings/profile" },
+  // NOTE: fazer-ai/projects#1112, as the Admin's root: the list of sections or Profile beside the
+  // column.
+  "/settings": { visit: at("/settings", "Profile") },
   "/settings/profile": { visit: at("/settings/profile", "ana@example.com") },
   "/settings/security": { visit: at("/settings/security", "Security") },
   "/settings/preferences": {

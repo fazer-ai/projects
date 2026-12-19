@@ -104,6 +104,11 @@
     "demoteTooltip": "Demote to User",
     "email": "Email",
     "fullEmail": "Full email",
+    "groups": {
+      "accounts": "Accounts",
+      "bugReports": "Reported problems",
+      "instance": "Instance"
+    },
     "lastLogin": "Last Login",
     "limits": {
       "agentsPerPerson": "Agents per person",
@@ -178,13 +183,6 @@
     "sections": "Admin sections",
     "selfHostedGuide": "self-hosted guide",
     "selfHostedGuideIntro": "Free or Pro on your own server: install, update and back up with the",
-    "short": {
-      "agents": "Agents",
-      "bugReports": "Problems",
-      "community": "Community",
-      "deletions": "Deletions",
-      "destinations": "Destinations"
-    },
     "tabs": {
       "agents": "Agents and keys",
       "bugReports": "Reported problems",
@@ -2298,6 +2296,12 @@
     "exportImport": "Export and import",
     "googleLinkedHint": "You sign in with the Google account {{email}}.",
     "googleNotLinkedHint": "Signing in with Google as {{email}} links it to this account.",
+    "groups": {
+      "account": "Account",
+      "organization": "Organization",
+      "preferences": "Preferences",
+      "tools": "Tools"
+    },
     "interfaceLanguage": "Interface language",
     "languageHint": "Applies instantly across the app.",
     "methodLinked": "Linked",

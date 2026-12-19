@@ -108,6 +108,11 @@
     "demoteTooltip": "Rebaixar para Usuário",
     "email": "Email",
     "fullEmail": "E-mail completo",
+    "groups": {
+      "accounts": "Contas",
+      "bugReports": "Problemas relatados",
+      "instance": "Instância"
+    },
     "lastLogin": "Último Login",
     "limits": {
       "agentsPerPerson": "Agentes por pessoa",
@@ -184,13 +189,6 @@
     "sections": "Seções do admin",
     "selfHostedGuide": "guia de self-hosted",
     "selfHostedGuideIntro": "Free ou Pro no seu servidor: instale, atualize e faça backup com o",
-    "short": {
-      "agents": "Agentes",
-      "bugReports": "Problemas",
-      "community": "Comunidade",
-      "deletions": "Exclusões",
-      "destinations": "Destinos"
-    },
     "tabs": {
       "agents": "Agentes e chaves",
       "bugReports": "Problemas relatados",
@@ -2349,6 +2347,12 @@
     "exportImport": "Exportar e importar",
     "googleLinkedHint": "Você entra com a conta Google {{email}}.",
     "googleNotLinkedHint": "Entrar com o Google como {{email}} vincula a conta Google a esta conta.",
+    "groups": {
+      "account": "Conta",
+      "organization": "Organização",
+      "preferences": "Preferências",
+      "tools": "Ferramentas"
+    },
     "interfaceLanguage": "Idioma da interface",
     "languageHint": "Aplicado instantaneamente em todo o app.",
     "methodLinked": "Vinculado",

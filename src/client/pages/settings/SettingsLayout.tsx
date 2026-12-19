@@ -13,7 +13,13 @@ import {
 import { useTranslation } from "react-i18next";
 import { Outlet, useLocation } from "react-router";
 import { PageContainer } from "@/client/components";
-import { SectionNav } from "@/client/components/SectionNav";
+import {
+  activeSection,
+  SectionDetailHeading,
+  type SectionGroup,
+  SectionsLayout,
+  sectionPath,
+} from "@/client/components/SectionNav";
 import { useBugReportsEnabled } from "@/client/contexts/AuthContext";
 import { useMyBugReportUpdates } from "@/client/lib/myBugReportUpdates";
 
@@ -30,102 +36,194 @@ import { useMyBugReportUpdates } from "@/client/lib/myBugReportUpdates";
 // t('settings.notifications', 'Notifications')
 // t('settings.about', 'About')
 // t('settings.bugReports', 'Reports')
-const TABS: {
+// t('settings.groups.account', 'Account')
+// t('settings.groups.preferences', 'Preferences')
+// t('settings.groups.organization', 'Organization')
+// t('settings.groups.tools', 'Tools')
+// NOTE: fazer-ai/projects#1112, in the order of the column and the list
+// (docs/settings-navigation.md).
+export const SETTINGS_GROUPS = [
+  {
+    id: "account",
+    labelKey: "settings.groups.account",
+    defaultLabel: "Account",
+  },
+  {
+    id: "preferences",
+    labelKey: "settings.groups.preferences",
+    defaultLabel: "Preferences",
+  },
+  {
+    id: "organization",
+    labelKey: "settings.groups.organization",
+    defaultLabel: "Organization",
+  },
+  { id: "tools", labelKey: "settings.groups.tools", defaultLabel: "Tools" },
+] as const;
+
+type SettingsSection = {
   to: string;
   labelKey: string;
+  defaultLabel: string;
   icon: typeof Bell;
+  group: (typeof SETTINGS_GROUPS)[number]["id"];
   bugReports?: boolean;
-}[] = [
-  { to: "/settings/profile", labelKey: "settings.profile", icon: UserRound },
+};
+
+export const SETTINGS_SECTIONS: SettingsSection[] = [
+  {
+    to: "/settings/profile",
+    labelKey: "settings.profile",
+    defaultLabel: "Profile",
+    icon: UserRound,
+    group: "account",
+  },
   {
     to: "/settings/security",
     labelKey: "settings.security",
+    defaultLabel: "Security",
     icon: ShieldCheck,
+    group: "account",
   },
-  { to: "/settings/agents", labelKey: "settings.agents", icon: Bot },
+  {
+    to: "/settings/preferences",
+    labelKey: "settings.preferences",
+    defaultLabel: "Preferences",
+    icon: SlidersHorizontal,
+    group: "preferences",
+  },
+  {
+    to: "/settings/notifications",
+    labelKey: "settings.notifications",
+    defaultLabel: "Notifications",
+    icon: Bell,
+    group: "preferences",
+  },
   {
     to: "/settings/organization",
     labelKey: "settings.organization",
+    defaultLabel: "Organization",
     icon: Building2,
+    group: "organization",
   },
   // NOTE: fazer-ai/projects#697. The organization's usage against its limits, for every member.
-  { to: "/settings/usage", labelKey: "settings.usageTab", icon: Gauge },
+  {
+    to: "/settings/usage",
+    labelKey: "settings.usageTab",
+    defaultLabel: "Usage",
+    icon: Gauge,
+    group: "organization",
+  },
   // NOTE: fazer-ai/projects#677. Every member's: the organization's export for an owner or admin, and
   // each person's own Pessoal.
   {
     to: "/settings/export-import",
     labelKey: "settings.exportImport",
+    defaultLabel: "Export and import",
     icon: DatabaseBackup,
+    group: "organization",
   },
   {
-    to: "/settings/preferences",
-    labelKey: "settings.preferences",
-    icon: SlidersHorizontal,
-  },
-  {
-    to: "/settings/notifications",
-    labelKey: "settings.notifications",
-    icon: Bell,
+    to: "/settings/agents",
+    labelKey: "settings.agents",
+    defaultLabel: "Agents",
+    icon: Bot,
+    group: "tools",
   },
   // NOTE: fazer-ai/projects#654. The person's reports to the instance operator, filed in this
-  // organization; with BUG_REPORTS_ENABLED off the tab is not listed.
+  // organization; with BUG_REPORTS_ENABLED off the section is not listed.
   {
     to: "/settings/bug-reports",
     labelKey: "settings.bugReports",
+    defaultLabel: "Reports",
     icon: Bug,
+    group: "tools",
     bugReports: true,
   },
-  { to: "/settings/about", labelKey: "settings.about", icon: Info },
+  {
+    to: "/settings/about",
+    labelKey: "settings.about",
+    defaultLabel: "About",
+    icon: Info,
+    group: "tools",
+  },
 ];
 
 export function SettingsLayout() {
   const { t } = useTranslation();
+  const { pathname } = useLocation();
   const bugReportsEnabled = useBugReportsEnabled();
   const reportUpdates = useMyBugReportUpdates(bugReportsEnabled);
-  const tabs = TABS.filter((tab) => !tab.bugReports || bugReportsEnabled);
-  // NOTE: a tab is current on its own path and below it, in any letter case, as the NavLink it
-  // replaced matched.
-  const path = useLocation().pathname.toLowerCase();
-  const current = tabs.find(
-    (tab) => path === tab.to || path.startsWith(`${tab.to}/`),
-  )?.to;
+  const sections = SETTINGS_SECTIONS.filter(
+    (section) => !section.bugReports || bugReportsEnabled,
+  );
+  const groups: SectionGroup[] = SETTINGS_GROUPS.map((group) => ({
+    id: group.id,
+    // biome-ignore lint/plugin/no-dynamic-i18n-key: extracted via magic comments above SETTINGS_GROUPS
+    label: t(group.labelKey, group.defaultLabel),
+    items: sections
+      .filter((section) => section.group === group.id)
+      .map((section) => ({
+        to: section.to,
+        // biome-ignore lint/plugin/no-dynamic-i18n-key: extracted via magic comments above SETTINGS_GROUPS
+        label: t(section.labelKey, section.defaultLabel),
+        icon: section.icon,
+        dot: !!section.bugReports && reportUpdates,
+      })),
+  })).filter((group) => group.items.length > 0);
+  const atRoot = sectionPath(pathname) === "/settings";
+  // NOTE: a section this account's links leave out (a role, a switch) still opens from a bookmark or
+  // the history, and it is still that section: its name is the title and the focus moves to it, so
+  // the current one is found among every section, not only the ones listed.
+  const active =
+    activeSection(groups, pathname) ??
+    activeSection(
+      [
+        {
+          id: "all",
+          label: "",
+          items: SETTINGS_SECTIONS.map((section) => ({
+            to: section.to,
+            // biome-ignore lint/plugin/no-dynamic-i18n-key: extracted via magic comments above SETTINGS_GROUPS
+            label: t(section.labelKey, section.defaultLabel),
+            icon: section.icon,
+          })),
+        },
+      ],
+      pathname,
+    );
+  const title = t("settings.title", "Settings");
 
   return (
-    <PageContainer size="wide" className="flex flex-col gap-6">
-      <header>
-        <h1 className="text-2xl font-semibold text-text-primary">
-          {t("settings.title", "Settings")}
-        </h1>
-        <p className="mt-1 text-sm text-text-muted">
-          {t("settings.subtitle", "Manage your account and preferences")}
-        </p>
-      </header>
-
-      {/* NOTE: the nav moves beside the content by the width the settings actually get, not by the
-          viewport: an expanded sidebar at a 768px window leaves the content panel too narrow for a
-          side column, and a section's footer buttons would then overflow it. */}
-      <div className="@container/settings">
-        <div className="flex flex-col gap-6 @3xl/settings:flex-row @3xl/settings:gap-10">
-          {/* NOTE: the same section links as the Admin (SectionNav, fazer-ai/projects#703): on a phone
-              every section stays visible, icon over label, in rows with no gap between the links. */}
-          <SectionNav
-            label={t("settings.sections", "Settings sections")}
-            layout="settings"
-            current={current}
-            items={tabs.map((tab) => ({
-              to: tab.to,
-              // biome-ignore lint/plugin/no-dynamic-i18n-key: extracted via magic comments above TABS
-              label: t(tab.labelKey),
-              icon: tab.icon,
-              dot: !!tab.bugReports && reportUpdates,
-            }))}
-          />
-
-          <div className="flex max-w-3xl min-w-0 flex-1 flex-col gap-8">
-            <Outlet />
-          </div>
-        </div>
-      </div>
+    <PageContainer size="wide">
+      <SectionsLayout
+        navLabel={t("settings.sections", "Settings sections")}
+        groups={groups}
+        atRoot={atRoot}
+        active={active}
+        header={({ detail }) =>
+          detail ? (
+            <header>
+              <SectionDetailHeading
+                backTo="/settings"
+                backLabel={title}
+                title={active?.label ?? title}
+              />
+            </header>
+          ) : (
+            <header>
+              <h1 className="text-2xl font-semibold text-text-primary">
+                {title}
+              </h1>
+              <p className="mt-1 text-sm text-text-muted">
+                {t("settings.subtitle", "Manage your account and preferences")}
+              </p>
+            </header>
+          )
+        }
+      >
+        <Outlet />
+      </SectionsLayout>
     </PageContainer>
   );
 }

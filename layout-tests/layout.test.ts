@@ -1511,11 +1511,11 @@ function slideProblems(
   return problems;
 }
 
-// NOTE: fazer-ai/projects#703, the cases of the Admin and Settings section links below: the path,
-// the window's width, the language, the density, and whether the links are a row or a column.
-// NOTE: and how many lines the links take: the Admin's short labels keep its sections in two rows
-// on a phone, where the whole labels wrap into a third; a column takes one per link, and the Free
-// and the Pro have no community section (Codex r1 on #986).
+// NOTE: fazer-ai/projects#1112, the cases of the Admin's and Settings' sections below: the path,
+// the window, the language, the density, and what the screen shows: the column of sections beside
+// the content ("rail"), the list of sections at the root ("index") or a section alone under its way
+// back ("detail"). The breakpoint is 48rem of the screen's own area, so the app's sidebar (open from
+// 768 px) takes its share: 820 px with it open is narrow.
 const ADMIN_SECTION_COUNT = [
   "users",
   "organizations",
@@ -1528,61 +1528,43 @@ const ADMIN_SECTION_COUNT = [
   "limits",
   "deletions",
 ].length;
-const ADMIN_NAV_CASES = [
-  ["/org/admin", 1280, "pt-BR", "compact", "row", 2],
-  ["/org/admin", 1440, "pt-BR", "compact", "column", ADMIN_SECTION_COUNT],
-  ["/org/admin", 1440, "pt-BR", "comfortable", "row", 2],
-  ["/org/admin", 1920, "pt-BR", "comfortable", "column", ADMIN_SECTION_COUNT],
-  ["/org/admin", 390, "pt-BR", "comfortable", "row", 2],
-  ["/org/admin", 390, "en", "comfortable", "row", 2],
-  // NOTE: the agents' table beside the column at 1366 px compact, where the card is narrower than
-  // the table: it shows the list, and nothing scrolls inside the card (Codex r4 on #986).
-  [
-    "/org/admin/agents",
-    1366,
-    "pt-BR",
-    "compact",
-    "column",
-    ADMIN_SECTION_COUNT,
-  ],
-  [
-    "/org/admin/deletions",
-    1366,
-    "pt-BR",
-    "compact",
-    "column",
-    ADMIN_SECTION_COUNT,
-  ],
-  [
-    "/org/admin/mcp-clients",
-    1366,
-    "pt-BR",
-    "compact",
-    "column",
-    ADMIN_SECTION_COUNT,
-  ],
-  // NOTE: and the limits, whose variable names have no space, at the width where the column just
-  // appears beside them (Codex r19 on #986).
-  ["/org/admin/limits", 1280, "pt-BR", "compact", "row", 2],
-  [
-    "/org/admin/limits",
-    1366,
-    "pt-BR",
-    "compact",
-    "column",
-    ADMIN_SECTION_COUNT,
-  ],
-  ["/org/settings/profile", 390, "pt-BR", "comfortable", "row", 2],
-  ["/org/settings/profile", 390, "en", "comfortable", "row", 2],
-  // NOTE: and the narrowest phone, where a word longer than its column wraps inside it (Codex r9
-  // on #986).
-  ["/org/admin", 320, "pt-BR", "comfortable", "row", 2],
-  ["/org/settings/profile", 320, "pt-BR", "comfortable", "row", 2],
-  ["/org/admin", 390, "pt-BR", "compact", "row", 2],
-  ["/org/admin", 390, "en", "compact", "row", 2],
-  ["/org/settings/profile", 390, "pt-BR", "compact", "row", 2],
-  ["/org/settings/profile", 390, "en", "compact", "row", 2],
-] as const;
+type SectionsCase = readonly [
+  path: string,
+  width: number,
+  height: number,
+  language: "pt-BR" | "en",
+  density: "compact" | "comfortable",
+  shows: "rail" | "index" | "detail",
+];
+const SECTIONS_CASES: readonly SectionsCase[] = [
+  // NOTE: the issue's windows: a wide desktop and a laptop, both with the sidebar open, show the
+  // column; a tablet in portrait with the sidebar open and a phone are narrow.
+  ["/org/admin/users", 1920, 1080, "pt-BR", "comfortable", "rail"],
+  ["/org/admin/users", 1366, 768, "pt-BR", "compact", "rail"],
+  ["/org/admin/users", 1366, 768, "pt-BR", "comfortable", "rail"],
+  ["/org/admin", 820, 1180, "pt-BR", "compact", "index"],
+  ["/org/admin/users", 820, 1180, "pt-BR", "compact", "detail"],
+  ["/org/admin", 390, 844, "pt-BR", "comfortable", "index"],
+  ["/org/admin", 390, 844, "en", "compact", "index"],
+  ["/org/admin/users", 390, 844, "pt-BR", "comfortable", "detail"],
+  ["/org/admin/bug-reports/destinations", 390, 844, "en", "compact", "detail"],
+  ["/org/admin", 320, 844, "pt-BR", "comfortable", "index"],
+  // NOTE: the agents', deletions', MCP clients' and limits' content beside the column at a laptop,
+  // where each card is narrower than its window suggests: nothing runs out of its box (Codex r4,
+  // r10, r19 on #986).
+  ["/org/admin/agents", 1366, 768, "pt-BR", "compact", "rail"],
+  ["/org/admin/deletions", 1366, 768, "pt-BR", "compact", "rail"],
+  ["/org/admin/mcp-clients", 1366, 768, "pt-BR", "compact", "rail"],
+  ["/org/admin/limits", 1366, 768, "pt-BR", "comfortable", "rail"],
+  ["/org/settings/profile", 1920, 1080, "pt-BR", "comfortable", "rail"],
+  ["/org/settings/agents", 1366, 768, "pt-BR", "compact", "rail"],
+  ["/org/settings", 820, 1180, "pt-BR", "compact", "index"],
+  ["/org/settings", 390, 844, "pt-BR", "comfortable", "index"],
+  ["/org/settings", 390, 844, "en", "compact", "index"],
+  ["/org/settings/security", 390, 844, "pt-BR", "comfortable", "detail"],
+  ["/org/settings", 320, 844, "pt-BR", "comfortable", "index"],
+];
+const SETTINGS_SECTION_COUNT = 10;
 
 describeIntegration("no control is painted over on the app's pages", () => {
   let firstRun = "";
@@ -1684,15 +1666,14 @@ describeIntegration("no control is painted over on the app's pages", () => {
     120_000,
   );
 
-  // NOTE: fazer-ai/projects#703. The Admin's sections and Settings' share one nav (SectionNav). At
-  // 390 px, the phone, both wrap into rows of columns (icon over label) with every label read whole,
-  // in both languages and the comfortable density, and no gap between the links; each link's name
-  // holds the word on screen (WCAG 2.5.3). The Admin's links are a column beside the section when the
-  // panel has room for it and the users table, in either density: 1440 px compact and 1920 px
-  // comfortable, with the table inside its card; at 1440 px comfortable (where the column made the
-  // table scroll 98 px) and 1280 px compact they stay rows above it.
+  // NOTE: fazer-ai/projects#1112 (the template's #781). The Admin's sections and Settings' share one
+  // navigation, with no tabs on top: where the screen's own area is 48rem wide or more, a column of
+  // the sections in named groups beside the content; below it the root is the list of sections in a
+  // card per group and a section opens alone under "← <screen>" with its name as the title. In both
+  // languages and densities, at the issue's windows, nothing the section draws runs out of its box
+  // and the page never scrolls sideways.
   test.skipIf(!browserInstalled)(
-    "the Admin and Settings sections are rows with whole labels on a phone, and the Admin a column where the panel has room",
+    "the Admin and Settings show their sections as a column in groups where wide, and a list at the root and the section alone where narrow",
     async () => {
       // NOTE: the long-named MCP client, organization and deletion below are outside what the reset
       // of each test clears (the client is the instance's, not a person's); they are dropped before
@@ -1770,9 +1751,16 @@ describeIntegration("no control is painted over on the app's pages", () => {
           },
         });
         const seen: unknown[] = [];
-        for (const [path, width, language, density] of ADMIN_NAV_CASES) {
+        for (const [
+          path,
+          width,
+          height,
+          language,
+          density,
+          shows,
+        ] of SECTIONS_CASES) {
           const context = await browser.newContext({
-            viewport: { width, height: 900 },
+            viewport: { width, height },
           });
           try {
             await context.addCookies([
@@ -1794,15 +1782,23 @@ describeIntegration("no control is painted over on the app's pages", () => {
             await page
               .locator("main")
               .getByText(
-                path.endsWith("/agents")
-                  ? "@ana-agente"
-                  : path.endsWith("/mcp-clients")
-                    ? "Layout client"
-                    : path.endsWith("/deletions")
-                      ? "/empresa-longa"
-                      : path.endsWith("/limits")
-                        ? "AGENT_REQUESTS_PER_MIN_PER_PERSON"
-                        : "ana@example.com",
+                shows === "index"
+                  ? language === "en"
+                    ? /^Profile$|^Users$/
+                    : /^Perfil$|^Usuários$/
+                  : path.endsWith("/agents")
+                    ? "@ana-agente"
+                    : path.endsWith("/mcp-clients")
+                      ? "Layout client"
+                      : path.endsWith("/deletions")
+                        ? "/empresa-longa"
+                        : path.endsWith("/limits")
+                          ? "AGENT_REQUESTS_PER_MIN_PER_PERSON"
+                          : path.endsWith("/destinations")
+                            ? "No destinations"
+                            : path.endsWith("/security")
+                              ? /Senha|Password/
+                              : "ana@example.com",
               )
               .filter({ visible: true })
               .first()
@@ -1815,45 +1811,21 @@ describeIntegration("no control is painted over on the app's pages", () => {
               : language === "en"
                 ? "Settings sections"
                 : "Seções de configurações";
-            const nav = page.getByRole("navigation", { name: navName });
-            // NOTE: each link's own accessible name holds the word it shows (WCAG 2.5.3), read from
-            // the accessibility tree, so two links swapping short labels fail here.
-            const links = nav.getByRole("link");
-            let named = 0;
-            for (let i = 0; i < (await links.count()); i++) {
-              const link = links.nth(i);
-              const word = (
-                await link
-                  .locator("[data-label]")
-                  .filter({ visible: true })
-                  .first()
-                  .textContent()
-              )?.trim();
-              const name =
-                (await link.ariaSnapshot()).match(/link "([^"]*)"/)?.[1] ?? "";
-              if (word && name.toLowerCase().includes(word.toLowerCase())) {
-                named += 1;
-              }
-            }
             seen.push({
               path,
               width,
               language,
               density,
-              named: named === (await links.count()) && named > 0,
-              ...(await nav.evaluate(
-                (el, { longTitles, longEmail }) => {
-                  const links = [...el.querySelectorAll("a")];
-                  const tops = new Set(
-                    links.map((a) => Math.round(a.getBoundingClientRect().top)),
+              ...(await page.evaluate(
+                ({ longTitles, longEmail, navName }) => {
+                  const nav = [...document.querySelectorAll("nav")].find(
+                    (el) => el.getAttribute("aria-label") === navName,
                   );
+                  const links = nav ? [...nav.querySelectorAll("a")] : [];
                   // NOTE: the text's own width against its box, both fractional: scrollWidth and
                   // clientWidth round in opposite directions and call a whole label cut by 1 px.
                   const cut = links
                     .flatMap((a) => [...a.querySelectorAll("[data-label]")])
-                    .filter(
-                      (label) => getComputedStyle(label).display !== "none",
-                    )
                     .filter((label) => {
                       const range = document.createRange();
                       range.selectNodeContents(label);
@@ -1863,7 +1835,6 @@ describeIntegration("no control is painted over on the app's pages", () => {
                       );
                     })
                     .map((label) => label.textContent);
-                  const style = getComputedStyle(el);
                   // NOTE: on a phone the users table scrolls inside its card by design (fixed columns);
                   // on a desktop no table on screen scrolls inside its card.
                   const scrolled =
@@ -1875,38 +1846,51 @@ describeIntegration("no control is painted over on the app's pages", () => {
                           .map((table) => table.parentElement as HTMLElement)
                           .map((box) => box.scrollWidth - box.clientWidth)
                       : [];
+                  const content = document.querySelector(
+                    "[data-sections] > div:not([hidden])",
+                  );
+                  const h1 = document.querySelector("main h1");
+                  const back = document.querySelector("[data-section-back]");
+                  const groupNames = nav
+                    ? [
+                        ...nav.querySelectorAll(
+                          ":scope > div > p, :scope > div > h2",
+                        ),
+                      ].length
+                    : 0;
                   return {
-                    layout: tops.size < links.length ? "row" : "column",
-                    rows: tops.size,
-                    // NOTE: the phone's rows are a grid: links of one width, and the second row under
-                    // the first's columns from the left (verifier on #986).
-                    grid: (() => {
-                      if (tops.size === links.length) return "column";
-                      const boxes = links.map((a) => a.getBoundingClientRect());
-                      const first = boxes.filter(
-                        (b) => Math.round(b.top) === Math.min(...tops),
-                      );
-                      const rest = boxes.filter((b) => !first.includes(b));
-                      const width = boxes[0]?.width ?? 0;
-                      const even = boxes.every(
-                        (b) => Math.abs(b.width - width) < 0.5,
-                      );
-                      const under = rest.every((b, i) => {
-                        const above = first[i];
-                        return (
-                          above !== undefined &&
-                          Math.abs(b.left - above.left) < 0.5
-                        );
-                      });
-                      return even && under ? "aligned" : "loose";
+                    shows: nav?.hasAttribute("data-section-rail")
+                      ? "rail"
+                      : nav?.hasAttribute("data-section-index")
+                        ? "index"
+                        : back
+                          ? "detail"
+                          : "none",
+                    // NOTE: the rail and the list name their groups; a section alone shows none.
+                    groups: groupNames > 1,
+                    links: links.length,
+                    // NOTE: the rail sits beside the content, never above it.
+                    beside: (() => {
+                      if (!nav?.hasAttribute("data-section-rail")) return null;
+                      const r = nav.getBoundingClientRect();
+                      const c = document
+                        .querySelector(
+                          "[data-sections] > div:not([hidden]) > div:last-child",
+                        )
+                        ?.getBoundingClientRect();
+                      return !!c && c.left >= r.right && c.top < r.bottom;
                     })(),
-                    // NOTE: a flex box's `normal` gap is none.
-                    gap:
-                      tops.size < links.length
-                        ? [style.columnGap, style.rowGap]
-                            .map((g) => Number.parseFloat(g) || 0)
-                            .join(" ")
-                        : "column",
+                    // NOTE: where a section is open, the content shows; at the root of a narrow screen
+                    // it is hidden under the list.
+                    content: !!content,
+                    title: h1?.textContent ?? null,
+                    back: back?.textContent ?? null,
+                    // NOTE: no tabs on top: an in-page tablist inside a section (the users' status)
+                    // is the section's own.
+                    tabs: [
+                      ...document.querySelectorAll("main [role=tablist]"),
+                    ].filter((list) => !list.closest("[data-section-body]"))
+                      .length,
                     current: links
                       .filter((a) => a.getAttribute("aria-current") === "page")
                       .map((a) => new URL(a.href).pathname),
@@ -2014,14 +1998,21 @@ describeIntegration("no control is painted over on the app's pages", () => {
                       }
                       return outside;
                     })(),
-                    // NOTE: on the users section the long address reads in one line ending in an
-                    // ellipsis, never broken mid-word, and the element holds it whole for a screen
-                    // reader (verifier on #986).
-                    email: /\/admin$/.test(location.pathname)
+                    // NOTE: on the users section the long address reads in one line, ending in an
+                    // ellipsis where its box is narrower than it, never broken mid-word, and the
+                    // element holds it whole for a screen reader (verifier on #986). The list a
+                    // narrow card shows may have room for it whole (fazer-ai/projects#1112).
+                    email: /\/admin\/users$/.test(location.pathname)
                       ? (() => {
                           const cell = [
                             ...document.querySelectorAll("[data-user-email]"),
-                          ].find((e) => e.textContent === longEmail);
+                          ].find(
+                            // NOTE: the one on screen: the list or the table, by the card's width
+                            // (fazer-ai/projects#1112).
+                            (e) =>
+                              e.textContent === longEmail &&
+                              (e as HTMLElement).offsetParent,
+                          );
                           if (!cell) return "missing";
                           const range = document.createRange();
                           range.selectNodeContents(cell);
@@ -2033,8 +2024,8 @@ describeIntegration("no control is painted over on the app's pages", () => {
                           const style = getComputedStyle(cell);
                           return lines === 1 &&
                             style.textOverflow === "ellipsis" &&
-                            cell.scrollWidth > cell.clientWidth
-                            ? "one line, cut"
+                            cell.textContent === longEmail
+                            ? "one line"
                             : `${lines} lines, ${style.textOverflow}`;
                         })()
                       : null,
@@ -2047,7 +2038,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
                     })(),
                     // NOTE: which of the agents' two views is on screen, read from the elements and not
                     // inferred from a scrollbar (Codex r6 on #986).
-                    agents: location.pathname.endsWith("/agents")
+                    agents: location.pathname.endsWith("/admin/agents")
                       ? (() => {
                           const views = [
                             ...document.querySelectorAll("main ul, main table"),
@@ -2088,6 +2079,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
                 {
                   longTitles: [LONG_CLIENT, LONG_ORGANIZATION],
                   longEmail: LONG_EMAIL,
+                  navName,
                 },
               )),
             });
@@ -2095,33 +2087,154 @@ describeIntegration("no control is painted over on the app's pages", () => {
             await context.close();
           }
         }
+        const titles: Record<string, [string, string]> = {
+          users: ["Usuários", "Users"],
+          destinations: ["Destinos dos relatos", "Report destinations"],
+          security: ["Segurança", "Security"],
+        };
         expect(seen).toEqual(
-          ADMIN_NAV_CASES.map(
-            ([path, width, language, density, layout, rows]) => ({
+          SECTIONS_CASES.map(([path, width, , language, density, shows]) => {
+            const admin = path.includes("/admin");
+            const section = path.split("/").at(-1) ?? "";
+            const screenTitle = admin
+              ? language === "en"
+                ? "Admin Panel"
+                : "Painel Administrativo"
+              : language === "en"
+                ? "Settings"
+                : "Configurações";
+            return {
               path,
               width,
               language,
               density,
-              named: true,
-              layout,
-              rows,
-              gap: layout === "row" ? "0 0" : "column",
-              grid: layout === "row" ? "aligned" : "column",
-              current: [path],
+              shows,
+              groups: shows !== "detail",
+              links:
+                shows === "detail"
+                  ? 0
+                  : admin
+                    ? ADMIN_SECTION_COUNT
+                    : SETTINGS_SECTION_COUNT,
+              beside: shows === "rail" ? true : null,
+              content: shows !== "index",
+              title:
+                shows === "detail"
+                  ? (titles[section]?.[language === "en" ? 1 : 0] ?? null)
+                  : screenTitle,
+              back: shows === "detail" ? screenTitle : null,
+              tabs: 0,
+              current: shows === "rail" ? [path] : [],
               cut: [],
               overflow: 0,
               pageOverflow: 0,
               textOutside: [],
               rowTitles: /\/(mcp-clients|deletions)$/.test(path) ? true : null,
-              email: path.endsWith("/admin") ? "one line, cut" : null,
-              agents: path.endsWith("/agents")
-                ? { views: ["ul"], revoke: true }
-                : null,
-            }),
-          ),
+              email: path.endsWith("/admin/users") ? "one line" : null,
+              agents:
+                path.endsWith("/agents") && admin
+                  ? { views: ["ul"], revoke: true }
+                  : null,
+            };
+          }),
         );
       } finally {
         await dropLongFixtures();
+      }
+    },
+    120_000,
+  );
+
+  // NOTE: fazer-ai/projects#1112 (verifier on #1265). Where wide, the column of sections stays at
+  // the same height from the first pixel scrolled to the end of a long section: below the screen's
+  // title it scrolled up by the title's height before it stuck, and taller than the room it was
+  // pushed up at the end of the scroll.
+  test.skipIf(!browserInstalled)(
+    "the column of sections never moves while the section scrolls, from the first pixel to the end, and shows its active link",
+    async () => {
+      const cookieValue = await modalSession();
+      const cases = [
+        "/org/settings/security",
+        "/org/settings/profile",
+        "/org/admin/limits",
+        // NOTE: the last section, whose link sits below a capped column's room at 1366x500.
+        "/org/settings/about",
+      ].flatMap((path) =>
+        (
+          [
+            [1366, 500],
+            [1920, 600],
+          ] as const
+        ).map(([width, height]) => [path, width, height] as const),
+      );
+      const seen: Record<string, number[]> = {};
+      const activeShown: Record<string, boolean> = {};
+      for (const [path, width, height] of cases) {
+        const context = await browser.newContext({
+          viewport: { width, height },
+        });
+        try {
+          await context.addCookies([
+            { name: "projects_auth_token", value: cookieValue, url: origin },
+          ]);
+          await context.route(
+            (url) => url.origin !== new URL(origin).origin,
+            (route) => route.abort(),
+          );
+          const page = await context.newPage();
+          await page.goto(`${origin}${path}`);
+          await page
+            .locator("[data-section-rail]")
+            .waitFor({ timeout: 15_000 });
+          await page.waitForLoadState("networkidle");
+          activeShown[`${path} ${width}x${height}`] = await page.evaluate(
+            () => {
+              const rail = document.querySelector(
+                "[data-section-rail]",
+              ) as HTMLElement;
+              const link = rail.querySelector("[aria-current=page]");
+              if (!link) return false;
+              const box = rail.getBoundingClientRect();
+              const at = link.getBoundingClientRect();
+              return at.top >= box.top - 0.5 && at.bottom <= box.bottom + 0.5;
+            },
+          );
+          seen[`${path} ${width}x${height}`] = await page.evaluate(async () => {
+            const main = document.getElementById("main-content") as HTMLElement;
+            const rail = document.querySelector(
+              "[data-section-rail]",
+            ) as HTMLElement;
+            const end = main.scrollHeight - main.clientHeight;
+            const tops: number[] = [];
+            for (const y of [0, 1, 40, 76, Math.round(end / 2), end]) {
+              main.scrollTop = y;
+              await new Promise((done) =>
+                requestAnimationFrame(() => requestAnimationFrame(done)),
+              );
+              tops.push(
+                Math.round(
+                  rail.getBoundingClientRect().top -
+                    main.getBoundingClientRect().top,
+                ),
+              );
+            }
+            // NOTE: a page that does not scroll proves nothing.
+            return end > 100 ? tops : [];
+          });
+        } finally {
+          await context.close();
+        }
+      }
+      for (const [key, tops] of Object.entries(seen)) {
+        expect({ key, scrolls: tops.length > 0 }).toEqual({
+          key,
+          scrolls: true,
+        });
+        expect({ key, tops: new Set(tops).size }).toEqual({ key, tops: 1 });
+        expect({ key, activeShown: activeShown[key] }).toEqual({
+          key,
+          activeShown: true,
+        });
       }
     },
     120_000,
@@ -2188,7 +2301,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
         }
         const seen: unknown[] = [];
         const cases = [
-          "/org/admin",
+          "/org/admin/users",
           "/org/admin/organizations",
           "/org/admin/deletions",
         ].flatMap((path) => [1440, 390].map((width) => [path, width] as const));
