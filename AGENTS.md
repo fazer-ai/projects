@@ -42,6 +42,7 @@ A doc that was summarized here before opens with an "In short" carrying its load
 - [`docs/pwa.md`](docs/pwa.md): installable app, service worker and the connection screen. Read before touching `build.ts`, `/sw.js` or code splitting.
 - [`docs/frontend-env-vars.md`](docs/frontend-env-vars.md): how a `BUN_PUBLIC_*` variable reaches the browser.
 - [`docs/cdn-r2-setup.md`](docs/cdn-r2-setup.md): the optional CDN, a worker on the app's own host in front of `/assets/build/`, filled by `bun cdn:upload`. Read before touching where the build writes a file or its cache policy.
+- [`docs/hot-reload.md`](docs/hot-reload.md): what `bun dev` re-runs on every save, and `reloadSlot` for a module-level pool, connection or timer. Read before keeping one in a module variable.
 - [`docs/realtime.md`](docs/realtime.md): WebSocket patterns and two Elysia gotchas. Skim before any WebSocket edit.
 - [`docs/docs-site.md`](docs/docs-site.md): the product guides in `docs/site/` and `bun docs:check`. Read before changing a guide or a route a guide cites.
 - [`docs/i18n.md`](docs/i18n.md): `t()` versus `translate()`, the lint plugins and extract versus check. Read when adding user-facing text.

@@ -2,6 +2,8 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import pg from "pg";
 import { PrismaClient } from "@/../generated/prisma/client";
 import { splitPoolBudget } from "@/api/lib/pool-budget";
+import { reloadSlot } from "@/api/lib/reload-slot";
+import { background } from "@/api/lib/shutdown";
 import config from "@/config";
 
 // NOTE: fazer-ai/projects#648 (docs/organizations.md, section 7.3). The system client: the owner
@@ -23,8 +25,32 @@ export const systemPool = new pg.Pool({
 
 // NOTE: a pool handed in is the caller's to close unless the adapter is told otherwise, and every
 // script ends the system client with `$disconnect()` (Codex r8 on #807): the adapter closes it.
-const systemPrisma = new PrismaClient({
-  adapter: new PrismaPg(systemPool, { disposeExternalPool: true }),
-});
+//
+// NOTE: fazer-ai/projects#1254 (docs/hot-reload.md). Released like the app's client in `prisma.ts`, after
+// the drain. The pool is ended by hand too: the adapter disposes of it only when the client connected,
+// and the budget's charge (`request-budget.ts`) uses the pool directly.
+const slot = reloadSlot<{ client: PrismaClient; pool: pg.Pool }>(
+  "prisma.system",
+  ({ client, pool }) => {
+    setTimeout(
+      () =>
+        background(
+          client
+            .$disconnect()
+            .catch(() => {})
+            .then(() => (pool.ended ? undefined : pool.end()))
+            .catch(() => {}),
+        ),
+      config.shutdown.drainMs,
+    ).unref?.();
+  },
+);
+
+const systemPrisma = slot.hold({
+  client: new PrismaClient({
+    adapter: new PrismaPg(systemPool, { disposeExternalPool: true }),
+  }),
+  pool: systemPool,
+}).client;
 
 export default systemPrisma;

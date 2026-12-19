@@ -1,6 +1,7 @@
 import { currentLiveOrigin } from "@/api/lib/live-origin";
 import logger from "@/api/lib/logger";
 import { realtimeConfig, WS_CLOSE } from "@/api/lib/realtime";
+import { reloadSlot } from "@/api/lib/reload-slot";
 
 // NOTE: In-process state. Single-instance servers (the template default)
 // are fine. If this template ever scales horizontally (multiple Bun
@@ -18,11 +19,35 @@ import { realtimeConfig, WS_CLOSE } from "@/api/lib/realtime";
 // identity differs across hooks even though it represents the same
 // connection (upstream issue elysiajs/elysia#1716, still open). `ws.id`
 // is provided by the Bun adapter and is stable across hooks.
-const userConnections = new Map<string, number>();
+//
+// NOTE: fazer-ai/projects#1254 (docs/hot-reload.md). The maps and the presence ticker live on
+// globalThis: under `bun --hot` the server and its sockets survive a reload, so the new evaluation of
+// this module keeps counting the people they belong to and can still close them, and a socket opened
+// before the reload that closes after it (through the old evaluation's close hook) stops the ticker
+// that is running, not a released one.
+type PresenceState = {
+  userConnections: Map<string, number>;
+  orgPresence: Map<string, Map<string, number>>;
+  userSockets: Map<string, Map<string, UserSocket>>;
+  tick: ReturnType<typeof setInterval> | null;
+  // NOTE: the current evaluation's start, so a socket that opens through an older evaluation's hook
+  // starts the ticker through the evaluation that owns the slot now.
+  startTicker: () => void;
+};
+const presenceState = globalThis as { __realtimePresence?: PresenceState };
+presenceState.__realtimePresence ??= {
+  userConnections: new Map(),
+  orgPresence: new Map(),
+  userSockets: new Map(),
+  tick: null,
+  startTicker: () => {},
+};
+const presence = presenceState.__realtimePresence;
+const { userConnections } = presence;
 // NOTE: who is online in each organization, for its presence tick (fazer-ai/projects#646): a
 // person's sockets counted under the organization each was opened in, so a tab in organization A
 // never learns how many people B has online. The per-person cap above stays across organizations.
-const orgPresence = new Map<string, Map<string, number>>();
+const { orgPresence } = presence;
 
 // NOTE: Topic naming convention. Every connection in the demo subscribes
 // to its organization's chat topic (where the chat and presence ticks fan out) and to its
@@ -402,21 +427,35 @@ function broadcastAllPresence(): void {
 // attached so test suites (and idle servers) do not leak a running
 // interval; lifecycle is gated by the 0→1 / 1→0 transitions in
 // tryAttachUser / detachUser.
-let presenceTickInterval: ReturnType<typeof setInterval> | null = null;
+//
+// NOTE: fazer-ai/projects#1254, the slot releases the previous evaluation's ticker when `bun --hot`
+// evaluates this module again, so a reload replaces the timer (it ticks the old code) instead of
+// adding one.
+const presenceTickSlot = reloadSlot<ReturnType<typeof setInterval>>(
+  "realtime.presence-tick",
+  clearInterval,
+);
+presence.tick = null;
 
 function startPresenceTicker(): void {
-  if (presenceTickInterval !== null) return;
-  presenceTickInterval = setInterval(
-    broadcastAllPresence,
-    realtimeConfig.tickIntervalMs,
+  if (presence.tick !== null) return;
+  presence.tick = presenceTickSlot.hold(
+    setInterval(broadcastAllPresence, realtimeConfig.tickIntervalMs),
   );
 }
 
 function stopPresenceTicker(): void {
-  if (presenceTickInterval === null) return;
-  clearInterval(presenceTickInterval);
-  presenceTickInterval = null;
+  if (presence.tick === null) return;
+  clearInterval(presence.tick);
+  presence.tick = null;
 }
+
+// NOTE: an older evaluation's attach goes through this, since its own slot no longer holds anything:
+// the timer it made would be released at once and the shared state would keep a dead handle.
+presence.startTicker = startPresenceTicker;
+
+// NOTE: the sockets that survived a reload still need their periodic tick.
+if (userConnections.size > 0) startPresenceTicker();
 
 // NOTE: Tries to register a new connection for the user, respecting
 // the per-user cap. Returns `false` when the user is already at the
@@ -432,7 +471,7 @@ export function tryAttachUser(orgId: bigint, id: bigint): boolean {
   const count = userConnections.get(key) ?? 0;
   if (count >= realtimeConfig.maxConnectionsPerUser) return false;
   userConnections.set(key, count + 1);
-  if (userConnections.size === 1 && count === 0) startPresenceTicker();
+  if (userConnections.size === 1 && count === 0) presence.startTicker();
   const orgKey = orgId.toString();
   const online = orgPresence.get(orgKey) ?? new Map<string, number>();
   const inOrg = online.get(key) ?? 0;
@@ -486,7 +525,9 @@ type UserSocket = {
   pwd?: string;
 };
 
-const userSockets = new Map<string, Map<string, UserSocket>>();
+// NOTE: on globalThis with the presence maps (`PresenceState` above), so a reset served after a reload
+// still closes a socket registered before it.
+const { userSockets } = presence;
 
 export function registerUserSocket(
   userId: bigint,

@@ -2,6 +2,8 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { type Prisma, PrismaClient } from "@/../generated/prisma/client";
 import { currentOrgContext, type OrgContext } from "@/api/lib/org-context";
 import { splitPoolBudget } from "@/api/lib/pool-budget";
+import { reloadSlot } from "@/api/lib/reload-slot";
+import { background } from "@/api/lib/shutdown";
 import { lockTimeoutFor, startingAgain } from "@/api/lib/transaction-start";
 import config from "@/config";
 
@@ -17,13 +19,27 @@ import config from "@/config";
 // With no organization in the context nothing is set, so under the app role (`projects_app`) the
 // policies return no row and refuse every write. The client is a proxy over Prisma's, so its type,
 // its delegates and every call site stay what they were.
-const base = new PrismaClient({
-  adapter: new PrismaPg({
-    connectionString: config.databaseUrl,
-    max: splitPoolBudget(config.databasePoolMax).app,
-    lock_timeout: config.databaseLockTimeoutMs,
-  }),
+//
+// NOTE: fazer-ai/projects#1254 (docs/hot-reload.md). The client of the previous `bun --hot` evaluation
+// is disconnected when this one is made, so its pool closes instead of staying open behind the new
+// one. New work goes to the new client at once, and the old one is disconnected only after the
+// deploy's drain (SHUTDOWN_DRAIN_MS): `$disconnect()` cancels an interactive transaction still open.
+const slot = reloadSlot<PrismaClient>("prisma.app", (client) => {
+  setTimeout(
+    () => background(client.$disconnect().catch(() => {})),
+    config.shutdown.drainMs,
+  ).unref?.();
 });
+
+const base = slot.hold(
+  new PrismaClient({
+    adapter: new PrismaPg({
+      connectionString: config.databaseUrl,
+      max: splitPoolBudget(config.databasePoolMax).app,
+      lock_timeout: config.databaseLockTimeoutMs,
+    }),
+  }),
+);
 
 // NOTE: the batch a lone operation runs in is the client's own plumbing, taken before anything can
 // wrap `$transaction` (a test that counts the transactions a service opens counts the ones it asked

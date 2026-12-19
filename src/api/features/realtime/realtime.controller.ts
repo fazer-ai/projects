@@ -31,6 +31,7 @@ import { originPlugin } from "@/api/lib/origin";
 import { sessionPasswordMatches } from "@/api/lib/password-fingerprint";
 import prisma from "@/api/lib/prisma";
 import { realtimeConfig, WS_CLOSE } from "@/api/lib/realtime";
+import { reloadSlot } from "@/api/lib/reload-slot";
 import {
   defaultOrganizationFor,
   holdsOrganization,
@@ -156,21 +157,40 @@ export async function sweepRevokedSessionSockets(): Promise<number> {
   return closed;
 }
 
-let suspensionSweep: ReturnType<typeof setInterval> | null = null;
-// NOTE: Codex r19 on #895. One sweep in flight per process: a tick while the last read is pending is
-// skipped, so a stalled pool does not pile reads up.
-let sweepInFlight = false;
+// NOTE: fazer-ai/projects#1254 (docs/hot-reload.md). The sweep's handle, its in-flight guard and the
+// current evaluation's start live on globalThis, and the timer in a reload slot: under `bun --hot` the
+// sockets survive a reload, so the new evaluation sweeps them with its own client, the previous
+// evaluation's sweep stops instead of querying through a released pool forever, and a socket that
+// opens through an older evaluation's hook starts the sweep through the current one.
+type SweepState = {
+  timer: ReturnType<typeof setInterval> | null;
+  // NOTE: Codex r19 on #895. One sweep in flight per process: a tick while the last read is pending
+  // is skipped, so a stalled pool does not pile reads up.
+  inFlight: boolean;
+  ensure: () => void;
+};
+const sweepGlobal = globalThis as { __realtimeSweep?: SweepState };
+sweepGlobal.__realtimeSweep ??= {
+  timer: null,
+  inFlight: false,
+  ensure: () => {},
+};
+const sweep = sweepGlobal.__realtimeSweep;
+const sweepSlot = reloadSlot<ReturnType<typeof setInterval>>(
+  "realtime.suspension-sweep",
+  clearInterval,
+);
+sweep.timer = null;
 
-function ensureSuspensionSweep(): void {
-  if (suspensionSweep !== null) return;
-  suspensionSweep = setInterval(() => {
+function startSuspensionSweep(): void {
+  if (sweep.timer !== null) return;
+  const timer = setInterval(() => {
     if (socketOrganizationIds().length === 0) {
-      if (suspensionSweep !== null) clearInterval(suspensionSweep);
-      suspensionSweep = null;
+      stopSuspensionSweep();
       return;
     }
-    if (sweepInFlight) return;
-    sweepInFlight = true;
+    if (sweep.inFlight) return;
+    sweep.inFlight = true;
     background(
       // NOTE: Codex r4 on #1077. Both reads settle before the guard is released, so a failing one never
       // lets the next tick start while the other is still out.
@@ -181,19 +201,32 @@ function ensureSuspensionSweep(): void {
         for (const result of results)
           if (result.status === "rejected")
             logger.warn({ error: result.reason }, "realtime sweep failed");
-        sweepInFlight = false;
+        sweep.inFlight = false;
       }),
     );
   }, realtimeConfig.suspensionSweepMs);
-  suspensionSweep.unref?.();
+  timer.unref?.();
+  sweep.timer = sweepSlot.hold(timer);
+}
+
+// NOTE: what the open hook calls, through the evaluation that owns the slot now.
+export function ensureSuspensionSweep(): void {
+  sweep.ensure();
+}
+
+function stopSuspensionSweep(): void {
+  if (sweep.timer !== null) clearInterval(sweep.timer);
+  sweep.timer = null;
 }
 
 // NOTE: for a test that runs the sweep by hand: the periodic one stops and starts again with the next
 // socket that opens.
-export function stopSuspensionSweepForTests(): void {
-  if (suspensionSweep !== null) clearInterval(suspensionSweep);
-  suspensionSweep = null;
-}
+export const stopSuspensionSweepForTests = stopSuspensionSweep;
+
+sweep.ensure = startSuspensionSweep;
+
+// NOTE: the sockets that survived a reload still need their sweep.
+if (socketOrganizationIds().length > 0) startSuspensionSweep();
 
 export const realtimeController = new Elysia({
   prefix: "/realtime",
