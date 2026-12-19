@@ -1182,6 +1182,9 @@
     "archiveFailed": "Could not archive the notification",
     "bellUnread_one": "{{label}}, {{count}} unread",
     "bellUnread_other": "{{label}}, {{count}} unread",
+    "bugReport": {
+      "target": "Bug report #{{id}}"
+    },
     "emptyDescription": "Mentions, assignments, comments on what you follow and reminders show up here.",
     "emptyTitle": "Nothing here",
     "emptyUnreadTitle": "All caught up",
@@ -1192,6 +1195,7 @@
     "filter": {
       "agent_created": "Created by agents",
       "assignment": "Assignments",
+      "bug_report": "Bug reports",
       "comment": "Comments",
       "mention": "Mentions",
       "other": "Other notifications",
@@ -1202,6 +1206,7 @@
     "kinds": {
       "agent_created": "created a task for you",
       "assignment": "assigned you a task",
+      "bug_report": "New bug report",
       "comment": "commented",
       "export_request": "asked you to export your Pessoal",
       "mention": "mentioned you",
@@ -1575,6 +1580,7 @@
     "kinds": {
       "agent_created": "Created for me by an agent",
       "assignment": "Assigned to me",
+      "bug_report": "New bug reports",
       "comment": "Comments on tasks I follow",
       "mention": "Mentions",
       "reminder": "Reminders",

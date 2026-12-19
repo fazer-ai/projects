@@ -69,6 +69,7 @@ export function createResendTransport({
       for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
         if (attempt > 0 && lastError) {
           await sleep(retryDelayMs(attempt - 1, lastRetryAfter));
+          await message.beforeRetry?.();
         }
         let response: Response;
         try {

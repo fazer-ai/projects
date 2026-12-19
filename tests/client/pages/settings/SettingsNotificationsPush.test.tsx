@@ -18,6 +18,7 @@ import { installFakeApi } from "../../utils/fakeApi";
 
 await stubModule("@/client/contexts/AuthContext", {
   useAuth: () => ({ user: { id: "1" } }),
+  useBugReportsEnabled: () => false,
   AuthProvider: ({ children }: { children: ReactNode }) => children,
 });
 

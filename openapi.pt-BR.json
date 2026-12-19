@@ -45195,7 +45195,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Retorna `{ data, total, unread, kindUnread, limit, offset, nextCursor }`. `total` conta todos os resultados do filtro antes da paginação, `unread` conta todas as notificações não lidas na caixa de entrada, e `kindUnread` conta as notificações não lidas dos tipos solicitados ou de todos os tipos se nenhum for informado. `nextCursor` é nulo no fim da lista ou com `unreadFirst=true`. O campo `path` de cada notificação abre o destino no app, e `task`, `project`, `excerpt` e `dueAt` refletem os valores do momento da criação. `actor` identifica quem gerou a notificação e inclui `owner` se for um agente. Uma notificação `export_request` abre `/settings/export-import?scope=personal` e inclui `exportRequest: { reason, deletionDueAt, organization }`, com o motivo `manual` ou `deletion`. As notificações de revisão incluem `review.event`, o ID e as pessoas envolvidas na solicitação quando registrados e o estado atual do lembrete para uma solicitação parada. Se `review.nudge` for `told_today`, aguarde até `review.nudgeAvailableAt` para enviar outro lembrete."
+            "description": "Retorna `{ data, total, unread, kindUnread, limit, offset, nextCursor }`. `total` conta todos os resultados do filtro antes da paginação, `unread` conta todas as notificações não lidas na caixa de entrada, e `kindUnread` conta as notificações não lidas dos tipos solicitados ou de todos os tipos se nenhum for informado. `nextCursor` é nulo no fim da lista ou com `unreadFirst=true`. O campo `path` de cada notificação abre o destino no app, e `task`, `project`, `excerpt` e `dueAt` refletem os valores do momento da criação. `actor` identifica quem gerou a notificação e inclui `owner` se for um agente. Uma notificação `export_request` abre `/settings/export-import?scope=personal` e inclui `exportRequest: { reason, deletionDueAt, organization }`, com o motivo `manual` ou `deletion`. Um `bug_report` (um operador da instância é avisado de um novo relato de problema) traz `bugReport: { id, excerpt }`. O `path` (`/admin/bug-reports?report=<id>`) e o `excerpt` (o começo do relato) vêm só para a sessão de um operador da instância, e são null para os demais. As notificações de revisão incluem `review.event`, o ID e as pessoas envolvidas na solicitação quando registrados e o estado atual do lembrete para uma solicitação parada. Se `review.nudge` for `told_today`, aguarde até `review.nudgeAvailableAt` para enviar outro lembrete."
           },
           "401": {
             "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
@@ -45414,7 +45414,7 @@
                   },
                   "kinds": {
                     "minItems": 1,
-                    "maxItems": 7,
+                    "maxItems": 8,
                     "description": "Com `{ all: true }`, marca apenas as notificações não lidas dos tipos informados. Este campo é ignorado quando `ids` é informado.",
                     "type": "array",
                     "items": {
@@ -45426,6 +45426,7 @@
                         "comment",
                         "reminder",
                         "review",
+                        "bug_report",
                         "export_request"
                       ]
                     }
@@ -45452,7 +45453,7 @@
                   },
                   "kinds": {
                     "minItems": 1,
-                    "maxItems": 7,
+                    "maxItems": 8,
                     "description": "Com `{ all: true }`, marca apenas as notificações não lidas dos tipos informados. Este campo é ignorado quando `ids` é informado.",
                     "type": "array",
                     "items": {
@@ -45464,6 +45465,7 @@
                         "comment",
                         "reminder",
                         "review",
+                        "bug_report",
                         "export_request"
                       ]
                     }
@@ -45490,7 +45492,7 @@
                   },
                   "kinds": {
                     "minItems": 1,
-                    "maxItems": 7,
+                    "maxItems": 8,
                     "description": "Com `{ all: true }`, marca apenas as notificações não lidas dos tipos informados. Este campo é ignorado quando `ids` é informado.",
                     "type": "array",
                     "items": {
@@ -45502,6 +45504,7 @@
                         "comment",
                         "reminder",
                         "review",
+                        "bug_report",
                         "export_request"
                       ]
                     }
@@ -46065,6 +46068,18 @@
                             "type": "boolean"
                           }
                         }
+                      },
+                      "bug_report": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "properties": {
+                          "web": {
+                            "type": "boolean"
+                          },
+                          "push": {
+                            "type": "boolean"
+                          }
+                        }
                       }
                     }
                   }
@@ -46151,6 +46166,18 @@
                             "type": "boolean"
                           }
                         }
+                      },
+                      "bug_report": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "properties": {
+                          "web": {
+                            "type": "boolean"
+                          },
+                          "push": {
+                            "type": "boolean"
+                          }
+                        }
                       }
                     }
                   }
@@ -46227,6 +46254,18 @@
                         }
                       },
                       "review": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "properties": {
+                          "web": {
+                            "type": "boolean"
+                          },
+                          "push": {
+                            "type": "boolean"
+                          }
+                        }
+                      },
+                      "bug_report": {
                         "additionalProperties": false,
                         "type": "object",
                         "properties": {

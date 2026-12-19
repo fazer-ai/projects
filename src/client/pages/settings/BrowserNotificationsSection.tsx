@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Switch } from "@/client/components/Switch";
-import { useAuth } from "@/client/contexts/AuthContext";
+import { useAuth, useBugReportsEnabled } from "@/client/contexts/AuthContext";
 import {
   readBrowserPrefs,
   useBrowserNotificationPrefs,
@@ -9,8 +9,8 @@ import {
   writeBrowserPrefs,
 } from "@/client/lib/browserNotifications";
 import {
-  NOTIFICATION_EVENT_KINDS,
   type NotificationEventKind,
+  offeredKinds,
 } from "@/shared/notifications";
 import { SettingsRow, SettingsSection } from "./SettingsSection";
 
@@ -25,6 +25,8 @@ export function BrowserNotificationsSection({
 }) {
   const { t } = useTranslation();
   const { user } = useAuth();
+  // NOTE: fazer-ai/projects#1251. Only the kinds this person can receive.
+  const bugReportsEnabled = useBugReportsEnabled();
   const userId = user?.id ?? null;
   const prefs = useBrowserNotificationPrefs(userId);
   const permission = useBrowserPermission();
@@ -112,20 +114,22 @@ export function BrowserNotificationsSection({
           onCheckedChange={(next) => void toggle(next)}
         />
       </SettingsRow>
-      {NOTIFICATION_EVENT_KINDS.map((kind) => (
-        <SettingsRow key={kind} label={kindLabel(kind)}>
-          <Switch
-            aria-label={t(
-              "notificationSettings.inBrowser",
-              "{{event}} in this browser",
-              { event: kindLabel(kind) },
-            )}
-            checked={on && prefs.kinds.includes(kind)}
-            disabled={!on}
-            onCheckedChange={(enabled) => toggleKind(kind, enabled)}
-          />
-        </SettingsRow>
-      ))}
+      {offeredKinds(user?.role, { bugReports: bugReportsEnabled }).map(
+        (kind) => (
+          <SettingsRow key={kind} label={kindLabel(kind)}>
+            <Switch
+              aria-label={t(
+                "notificationSettings.inBrowser",
+                "{{event}} in this browser",
+                { event: kindLabel(kind) },
+              )}
+              checked={on && prefs.kinds.includes(kind)}
+              disabled={!on}
+              onCheckedChange={(enabled) => toggleKind(kind, enabled)}
+            />
+          </SettingsRow>
+        ),
+      )}
     </SettingsSection>
   );
 }

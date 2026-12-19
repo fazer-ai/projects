@@ -53,6 +53,8 @@ export function notificationVerb(
         "inbox.kinds.export_request",
         "asked you to export your Pessoal",
       );
+    case "bug_report":
+      return t("inbox.kinds.bug_report", "New bug report");
     default:
       kind satisfies never;
       return t("inbox.kinds.other", "sent you a notification");
@@ -75,6 +77,20 @@ export function exportRequestTarget(
       { date: formatDate(request.deletionDueAt, locale) },
     );
   return t("inbox.exportRequest.target", "Export my Pessoal");
+}
+
+// NOTE: fazer-ai/projects#1251. What a new bug report's line names: the start of the report, which the
+// server sends only to whoever can read the reports now, or its number for anyone else.
+export function bugReportTarget(
+  notification: Pick<Notification, "bugReport">,
+  t: TFunction,
+): string | null {
+  const report = notification.bugReport;
+  if (!report) return null;
+  return (
+    report.excerpt ??
+    t("inbox.bugReport.target", "Bug report #{{id}}", { id: report.id })
+  );
 }
 
 export interface NotificationQuery {

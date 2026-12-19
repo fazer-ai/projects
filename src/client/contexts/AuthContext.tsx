@@ -1301,6 +1301,12 @@ function forgeDirectoryOf(raw: unknown): ForgeDirectory {
   };
 }
 
+// NOTE: fazer-ai/projects#1251. Whether the person signed in is an instance operator (`users.role`
+// ADMIN), false outside the provider: the Inbox offers the operators' kinds only to them.
+export function useInstanceOperator(): boolean {
+  return useContext(AuthContext)?.user?.role === "ADMIN";
+}
+
 // NOTE: the signed-in id, or null outside the provider (a component that only uses it as a hint).
 export function useSignedInId(): string | null {
   return useContext(AuthContext)?.user?.id ?? null;

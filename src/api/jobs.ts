@@ -1,4 +1,5 @@
 import { registerAttachmentJobs } from "@/api/features/attachments/attachments.jobs";
+import { registerBugReportJobs } from "@/api/features/bug-reports/bug-reports.notices";
 import { registerAccessRecordJobs } from "@/api/features/core/access-records/access-records.jobs";
 import { registerCoreJobs } from "@/api/features/core/jobs/core-jobs";
 import { registerPhotoJobs } from "@/api/features/core/principals/photos.jobs";
@@ -35,4 +36,5 @@ export function registerAppJobs(): void {
   registerUsageJobs();
   registerOrganizationDeletionJobs();
   registerAccountDeletionJobs();
+  registerBugReportJobs();
 }

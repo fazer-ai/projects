@@ -26,8 +26,10 @@ import {
   nudgeAvailableAt,
   openReviewWhere,
 } from "@/api/features/tasks/reviews/reviews.rules";
+import { instanceTransaction } from "@/api/lib/cross-org";
 import prisma from "@/api/lib/prisma";
 import type { TransactionClient } from "@/api/lib/tx";
+import config from "@/config";
 import { notificationFragment, PERSONAL_EXPORT_PATH } from "@/shared/deepLinks";
 import { parseId } from "@/shared/ids";
 import {
@@ -376,11 +378,103 @@ function exportRequestOf(
   };
 }
 
+// ---------------------------------------------------------------------------------------------
+// Bug reports (fazer-ai/projects#1251, bug-reports.notices.ts)
+// ---------------------------------------------------------------------------------------------
+
+const BUG_REPORT_EXCERPT_MAX = 140;
+
+// NOTE: the start of a report's description on one line, cut on a character boundary with an ellipsis:
+// what the operators' Inbox shows under "New bug report".
+export function bugReportExcerpt(description: string): string {
+  const line = description.replace(/\s+/g, " ").trim();
+  const chars = [...line];
+  if (chars.length <= BUG_REPORT_EXCERPT_MAX) return line;
+  return `${chars
+    .slice(0, BUG_REPORT_EXCERPT_MAX - 1)
+    .join("")
+    .trimEnd()}…`;
+}
+
+function bugReportIdOf(payload: unknown): bigint | null {
+  const raw = snapshot(payload).reportId;
+  return typeof raw === "string" ? parseId(raw) : null;
+}
+
+// NOTE: where an operator reads the report: the Admin's list with it open.
+export function bugReportPath(raw: unknown): string | null {
+  const id = typeof raw === "string" ? parseId(raw) : null;
+  return id === null ? null : `/admin/bug-reports?report=${id}`;
+}
+
+// NOTE: the reports among `ids` that are still there to be read, with their descriptions: not deleted,
+// and not in an organization hidden for deletion (docs/deletion.md). Read across organizations: a
+// report is in its reporter's organization, and the notice in the operator's.
+export async function readableBugReports(
+  ids: readonly bigint[],
+): Promise<Map<string, string>> {
+  if (ids.length === 0) return new Map();
+  const rows = await instanceTransaction((tx) =>
+    tx.bugReport.findMany({
+      where: { id: { in: [...ids] }, org: { deletedAt: null } },
+      select: { id: true, description: true },
+    }),
+  );
+  return new Map(rows.map((row) => [row.id.toString(), row.description]));
+}
+
+// NOTE: the same question by id alone, for the checks that only hide or refuse (every Inbox read, a
+// push): no description is loaded for them.
+export async function existingBugReports(
+  ids: readonly bigint[],
+): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const rows = await instanceTransaction((tx) =>
+    tx.bugReport.findMany({
+      where: { id: { in: [...ids] }, org: { deletedAt: null } },
+      select: { id: true },
+    }),
+  );
+  return new Set(rows.map((row) => row.id.toString()));
+}
+
+// NOTE: why a bug report's push must not go (push.service.ts): reports off, the person no longer an
+// instance operator, or the report gone.
+export async function bugReportReason(
+  userId: bigint,
+  payload: unknown,
+): Promise<string | null> {
+  if (!config.bugReports.enabled) return "bug_reports_off";
+  const person = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { role: true },
+  });
+  if (person?.role !== "ADMIN") return "not_an_operator";
+  const id = bugReportIdOf(payload);
+  if (id === null || !(await existingBugReports([id])).has(id.toString())) {
+    return "report_gone";
+  }
+  return null;
+}
+
+// NOTE: who may read the bug reports, as the Inbox is listed: an instance operator's session or an
+// operator's key (the callers decide which, as the routes they mirror do), and only while reports are
+// on. `excerpts` holds the start of each report they name.
+export interface BugReportReading {
+  readable: boolean;
+  excerpts: Map<string, string>;
+}
+
 export function serializeNotification(
   row: NotificationRow,
   nudges: Map<string, Nudge> = new Map(),
+  reports: BugReportReading = { readable: false, excerpts: new Map() },
 ) {
   const payload = snapshot(row.payload);
+  const reportId =
+    row.kind === "bug_report"
+      ? (bugReportIdOf(payload)?.toString() ?? null)
+      : null;
   return {
     id: row.id.toString(),
     kind: row.kind,
@@ -401,14 +495,21 @@ export function serializeNotification(
     entityId: wireEntity(row)?.toString() ?? null,
     // NOTE: fazer-ai/projects#979. A request to export one's Pessoal names no task or project: it leads
     // to the export page with "Meu Pessoal" chosen.
+    // NOTE: fazer-ai/projects#1251. A bug report's notice opens the report in the Admin, only for
+    // whoever can open it now: anyone else keeps the notice without a link, so opening it stays in
+    // the Inbox instead of a page that turns them away.
     path:
-      row.kind === "export_request"
-        ? PERSONAL_EXPORT_PATH
-        : notificationPath(
-            row.entityType,
-            wireEntity(row),
-            notificationFragment(row.kind, row.entityType, payload),
-          ),
+      row.kind === "bug_report"
+        ? reports.readable
+          ? bugReportPath(reportId)
+          : null
+        : row.kind === "export_request"
+          ? PERSONAL_EXPORT_PATH
+          : notificationPath(
+              row.entityType,
+              wireEntity(row),
+              notificationFragment(row.kind, row.entityType, payload),
+            ),
     task: (payload.task as SnapshotTask | undefined) ?? null,
     project: (payload.project as SnapshotProject | undefined) ?? null,
     excerpt: typeof payload.excerpt === "string" ? payload.excerpt : null,
@@ -421,6 +522,17 @@ export function serializeNotification(
     // NOTE: fazer-ai/projects#979. For an `export_request`, why it was sent: an owner or admin asked
     // (`manual`), or the organization's deletion was scheduled (`deletion`, with its due date).
     exportRequest: exportRequestOf(row.kind, payload),
+    // NOTE: fazer-ai/projects#1251. For a `bug_report`, which report, and the start of its text read
+    // from the report now, only for whoever can read the reports (null otherwise).
+    bugReport:
+      reportId === null
+        ? null
+        : {
+            id: reportId,
+            excerpt: reports.readable
+              ? (reports.excerpts.get(reportId) ?? null)
+              : null,
+          },
     readAt: row.readAt?.toISOString() ?? null,
     archivedAt: row.archivedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
@@ -515,10 +627,17 @@ async function inboxWhere(
   };
   const hiddenTasks = hidden(taskIds, tasks);
   const hiddenProjects = hidden(projectIds, projects);
-  if (hiddenTasks.length === 0 && hiddenProjects.length === 0) return own;
+  const hiddenReports = await goneBugReportNotices(client, own);
+  if (
+    hiddenTasks.length === 0 &&
+    hiddenProjects.length === 0 &&
+    hiddenReports.length === 0
+  )
+    return own;
   return {
     AND: [
       own,
+      ...(hiddenReports.length > 0 ? [{ id: { notIn: hiddenReports } }] : []),
       {
         OR: [
           { entityType: null },
@@ -529,6 +648,31 @@ async function inboxWhere(
       },
     ],
   };
+}
+
+// NOTE: fazer-ai/projects#1251. The person's bug report notices whose report is gone (deleted by its
+// reporter, purged with its organization, or in one hidden for deletion): hidden like a task that no
+// longer exists, so they neither list nor keep the bell lit. Bounded by the person's own rows.
+async function goneBugReportNotices(
+  client: TransactionClient,
+  own: Prisma.NotificationWhereInput,
+): Promise<bigint[]> {
+  const rows = await client.notification.findMany({
+    where: { ...own, kind: "bug_report" },
+    select: { id: true, payload: true },
+  });
+  if (rows.length === 0) return [];
+  const ids = rows.flatMap((row) => {
+    const id = bugReportIdOf(row.payload);
+    return id === null ? [] : [id];
+  });
+  const readable = await existingBugReports([...new Set(ids)]);
+  return rows
+    .filter((row) => {
+      const id = bugReportIdOf(row.payload);
+      return id === null || !readable.has(id.toString());
+    })
+    .map((row) => row.id);
 }
 
 function unreadWhere(
@@ -595,6 +739,10 @@ async function pageOf(
 export async function listNotifications(
   viewer: ProjectViewer,
   filter: NotificationFilter,
+  // NOTE: fazer-ai/projects#1251. Whether the caller may read the bug reports (an operator's session
+  // on REST, an operator's key on MCP): only then does a `bug_report` notice carry its link and the
+  // start of the report, and only while reports are on.
+  options: { readsBugReports?: boolean } = {},
 ): Promise<{
   data: NotificationView[];
   total: number;
@@ -660,8 +808,23 @@ export async function listNotifications(
       },
       { isolationLevel: "RepeatableRead" },
     );
+  const readable =
+    options.readsBugReports === true && config.bugReports.enabled;
+  const reports: BugReportReading = {
+    readable,
+    excerpts: new Map(),
+  };
+  if (readable) {
+    const ids = rows.flatMap((row) => {
+      const id = row.kind === "bug_report" ? bugReportIdOf(row.payload) : null;
+      return id === null ? [] : [id];
+    });
+    for (const [id, description] of await readableBugReports(ids)) {
+      reports.excerpts.set(id, bugReportExcerpt(description));
+    }
+  }
   return {
-    data: rows.map((row) => serializeNotification(row, nudges)),
+    data: rows.map((row) => serializeNotification(row, nudges, reports)),
     total,
     unread,
     kindUnread,

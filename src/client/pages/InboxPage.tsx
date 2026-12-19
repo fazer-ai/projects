@@ -13,6 +13,10 @@ import { PageContainer } from "@/client/components/PageContainer";
 import { SegmentedControl } from "@/client/components/SegmentedControl";
 import { Select } from "@/client/components/Select";
 import { useToast } from "@/client/components/Toast";
+import {
+  useBugReportsEnabled,
+  useInstanceOperator,
+} from "@/client/contexts/AuthContext";
 import { useNotificationsLive } from "@/client/contexts/NotificationsContext";
 import { useInboxList } from "@/client/hooks/useInboxList";
 import { useOfflineScreen } from "@/client/hooks/useOfflineScreen";
@@ -24,14 +28,13 @@ import {
 import {
   NOTIFICATION_EVENT_KINDS,
   type NotificationEventKind,
+  offeredKinds,
 } from "@/shared/notifications";
 
 export { INBOX_PAGE_SIZE } from "@/client/hooks/useInboxList";
 
 const SHOW_VALUES = ["unread", "all", "archived"] as const;
 type Show = (typeof SHOW_VALUES)[number];
-
-const KIND_FILTERS: readonly NotificationEventKind[] = NOTIFICATION_EVENT_KINDS;
 
 // NOTE: exhaustive over the kinds a person can filter by (fazer-ai/projects#278), so a kind added to
 // `NOTIFICATION_EVENT_KINDS` without a name here fails `tsc` instead of showing its key.
@@ -49,6 +52,8 @@ function kindFilterLabel(kind: NotificationEventKind, t: TFunction): string {
       return t("inbox.filter.reminder", "Reminders");
     case "review":
       return t("inbox.filter.review", "Reviews");
+    case "bug_report":
+      return t("inbox.filter.bug_report", "Bug reports");
     default:
       kind satisfies never;
       return t("inbox.filter.other", "Other notifications");
@@ -59,8 +64,10 @@ function parseShow(value: string | null): Show {
   return SHOW_VALUES.includes(value as Show) ? (value as Show) : "all";
 }
 
+// NOTE: any kind the Inbox knows. The page keeps it only when this person is offered it
+// (`offeredKinds`, fazer-ai/projects#1251).
 function parseKind(value: string | null): NotificationEventKind | undefined {
-  return KIND_FILTERS.includes(value as NotificationEventKind)
+  return NOTIFICATION_EVENT_KINDS.includes(value as NotificationEventKind)
     ? (value as NotificationEventKind)
     : undefined;
 }
@@ -74,7 +81,13 @@ export function InboxPage() {
   const { showToast } = useToast();
   const [params, setParams] = useSearchParams();
   const show = parseShow(params.get("show"));
-  const kind = parseKind(params.get("kind"));
+  const kindFilters = offeredKinds(useInstanceOperator() ? "ADMIN" : "USER", {
+    bugReports: useBugReportsEnabled(),
+  });
+  // NOTE: fazer-ai/projects#1251. A kind this person is no longer offered (a saved link to bug reports
+  // after a demotion, or with the reports off) reads as all kinds, so the select and the list agree.
+  const asked = parseKind(params.get("kind"));
+  const kind = asked && kindFilters.includes(asked) ? asked : undefined;
   // NOTE: fazer-ai/projects#974. Paged by cursor, the next page added below the rows on screen
   // (`useInboxList`).
   const list = useInboxList({
@@ -184,7 +197,7 @@ export function InboxPage() {
             }
           >
             <option value="">{t("inbox.allKinds", "All kinds")}</option>
-            {KIND_FILTERS.map((value) => (
+            {kindFilters.map((value) => (
               <option key={value} value={value}>
                 {kindFilterLabel(value, t)}
               </option>

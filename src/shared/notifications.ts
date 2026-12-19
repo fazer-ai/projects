@@ -11,9 +11,30 @@ export const NOTIFICATION_EVENT_KINDS = [
   // NOTE: fazer-ai/projects#259: everything about a review request (asked of me, answered, no
   // longer needed), told apart by `review.event` on the notification.
   "review",
+  // NOTE: fazer-ai/projects#1251 (template #762): someone sent a bug report ("Report a problem", from
+  // the screen or over MCP). Only an instance operator (`users.role` ADMIN) is told, and only while
+  // bug reports are on (`offeredKinds`), so nobody else is offered the preference or the filter.
+  "bug_report",
 ] as const;
 
 export type NotificationEventKind = (typeof NOTIFICATION_EVENT_KINDS)[number];
+
+// NOTE: fazer-ai/projects#1251. Kinds only an instance operator ever receives, and only while their
+// feature is on: the preferences, the Inbox's filters and the tab notifications list them for nobody
+// else.
+export const OPERATOR_ONLY_KINDS: readonly NotificationEventKind[] = [
+  "bug_report",
+];
+
+export function offeredKinds(
+  role: string | null | undefined,
+  features: { bugReports: boolean },
+): NotificationEventKind[] {
+  return NOTIFICATION_EVENT_KINDS.filter((kind) => {
+    if (!OPERATOR_ONLY_KINDS.includes(kind)) return true;
+    return role === "ADMIN" && (kind !== "bug_report" || features.bugReports);
+  });
+}
 
 // NOTE: fazer-ai/projects#979: every kind the Inbox can list. `export_request` (an owner or admin asks
 // the members to export their own Pessoal) is not an event a person chooses channels for: it always

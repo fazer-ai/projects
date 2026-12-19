@@ -1,4 +1,4 @@
-import { AlarmClock } from "lucide-react";
+import { AlarmClock, Bug } from "lucide-react";
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { PersonAvatar } from "@/client/components/Avatar";
@@ -8,6 +8,7 @@ import { useNudgeHold } from "@/client/components/reviews/useNudgeHold";
 import { useNudgeReview } from "@/client/components/reviews/useNudgeReview";
 import { useNotifications } from "@/client/contexts/NotificationsContext";
 import {
+  bugReportTarget,
   exportRequestTarget,
   type Notification,
   notificationVerb,
@@ -44,6 +45,7 @@ export function NotificationItem({
     ? `#${notification.task.id} ${notification.task.title}`
     : (notification.project?.title ??
       exportRequestTarget(notification, t, i18n.language) ??
+      bugReportTarget(notification, t) ??
       "");
   const headId = useId();
   const excerptId = useId();
@@ -122,7 +124,7 @@ export function NotificationItem({
               },
             )}
           >
-            <AlarmClock />
+            {notification.kind === "bug_report" ? <Bug /> : <AlarmClock />}
           </span>
         )}
       </span>

@@ -22,8 +22,11 @@ import { stubModule } from "@/tests/utils/stub-module";
 // it off, and the choice is kept in this browser for this person.
 
 let userId = "1";
+let role = "USER";
+let bugReports = false;
 await stubModule("@/client/contexts/AuthContext", {
-  useAuth: () => ({ user: { id: userId } }),
+  useAuth: () => ({ user: { id: userId, role } }),
+  useBugReportsEnabled: () => bugReports,
   AuthProvider: ({ children }: { children: ReactNode }) => children,
 });
 
@@ -65,6 +68,8 @@ beforeEach(() => {
   answer = "granted";
   asked = 0;
   userId = "1";
+  role = "USER";
+  bugReports = false;
   install();
 });
 
@@ -85,6 +90,7 @@ const label = (kind: string) =>
     agent_created: "Created for me by an agent",
     comment: "Comments on tasks I follow",
     reminder: "Reminders",
+    bug_report: "New bug reports",
   })[kind] ?? kind;
 
 const renderSection = () =>
@@ -211,6 +217,27 @@ describe("BrowserNotificationsSection", () => {
       enabled: false,
       kinds: ["mention", "comment"],
     });
+  });
+
+  // NOTE: fazer-ai/projects#1251. A new bug report reaches only an instance operator, and only while
+  // the reports are on: nobody else is offered its switch.
+  test("only an operator is offered new bug reports, and only while the reports are on", () => {
+    const offered = () =>
+      screen.queryByRole("switch", { name: "New bug reports in this browser" });
+    renderSection();
+    expect(offered()).toBeNull();
+    cleanup();
+    role = "ADMIN";
+    renderSection();
+    expect(offered()).toBeNull();
+    cleanup();
+    bugReports = true;
+    renderSection();
+    expect(offered()).not.toBeNull();
+    cleanup();
+    role = "USER";
+    renderSection();
+    expect(offered()).toBeNull();
   });
 
   test("the choice survives a remount and belongs to the person signed in", async () => {

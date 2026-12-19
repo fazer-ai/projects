@@ -1209,6 +1209,9 @@
     "bellUnread_one": "{{label}}, {{count}} não lida",
     "bellUnread_many": "{{label}}, {{count}} não lidas",
     "bellUnread_other": "{{label}}, {{count}} não lidas",
+    "bugReport": {
+      "target": "Relato de problema #{{id}}"
+    },
     "emptyDescription": "Menções, atribuições, comentários no que você acompanha e lembretes aparecem aqui.",
     "emptyTitle": "Nada por aqui",
     "emptyUnreadTitle": "Tudo lido",
@@ -1219,6 +1222,7 @@
     "filter": {
       "agent_created": "Criadas por agentes",
       "assignment": "Atribuições",
+      "bug_report": "Relatos de problema",
       "comment": "Comentários",
       "mention": "Menções",
       "other": "Outras notificações",
@@ -1229,6 +1233,7 @@
     "kinds": {
       "agent_created": "criou uma tarefa para você",
       "assignment": "atribuiu uma tarefa a você",
+      "bug_report": "Novo relato de problema",
       "comment": "comentou",
       "export_request": "pediu que você exporte seu Pessoal",
       "mention": "mencionou você",
@@ -1610,6 +1615,7 @@
     "kinds": {
       "agent_created": "Criadas para mim por um agente",
       "assignment": "Atribuídas a mim",
+      "bug_report": "Novos relatos de problema",
       "comment": "Comentários em tarefas que acompanho",
       "mention": "Menções",
       "reminder": "Lembretes",

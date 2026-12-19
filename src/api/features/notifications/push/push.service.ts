@@ -3,6 +3,8 @@ import type { Prisma } from "@/../generated/prisma/client";
 import { ACTIVE_USER_WHERE } from "@/api/features/core/principals/active-user";
 import { PUSH_SENDING } from "@/api/features/notifications/comment-retraction";
 import {
+  bugReportPath,
+  bugReportReason,
   notificationPath,
   recipientViewer,
 } from "@/api/features/notifications/notifications.service";
@@ -235,6 +237,13 @@ async function reasonNotToSend(row: DeliveryRow): Promise<string | null> {
   if (await isOrganizationSuspended(row.orgId)) return "organization_suspended";
   const role = await organizationRoleOf(prisma, row.orgId, row.userId);
   if (role === null) return "not_a_member";
+  // NOTE: fazer-ai/projects#1251. A bug report's push goes only while reports are on, to someone still
+  // an instance operator, and while the report is there to be read (not deleted, its organization
+  // not hidden for deletion).
+  if (row.kind === "bug_report") {
+    const reason = await bugReportReason(row.userId, row.payload);
+    if (reason) return reason;
+  }
   const viewer = recipientViewer(row.userId, role, row.orgId);
   if (row.entityType === "TASK" && row.entityId !== null) {
     const visible = await prisma.task.count({
@@ -389,11 +398,13 @@ export function pushPayloadOf(
       ? row.entityNumber
       : row.entityId;
   const path =
+    (row.kind === "bug_report" ? bugReportPath(payload.reportId) : null) ??
     notificationPath(
       row.entityType,
       entity,
       notificationFragment(row.kind, row.entityType, payload),
-    ) ?? "/inbox";
+    ) ??
+    "/inbox";
   const url = slug ? `/${slug}${path}` : path;
   return {
     title: clip(text.title, TITLE_MAX),

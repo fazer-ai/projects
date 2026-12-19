@@ -811,7 +811,7 @@ describeIntegration("bug reports (fazer-ai/projects#654)", () => {
           title: "Save does nothing",
           body: "The save button does nothing on the profile page",
           confirmReviewed: true,
-          revision: row.updatedAt.toISOString(),
+          revision: `${row.updatedAt.getTime()}.1.x`,
         },
         withCookie(operator.cookie),
       );

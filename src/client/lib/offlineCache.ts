@@ -117,6 +117,39 @@ function readableAnswer(body: string): boolean {
   }
 }
 
+// NOTE: fazer-ai/projects#1251. What of an answer is kept. A bug report's notice keeps neither the start
+// of the report nor its link to the Admin: they are for whoever can read the reports at the moment of
+// the live read, and a copy served offline after a demotion, or with the reports turned off, would
+// show them to someone who no longer may. Offline, the notice names the report by its number.
+const NOTIFICATIONS_PATH = "/api/v1/notifications";
+
+export function keptBody(path: string, body: string): string {
+  if (path !== NOTIFICATIONS_PATH) return body;
+  try {
+    const json = JSON.parse(body) as { data?: unknown };
+    if (!Array.isArray(json.data)) return body;
+    let changed = false;
+    const data = json.data.map((row: unknown) => {
+      const notice = row as {
+        kind?: unknown;
+        bugReport?: { id?: unknown; excerpt?: unknown } | null;
+      };
+      if (notice?.kind !== "bug_report") return row;
+      changed = true;
+      return {
+        ...notice,
+        path: null,
+        bugReport: notice.bugReport
+          ? { ...notice.bugReport, excerpt: null }
+          : null,
+      };
+    });
+    return changed ? JSON.stringify({ ...json, data }) : body;
+  } catch {
+    return body;
+  }
+}
+
 // NOTE: who the boot's answer says is signed in: an id, null for an explicit `{ user: null }`, and
 // undefined for an answer that cannot be read that way (a captive portal's page, broken JSON), which
 // says nothing about who is signed in and so never drops the copy (Codex r5 on #437).
@@ -718,7 +751,7 @@ export async function readCachedJson<T>(
     .catch(() => undefined);
   if (!cached) return null;
   try {
-    return JSON.parse(cached.body) as T;
+    return JSON.parse(keptBody(path, cached.body)) as T;
   } catch {
     return null;
   }
@@ -1417,6 +1450,9 @@ export function offlineCaching(inner: typeof fetch): typeof fetch {
               fresh(await inferredLinks(sentFor, path)));
         if (!stillTheSame()) throw error;
         if (!cached) return fallback();
+        // NOTE: fazer-ai/projects#1251. Redacted on the way out as well: a copy written by an older
+        // bundle (a tab left open across an update) kept a bug report notice whole.
+        const body = keptBody(path, cached.body);
         noteServed(cached.savedAt);
         const kept = readStamps.get(`${sentFor} ${key}`);
         const stamp = kept?.savedAt === cached.savedAt ? kept.stamp : undefined;
@@ -1431,13 +1467,13 @@ export function offlineCaching(inner: typeof fetch): typeof fetch {
                 gone: goneSince(sentFor, cached.sentAt ?? cached.savedAt),
               }
             : read,
-          cached.body,
+          body,
         );
         // NOTE: a copy the write queue changed carries what is waiting to be sent, newer than what
         // the screen holds: it goes on screen even when read before a write this tab saw confirmed
         // (Codex r50 on #438). A task row still shows that write through its snapshot (TaskRow).
         const behind = shown === null && before;
-        return new Response(shown ?? cached.body, {
+        return new Response(shown ?? body, {
           status: cached.status,
           headers: {
             ...(cached.contentType && { "content-type": cached.contentType }),
@@ -1581,7 +1617,7 @@ export function offlineCaching(inner: typeof fetch): typeof fetch {
         const answer: CachedAnswer = {
           status: response.status,
           contentType: response.headers.get("content-type"),
-          body,
+          body: keptBody(path, body),
           savedAt,
           sentAt: sentAtWall,
         };

@@ -36,12 +36,15 @@ import {
   jsonResponse,
   successResponses,
 } from "@/api/lib/openapi";
+import prisma from "@/api/lib/prisma";
 import type { TransactionClient } from "@/api/lib/tx";
+import config from "@/config";
 import { ID_PATTERN, parseId } from "@/shared/ids";
 import { literalUnion } from "@/shared/literal-union";
 import {
   NOTIFICATION_EVENT_KINDS,
   NOTIFICATION_KINDS,
+  offeredKinds,
 } from "@/shared/notifications";
 
 // The Inbox (docs/notifications.md): a person's web notifications, newest first, with the unread
@@ -148,11 +151,21 @@ const PreferencesBody = t.Object(
   { additionalProperties: false },
 );
 
+// NOTE: fazer-ai/projects#1251. The kinds offered follow the person's own role (an agent reads its
+// owner's preferences, so its owner's role), read with the preferences.
 export async function preferencesBody(
   owner: bigint,
   client?: TransactionClient,
 ) {
-  return viewOf(await preferencesFor(owner, client));
+  const db = client ?? prisma;
+  const person = await db.user.findUnique({
+    where: { id: owner },
+    select: { role: true },
+  });
+  return viewOf(
+    await preferencesFor(owner, client),
+    offeredKinds(person?.role, { bugReports: config.bugReports.enabled }),
+  );
 }
 
 export interface PreferencesChange {
@@ -192,7 +205,7 @@ export const notificationsController = new Elysia({
         return {
           error: translate(
             "errors.notificationKindUnknown",
-            "kind must be a comma-separated list of mention, assignment, agent_created, comment, reminder, review, export_request",
+            "kind must be a comma-separated list of mention, assignment, agent_created, comment, reminder, review, export_request, bug_report",
           ),
         };
       }
@@ -219,17 +232,26 @@ export const notificationsController = new Elysia({
           ),
         };
       }
-      return listNotifications(viewerOf(principal), {
-        unread: query.unread,
-        ids,
-        archived: query.archived,
-        kinds,
-        unreadFirst: query.unreadFirst,
-        before: cursorOf(query.before),
-        through: cursorOf(query.through),
-        limit: query.limit ?? NOTIFICATIONS_DEFAULT_LIMIT,
-        offset: query.offset ?? 0,
-      });
+      return listNotifications(
+        viewerOf(principal),
+        {
+          unread: query.unread,
+          ids,
+          archived: query.archived,
+          kinds,
+          unreadFirst: query.unreadFirst,
+          before: cursorOf(query.before),
+          through: cursorOf(query.through),
+          limit: query.limit ?? NOTIFICATIONS_DEFAULT_LIMIT,
+          offset: query.offset ?? 0,
+        },
+        // NOTE: fazer-ai/projects#1251. The start of a bug report and its link only for whoever opens
+        // the reports in the Admin: an instance operator's session (`requireOperator`).
+        {
+          readsBugReports:
+            principal.via === "WEB" && principal.user.role === "ADMIN",
+        },
+      );
     },
     {
       requireScope: "read",
@@ -312,7 +334,7 @@ export const notificationsController = new Elysia({
           200: jsonResponse(
             docText(
               "openapi.notifications.aPageOfNotifications",
-              "Returns `{ data, total, unread, kindUnread, limit, offset, nextCursor }`. `total` counts all matches before pagination, `unread` counts all unread inbox notifications, and `kindUnread` counts unread notifications for the requested kinds or all kinds if none are specified. `nextCursor` is null at the end of the list or with `unreadFirst=true`. Each notification’s `path` opens its destination in the app, and `task`, `project`, `excerpt` and `dueAt` reflect the values at creation time. `actor` identifies who triggered the notification and includes `owner` for an agent. An `export_request` opens `/settings/export-import?scope=personal` and carries `exportRequest: { reason, deletionDueAt, organization }`, with reason `manual` or `deletion`. Review notifications carry `review.event`, the request ID and parties if recorded, and the current nudge state for a stalled request. If `review.nudge` is `told_today`, wait until `review.nudgeAvailableAt` to nudge again.",
+              "Returns `{ data, total, unread, kindUnread, limit, offset, nextCursor }`. `total` counts all matches before pagination, `unread` counts all unread inbox notifications, and `kindUnread` counts unread notifications for the requested kinds or all kinds if none are specified. `nextCursor` is null at the end of the list or with `unreadFirst=true`. Each notification’s `path` opens its destination in the app, and `task`, `project`, `excerpt` and `dueAt` reflect the values at creation time. `actor` identifies who triggered the notification and includes `owner` for an agent. An `export_request` opens `/settings/export-import?scope=personal` and carries `exportRequest: { reason, deletionDueAt, organization }`, with reason `manual` or `deletion`. A `bug_report` (an instance operator is told of a new bug report) carries `bugReport: { id, excerpt }`. Its `path` (`/admin/bug-reports?report=<id>`) and `excerpt` (the start of the report) come only to an instance operator's session, and are null otherwise. Review notifications carry `review.event`, the request ID and parties if recorded, and the current nudge state for a stalled request. If `review.nudge` is `told_today`, wait until `review.nudgeAvailableAt` to nudge again.",
             ),
           ),
         }),

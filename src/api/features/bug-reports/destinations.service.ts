@@ -409,10 +409,119 @@ async function postWebhook(
       "x-bug-report-delivery": deliveryId,
     },
     body,
+    // NOTE: fazer-ai/projects#1251 (template #735). A redirect is a failed delivery, never followed: a
+    // receiver that redirects to a login page did not get the report, and a 307 or 308 would carry the
+    // body and its signature to whatever origin it names.
+    redirect: "manual",
     signal: AbortSignal.timeout(DESTINATION_LIMITS.webhookTimeoutMs),
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  await res.body?.cancel().catch(() => undefined);
+  if (res.status < 200 || res.status > 299) {
+    throw new Error(`HTTP ${res.status}`);
+  }
   return `HTTP ${res.status}`;
+}
+
+// NOTE: fazer-ai/projects#1251 (template #735). Why a dispatch stopped before a send: the report is
+// gone (nothing more goes anywhere), or this destination is no longer the one the dispatch read
+// (deleted, disabled, or its addresses, URL or secret changed), so nothing more goes to it from the
+// copy in memory. A hide of the organization stops it too (docs/deletion.md). `diagnostic` is an
+// error's own text, kept apart from the short reason so it never crowds it out.
+type Stop = {
+  scope: "report" | "destination";
+  reason: string;
+  diagnostic?: string;
+};
+
+export interface DeliveryResult {
+  ok: boolean;
+  detail: string;
+  sentCount?: number;
+  totalCount?: number;
+  stop?: Stop;
+}
+
+const HIDDEN_STOP: Stop = {
+  scope: "destination",
+  reason: "the organization was hidden for deletion",
+};
+
+function sameConfig(a: string, b: string): boolean {
+  // NOTE: every save encrypts the config again under a fresh IV, so the ciphertexts differ even when
+  // nothing in it changed (a rename, an on/off toggle). What was configured is the decrypted value.
+  return JSON.stringify(decryptJson(a)) === JSON.stringify(decryptJson(b));
+}
+
+// NOTE: read right before each send, with no transaction held across the network call that follows.
+// A read that fails stops the send too: sending on what cannot be checked is what this prevents.
+async function stopBeforeSend(
+  reportId: bigint,
+  destination: BugReportDestination,
+): Promise<Stop | null> {
+  try {
+    // NOTE: one statement, so the report and the destination are read from the same snapshot.
+    const [current] = await systemPrisma.$queryRaw<
+      {
+        report: boolean;
+        enabled: boolean | null;
+        kind: string | null;
+        config: string | null;
+      }[]
+    >`
+      SELECT EXISTS (SELECT 1 FROM bug_reports WHERE id = ${reportId}) AS report,
+        d.enabled, d.kind::text AS kind, d.config
+      FROM (SELECT 1) AS one
+      LEFT JOIN bug_report_destinations d ON d.id = ${destination.id}`;
+    if (!current?.report) {
+      return { scope: "report", reason: "the report was deleted" };
+    }
+    if (current.config === null) {
+      return { scope: "destination", reason: "the destination was deleted" };
+    }
+    if (!current.enabled) {
+      return { scope: "destination", reason: "the destination was disabled" };
+    }
+    if (
+      current.kind !== destination.kind ||
+      !sameConfig(current.config, destination.config)
+    ) {
+      return { scope: "destination", reason: "the destination was changed" };
+    }
+    return null;
+  } catch (error) {
+    return {
+      scope: "destination",
+      reason: "could not check the report and the destination",
+      diagnostic: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
+// NOTE: thrown from a mail transport's retry hook when the check before a retry says stop.
+class DeliveryStopped extends Error {
+  constructor(readonly stop: Stop) {
+    super(stop.reason);
+  }
+}
+
+// NOTE: the reason goes first: the detail is stored cut at 500 characters, and a long provider error
+// must not push out why the rest was never tried. An address that may have the report although it is
+// not counted comes right after the reason, and the error texts (the providers', the check's own)
+// after both, for the same cut.
+function stoppedDetail(
+  stop: Stop,
+  sent: boolean,
+  failed: string[],
+  unconfirmed: string | null = null,
+): string {
+  return [
+    `${sent ? "Stopped" : "Not sent"}: ${stop.reason}`,
+    ...(unconfirmed
+      ? [`${unconfirmed}: not confirmed, its retry was stopped`]
+      : []),
+    ...failed,
+    ...(stop.diagnostic ? [stop.diagnostic] : []),
+  ].join("; ");
 }
 
 // NOTE: exported for the tests, which stub `hidden` to land a hide between two addresses.
@@ -420,70 +529,97 @@ export async function deliverTo(
   destination: BugReportDestination,
   report: StoredBugReport,
   hidden: () => Promise<boolean>,
-): Promise<{
-  ok: boolean;
-  detail: string;
-  sentCount?: number;
-  totalCount?: number;
-}> {
+): Promise<DeliveryResult> {
   const cfg = decryptJson<AnyConfig>(destination.config);
-  try {
-    if (destination.kind === "EMAIL") {
-      const mail = bugReportNewEmail({
-        id: report.id,
-        description: report.description,
-        reporter: report.server.reporter.email,
-        url: inboxUrl(report.id),
-      });
-      // NOTE: each address on its own: one the provider refuses never keeps the others from
-      // getting the report, and the detail names the ones that failed.
-      const addresses = (cfg as EmailConfig).addresses;
-      const failed: string[] = [];
-      let sent = 0;
-      for (const to of addresses) {
-        // NOTE: Codex r10 on #1015. A hide that lands while the list is being sent stops the
-        // addresses not reached yet (docs/deletion.md).
-        if (await hidden()) {
-          return {
-            ok: false,
-            detail: "Stopped: the organization was hidden for deletion",
-            sentCount: sent,
-            totalCount: addresses.length,
-          };
+  const reportId = BigInt(report.id);
+  // NOTE: Codex r10 on #1015 and fazer-ai/projects#1251. Before each send: the organization still
+  // visible (a hide that lands while the list is being sent stops the addresses not reached yet,
+  // docs/deletion.md), then the report and the destination as the dispatch read them.
+  const stopNow = async (): Promise<Stop | null> =>
+    (await hidden()) ? HIDDEN_STOP : stopBeforeSend(reportId, destination);
+  if (destination.kind === "EMAIL") {
+    const mail = bugReportNewEmail({
+      id: report.id,
+      description: report.description,
+      reporter: report.server.reporter.email,
+      url: inboxUrl(report.id),
+    });
+    // NOTE: each address on its own: one the provider refuses never keeps the others from
+    // getting the report, and the detail names the ones that failed.
+    const addresses = (cfg as EmailConfig).addresses;
+    const failed: string[] = [];
+    let sent = 0;
+    // NOTE: what already went is kept with the reason it stopped, so the counts the screen shows
+    // are the addresses that did get the report.
+    const stopped = (
+      stop: Stop,
+      unconfirmed: string | null = null,
+    ): DeliveryResult => ({
+      ok: false,
+      detail: stoppedDetail(
+        stop,
+        sent + failed.length > 0 || unconfirmed !== null,
+        failed,
+        unconfirmed,
+      ),
+      sentCount: sent,
+      totalCount: addresses.length,
+      stop,
+    });
+    const check = async () => {
+      const stop = await stopNow();
+      if (stop) throw new DeliveryStopped(stop);
+    };
+    for (const to of addresses) {
+      // NOTE: a retry stopped by the check follows an attempt whose outcome the provider did not
+      // confirm (a timeout, a 5xx): it may be in the inbox, so it is named apart from the sent ones.
+      let retrying = false;
+      try {
+        await check();
+        await sendMail({
+          to,
+          ...mail,
+          // NOTE: the address goes in hashed: the key stays well under the provider's 256-character
+          // limit for any valid address, and the provider never sees the address in it.
+          idempotencyKey: bugReportMailKey(
+            report.id,
+            "dest",
+            destination.id,
+            createHash("sha256")
+              .update(to.toLowerCase())
+              .digest("hex")
+              .slice(0, 32),
+          ),
+          // NOTE: a provider retry is another send, so it is checked like the first one.
+          beforeRetry: async () => {
+            retrying = true;
+            await check();
+          },
+        });
+        sent += 1;
+      } catch (error) {
+        if (error instanceof DeliveryStopped) {
+          return stopped(error.stop, retrying ? to : null);
         }
-        try {
-          await sendMail({
-            to,
-            ...mail,
-            // NOTE: the address goes in hashed: the key stays well under the provider's 256-character
-            // limit for any valid address, and the provider never sees the address in it.
-            idempotencyKey: bugReportMailKey(
-              report.id,
-              "dest",
-              destination.id,
-              createHash("sha256")
-                .update(to.toLowerCase())
-                .digest("hex")
-                .slice(0, 32),
-            ),
-          });
-          sent += 1;
-        } catch (error) {
-          failed.push(
-            `${to}: ${error instanceof Error ? error.message : String(error)}`,
-          );
-        }
+        failed.push(
+          `${to}: ${error instanceof Error ? error.message : String(error)}`,
+        );
       }
-      // NOTE: the counts go in their own fields so the screen words them in its language (#524);
-      // the detail names only the addresses that failed.
-      return {
-        ok: failed.length === 0,
-        detail: failed.join("; "),
-        sentCount: sent,
-        totalCount: addresses.length,
-      };
     }
-    if (destination.kind === "WEBHOOK") {
+    // NOTE: the counts go in their own fields so the screen words them in its language (#524);
+    // the detail names only the addresses that failed.
+    return {
+      ok: failed.length === 0,
+      detail: failed.join("; "),
+      sentCount: sent,
+      totalCount: addresses.length,
+    };
+  }
+  if (destination.kind === "WEBHOOK") {
+    const stop = await stopNow();
+    if (stop)
+      return { ok: false, detail: stoppedDetail(stop, false, []), stop };
+    try {
       const detail = await postWebhook(
         cfg as WebhookConfig,
         {
@@ -494,14 +630,14 @@ export async function deliverTo(
         `${report.id}-${destination.id}`,
       );
       return { ok: true, detail };
+    } catch (error) {
+      return {
+        ok: false,
+        detail: error instanceof Error ? error.message : String(error),
+      };
     }
-    return { ok: false, detail: "tracker destinations act only on approval" };
-  } catch (error) {
-    return {
-      ok: false,
-      detail: error instanceof Error ? error.message : String(error),
-    };
   }
+  return { ok: false, detail: "tracker destinations act only on approval" };
 }
 
 async function organizationHidden(orgId: bigint): Promise<boolean> {
@@ -543,7 +679,7 @@ export function dispatchNewReport(reportId: string): void {
         // NOTE: Codex r5 on #1015. A destination that cannot be delivered to at all (a configuration
         // the running key cannot decrypt, a throw of its own) is a failed attempt on the record, and
         // never stops the destinations after it.
-        let result: Awaited<ReturnType<typeof deliverTo>>;
+        let result: DeliveryResult;
         try {
           result = await deliverTo(destination, stored, hidden);
         } catch (error) {
@@ -553,6 +689,9 @@ export function dispatchNewReport(reportId: string): void {
           );
           result = { ok: false, detail: "The destination could not be read" };
         }
+        // NOTE: fazer-ai/projects#1251. A report deleted mid-dispatch has nowhere to record anything,
+        // and nothing more goes to the destinations after this one.
+        if (result.stop?.scope === "report") return;
         // NOTE: a destination deleted while its delivery was in flight has nowhere to record it;
         // that never stops the destinations after it.
         try {
@@ -648,16 +787,39 @@ function trackerHeaders(cfg: TrackerConfig): Record<string, string> {
   };
 }
 
-async function trackerRepoInfo(
-  cfg: TrackerConfig,
-): Promise<{ public: boolean; htmlUrl: string | null }> {
+async function trackerRepoInfo(cfg: TrackerConfig): Promise<TrackerRepo> {
   const res = await fetch(`${cfg.apiUrl}/repos/${cfg.repo}`, {
     headers: trackerHeaders(cfg),
     signal: AbortSignal.timeout(DESTINATION_LIMITS.webhookTimeoutMs),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status} reading ${cfg.repo}`);
-  const repo = (await res.json()) as { private?: boolean; html_url?: string };
-  return { public: repo.private !== true, htmlUrl: repo.html_url ?? null };
+  const repo = (await res.json()) as {
+    id?: unknown;
+    private?: unknown;
+    html_url?: string;
+  };
+  // NOTE: fazer-ai/projects#1251 (template #735). An answer that does not say whether the repository
+  // is private says nothing about who will read the issue, so it counts as unreadable, not as public.
+  if (typeof repo.private !== "boolean") {
+    throw new Error(`no visibility in the answer reading ${cfg.repo}`);
+  }
+  // NOTE: and the repository's own id, which the approval names too: a repository deleted and
+  // created again under the same owner and name is another one, and an answer without the id cannot
+  // tell them apart.
+  if (typeof repo.id !== "number" && typeof repo.id !== "string") {
+    throw new Error(`no repository id in the answer reading ${cfg.repo}`);
+  }
+  return {
+    id: String(repo.id),
+    public: !repo.private,
+    htmlUrl: repo.html_url ?? null,
+  };
+}
+
+interface TrackerRepo {
+  id: string;
+  public: boolean;
+  htmlUrl: string | null;
 }
 
 async function trackerDestination(destinationId: string) {
@@ -682,7 +844,7 @@ async function trackerDestination(destinationId: string) {
 // public, so the admin knows who will read what they write.
 export async function trackerInfo(destinationId: string) {
   const { row, cfg } = await trackerDestination(destinationId);
-  let info: { public: boolean };
+  let info: TrackerRepo;
   try {
     info = await trackerRepoInfo(cfg);
   } catch (error) {
@@ -700,10 +862,27 @@ export async function trackerInfo(destinationId: string) {
     provider: cfg.provider,
     repo: cfg.repo,
     public: info.public,
-    // NOTE: the destination as it was when this was read; issue creation must name it, so text
-    // reviewed for one repository never goes to another the destination was changed to since.
-    revision: row.updatedAt.toISOString(),
+    // NOTE: the destination as it was when this was read, the repository's own id and whether it was
+    // public. Issue creation must name it, so text reviewed for one repository never goes to another
+    // the destination was changed to since, nor to one deleted and created again under the same name,
+    // nor to the same one turned public since (fazer-ai/projects#1045 and #1251).
+    revision: trackerRevision(row, info),
   };
+}
+
+// NOTE: compact, so it fits the 40 characters the routes accept with any repository id the trackers
+// hand out (GitHub's are past nine digits): the destination's save time in milliseconds, the
+// repository's id and `p` for public or `x` for private.
+function trackerRevision(row: BugReportDestination, repo: TrackerRepo) {
+  return `${row.updatedAt.getTime()}.${repo.id}.${repo.public ? "p" : "x"}`;
+}
+
+function destinationChanged() {
+  return new BugReportError(
+    409,
+    "errors.bugReportDestination.changed",
+    "The tracker destination changed since you checked it. Check where the issue goes and review the text again",
+  );
 }
 
 // NOTE: the only way a report reaches a tracker. The title and body are what the admin wrote (the
@@ -750,17 +929,21 @@ export async function createTrackerIssue(
     );
   }
   const { row, cfg } = await trackerDestination(input.destinationId);
-  if (row.updatedAt.toISOString() !== input.revision) {
-    throw new BugReportError(
-      409,
-      "errors.bugReportDestination.changed",
-      "The tracker destination changed since you checked it. Check where the issue goes and review the text again",
-    );
+  // NOTE: cheap first: a destination saved since the review is refused before the tracker is read.
+  if (input.revision.split(".")[0] !== String(row.updatedAt.getTime())) {
+    throw destinationChanged();
   }
   const id = BigInt(report.id);
   for (let round = 0; ; round += 1) {
     const step = await reserveIssueAttempt(id, row.id, trackerTarget(cfg));
     if (step.kind === "fresh") {
+      try {
+        await confirmBeforePost(id, step.marker, row.id, cfg, input.revision);
+      } catch (error) {
+        // NOTE: nothing was sent, so the reservation goes: the next creation posts at once.
+        await clearIssueAttempt(id, step.marker);
+        throw error;
+      }
       return postTrackerIssue(id, row.id, cfg, step.marker, title, body);
     }
     // NOTE: an earlier attempt whose outcome is unknown is settled before anything else is sent:
@@ -776,6 +959,109 @@ export async function createTrackerIssue(
       );
     }
   }
+}
+
+// NOTE: fazer-ai/projects#1045 and #1251 (template #735). Right before the POST, after any earlier
+// attempt was settled (which may read the tracker for a while): the repository's id and visibility are
+// read again, and then the destination, so text reviewed for one repository never goes to another
+// created under the same name, nor text reviewed for a private repository to one turned
+// public since, nor through a destination disabled, deleted or saved while the tracker answered.
+// Nothing is sent when the tracker cannot say.
+async function confirmBeforePost(
+  reportId: bigint,
+  marker: string,
+  destinationId: bigint,
+  cfg: TrackerConfig,
+  revision: string,
+): Promise<void> {
+  let visibility: TrackerRepo;
+  try {
+    visibility = await trackerRepoInfo(cfg);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new BugReportError(
+      502,
+      "errors.bugReportDestination.trackerUnreachable",
+      "Could not read the tracker repository: {{detail}}",
+      { detail },
+    );
+  }
+  // NOTE: one short transaction under the report's row lock, ended before the POST: the attempt must
+  // still be this one and still within its in-flight window (one past it may be under a lookup by
+  // another creation, and is never revived), the organization still visible, the destination read
+  // only once the lock is held, and the attempt's clock restarts so the POST gets the whole window
+  // however long the reads above took.
+  await instanceTransaction(async (tx) => {
+    const [held] = await tx.$queryRaw<
+      {
+        issue_url: string | null;
+        issue_attempt_marker: string | null;
+        issue_attempt_at: Date | null;
+      }[]
+    >`
+      SELECT issue_url, issue_attempt_marker, issue_attempt_at
+      FROM bug_reports WHERE id = ${reportId} FOR UPDATE`;
+    // NOTE: the clock is read in its own statement, once the lock is held: read in the locking one, it
+    // could predate a wait for the lock, and an attempt that expired during that wait would pass.
+    const [clock] = await tx.$queryRaw<{ now: Date }[]>`
+      SELECT clock_timestamp() AS now`;
+    const now = clock?.now ?? new Date(0);
+    if (!held) {
+      throw new BugReportError(
+        404,
+        "errors.bugReport.notFound",
+        "Report not found",
+      );
+    }
+    // NOTE: the same check as the reservation's (Codex r10 on #1015), read again under the share lock
+    // the hide waits on: a hide that landed while the tracker was read posts nothing.
+    const org = await tx.$queryRaw<{ deleted_at: Date | null }[]>`
+      SELECT o.deleted_at FROM organizations o
+      JOIN bug_reports b ON b.org_id = o.id
+      WHERE b.id = ${reportId} FOR SHARE OF o`;
+    if (!org[0] || org[0].deleted_at !== null) {
+      throw new BugReportError(
+        404,
+        "errors.bugReport.notFound",
+        "Report not found",
+      );
+    }
+    if (held.issue_url) {
+      throw new BugReportError(
+        409,
+        "errors.bugReportDestination.issueExists",
+        "This report already has an issue: {{url}}",
+        { url: held.issue_url },
+      );
+    }
+    if (
+      held.issue_attempt_marker !== marker ||
+      !held.issue_attempt_at ||
+      now.getTime() - held.issue_attempt_at.getTime() >=
+        ISSUE_ATTEMPT_IN_FLIGHT_MS
+    ) {
+      throw new BugReportError(
+        423,
+        "errors.bugReportDestination.issueInFlight",
+        "An issue is being created for this report right now. Wait a few seconds and look again",
+      );
+    }
+    const current = await tx.bugReportDestination.findUnique({
+      where: { id: destinationId },
+    });
+    if (
+      current?.kind !== "TRACKER" ||
+      !current.enabled ||
+      trackerRevision(current, visibility) !== revision
+    ) {
+      throw destinationChanged();
+    }
+    // NOTE: stamped by the database clock as the transaction ends its work, the latest moment before
+    // the POST it can name.
+    await tx.$executeRaw`
+      UPDATE bug_reports SET issue_attempt_at = clock_timestamp()
+      WHERE id = ${reportId}`;
+  });
 }
 
 // NOTE: #513/#515. An issue creation is three steps: reserve the report (a short transaction under the

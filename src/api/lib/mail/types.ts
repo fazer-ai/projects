@@ -11,6 +11,10 @@ export interface MailMessage {
   // not pass its own; pass a stable one (e.g. `password-reset:<userId>:<iat>`)
   // when the same logical message may be sent again by a later job run.
   idempotencyKey?: string;
+  // NOTE: awaited after a transport's backoff and before each retry it makes inside one send (Resend
+  // retries a 429 or a 5xx). A caller whose reason to send can lapse meanwhile throws here to stop
+  // the retry, and the error reaches the caller as thrown (fazer-ai/projects#1251, template #735).
+  beforeRetry?: () => Promise<void>;
 }
 
 export interface OutgoingMail extends MailMessage {

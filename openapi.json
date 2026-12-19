@@ -45195,7 +45195,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Returns `{ data, total, unread, kindUnread, limit, offset, nextCursor }`. `total` counts all matches before pagination, `unread` counts all unread inbox notifications, and `kindUnread` counts unread notifications for the requested kinds or all kinds if none are specified. `nextCursor` is null at the end of the list or with `unreadFirst=true`. Each notification’s `path` opens its destination in the app, and `task`, `project`, `excerpt` and `dueAt` reflect the values at creation time. `actor` identifies who triggered the notification and includes `owner` for an agent. An `export_request` opens `/settings/export-import?scope=personal` and carries `exportRequest: { reason, deletionDueAt, organization }`, with reason `manual` or `deletion`. Review notifications carry `review.event`, the request ID and parties if recorded, and the current nudge state for a stalled request. If `review.nudge` is `told_today`, wait until `review.nudgeAvailableAt` to nudge again."
+            "description": "Returns `{ data, total, unread, kindUnread, limit, offset, nextCursor }`. `total` counts all matches before pagination, `unread` counts all unread inbox notifications, and `kindUnread` counts unread notifications for the requested kinds or all kinds if none are specified. `nextCursor` is null at the end of the list or with `unreadFirst=true`. Each notification’s `path` opens its destination in the app, and `task`, `project`, `excerpt` and `dueAt` reflect the values at creation time. `actor` identifies who triggered the notification and includes `owner` for an agent. An `export_request` opens `/settings/export-import?scope=personal` and carries `exportRequest: { reason, deletionDueAt, organization }`, with reason `manual` or `deletion`. A `bug_report` (an instance operator is told of a new bug report) carries `bugReport: { id, excerpt }`. Its `path` (`/admin/bug-reports?report=<id>`) and `excerpt` (the start of the report) come only to an instance operator's session, and are null otherwise. Review notifications carry `review.event`, the request ID and parties if recorded, and the current nudge state for a stalled request. If `review.nudge` is `told_today`, wait until `review.nudgeAvailableAt` to nudge again."
           },
           "401": {
             "description": "Unauthorized: missing or invalid credentials.",
@@ -45414,7 +45414,7 @@
                   },
                   "kinds": {
                     "minItems": 1,
-                    "maxItems": 7,
+                    "maxItems": 8,
                     "description": "With `{ all: true }`, mark only unread notifications of these kinds. Ignored when `ids` is supplied.",
                     "type": "array",
                     "items": {
@@ -45426,6 +45426,7 @@
                         "comment",
                         "reminder",
                         "review",
+                        "bug_report",
                         "export_request"
                       ]
                     }
@@ -45452,7 +45453,7 @@
                   },
                   "kinds": {
                     "minItems": 1,
-                    "maxItems": 7,
+                    "maxItems": 8,
                     "description": "With `{ all: true }`, mark only unread notifications of these kinds. Ignored when `ids` is supplied.",
                     "type": "array",
                     "items": {
@@ -45464,6 +45465,7 @@
                         "comment",
                         "reminder",
                         "review",
+                        "bug_report",
                         "export_request"
                       ]
                     }
@@ -45490,7 +45492,7 @@
                   },
                   "kinds": {
                     "minItems": 1,
-                    "maxItems": 7,
+                    "maxItems": 8,
                     "description": "With `{ all: true }`, mark only unread notifications of these kinds. Ignored when `ids` is supplied.",
                     "type": "array",
                     "items": {
@@ -45502,6 +45504,7 @@
                         "comment",
                         "reminder",
                         "review",
+                        "bug_report",
                         "export_request"
                       ]
                     }
@@ -46065,6 +46068,18 @@
                             "type": "boolean"
                           }
                         }
+                      },
+                      "bug_report": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "properties": {
+                          "web": {
+                            "type": "boolean"
+                          },
+                          "push": {
+                            "type": "boolean"
+                          }
+                        }
                       }
                     }
                   }
@@ -46151,6 +46166,18 @@
                             "type": "boolean"
                           }
                         }
+                      },
+                      "bug_report": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "properties": {
+                          "web": {
+                            "type": "boolean"
+                          },
+                          "push": {
+                            "type": "boolean"
+                          }
+                        }
                       }
                     }
                   }
@@ -46227,6 +46254,18 @@
                         }
                       },
                       "review": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "properties": {
+                          "web": {
+                            "type": "boolean"
+                          },
+                          "push": {
+                            "type": "boolean"
+                          }
+                        }
+                      },
+                      "bug_report": {
                         "additionalProperties": false,
                         "type": "object",
                         "properties": {

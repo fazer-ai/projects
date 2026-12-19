@@ -1564,6 +1564,9 @@ enum NotificationKind {
   // NOTE: fazer-ai/projects#979: an owner or admin asks the members to export their own Pessoal. Not a
   // preference (docs/notifications.md): always on the web channel, never Web Push.
   export_request
+  // NOTE: fazer-ai/projects#1251: a bug report arrived. Only an instance operator is told
+  // (docs/bug-reports.md, "The operators are told in the app").
+  bug_report
 }
 
 // NOTE: One row per recipient, channel and event. `dedupeKey` names that triple (the activity or the
@@ -1613,6 +1616,12 @@ model NotificationPreference {
   // NOTE: fazer-ai/projects#705: off by default; the browser that turns push on offers reminders and
   // mentions first.
   pushKinds NotificationKind[] @default([]) @map("push_kinds")
+  // NOTE: fazer-ai/projects#1251. The channels of `bug_report` live in columns of their own and never in
+  // the two lists: a version from before the kind reads every list as its enum, and a row carrying
+  // the new value would fail its reads for the length of a rolling update, or for good after an
+  // image rollback (docs/self-hosting.md, "Migrations during a rolling update").
+  bugReportWeb  Boolean @default(true) @map("bug_report_web")
+  bugReportPush Boolean @default(false) @map("bug_report_push")
   createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 

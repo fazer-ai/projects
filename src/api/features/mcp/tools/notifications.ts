@@ -1,6 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import type { NotificationKind } from "@/../generated/prisma/client";
 import { visibilityUserIdOf } from "@/api/features/core/principals/principals.service";
+import { isInstanceOperatorKey } from "@/api/features/mcp/mcp.server";
 import {
   IdArg,
   IdListArg,
@@ -71,7 +72,7 @@ function cursorArg(raw: string | undefined): bigint | undefined {
 
 const NOTIFICATIONS_LIST = defineTool({
   name: "notifications_list",
-  description: `Your person's notifications (the web Inbox), newest first: { data, total, unread, kindUnread, limit, offset }. Each is { id, kind, actor, entityType, entityId, path, task, project, excerpt, dueAt, readAt, archivedAt, createdAt }; kind is mention, assignment, agent_created, comment, reminder, review or export_request (an owner or admin asks you to export your own Pessoal: path is /settings/export-import?scope=personal and exportRequest is { reason, deletionDueAt, organization }, reason manual or deletion), and a review one carries review { event }: requested (answer it with task_review_approve or task_review_request_changes), approved, changes_requested, canceled, no_longer_needed, access_lost, reminder (it still waits on you), stalled (one you asked for still waits: task_review_nudge tells the approver again) or nudged; review.id is the request's id, review.approver and review.requestedBy are who it is with and who asked ({ id, handle, name }), and on stalled review.nudge says whether task_review_nudge can go now: available, told_today (the approver already heard today, so it would be a conflict until review.nudgeAvailableAt, the start of their next day) or null once that request is over. path is the in-app address with the place inside it: /t/<id>#c-<commentId> (a comment, a mention in one, changes requested), /t/<id>#descricao (a mention in the description), /t/<id>#revisao (the other review events), /t/<id> (the rest), /p/<id>#c-<commentId> (a comment on a project). \`unread: true\` keeps the unread ones, \`kinds\` filters, \`archived: true\` lists only the archived ones, \`unreadFirst: true\` puts the unread ones before the read ones (each newest first). \`unread\` in the answer is always the whole unread count; \`kindUnread\` is the unread count of the \`kinds\` asked for (the whole one without \`kinds\`). A notification about a task or project you cannot open, the trash included, is neither listed nor counted. Paginated: \`limit\` (default ${NOTIFICATIONS_DEFAULT_LIMIT}, at most ${NOTIFICATIONS_MAX_LIMIT}); to read on, pass the answer's \`nextCursor\` as \`before\` (null when nothing lies below the page), which neither repeats nor skips a notification that arrived in between, as \`offset\` does. \`through\` (an id) reads from the newest down to that one, included. With \`unreadFirst: true\` the answer has no cursor and neither \`before\` nor \`through\` is accepted: read on with \`offset\`.`,
+  description: `Your person's notifications (the web Inbox), newest first: { data, total, unread, kindUnread, limit, offset }. Each is { id, kind, actor, entityType, entityId, path, task, project, excerpt, dueAt, readAt, archivedAt, createdAt }; kind is mention, assignment, agent_created, comment, reminder, review, export_request (an owner or admin asks you to export your own Pessoal: path is /settings/export-import?scope=personal and exportRequest is { reason, deletionDueAt, organization }, reason manual or deletion) or bug_report (an instance operator is told of a new bug report: bugReport is { id, excerpt }, and path, /admin/bug-reports?report=<id>, and excerpt, the start of the report, come only to an instance operator's key with the admin scope, null otherwise), and a review one carries review { event }: requested (answer it with task_review_approve or task_review_request_changes), approved, changes_requested, canceled, no_longer_needed, access_lost, reminder (it still waits on you), stalled (one you asked for still waits: task_review_nudge tells the approver again) or nudged; review.id is the request's id, review.approver and review.requestedBy are who it is with and who asked ({ id, handle, name }), and on stalled review.nudge says whether task_review_nudge can go now: available, told_today (the approver already heard today, so it would be a conflict until review.nudgeAvailableAt, the start of their next day) or null once that request is over. path is the in-app address with the place inside it: /t/<id>#c-<commentId> (a comment, a mention in one, changes requested), /t/<id>#descricao (a mention in the description), /t/<id>#revisao (the other review events), /t/<id> (the rest), /p/<id>#c-<commentId> (a comment on a project). \`unread: true\` keeps the unread ones, \`kinds\` filters, \`archived: true\` lists only the archived ones, \`unreadFirst: true\` puts the unread ones before the read ones (each newest first). \`unread\` in the answer is always the whole unread count; \`kindUnread\` is the unread count of the \`kinds\` asked for (the whole one without \`kinds\`). A notification about a task or project you cannot open, the trash included, is neither listed nor counted. Paginated: \`limit\` (default ${NOTIFICATIONS_DEFAULT_LIMIT}, at most ${NOTIFICATIONS_MAX_LIMIT}); to read on, pass the answer's \`nextCursor\` as \`before\` (null when nothing lies below the page), which neither repeats nor skips a notification that arrived in between, as \`offset\` does. \`through\` (an id) reads from the newest down to that one, included. With \`unreadFirst: true\` the answer has no cursor and neither \`before\` nor \`through\` is accepted: read on with \`offset\`.`,
   mode: "read",
   scope: "read",
   input: Type.Object({
@@ -105,16 +106,27 @@ const NOTIFICATIONS_LIST = defineTool({
           "before and through follow the newest-first order, so they do not combine with unreadFirst",
         ),
       );
-    return listNotifications(viewerOf(principal), {
-      unread: args.unread,
-      archived: args.archived,
-      kinds: args.kinds as NotificationKind[] | undefined,
-      unreadFirst: args.unreadFirst,
-      before: cursorArg(args.before),
-      through: cursorArg(args.through),
-      limit: args.limit ?? NOTIFICATIONS_DEFAULT_LIMIT,
-      offset: args.offset ?? 0,
-    });
+    return listNotifications(
+      viewerOf(principal),
+      {
+        unread: args.unread,
+        archived: args.archived,
+        kinds: args.kinds as NotificationKind[] | undefined,
+        unreadFirst: args.unreadFirst,
+        before: cursorArg(args.before),
+        through: cursorArg(args.through),
+        limit: args.limit ?? NOTIFICATIONS_DEFAULT_LIMIT,
+        offset: args.offset ?? 0,
+      },
+      // NOTE: fazer-ai/projects#1251. The start of a bug report and its link only for a key that may
+      // read the reports: the instance operator's with the `admin` scope in effect (`operatorOnly` and
+      // `scope: "admin"`, as bug_report_admin_get).
+      {
+        readsBugReports:
+          isInstanceOperatorKey(principal) &&
+          principal.scopes.includes("admin"),
+      },
+    );
   },
 });
 

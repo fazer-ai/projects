@@ -20,6 +20,7 @@ import {
   type BugReportImageType,
   type BugReportStatusName,
 } from "@/api/features/bug-reports/bug-reports.limits";
+import { scheduleReportNotices } from "@/api/features/bug-reports/bug-reports.notices";
 import { instanceTransaction } from "@/api/lib/cross-org";
 import { getLocaleFromHeader, inLocale } from "@/api/lib/i18n";
 import logger from "@/api/lib/logger";
@@ -708,6 +709,9 @@ export async function createReport(
       },
       include: reportInclude,
     });
+    // NOTE: fazer-ai/projects#1251. The instance operators hear of it in the app, by a job due in this
+    // same transaction (bug-reports.notices.ts). A deduplicated resend schedules nothing.
+    await scheduleReportNotices(tx, row.id, organization.id, now);
     return { report: toStored(row), deduplicated: false };
   };
   return db ? work(db) : prisma.$transaction(work);

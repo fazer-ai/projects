@@ -183,6 +183,81 @@ describe("offlineCaching", () => {
     ).rejects.toThrow();
   });
 
+  // NOTE: fazer-ai/projects#1251. The start of a bug report and its link to the Admin are for whoever
+  // can read the reports at the live read: the copy never keeps them, so an operator demoted since (or
+  // the reports turned off) does not see them offline. Every other notice is kept as it came.
+  test("the Inbox copy keeps a bug report's notice without the start of the report or its link", async () => {
+    await signIn("7");
+    answer = () =>
+      json({
+        data: [
+          {
+            id: "1",
+            kind: "bug_report",
+            path: "/admin/bug-reports?report=12",
+            bugReport: { id: "12", excerpt: "The save button does nothing" },
+          },
+          { id: "2", kind: "mention", path: "/t/5", excerpt: "olha isso" },
+        ],
+        total: 2,
+      });
+    const live = await fetcher(`${ORIGIN}/api/v1/notifications?limit=50`);
+    expect(JSON.stringify(await live.json())).toContain("save button");
+    await settle();
+    expect(
+      JSON.stringify([...(mem.users.get("7")?.values() ?? [])]),
+    ).not.toContain("save button");
+    offline();
+    const cached = await fetcher(`${ORIGIN}/api/v1/notifications?limit=50`);
+    expect((await cached.json()).data).toEqual([
+      {
+        id: "1",
+        kind: "bug_report",
+        path: null,
+        bugReport: { id: "12", excerpt: null },
+      },
+      { id: "2", kind: "mention", path: "/t/5", excerpt: "olha isso" },
+    ]);
+  });
+
+  // NOTE: a copy an older bundle wrote whole (a tab left open across the update) is served without
+  // them too: the redaction runs on the way out, not only on the way in.
+  test("an Inbox copy written whole by an older bundle is served without the start of the report", async () => {
+    await signIn("7");
+    answer = () => json({ data: [], total: 0 });
+    await fetcher(`${ORIGIN}/api/v1/notifications?limit=50`);
+    await settle();
+    const [key, kept] = [...(mem.users.get("7")?.entries() ?? [])].find(([k]) =>
+      k.includes("/api/v1/notifications"),
+    ) as [string, CachedAnswer];
+    mem.users.get("7")?.set(key, {
+      ...kept,
+      body: JSON.stringify({
+        data: [
+          {
+            id: "1",
+            kind: "bug_report",
+            path: "/admin/bug-reports?report=12",
+            bugReport: { id: "12", excerpt: "The save button does nothing" },
+          },
+        ],
+        total: 1,
+      }),
+    });
+    offline();
+    const cached = await fetcher(`${ORIGIN}/api/v1/notifications?limit=50`);
+    const text = await cached.text();
+    expect(text).not.toContain("save button");
+    expect(JSON.parse(text).data).toEqual([
+      {
+        id: "1",
+        kind: "bug_report",
+        path: null,
+        bugReport: { id: "12", excerpt: null },
+      },
+    ]);
+  });
+
   test("a read that reaches nobody gets the last answer, marked with when it was saved", async () => {
     await signIn("7");
     answer = () => json({ data: [{ id: "1" }] });

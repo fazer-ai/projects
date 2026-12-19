@@ -222,6 +222,20 @@ describe("InboxPage", () => {
     );
   });
 
+  // NOTE: fazer-ai/projects#1251. A saved link to a kind this person is not offered (bug reports, for
+  // someone not an instance operator or with the reports off) reads as all kinds: the select shows
+  // all kinds and the list asks for all of them, so the two never disagree.
+  test("a kind the person is not offered reads as all kinds", async () => {
+    const api = setup("/inbox?kind=bug_report");
+    await screen.findByText("#101 Tarefa 1");
+    expect(reads(api)[0]).toBe("limit=50");
+    expect(
+      (screen.getByRole("combobox", { name: /kind/i }) as HTMLSelectElement)
+        .value,
+    ).toBe("");
+    expect(screen.queryByRole("option", { name: "Bug reports" })).toBeNull();
+  });
+
   test("marking one read and archiving one write that notification, each with its own key", async () => {
     const api = setup();
     const row = (await screen.findByText("#101 Tarefa 1")).closest(

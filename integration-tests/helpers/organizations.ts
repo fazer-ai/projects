@@ -23,5 +23,8 @@ export async function dropOtherOrganizations() {
   await prisma.$executeRaw`DELETE FROM "saved_views" WHERE "org_id" <> 1`;
   await prisma.$executeRaw`DELETE FROM "task_statuses" WHERE "org_id" <> 1`;
   await prisma.$executeRaw`DELETE FROM "task_workflows" WHERE "org_id" <> 1`;
+  // NOTE: a job left due in another organization (a bug report's notices, fazer-ai/projects#1251) holds
+  // it by a RESTRICT key, as the organization's own deletion finds it (organization-deletion.jobs.ts).
+  await prisma.$executeRaw`DELETE FROM "jobs" WHERE "org_id" <> 1`;
   await prisma.organization.deleteMany({ where: { id: { not: 1n } } });
 }

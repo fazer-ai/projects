@@ -361,7 +361,7 @@
     "notAMember": "Todas as pessoas citadas precisam ser membros da organização, ou agentes de um membro",
     "notificationCursorUnreadFirst": "before e through seguem a ordem das mais recentes primeiro, então não se combinam com unreadFirst",
     "notificationIdsInvalid": "ids deve ser uma lista separada por vírgulas de no máximo {{max}} ids",
-    "notificationKindUnknown": "kind deve ser uma lista separada por vírgulas de mention, assignment, agent_created, comment, reminder, review, export_request",
+    "notificationKindUnknown": "kind deve ser uma lista separada por vírgulas de mention, assignment, agent_created, comment, reminder, review, export_request, bug_report",
     "notificationReadTarget": "Envie ids ou all: true, um dos dois",
     "onlyAgentHasOwner": "Só a chave de um agente tem um dono a alterar",
     "organizationAdminOnly": "Só um dono ou administrador da organização pode fazer isso",
@@ -1435,7 +1435,7 @@
       }
     },
     "notifications": {
-      "aPageOfNotifications": "Retorna `{ data, total, unread, kindUnread, limit, offset, nextCursor }`. `total` conta todos os resultados do filtro antes da paginação, `unread` conta todas as notificações não lidas na caixa de entrada, e `kindUnread` conta as notificações não lidas dos tipos solicitados ou de todos os tipos se nenhum for informado. `nextCursor` é nulo no fim da lista ou com `unreadFirst=true`. O campo `path` de cada notificação abre o destino no app, e `task`, `project`, `excerpt` e `dueAt` refletem os valores do momento da criação. `actor` identifica quem gerou a notificação e inclui `owner` se for um agente. Uma notificação `export_request` abre `/settings/export-import?scope=personal` e inclui `exportRequest: { reason, deletionDueAt, organization }`, com o motivo `manual` ou `deletion`. As notificações de revisão incluem `review.event`, o ID e as pessoas envolvidas na solicitação quando registrados e o estado atual do lembrete para uma solicitação parada. Se `review.nudge` for `told_today`, aguarde até `review.nudgeAvailableAt` para enviar outro lembrete.",
+      "aPageOfNotifications": "Retorna `{ data, total, unread, kindUnread, limit, offset, nextCursor }`. `total` conta todos os resultados do filtro antes da paginação, `unread` conta todas as notificações não lidas na caixa de entrada, e `kindUnread` conta as notificações não lidas dos tipos solicitados ou de todos os tipos se nenhum for informado. `nextCursor` é nulo no fim da lista ou com `unreadFirst=true`. O campo `path` de cada notificação abre o destino no app, e `task`, `project`, `excerpt` e `dueAt` refletem os valores do momento da criação. `actor` identifica quem gerou a notificação e inclui `owner` se for um agente. Uma notificação `export_request` abre `/settings/export-import?scope=personal` e inclui `exportRequest: { reason, deletionDueAt, organization }`, com o motivo `manual` ou `deletion`. Um `bug_report` (um operador da instância é avisado de um novo relato de problema) traz `bugReport: { id, excerpt }`. O `path` (`/admin/bug-reports?report=<id>`) e o `excerpt` (o começo do relato) vêm só para a sessão de um operador da instância, e são null para os demais. As notificações de revisão incluem `review.event`, o ID e as pessoas envolvidas na solicitação quando registrados e o estado atual do lembrete para uma solicitação parada. Se `review.nudge` for `told_today`, aguarde até `review.nudgeAvailableAt` para enviar outro lembrete.",
       "archiveNotifications": {
         "description": "Arquiva as notificações e as marca como lidas. Use `archived=true` ao listar notificações para ver os itens arquivados.",
         "summary": "Arquivar notificações"
@@ -2237,6 +2237,10 @@
     "kinds": {
       "agent_created": "criou uma tarefa para você",
       "assignment": "atribuiu uma tarefa a você",
+      "bug_report": {
+        "body": "Abra no Admin para ler.",
+        "title": "Novo relato de problema"
+      },
       "comment": "comentou",
       "export_request": "pediu que você exporte seu Pessoal",
       "mention": "mencionou você",

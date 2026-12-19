@@ -84,6 +84,8 @@ const PRECEDENCE: Record<NotificationKind, number> = {
   reminder: 0,
   // NOTE: fazer-ai/projects#979: written by its own job, never from an activity.
   export_request: 0,
+  // NOTE: fazer-ai/projects#1251: written by its own job (bug-reports.notices.ts), never from an activity.
+  bug_report: 0,
 };
 
 interface PendingActivity {

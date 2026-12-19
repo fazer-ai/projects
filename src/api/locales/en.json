@@ -361,7 +361,7 @@
     "notAMember": "Everyone named must be a member of the organization, or an agent of one",
     "notificationCursorUnreadFirst": "before and through follow the newest-first order, so they do not combine with unreadFirst",
     "notificationIdsInvalid": "ids must be a comma-separated list of at most {{max}} ids",
-    "notificationKindUnknown": "kind must be a comma-separated list of mention, assignment, agent_created, comment, reminder, review, export_request",
+    "notificationKindUnknown": "kind must be a comma-separated list of mention, assignment, agent_created, comment, reminder, review, export_request, bug_report",
     "notificationReadTarget": "Send either ids or all: true",
     "onlyAgentHasOwner": "Only an agent's key has an owner to change",
     "organizationAdminOnly": "Only an owner or admin of the organization can do this",
@@ -1435,7 +1435,7 @@
       }
     },
     "notifications": {
-      "aPageOfNotifications": "Returns `{ data, total, unread, kindUnread, limit, offset, nextCursor }`. `total` counts all matches before pagination, `unread` counts all unread inbox notifications, and `kindUnread` counts unread notifications for the requested kinds or all kinds if none are specified. `nextCursor` is null at the end of the list or with `unreadFirst=true`. Each notification’s `path` opens its destination in the app, and `task`, `project`, `excerpt` and `dueAt` reflect the values at creation time. `actor` identifies who triggered the notification and includes `owner` for an agent. An `export_request` opens `/settings/export-import?scope=personal` and carries `exportRequest: { reason, deletionDueAt, organization }`, with reason `manual` or `deletion`. Review notifications carry `review.event`, the request ID and parties if recorded, and the current nudge state for a stalled request. If `review.nudge` is `told_today`, wait until `review.nudgeAvailableAt` to nudge again.",
+      "aPageOfNotifications": "Returns `{ data, total, unread, kindUnread, limit, offset, nextCursor }`. `total` counts all matches before pagination, `unread` counts all unread inbox notifications, and `kindUnread` counts unread notifications for the requested kinds or all kinds if none are specified. `nextCursor` is null at the end of the list or with `unreadFirst=true`. Each notification’s `path` opens its destination in the app, and `task`, `project`, `excerpt` and `dueAt` reflect the values at creation time. `actor` identifies who triggered the notification and includes `owner` for an agent. An `export_request` opens `/settings/export-import?scope=personal` and carries `exportRequest: { reason, deletionDueAt, organization }`, with reason `manual` or `deletion`. A `bug_report` (an instance operator is told of a new bug report) carries `bugReport: { id, excerpt }`. Its `path` (`/admin/bug-reports?report=<id>`) and `excerpt` (the start of the report) come only to an instance operator's session, and are null otherwise. Review notifications carry `review.event`, the request ID and parties if recorded, and the current nudge state for a stalled request. If `review.nudge` is `told_today`, wait until `review.nudgeAvailableAt` to nudge again.",
       "archiveNotifications": {
         "description": "Archives notifications and marks them as read. Use `archived=true` when listing notifications to see archived items.",
         "summary": "Archive notifications"
@@ -2237,6 +2237,10 @@
     "kinds": {
       "agent_created": "created a task for you",
       "assignment": "assigned you a task",
+      "bug_report": {
+        "body": "Open it in the Admin to read it.",
+        "title": "New bug report"
+      },
       "comment": "commented",
       "export_request": "asked you to export your Pessoal",
       "mention": "mentioned you",

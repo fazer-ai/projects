@@ -34,6 +34,26 @@ function eventKinds(
   return NOTIFICATION_EVENT_KINDS.filter((kind) => kinds.includes(kind));
 }
 
+// NOTE: fazer-ai/projects#1251. `bug_report` is never written to the lists of kinds: its channels are
+// the row's `bugReportWeb` and `bugReportPush` (prisma/schema.prisma says why).
+const COLUMN_KIND: NotificationEventKind = "bug_report";
+
+function listKinds(
+  kinds: readonly NotificationEventKind[],
+): NotificationEventKind[] {
+  return kinds.filter((kind) => kind !== COLUMN_KIND);
+}
+
+function withColumnKind(
+  kinds: NotificationEventKind[],
+  on: boolean,
+): NotificationEventKind[] {
+  const listed = listKinds(kinds);
+  return NOTIFICATION_EVENT_KINDS.filter(
+    (kind) => listed.includes(kind) || (on && kind === COLUMN_KIND),
+  );
+}
+
 export async function preferencesOf(
   userIds: readonly bigint[],
   db: Db = prisma,
@@ -53,8 +73,14 @@ export async function preferencesOf(
         userId,
         row
           ? {
-              webKinds: eventKinds(row.webKinds),
-              pushKinds: eventKinds(row.pushKinds),
+              webKinds: withColumnKind(
+                eventKinds(row.webKinds),
+                row.bugReportWeb,
+              ),
+              pushKinds: withColumnKind(
+                eventKinds(row.pushKinds),
+                row.bugReportPush,
+              ),
             }
           : defaults(),
       ];
@@ -72,14 +98,21 @@ export async function preferencesFor(
 // NOTE: The shape the API answers with: per event, each channel as a boolean, which is how a screen
 // or an agent reads and writes them. `push` is there whether or not this server has Web Push on
 // (GET /me/push says whether it has): a choice made while it was off is kept for when it is on.
+// NOTE: fazer-ai/projects#1251. Only the kinds offered to the person (`offeredKinds`): an operator-only
+// kind is left out for everyone else, so the screen, REST and MCP list only what the server answers.
 export interface PreferencesView {
-  channels: Record<NotificationEventKind, { web: boolean; push: boolean }>;
+  channels: Partial<
+    Record<NotificationEventKind, { web: boolean; push: boolean }>
+  >;
 }
 
-export function viewOf(preferences: Preferences): PreferencesView {
+export function viewOf(
+  preferences: Preferences,
+  offered: readonly NotificationEventKind[] = NOTIFICATION_EVENT_KINDS,
+): PreferencesView {
   return {
     channels: Object.fromEntries(
-      NOTIFICATION_EVENT_KINDS.map((kind) => [
+      offered.map((kind) => [
         kind,
         {
           web: preferences.webKinds.includes(kind),
@@ -138,7 +171,12 @@ export async function updatePreferences(
   };
   await tx.notificationPreference.update({
     where: { userId },
-    data: { webKinds: after.webKinds, pushKinds: after.pushKinds },
+    data: {
+      webKinds: listKinds(after.webKinds),
+      pushKinds: listKinds(after.pushKinds),
+      bugReportWeb: after.webKinds.includes(COLUMN_KIND),
+      bugReportPush: after.pushKinds.includes(COLUMN_KIND),
+    },
   });
   return { before, after };
 }

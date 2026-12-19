@@ -29,6 +29,7 @@ import { SettingsSection } from "./SettingsSection";
 // t('notificationSettings.kinds.comment', 'Comments on tasks I follow')
 // t('notificationSettings.kinds.reminder', 'Reminders')
 // t('notificationSettings.kinds.review', 'Review requests')
+// t('notificationSettings.kinds.bug_report', 'New bug reports')
 // NOTE: the English default rides along with each key, so the label is right even where no catalog
 // is loaded (a test that stubs react-i18next).
 const KIND_LABELS: Record<NotificationEventKind, [string, string]> = {
@@ -41,6 +42,7 @@ const KIND_LABELS: Record<NotificationEventKind, [string, string]> = {
   comment: ["notificationSettings.kinds.comment", "Comments on tasks I follow"],
   reminder: ["notificationSettings.kinds.reminder", "Reminders"],
   review: ["notificationSettings.kinds.review", "Review requests"],
+  bug_report: ["notificationSettings.kinds.bug_report", "New bug reports"],
 };
 
 // NOTE: Settings → Notifications (fazer-ai/projects#88): per event, the channels it goes to. Every
@@ -177,7 +179,12 @@ function PreferencesForm({
       ...current,
       channels: {
         ...current.channels,
-        [kind]: { ...current.channels[kind], [channel]: on },
+        [kind]: {
+          web: false,
+          push: false,
+          ...current.channels[kind],
+          [channel]: on,
+        },
       },
     }));
 
@@ -215,15 +222,21 @@ function PreferencesForm({
             </span>
           )}
         </div>
-        {NOTIFICATION_EVENT_KINDS.map((kind) => (
-          <ChannelRow
-            key={kind}
-            kind={kind}
-            web={prefs.channels[kind].web}
-            push={pushColumn ? prefs.channels[kind].push : null}
-            onToggle={toggleChannel}
-          />
-        ))}
+        {/* NOTE: fazer-ai/projects#1251. The events the server offers this person: an operator-only
+            kind (a new bug report) is answered only for an instance operator while reports are on. */}
+        {NOTIFICATION_EVENT_KINDS.map((kind) => {
+          const channels = prefs.channels[kind];
+          if (!channels) return null;
+          return (
+            <ChannelRow
+              key={kind}
+              kind={kind}
+              web={channels.web}
+              push={pushColumn ? channels.push : null}
+              onToggle={toggleChannel}
+            />
+          );
+        })}
       </SettingsSection>
 
       {push && pushHere && (

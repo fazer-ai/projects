@@ -132,3 +132,60 @@ describe("a notification of a deleted comment", () => {
     expect(queryByText("Comment deleted")).toBeNull();
   });
 });
+
+// NOTE: fazer-ai/projects#1251. A new bug report names the start of the report for whoever can read
+// the reports, and the report's number for anyone else (the server sends no excerpt to them).
+describe("a notification of a new bug report", () => {
+  afterEach(() => cleanup());
+
+  const base = {
+    id: "3",
+    kind: "bug_report",
+    actor: null,
+    entityType: null,
+    entityId: null,
+    task: null,
+    project: null,
+    excerpt: null,
+    dueAt: null,
+    review: null,
+    readAt: null,
+    archivedAt: null,
+    createdAt: "2026-12-18T11:00:00.000Z",
+  };
+
+  const draw = (overrides: Record<string, unknown>) =>
+    render(
+      <MemoryRouter>
+        <ToastProvider>
+          <TooltipPrimitive.Provider>
+            <NotificationItem
+              notification={
+                { ...base, ...overrides } as unknown as Notification
+              }
+              onOpen={() => {}}
+            />
+          </TooltipPrimitive.Provider>
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+
+  test("an operator's names the start of the report and says it is a new bug report", () => {
+    const { getByRole, getByText } = draw({
+      path: "/admin/bug-reports?report=12",
+      bugReport: { id: "12", excerpt: "The save button does nothing" },
+    });
+    expect(
+      getByRole("button", { name: /The save button does nothing/ }),
+    ).toBeInTheDocument();
+    expect(getByText(/New bug report/)).toBeInTheDocument();
+  });
+
+  test("without the start of the report, it names the report by its number", () => {
+    const { getByRole } = draw({
+      path: null,
+      bugReport: { id: "12", excerpt: null },
+    });
+    expect(getByRole("button", { name: /Bug report #12/ })).toBeInTheDocument();
+  });
+});

@@ -1,5 +1,6 @@
 import { Elysia, NotFoundError, t } from "elysia";
 import { BUG_REPORT_LIMITS } from "@/api/features/bug-reports/bug-reports.limits";
+import { retractReportNoticesOf } from "@/api/features/bug-reports/bug-reports.notices";
 import { reportingParty } from "@/api/features/bug-reports/bug-reports.reporter";
 import {
   AdminBugReportsPageSchema,
@@ -397,7 +398,10 @@ export const bugReportsController = new Elysia({
         visibilityUserIdOf(principal),
         params.id,
       );
-      return deleted ? { deleted: true as const } : notFound(set);
+      if (!deleted) return notFound(set);
+      // NOTE: fazer-ai/projects#1251. The operators' notices of it go too, after the delete.
+      await retractReportNoticesOf(params.id);
+      return { deleted: true as const };
     },
     {
       requireSessionScope: "write",

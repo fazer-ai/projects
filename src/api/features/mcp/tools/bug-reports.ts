@@ -10,6 +10,7 @@ import {
   BUG_REPORT_STATUSES,
   BUG_REPORT_THEME_CHOICES,
 } from "@/api/features/bug-reports/bug-reports.limits";
+import { retractReportNoticesOf } from "@/api/features/bug-reports/bug-reports.notices";
 import { reportingParty } from "@/api/features/bug-reports/bug-reports.reporter";
 import {
   type BugReportContext,
@@ -377,14 +378,20 @@ const BUG_REPORT_DELETE = defineTool({
   enabled,
   requiresConfirm: { undo: "Nothing brings a deleted report back." },
   input: Type.Object({ id: IdArg("The report's id.") }),
-  handler: async (args, context) =>
-    (await deleteMyReport(
+  handler: async (args, context) => {
+    const id = idText(args.id);
+    const deleted = await deleteMyReport(
       visibilityUserIdOf(context.principal),
-      idText(args.id),
+      id,
       writeClient(context),
-    ))
-      ? { deleted: true }
-      : reportNotFound(),
+    );
+    if (!deleted) return reportNotFound();
+    // NOTE: fazer-ai/projects#1251. The operators' notices of it go once the delete commits.
+    context.afterCommit.push(() =>
+      inBackground(() => retractReportNoticesOf(id)),
+    );
+    return { deleted: true };
+  },
 });
 
 const BUG_REPORT_ADMIN_LIST = defineTool({

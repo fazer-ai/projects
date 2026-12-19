@@ -20,6 +20,7 @@ import { installFakeApi, reply } from "../../utils/fakeApi";
 // NOTE: the browser section (fazer-ai/projects#186) keys its choice by the person signed in.
 await stubModule("@/client/contexts/AuthContext", {
   useAuth: () => ({ user: { id: "1" } }),
+  useBugReportsEnabled: () => false,
   AuthProvider: ({ children }: { children: ReactNode }) => children,
 });
 
@@ -35,12 +36,18 @@ afterEach(() => {
   cleanup();
   restore?.();
   restore = null;
+  operator = false;
 });
 
+// NOTE: the server answers only the kinds this person is offered: a member's, unless `operator`
+// (fazer-ai/projects#1251: new bug reports, for an instance operator while the reports are on).
+let operator = false;
 function prefs() {
   return {
     channels: Object.fromEntries(
-      NOTIFICATION_EVENT_KINDS.map((kind) => [kind, { web: true }]),
+      NOTIFICATION_EVENT_KINDS.filter(
+        (kind) => operator || kind !== "bug_report",
+      ).map((kind) => [kind, { web: true }]),
     ),
   };
 }
@@ -117,7 +124,7 @@ describe("SettingsNotificationsPage", () => {
     const names = screen
       .getAllByRole("switch")
       .map((node) => node.getAttribute("aria-label"));
-    expect(names.slice(0, NOTIFICATION_EVENT_KINDS.length)).toEqual([
+    expect(names.slice(0, NOTIFICATION_EVENT_KINDS.length - 1)).toEqual([
       "Mentions on the web",
       "Assigned to me on the web",
       "Created for me by an agent on the web",
@@ -128,6 +135,30 @@ describe("SettingsNotificationsPage", () => {
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(document.querySelector('input[type="time"]')).toBeNull();
     expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  // NOTE: fazer-ai/projects#1251. The rows are the events the server answers for this person: an
+  // operator's includes new bug reports, and its switch saves that kind like any other.
+  test("an operator's preferences show new bug reports, and its switch saves that kind", async () => {
+    operator = true;
+    const api = setup();
+    const toggle = await screen.findByRole("switch", {
+      name: "New bug reports on the web",
+    });
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(api.writes().map((c) => c.body)).toEqual([
+        { channels: { bug_report: { web: false } } },
+      ]),
+    );
+  });
+
+  test("a member's preferences have no row for new bug reports", async () => {
+    setup();
+    await screen.findByRole("switch", { name: "Mentions on the web" });
+    expect(
+      screen.queryByRole("switch", { name: "New bug reports on the web" }),
+    ).toBeNull();
   });
 
   // NOTE: Codex r2 on fazer-ai/projects#92: off then on, quickly. With both PATCHes in flight, the

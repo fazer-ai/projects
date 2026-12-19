@@ -1,0 +1,196 @@
+import {
+  createJobIfAbsent,
+  type JobHandler,
+  registerJobHandler,
+} from "@/api/features/core/jobs/jobs.service";
+import { ACTIVE_USER_WHERE } from "@/api/features/core/principals/active-user";
+import {
+  announceNotifications,
+  announceTo,
+  createNotifications,
+} from "@/api/features/notifications/notifications.service";
+import { instanceTransaction } from "@/api/lib/cross-org";
+import logger from "@/api/lib/logger";
+import { runInOrganization } from "@/api/lib/org-context";
+import prisma from "@/api/lib/prisma";
+import type { TransactionClient } from "@/api/lib/tx";
+import config from "@/config";
+import { parseId } from "@/shared/ids";
+
+// NOTE: fazer-ai/projects#1251, the port of the template's #762 (docs/bug-reports.md, "The operators are
+// told in the app"). A new report tells every instance operator (`users.role` ADMIN) in the Inbox, and
+// by Web Push for whoever keeps the kind there, except whoever sent it, through the notification layer
+// of projects (`createNotifications`, so each person's preferences decide the channels).
+//
+// The report is stored in its reporter's organization, and an operator reads the reports across all of
+// them, so the notice cannot live in the report's: it goes to the organization the operator was in last
+// (`users.last_org_id`, while still a member of it, not hidden for deletion and not suspended), else the
+// oldest one they are a member of, which is where their Inbox opens. An operator with no organization has no Inbox and
+// gets nothing. The row carries only `{ reportId }`, with no actor: the Inbox reads the start of the text
+// from the report when it is listed, and only for whoever can read the reports then
+// (`withBugReports` in notifications.service.ts).
+//
+// The writing is a job created in the report's own transaction, so a report never commits without its
+// notices due, and the job writes in each operator's organization, which the report's transaction cannot.
+
+export const BUG_REPORT_NOTICE_KIND = "bug_report_notice";
+
+export function noticeJobKey(reportId: bigint): string {
+  return `bug_report:${reportId}`;
+}
+
+// NOTE: inside the report's transaction, which is in the report's organization.
+export async function scheduleReportNotices(
+  tx: TransactionClient,
+  reportId: bigint,
+  orgId: bigint,
+  now: Date,
+): Promise<void> {
+  await createJobIfAbsent(tx, {
+    kind: BUG_REPORT_NOTICE_KIND,
+    dedupeKey: noticeJobKey(reportId),
+    payload: { reportId: reportId.toString() },
+    runAt: now,
+    orgId,
+  });
+}
+
+interface Recipient {
+  userId: bigint;
+  orgId: bigint;
+}
+
+// NOTE: who is told of a report, and in which organization, read across organizations (the operators'
+// memberships are in theirs). Null when nothing is due: reports off, the report gone, or its
+// organization hidden for deletion (docs/deletion.md: nothing of it goes out).
+async function recipientsOf(reportId: bigint): Promise<Recipient[] | null> {
+  return instanceTransaction(async (tx) => {
+    const report = await tx.bugReport.findUnique({
+      where: { id: reportId },
+      select: {
+        reporterId: true,
+        org: { select: { deletedAt: true } },
+      },
+    });
+    if (!report || report.org.deletedAt !== null) return null;
+    const operators = await tx.user.findMany({
+      where: {
+        role: "ADMIN",
+        kind: "HUMAN",
+        id: { not: report.reporterId },
+        ...ACTIVE_USER_WHERE,
+      },
+      select: {
+        id: true,
+        lastOrgId: true,
+        organizationMemberships: {
+          where: { organization: { deletedAt: null } },
+          orderBy: [{ createdAt: "asc" }, { orgId: "asc" }],
+          select: {
+            orgId: true,
+            organization: { select: { suspendedAt: true } },
+          },
+        },
+      },
+      orderBy: { id: "asc" },
+    });
+    return operators.flatMap((operator) => {
+      // NOTE: an organization suspended since is one the operator cannot open (`OrganizationGate`) and
+      // whose push never goes, so an active one comes first, and a suspended one only when it is all
+      // they have.
+      const memberships = operator.organizationMemberships;
+      const active = memberships.filter((m) => !m.organization.suspendedAt);
+      const orgs = (active.length > 0 ? active : memberships).map(
+        (m) => m.orgId,
+      );
+      const home =
+        orgs.find((orgId) => orgId === operator.lastOrgId) ?? orgs[0];
+      return home === undefined ? [] : [{ userId: operator.id, orgId: home }];
+    });
+  });
+}
+
+// NOTE: idempotent: each row's dedupe key names the report and the person, so a job run again writes
+// nothing it already wrote.
+export async function noticeNewReport(
+  reportId: bigint,
+  now: Date,
+): Promise<number> {
+  if (!config.bugReports.enabled) return 0;
+  const recipients = await recipientsOf(reportId);
+  if (!recipients || recipients.length === 0) return 0;
+  const byOrg = new Map<bigint, bigint[]>();
+  for (const { userId, orgId } of recipients) {
+    byOrg.set(orgId, [...(byOrg.get(orgId) ?? []), userId]);
+  }
+  let written = 0;
+  for (const [orgId, userIds] of byOrg) {
+    const created = await runInOrganization(orgId, null, () =>
+      prisma.$transaction((tx) =>
+        createNotifications(
+          tx,
+          userIds.map((userId) => ({
+            userId,
+            kind: "bug_report" as const,
+            dedupeBase: `bug_report:${reportId}:${userId}`,
+            orgId,
+            actorId: null,
+            activityId: null,
+            entityType: null,
+            entityId: null,
+            payload: { reportId: reportId.toString() },
+          })),
+          now,
+        ),
+      ),
+    );
+    announceNotifications(created);
+    written += created.length;
+  }
+  return written;
+}
+
+const runNotice: JobHandler = async (job, { now }) => {
+  const raw = (job.payload as { reportId?: unknown } | null)?.reportId;
+  const reportId = typeof raw === "string" ? parseId(raw) : null;
+  if (reportId !== null) await noticeNewReport(reportId, now);
+  return { result: "done" };
+};
+
+// NOTE: returns what puts back the handler registered before (`registerJobHandler`), for a test.
+export function registerBugReportJobs(): () => void {
+  return registerJobHandler(BUG_REPORT_NOTICE_KIND, runNotice);
+}
+
+// NOTE: a report its reporter deleted takes its notices along, wherever each operator's is, and the
+// operators' open Inboxes read again. After the commit of the delete: the notices are in other
+// organizations, which the reporter's transaction cannot reach. One left behind (the process stopped
+// in between) is hidden by the Inbox anyway, since its report is gone.
+export async function retractReportNotices(reportId: bigint): Promise<void> {
+  const told = await instanceTransaction(async (tx) => {
+    const where = {
+      kind: "bug_report" as const,
+      payload: { path: ["reportId"], equals: reportId.toString() },
+    };
+    const rows = await tx.notification.findMany({
+      where: { ...where, channel: "WEB" },
+      select: { userId: true, orgId: true },
+      distinct: ["userId", "orgId"],
+    });
+    await tx.notification.deleteMany({ where });
+    return rows;
+  });
+  for (const { orgId, userId } of told) announceTo(orgId, userId);
+}
+
+// NOTE: by the id a route or a tool takes. One that names no report retracts nothing. Best effort: a
+// failure is logged and the Inbox hides the notice anyway.
+export async function retractReportNoticesOf(id: string): Promise<void> {
+  const reportId = parseId(id);
+  if (reportId === null) return;
+  try {
+    await retractReportNotices(reportId);
+  } catch (error) {
+    logger.warn({ error, reportId: id }, "Bug report notices not retracted");
+  }
+}

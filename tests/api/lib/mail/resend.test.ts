@@ -80,6 +80,36 @@ describe("createResendTransport", () => {
     expect(sleeps[0]).toBe(2000);
   });
 
+  // NOTE: fazer-ai/projects#1251. A retry is another send: a caller whose reason to send lapsed during
+  // the backoff (the report was deleted) stops it, and nothing more reaches the provider.
+  test("asks the caller after the backoff and before each retry, and a throw there stops the send", async () => {
+    const events: string[] = [];
+    const { calls, impl } = fakeFetch([
+      json(429, { name: "rate_limit_exceeded", message: "slow" }),
+      json(200, { id: "re_ok" }),
+    ]);
+    const transport = createResendTransport({
+      apiKey: "k",
+      fetch: impl,
+      sleep: async () => {
+        events.push("sleep");
+      },
+    });
+    const stop = new Error("report deleted");
+    const error = await transport
+      .send({
+        ...message,
+        beforeRetry: async () => {
+          events.push("check");
+          throw stop;
+        },
+      })
+      .catch((e) => e);
+    expect(error).toBe(stop);
+    expect(events).toEqual(["sleep", "check"]);
+    expect(calls).toHaveLength(1);
+  });
+
   test("does not retry what retrying cannot fix", async () => {
     for (const body of [
       { statusCode: 429, name: "daily_quota_exceeded", message: "quota" },

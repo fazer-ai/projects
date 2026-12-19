@@ -119,6 +119,9 @@ function verb(
       return translate("push.kinds.reminder", "Reminder");
     case "review":
       return reviewVerb(record(payload.review));
+    // NOTE: fazer-ai/projects#1251. Its push is written whole by `pushText`, never from a verb.
+    case "bug_report":
+      return translate("push.kinds.bug_report.title", "New bug report");
     // NOTE: fazer-ai/projects#979. Never pushed (it is not a preference), but named all the same.
     case "export_request":
       return translate(
@@ -136,6 +139,17 @@ export function pushText(row: {
   payload: Record<string, unknown>;
   actor: Party;
 }): { title: string; body: string } {
+  // NOTE: fazer-ai/projects#1251. A bug report's push says only that one arrived, never what it says:
+  // a report may carry personal data, and a push shows on a lock screen.
+  if (row.kind === "bug_report") {
+    return {
+      title: translate("push.kinds.bug_report.title", "New bug report"),
+      body: translate(
+        "push.kinds.bug_report.body",
+        "Open it in the Admin to read it.",
+      ),
+    };
+  }
   const task = record(row.payload.task);
   const project = record(row.payload.project);
   const title =

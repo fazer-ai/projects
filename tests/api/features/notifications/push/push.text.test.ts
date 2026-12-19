@@ -85,4 +85,22 @@ describe("pushText", () => {
       ).body,
     ).toBe("Ana asked for your review");
   });
+
+  // NOTE: fazer-ai/projects#1251. A push shows on a lock screen: a bug report's says only that one
+  // arrived, never what it says.
+  test("a new bug report says only that one arrived, in the browser's language", () => {
+    const row = {
+      kind: "bug_report" as const,
+      payload: { reportId: "12", excerpt: "secret text" },
+      actor: null,
+    };
+    expect(inLocale("en", () => pushText(row))).toEqual({
+      title: "New bug report",
+      body: "Open it in the Admin to read it.",
+    });
+    expect(inLocale("pt-BR", () => pushText(row))).toEqual({
+      title: "Novo relato de problema",
+      body: "Abra no Admin para ler.",
+    });
+  });
 });
