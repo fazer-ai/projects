@@ -54,12 +54,15 @@ for (const dir of [INSIDE, OUTSIDE]) {
 let hits: Map<string, number>;
 let messages: string[];
 let suppressionNotices: string[];
+let unusedOutside: Set<string>;
 
 beforeAll(() => {
   for (const [path, body] of Object.entries(files)) {
     mkdirSync(join(ROOT, path, ".."), { recursive: true });
     writeFileSync(join(ROOT, path), body);
   }
+  // NOTE: fazer-ai/projects#1295. Every rule, not `--only=plugin` as the other plugin proofs: under
+  // `--only` Biome checks no suppression, and the bounded probe's would read as used without being looked at.
   const run = Bun.spawnSync({
     cmd: [
       "bun",
@@ -74,6 +77,7 @@ beforeAll(() => {
   hits = new Map();
   messages = [];
   suppressionNotices = [];
+  unusedOutside = new Set();
   for (const line of run.stdout.toString().split("\n")) {
     const m = line.match(/file=([^,]+),.*::(.*)$/);
     if (!m?.[1] || !m[2]) continue;
@@ -81,11 +85,15 @@ beforeAll(() => {
     // NOTE: outside the client the suppression has no rule to suppress, so Biome calls it unused there.
     if (m[2].includes("uppression") && file.startsWith(INSIDE))
       suppressionNotices.push(line);
+    if (m[2].includes("uppression") && file.startsWith(OUTSIDE))
+      unusedOutside.add(file);
     if (!m[2].includes("<PagedListBoundary>")) continue;
     messages.push(m[2]);
     hits.set(file, (hits.get(file) ?? 0) + 1);
   }
-});
+  // NOTE: fazer-ai/projects#1295. One Biome run for every probe, bounded by its own deadline rather
+  // than the suite's 5 s default, which a loaded CI shard passed.
+}, 60_000);
 
 afterAll(() => {
   for (const dir of [INSIDE, OUTSIDE]) {
@@ -111,6 +119,10 @@ test.each(Object.keys(SAMPLES).filter((name) => !REFUSED.includes(name)))(
 
 test("the suppression of a bounded table is used, not reported as unused or invalid", () => {
   expect(suppressionNotices).toEqual([]);
+  // NOTE: fazer-ai/projects#1295. The same suppression outside the client has nothing to suppress, so
+  // Biome reports it there: proof that this run checks suppressions at all, which the empty list above
+  // cannot tell apart from a run that never looked.
+  expect([...unusedOutside]).toEqual([`${OUTSIDE}/bounded.tsx`]);
 });
 
 test("outside the client the rule does not apply", () => {

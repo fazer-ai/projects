@@ -380,7 +380,8 @@ beforeAll(() => {
     const file = m[1].startsWith(ROOT) ? m[1].slice(ROOT.length + 1) : m[1];
     hits.set(file, (hits.get(file) ?? 0) + 1);
   }
-});
+  // NOTE: fazer-ai/projects#1295. The Biome run has its own deadline, not the suite's 5 s default.
+}, 60_000);
 
 afterAll(() => {
   for (const dir of [INSIDE, OUTSIDE]) {

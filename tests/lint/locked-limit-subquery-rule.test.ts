@@ -318,7 +318,8 @@ beforeAll(() => {
     ...Object.keys(SAMPLES).map((name) => `${PROBE}/${name}`),
     AT_ROOT,
   ]));
-});
+  // NOTE: fazer-ai/projects#1295. The Biome run has its own deadline, not the suite's 5 s default.
+}, 60_000);
 
 afterAll(() => {
   rmSync(join(ROOT, PROBE), { recursive: true, force: true });
@@ -355,7 +356,9 @@ test("no file under src/ has it", () => {
     (path) => !path.includes("/.probe-locked-limit-"),
   );
   expect(found).toEqual([]);
-});
+  // NOTE: fazer-ai/projects#1295. A lint of the whole of src/, which a loaded CI shard can take past
+  // the suite's 5 s default.
+}, 60_000);
 
 // NOTE: #1267, fullstack-master#954. A className or a message cannot hold the lock, so the rule must not cost its whole
 // regex on it. Half of the templates have LIMIT and half FOR ... UPDATE, so each filter has to do
