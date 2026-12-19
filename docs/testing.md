@@ -252,6 +252,7 @@ In the Free edition, `.github/workflows/` is the repository's CI: `ci.yml`, `doc
 
 
 
+
 ### `ci-required` is the required check
 
 In the Free edition, the branch protection of `main` requires the `ci-required` check, and only that one, with no direct push and squash merges. The one exception is the mirror's `Sync free` commit, which the master pushes straight to `main`: the protection is a ruleset, and a team holding only the account that owns the mirror's token has "Always allow" bypass on it, covering both the pull request rule and the status check, and nobody else does. Never require `lint + type-check + test`, a `unit (shard …)` or an `integration (shard …)` check: they are skipped on a prose-only PR (and a skip is published as a success, so requiring them proves nothing), and a shard's name changes with the shard count. Renaming the aggregator or the workflow means changing the required context in the same move, or every open PR blocks. A derived project sets the same rule when it is created.
