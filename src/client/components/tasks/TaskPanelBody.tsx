@@ -1309,8 +1309,12 @@ function TitleField({
         }
       }}
       {...(dirty ? { [CAPTURES_ESCAPE_ATTR]: "true" } : {})}
+      // NOTE: fazer-ai/projects#1258. The text, not the field's border, lines up with the panel's
+      // blocks: a negative margin as wide as the padding plus the border puts the first character on
+      // the column's edge, and the border shown on hover and focus reaches past it, into the panel's
+      // own padding, where it is neither clipped nor scrolled.
       className={cn(
-        "block field-sizing-content w-full min-w-0 flex-1 resize-none overflow-hidden rounded-md border border-transparent bg-transparent px-2 py-1 text-lg font-semibold text-text-primary transition-colors hover:border-border focus:border-border-focus focus:outline-none",
+        "-mx-[calc(--spacing(2)+1px)] block field-sizing-content w-full min-w-0 flex-1 resize-none overflow-hidden rounded-md border border-transparent bg-transparent px-2 py-1 text-lg font-semibold text-text-primary transition-colors hover:border-border focus:border-border-focus focus:outline-none",
         { "line-through opacity-70": task.doneAt !== null },
       )}
     />

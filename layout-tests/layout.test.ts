@@ -3429,6 +3429,128 @@ describeIntegration("no control is painted over on the app's pages", () => {
     120_000,
   );
 
+  // NOTE: fazer-ai/projects#1258. The title is a field edited in place, with a border that shows on
+  // hover and focus. Its first character sits on the panel's left edge, where the blocks below it
+  // start, and the field's border reaches out past that edge instead: short, long (wrapped) and done
+  // (struck through) titles, on a desktop and a phone, hovered and focused, with nothing clipped and
+  // no sideways scroll.
+  test.skipIf(!browserInstalled)(
+    "the task title's first character lines up with the panel's blocks, and its border reaches past them",
+    async () => {
+      const lia = await createHuman({
+        email: "lia@example.com",
+        handle: "lia",
+        name: "Lia",
+      });
+      if (!origin) origin = await bootServer();
+      const cookie = await sessionCookieFor(lia);
+      const long = Array.from({ length: 24 }, (_, i) => `palavra${i}`).join(
+        " ",
+      );
+      const tasks = {
+        short: await post(cookie, "/api/v1/tasks", { title: "Curto" }),
+        long: await post(cookie, "/api/v1/tasks", { title: long }),
+        done: await post(cookie, "/api/v1/tasks", { title: "Feita" }),
+      };
+      await post(cookie, `/api/v1/tasks/${tasks.done.id}/complete`, {});
+      const context = await browser.newContext();
+      await context.addCookies([
+        {
+          name: "projects_auth_token",
+          value: cookie.slice(cookie.indexOf("=") + 1),
+          url: origin,
+        },
+      ]);
+      const page = await context.newPage();
+      const measure = () =>
+        page.evaluate(() => {
+          const field = document.querySelector(
+            "[role='dialog'] textarea[aria-label='Title']",
+          ) as HTMLTextAreaElement | null;
+          const description = document.querySelector(
+            "[role='dialog'] [data-description]",
+          );
+          if (!field || !description) return null;
+          const style = getComputedStyle(field);
+          const box = field.getBoundingClientRect();
+          // NOTE: a textarea's text starts at its content box, past the border and the padding.
+          const text =
+            box.left +
+            Number.parseFloat(style.borderLeftWidth) +
+            Number.parseFloat(style.paddingLeft);
+          let scroller: HTMLElement | null = field.parentElement;
+          while (scroller) {
+            const overflow = getComputedStyle(scroller).overflowX;
+            if (overflow !== "visible") break;
+            scroller = scroller.parentElement;
+          }
+          const clip = scroller?.getBoundingClientRect();
+          return {
+            text,
+            block: description.getBoundingClientRect().left,
+            border: box.left,
+            borderRight: box.right,
+            blockRight: description.getBoundingClientRect().right,
+            clipped:
+              !!clip &&
+              (box.left < clip.left - 0.5 || box.right > clip.right + 0.5),
+            scrollerAside: scroller
+              ? scroller.scrollWidth - scroller.clientWidth
+              : 0,
+            pageAside:
+              document.documentElement.scrollWidth -
+              document.documentElement.clientWidth,
+          };
+        });
+      const found: string[] = [];
+      try {
+        for (const width of [1280, 390]) {
+          await page.setViewportSize({ width, height: 844 });
+          for (const [name, task] of Object.entries(tasks)) {
+            await page.goto(`${origin}/t/${task.id}`);
+            await taskPanelLoaded(page, task.id);
+            const field = page.locator(
+              "[role='dialog'] textarea[aria-label='Title']",
+            );
+            for (const state of ["at rest", "hovered", "focused"] as const) {
+              if (state === "hovered") await field.hover();
+              if (state === "focused") await field.focus();
+              const read = await measure();
+              const at = `@${width}px ${name} ${state}`;
+              if (!read) {
+                found.push(`${at}: no title field or description`);
+                continue;
+              }
+              if (Math.abs(read.text - read.block) > 0.5)
+                found.push(
+                  `${at}: first character at ${read.text.toFixed(1)}, blocks at ${read.block.toFixed(1)}`,
+                );
+              if (read.border >= read.block)
+                found.push(
+                  `${at}: the field's border does not reach past the blocks`,
+                );
+              if (read.borderRight <= read.blockRight)
+                found.push(
+                  `${at}: the field's right border stops inside the blocks`,
+                );
+              if (read.clipped)
+                found.push(`${at}: the field's border is clipped`);
+              if (read.scrollerAside > 0 || read.pageAside > 0)
+                found.push(
+                  `${at}: sideways scroll (panel ${read.scrollerAside}, page ${read.pageAside})`,
+                );
+            }
+            await page.mouse.move(0, 0);
+          }
+        }
+      } finally {
+        await context.close();
+      }
+      expect(found).toEqual([]);
+    },
+    120_000,
+  );
+
   // NOTE: fazer-ai/projects#243. The bell's panel loads its list when it opens, and was drawn with
   // the loading rows (345px tall) before shrinking into the list (146px for one notification) or
   // growing into a long one. It must keep one size from its first painted frame to its last, with
