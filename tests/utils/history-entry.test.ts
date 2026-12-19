@@ -35,3 +35,27 @@ test(
   },
   SPAWNS,
 );
+
+test(
+  "a test starts on an entry at its address, whatever the test before moved",
+  async () => {
+    const { GITHUB_ACTIONS: _actions, CI: _ci, ...env } = process.env;
+    const child = Bun.spawn(
+      ["bun", "test", `${FIXTURES}/3-moves-address.fixture.ts`],
+      {
+        cwd: ROOT,
+        env: { ...env, TEST_DATABASE_URL: "" },
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    const [stdout, stderr, code] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    expect({ code, output: stdout + stderr }).toMatchObject({ code: 0 });
+    expect(stdout + stderr).toContain(" 2 pass");
+  },
+  SPAWNS,
+);

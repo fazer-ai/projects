@@ -7,7 +7,7 @@
 // throwing "For queries bound to document.body a global document has to be
 // available". Import hoisting makes a single-file ordering impossible.
 import "@testing-library/jest-dom";
-import { afterEach, setDefaultTimeout } from "bun:test";
+import { afterEach, beforeEach, setDefaultTimeout } from "bun:test";
 import { cleanup } from "@testing-library/react";
 import { resetConnectivityForTests } from "@/client/lib/connectivity";
 import { clearNudgeHolds } from "@/client/lib/nudgeHolds";
@@ -37,6 +37,15 @@ guardDomPrototypes();
 // last file's components were unmounted after each of its tests).
 onTestFileLoad(() => {
   window.history.replaceState(null, "");
+});
+// NOTE: fazer-ai/projects#1278. And each test starts on an entry at the address it runs at. A test
+// that moves the address with `happyDOM.setURL` moves no entry, so TaskPanel.test.tsx's markdown case,
+// putting the address back to about:blank on an entry the file had started on at an http address,
+// left the next test's guard pushing its sentinel at about:blank over an entry of another origin.
+// happy-dom answers that traversal with a navigation, never a popstate, so the cleanup never landed
+// and the panel never closed. Rewriting the entry at the current address keeps its state.
+beforeEach(() => {
+  window.history.replaceState(window.history.state, "");
 });
 // NOTE: fazer-ai/projects#304. Highlighting runs in a worker; the browser's starts it from a URL the
 // build hands the page, so the suite starts the real worker module from source instead.
