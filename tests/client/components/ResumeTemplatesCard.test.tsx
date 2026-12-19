@@ -2,6 +2,7 @@
 
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -92,6 +93,11 @@ describe("ResumeTemplatesCard", () => {
     const api = serve({});
     mount();
     await waitFor(() => expect(field("codex")).not.toBeNull());
+    // NOTE: fazer-ai/projects#1273. The field shows as soon as the read commits, but the effect that
+    // copies the read into the draft runs after it, and a change typed in between is overwritten by
+    // that copy. With an empty map nothing on screen tells the two apart, so the pending effects are
+    // flushed before typing.
+    await act(async () => {});
     fireEvent.change(field("codex"), { target: { value: "codex resume" } });
     expect(
       screen.getByText("The command needs {id}, where the session goes."),
