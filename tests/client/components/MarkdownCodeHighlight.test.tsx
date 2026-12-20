@@ -8,6 +8,7 @@ import { highlightStats } from "@/client/lib/highlight";
 import {
   type HighlightRequest,
   type HighlightResponse,
+  type HighlightWorkerLike,
   setHighlightRuntime,
 } from "@/client/lib/highlightWorker";
 import {
@@ -108,23 +109,33 @@ describe("MarkdownView, fenced code (#304)", () => {
     ).toBeInTheDocument();
   });
 
-  // NOTE: Codex r1 on #324. 24 lines of 900 one-letter words pass every count (43,224 characters, lines
-  // of 1,800, 24 segments), and C#'s grammar takes about 5 s over them: on the page's thread that froze
-  // the tab, idle callback or not. Here the real worker gets the text, the page's thread never runs a
-  // grammar, and the deadline (fired by the test) terminates the worker and leaves the text plain.
-  test("C# the grammar takes seconds over never runs on the page's thread, and past the deadline it is plain with the note", async () => {
+  // NOTE: Codex r1 on #324. Some grammars take seconds over text that passes every count: C# over 24
+  // lines of 900 one-letter words took about 20 s until highlight.js 11.13, and INI over the same lines
+  // with a dot after each letter still takes about 5 s. On the page's thread that froze the tab, idle
+  // callback or not. Here the real worker gets the text and the page's thread never runs a grammar. The
+  // worker's answer is held back, so the deadline (fired by the test) always comes first, as it does for
+  // a grammar still running: the test no longer depends on how fast a given grammar is (fazer-ai/projects#1322).
+  test("a grammar still running at the deadline never runs on the page's thread, and past the deadline it is plain with the note", async () => {
     let expire: (() => void) | null = null;
-    const started: Worker[] = [];
-    const terminated: Worker[] = [];
+    const started: HighlightWorkerLike[] = [];
+    const terminated: HighlightWorkerLike[] = [];
     setHighlightRuntime(
       testHighlightRuntime({
         createWorker: () => {
-          const worker = startHighlightWorker();
-          const stop = worker.terminate.bind(worker);
-          worker.terminate = () => {
-            terminated.push(worker);
-            stop();
+          const real = startHighlightWorker();
+          const worker: HighlightWorkerLike = {
+            postMessage: (request) => real.postMessage(request),
+            terminate: () => {
+              terminated.push(worker);
+              real.terminate();
+            },
+            onmessage: null,
+            onerror: null,
           };
+          real.onmessage = (event) => {
+            if ("ready" in event.data) worker.onmessage?.(event);
+          };
+          real.onerror = (event) => worker.onerror?.(event);
           started.push(worker);
           return worker;
         },

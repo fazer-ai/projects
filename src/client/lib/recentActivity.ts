@@ -60,8 +60,8 @@ let paused = false;
 // `beforeSend`) and an error boundary that asks which item its error became (#551) find it.
 let itemByReason = new WeakMap<object, RecentError>();
 // NOTE: an event id that arrived before its error was recorded: the SDK's own handler can run
-// first (window.onerror fires before listeners added later, and with no async processor the SDK
-// reaches `beforeSend` in the same call).
+// first (a listener on the window's error event added before ours, or `window.onerror` in SDKs
+// before 11.28, and with no async processor the SDK reaches `beforeSend` in the same call).
 let eventIdByReason = new WeakMap<object, string>();
 
 // NOTE: what was just recorded, for the suggestion to report it (reportSuggestion.ts, #551): an

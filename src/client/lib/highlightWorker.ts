@@ -1,15 +1,17 @@
 import type { HighlightedLines, Language } from "@/client/lib/codeLanguage";
 
-// NOTE: fazer-ai/projects#304. The page's side of the highlighter's worker (`highlight.worker.ts`). The
-// counts in `highlightFits` and `HIGHLIGHT_MAX_SEGMENTS` bound how much a highlight produces, never how
-// long one regex runs: C# over 24 lines of 900 short words takes seconds while every count stays small
-// (Codex r1 on #324). So highlight.js never runs on the page's thread. Requests go to one worker, one at
-// a time; the one that does not answer within `HIGHLIGHT_DEADLINE_MS` has its worker terminated, which
-// is the only way to stop a regex already running, and comes back `tooLarge`. The next request starts a
-// fresh worker. A worker that cannot start or fails to load comes back `failed`, and the text stays plain.
-// The deadline counts from the worker's `ready`, never from its creation: on a cold or slow connection
-// the download alone can pass it, and a one-line snippet came back `tooLarge` (Codex r12 on #324). The
-// load itself has its own, longer limit, `HIGHLIGHT_STARTUP_MS`, past which the request is `failed`.
+// NOTE: fazer-ai/projects#304. The page's side of the highlighter's worker (`highlight.worker.ts`).
+// The counts in `highlightFits` and `HIGHLIGHT_MAX_SEGMENTS` bound how much a highlight produces,
+// never how long one regex runs: INI over 24 lines of 900 `a.` takes about 5 s while every count stays
+// small, as C# over 900 short words did until highlight.js 11.13 (Codex r1 on #324,
+// fazer-ai/projects#1322). So highlight.js never runs on the page's thread. Requests go to one worker,
+// one at a time; the one that does not answer within `HIGHLIGHT_DEADLINE_MS` has its worker
+// terminated, which is the only way to stop a regex already running, and comes back `tooLarge`. The
+// next request starts a fresh worker. A worker that cannot start or fails to load comes back `failed`,
+// and the text stays plain. The deadline counts from the worker's `ready`, never from its creation: on
+// a cold or slow connection the download alone can pass it, and a one-line snippet came back
+// `tooLarge` (Codex r12 on #324). The load itself has its own, longer limit, `HIGHLIGHT_STARTUP_MS`,
+// past which the request is `failed`.
 
 export interface HighlightRequest {
   id: number;
@@ -28,7 +30,7 @@ export type HighlightOutcome =
 
 // NOTE: measured on a loaded machine, 128 Ki characters of TypeScript highlight in about 15 ms and a
 // 128 Ki minified line in about 65 ms; the deadline leaves a slow phone and the worker's first load
-// well inside it, and the C# input above (about 5 s) well outside.
+// well inside it, and the INI input above (about 5 s) well outside.
 export const HIGHLIGHT_DEADLINE_MS = 2000;
 
 // NOTE: how long the worker's script may take to download and start. A network that slow, or a load that

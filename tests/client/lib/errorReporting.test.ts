@@ -6,6 +6,7 @@ import {
 } from "@/client/lib/errorReporting";
 import {
   clearRecentActivity,
+  pauseRecentActivity,
   recentErrors,
   recordException,
 } from "@/client/lib/recentActivity";
@@ -114,18 +115,29 @@ describe("client error reporting", () => {
     expect(attempts).toBe(1);
     expect(sent).toHaveLength(0);
   });
-  // NOTE: fazer-ai/projects#654 (Codex r1 on #1015). The SDK's global handler is called the way a
-  // browser calls it. Either it or the recent-errors listener can run first.
-  const browserOnError = (error: Error) =>
-    (
-      window.onerror as unknown as (
-        message: string,
-        source: string,
-        line: number,
-        column: number,
-        error: Error,
-      ) => void
-    )?.(error.message, "http://localhost/index.js", 1, 1, error);
+  // NOTE: fazer-ai/projects#654 (Codex r1 on #1015). The SDK sees the error the way a browser
+  // reports it, through the window's error event: since 11.28 its global handler is a listener on
+  // that event, not `window.onerror` (fazer-ai/projects#1322). It takes the thrown object from the
+  // event only when the event's tag reads `ErrorEvent`, as a browser's does and happy-dom's does
+  // not, so the tag is set here. Either the SDK or the recent-errors capture can run first, and the
+  // test records the error itself, in the order it names: the capture another test file installed on
+  // this window is paused while the event goes out, so it does not record the error a second time.
+  const browserOnError = (error: Error) => {
+    const event = new ErrorEvent("error", {
+      error,
+      message: error.message,
+      filename: "http://localhost/index.js",
+      lineno: 1,
+      colno: 1,
+    });
+    Object.defineProperty(event, Symbol.toStringTag, { value: "ErrorEvent" });
+    pauseRecentActivity(true);
+    try {
+      window.dispatchEvent(event);
+    } finally {
+      pauseRecentActivity(false);
+    }
+  };
 
   test.each([
     ["after the error was recorded", "record-first"],
