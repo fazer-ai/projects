@@ -378,7 +378,7 @@ describeIntegration("per-account password budget", () => {
     expect(await checkPasswordWithinBudget(subject, WRONG, null, now)).toEqual({
       outcome: "limited",
       wait: {
-        retryAfterSeconds: 5 * 60 * 60,
+        freesAt: now.getTime() + 5 * 60 * MINUTE,
         limit: PASSWORD_FAILURES_PER_DAY,
       },
     });
@@ -403,7 +403,7 @@ describeIntegration("per-account password budget", () => {
     expect(await checkPasswordWithinBudget(subject, WRONG, null, now)).toEqual({
       outcome: "limited",
       wait: {
-        retryAfterSeconds: 2 * 60 * 60,
+        freesAt: now.getTime() + 2 * 60 * MINUTE,
         limit: PASSWORD_FAILURES_PER_DAY,
       },
     });
@@ -1341,19 +1341,23 @@ describeIntegration("per-account password budget", () => {
   // one's, so with the global window spent first and resetting last the 429 promised the strict
   // window's 20 s and the retry met the global limiter's 429. Measured through the root app in a
   // process of its own, with budgets of 3 and 2, in both orders.
+  // NOTE: #1299 (fullstack-master#952). "sub-second": the account frees a slot 59.5 s after the
+  // login and the strict window resets 59.9 s after it. Both deadlines were rebuilt in whole
+  // seconds and tied at 60, and the tie named the account's budget, so a retry at 60 s met the
+  // strict limiter still closed.
   test.each([
-    ["global-last", { limit: "3", reset: "51" }],
-    ["strict-last", { limit: "2", reset: "50" }],
+    ["global-last", { limit: "3", reset: "51" }, 70_000, 5_000],
+    ["strict-last", { limit: "2", reset: "50" }, 20_000, 5_000],
+    ["sub-second", { limit: "2", reset: "60" }, 1_000, 59_500],
   ] as const)(
     "with both IP windows spent, the 429 waits for the one that resets last (%s)",
-    async (scenario, expected) => {
+    async (scenario, expected, last, accountWait) => {
       const bia = await createUser("bia@example.com");
       const start = Date.now();
-      const last = scenario === "global-last" ? 70_000 : 20_000;
-      // NOTE: the hour frees its oldest slot 5 s after the last login.
+      // NOTE: the hour frees its oldest slot `accountWait` after the last login.
       await seedFailures(
         accountSubject(bia.id, bia.passwordHash),
-        repeat(PASSWORD_FAILURES_PER_HOUR, 60 * MINUTE - 5_000),
+        repeat(PASSWORD_FAILURES_PER_HOUR, 60 * MINUTE - accountWait),
         start + last,
       );
       const child = Bun.spawn(

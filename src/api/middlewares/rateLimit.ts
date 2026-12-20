@@ -1,4 +1,4 @@
-import { DefaultContext, rateLimit } from "elysia-rate-limit";
+import { type Context, DefaultContext, rateLimit } from "elysia-rate-limit";
 import {
   hasBearer,
   verifiedApiKeyForLimiter,
@@ -100,7 +100,9 @@ export const createClientKey = (watch?: { record(address: string): void }) => {
   };
 };
 
-const clientKey = createClientKey(privateClientWatch);
+// NOTE: #1299 (fullstack-master#952). Exported so `recordSpentIpWindow` in `src/app.ts` looks a
+// window up by the very key the limiters counted it under.
+export const limiterKey = createClientKey(privateClientWatch);
 
 // NOTE: `elysia-rate-limit` counts in `onBeforeHandle`, which a request rejected BEFORE the handler
 // never reaches, so the plugin also counts from its own `onError` for the codes that land there:
@@ -122,7 +124,7 @@ const clientKey = createClientKey(privateClientWatch);
 const sharedLimiterOptions = {
   duration: RATE_LIMIT_WINDOW_MS,
   scoping: "scoped",
-  generator: clientKey,
+  generator: limiterKey,
   countFailedRequest: true,
 } as const;
 
@@ -184,7 +186,7 @@ export const isDirectHealthCheck = (request: Request): boolean => {
 // mount its own instance with its own counter instead of spending the app's.
 export const rateLimitMiddleware = (
   max = config.rateLimit.perMin,
-  store: DefaultContext = new DefaultContext(),
+  store: Context = new DefaultContext(),
 ) =>
   rateLimit({
     ...sharedLimiterOptions,
@@ -209,17 +211,21 @@ export const rateLimitMiddleware = (
 // of it. Why the budget is what it is: docs/realtime.md, "The per-person budget".
 // NOTE: ONE-parameter `skip`, as on the per-key limiter: the plugin then asks it before calling
 // `generator`, so the key is only built for requests that carry a session.
+// NOTE: #1299 (fullstack-master#952). Exported, like `limiterKey`, so `src/app.ts` looks the
+// per-person window up by the key this limiter counted it under.
+export const sessionLimiterKey = async (request: Request) =>
+  `user:${(await verifiedSessionUserIdForLimiter(request)) ?? ""}`;
+
 export const sessionRateLimitMiddleware = (
   max = config.rateLimit.userPerMin,
-  store: DefaultContext = new DefaultContext(),
+  store: Context = new DefaultContext(),
 ) =>
   rateLimit({
     ...sharedLimiterOptions,
     max,
     context: store,
     errorResponse: rateLimitedResponse(),
-    generator: async (request) =>
-      `user:${(await verifiedSessionUserIdForLimiter(request)) ?? ""}`,
+    generator: sessionLimiterKey,
     skip: async (request) =>
       isStaticRequest(request) ||
       (await verifiedSessionUserIdForLimiter(request)) === null,
@@ -243,7 +249,7 @@ export const sessionRateLimitMiddleware = (
 // generate the key for every request before asking whether to skip it.
 export const bearerVerifyRateLimitMiddleware = (
   max = config.rateLimit.apiKeyVerifyPerMin,
-  store: DefaultContext = new DefaultContext(),
+  store: Context = new DefaultContext(),
 ) =>
   rateLimit({
     ...sharedLimiterOptions,
@@ -260,17 +266,20 @@ export const bearerVerifyRateLimitMiddleware = (
 // NOTE: `skip` takes ONE parameter on purpose: the plugin then evaluates it before calling
 // `generator`, so the key lookup (and the awaited verification) only happens for requests that
 // carry a valid token. With two parameters it would generate the key for every request first.
+// NOTE: #1299 (fullstack-master#952). Exported for the same reason as `sessionLimiterKey`.
+export const apiKeyLimiterKey = async (request: Request) =>
+  `key:${(await verifiedApiKeyForLimiter(request))?.key.id.toString() ?? ""}`;
+
 export const apiKeyRateLimitMiddleware = (
   max = config.rateLimit.apiKeyPerMin,
-  store: DefaultContext = new DefaultContext(),
+  store: Context = new DefaultContext(),
 ) =>
   rateLimit({
     ...sharedLimiterOptions,
     max,
     context: store,
     errorResponse: rateLimitedResponse(),
-    generator: async (request) =>
-      `key:${(await verifiedApiKeyForLimiter(request))?.key.id.toString() ?? ""}`,
+    generator: apiKeyLimiterKey,
     skip: async (request) => (await verifiedApiKeyForLimiter(request)) === null,
   });
 
@@ -355,7 +364,7 @@ export const isCredentialRequest = (request: Request): boolean => {
 // a shared module-level store would make one test file spend another's.
 export const strictRateLimitMiddleware = (
   max = config.rateLimit.strictPerMin,
-  store: DefaultContext = new DefaultContext(),
+  store: Context = new DefaultContext(),
 ) =>
   rateLimit({
     ...sharedLimiterOptions,

@@ -237,3 +237,36 @@ describe("API_KEY_RATE_LIMIT_PER_MIN at boot", () => {
     expect(boot("600").exitCode).toBe(0);
   });
 });
+
+// NOTE: #1299 (fullstack-master#952). A request with a valid key skips the global limiter, so the
+// headers after it are still the Bearer verification window's. Recording only the global budget
+// dropped that window, and a password refusal could then advertise a retry that met another 429.
+test("a request with a valid key records the Bearer verification window after the global limiter", async () => {
+  const { DeadlineContext, recordSpentIpWindow, spentIpWindows } = await import(
+    "@/api/lib/ip-window"
+  );
+  const { bearerVerifyRateLimitMiddleware, limiterKey } = await import(
+    "@/api/middlewares/rateLimit"
+  );
+  resetPrismaMocks();
+  const k1 = generateApiKeyToken();
+  knownKeys({ [k1]: BigInt(1) });
+  const verify = new DeadlineContext();
+  const global = new DeadlineContext();
+  const instance = new Elysia()
+    .use(bearerVerifyRateLimitMiddleware(1, verify))
+    .use(rateLimitMiddleware(100, global))
+    .onBeforeHandle(
+      { as: "global" },
+      recordSpentIpWindow(
+        { max: 100, context: global, key: limiterKey },
+        { max: 1, context: verify, key: limiterKey },
+      ),
+    )
+    .get("/api/v1/me", ({ set }) => spentIpWindows(set));
+
+  const windows = (await (await instance.handle(bearer(k1))).json()) as Array<{
+    limit: string;
+  }>;
+  expect(windows.map((w) => w.limit)).toEqual(["1"]);
+});

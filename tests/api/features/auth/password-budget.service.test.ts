@@ -1,4 +1,4 @@
-import { beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import {
   mockPasswordFailureCount,
   mockPasswordFailureFindFirst,
@@ -8,13 +8,25 @@ import {
 
 await setupPrismaMock();
 
-const { addressSubject, checkPasswordWithinBudget, PASSWORD_FAILURES_PER_DAY } =
-  await import("@/api/features/auth/password-budget.service");
+const {
+  addressSubject,
+  checkPasswordWithinBudget,
+  PASSWORD_FAILURES_PER_DAY,
+  PASSWORD_FAILURES_PER_HOUR,
+  refusePasswordBudget,
+} = await import("@/api/features/auth/password-budget.service");
 
 const MINUTE = 60 * 1000;
 const DAY = 24 * 60 * MINUTE;
 
 beforeEach(() => {
+  resetPrismaMocks();
+});
+
+// NOTE: #1299 (fullstack-master#952). The mocks are shared by every file in the process, so an
+// implementation left here would make every later password check in the shard read a full hour.
+afterEach(() => {
+  setSystemTime();
   resetPrismaMocks();
 });
 
@@ -69,6 +81,39 @@ test("a prune that takes the day's edge failure during the check never makes the
   expect(pruned).toBe(true);
   expect(answer).toEqual({
     outcome: "limited",
-    wait: { retryAfterSeconds: 30, limit: PASSWORD_FAILURES_PER_DAY },
+    wait: { freesAt: edge.getTime() + DAY, limit: PASSWORD_FAILURES_PER_DAY },
+  });
+});
+
+// NOTE: #1299 (fullstack-master#952). The check rounded the account's wait up to whole seconds from
+// its own clock, and the refusal added those seconds to a later clock, so a check that took most of
+// a second answered a second longer than the account waits. Here the check runs 900 ms before the
+// refusal and the hour frees a slot 5.05 s after the check, which is 4.15 s after the refusal.
+test("the account's wait counts from the refusal, so a slow check adds no second to Retry-After", async () => {
+  const refusedAt = Date.now();
+  const checkedAt = new Date(refusedAt - 900);
+  const oldest = new Date(checkedAt.getTime() - 60 * MINUTE + 5_050);
+  mockPasswordFailureFindFirst.mockImplementation(async (args?: unknown) =>
+    (args as { skip?: number }).skip === PASSWORD_FAILURES_PER_HOUR - 1
+      ? { createdAt: oldest }
+      : null,
+  );
+
+  const answer = await checkPasswordWithinBudget(
+    addressSubject("slow@example.com"),
+    "wrong-password-123",
+    null,
+    checkedAt,
+  );
+  if (answer.outcome !== "limited") throw new Error(answer.outcome);
+  setSystemTime(new Date(refusedAt));
+  const set = { headers: {} as Record<string, string> };
+  refusePasswordBudget(set, answer.wait);
+
+  expect(set.headers).toEqual({
+    "RateLimit-Limit": String(PASSWORD_FAILURES_PER_HOUR),
+    "RateLimit-Remaining": "0",
+    "RateLimit-Reset": "5",
+    "Retry-After": "5",
   });
 });

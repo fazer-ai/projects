@@ -9,7 +9,7 @@ import { cspDirectives } from "@/api/lib/csp";
 import { handleApiError } from "@/api/lib/error-handler";
 import { routeTemplate } from "@/api/lib/error-reporting";
 import { highlightWorkerHandler } from "@/api/lib/highlight-worker";
-import { recordSpentIpWindow } from "@/api/lib/ip-window";
+import { DeadlineContext, recordSpentIpWindow } from "@/api/lib/ip-window";
 import { logAccess } from "@/api/lib/logger";
 import {
   publicApiCorsMiddleware,
@@ -29,9 +29,12 @@ import { localeMiddleware } from "@/api/middlewares/locale";
 import { apiNoStoreMiddleware } from "@/api/middlewares/no-store";
 import { orgContextMiddleware } from "@/api/middlewares/org-context";
 import {
+  apiKeyLimiterKey,
   apiKeyRateLimitMiddleware,
   bearerVerifyRateLimitMiddleware,
+  limiterKey,
   rateLimitMiddleware,
+  sessionLimiterKey,
   sessionRateLimitMiddleware,
   staticRateLimitMiddleware,
   strictRateLimitMiddleware,
@@ -81,6 +84,35 @@ const devSpaRoutes: Record<string, false | unknown> =
         "/*": { GET: indexHandler },
       };
 
+// NOTE: #1299 (fullstack-master#952). Each IP limiter counts in a store of its own that keeps the
+// exact reset time, so the password budget's 429 compares that time and not the header's whole
+// seconds.
+const verifyWindow = {
+  max: config.rateLimit.apiKeyVerifyPerMin,
+  context: new DeadlineContext(),
+  key: limiterKey,
+};
+const globalWindow = {
+  max: config.rateLimit.perMin,
+  context: new DeadlineContext(),
+  key: limiterKey,
+};
+const strictWindow = {
+  max: config.rateLimit.strictPerMin,
+  context: new DeadlineContext(),
+  key: limiterKey,
+};
+const apiKeyWindow = {
+  max: config.rateLimit.apiKeyPerMin,
+  context: new DeadlineContext(),
+  key: apiKeyLimiterKey,
+};
+const sessionWindow = {
+  max: config.rateLimit.userPerMin,
+  context: new DeadlineContext(),
+  key: sessionLimiterKey,
+};
+
 const app = new Elysia({
   // NOTE: Tell Bun's native routes table not to intercept /api paths via
   // the catch-all SPA HTMLBundle registered below. Without these
@@ -128,20 +160,30 @@ const app = new Elysia({
   // `skip` does not have to verify the Bearer token against the database, so putting it ahead of
   // the others is what stops a throttled caller from spending a key lookup per request. See the
   // note on `bearerVerifyRateLimitMiddleware`.
-  .use(bearerVerifyRateLimitMiddleware())
+  .use(bearerVerifyRateLimitMiddleware(verifyWindow.max, verifyWindow.context))
   // NOTE: #1233 (fullstack-master#939). Each IP limiter writes its window into the same
   // headers, so it is recorded right after each one, for a route that refuses later
   // (src/api/lib/ip-window.ts).
-  .use(rateLimitMiddleware())
-  .onBeforeHandle({ as: "global" }, recordSpentIpWindow)
-  .use(strictRateLimitMiddleware())
-  .onBeforeHandle({ as: "global" }, recordSpentIpWindow)
+  .use(rateLimitMiddleware(globalWindow.max, globalWindow.context))
+  // #1299: a request with a valid key skips the global limiter, so the headers it carries here are
+  // still the Bearer verification window's, recorded by the budget they name.
+  .onBeforeHandle(
+    { as: "global" },
+    recordSpentIpWindow(globalWindow, verifyWindow),
+  )
+  .use(strictRateLimitMiddleware(strictWindow.max, strictWindow.context))
+  .onBeforeHandle({ as: "global" }, recordSpentIpWindow(strictWindow))
   .use(staticRateLimitMiddleware())
-  .use(apiKeyRateLimitMiddleware())
-  .use(sessionRateLimitMiddleware())
+  .use(apiKeyRateLimitMiddleware(apiKeyWindow.max, apiKeyWindow.context))
+  .use(sessionRateLimitMiddleware(sessionWindow.max, sessionWindow.context))
   // NOTE: #1233. A signed-in request skips the global limiter and spends the per-person one
   // instead, which writes the same headers after the strict one, so its window is recorded too.
-  .onBeforeHandle({ as: "global" }, recordSpentIpWindow)
+  // #1299 (fullstack-master#952): a request with a valid key spends the per-key one the same way,
+  // and the budget in the headers tells which of the two wrote them.
+  .onBeforeHandle(
+    { as: "global" },
+    recordSpentIpWindow(apiKeyWindow, sessionWindow),
+  )
   // NOTE: fazer-ai/projects#804. The person's request budget, after the limiters (a request
   // they refused is not charged here) and before every route's hooks (a refused request does no work).
   .use(requestBudgetMiddleware)

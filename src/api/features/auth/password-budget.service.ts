@@ -25,8 +25,10 @@ const DAY_MS = 24 * HOUR_MS;
 // NOTE: fazer-ai/projects#1196, ported from fullstack-master#915. What an account over budget has to
 // wait: the seconds until the window it is over frees a slot (the longer one when both are full) and
 // that window's budget.
+// NOTE: #1299 (fullstack-master#952). The time is exact, in epoch milliseconds, and only the answer
+// rounds it, so the check's own time never lengthens the wait.
 export interface PasswordBudgetWait {
-  retryAfterSeconds: number;
+  freesAt: number;
   limit: number;
 }
 
@@ -71,6 +73,8 @@ const RATE_LIMITED_MESSAGE = translate(
 // The answer is the latest deadline among the account's and the spent windows, with that window's
 // budget, so the wait is never too short whichever limiter was spent first and however long the
 // route ran.
+// NOTE: #1299 (fullstack-master#952). Every deadline is exact, and only the winner is rounded up to
+// whole seconds, so two deadlines a fraction of a second apart name the one that ends last.
 export function refusePasswordBudget(
   set: Pick<Context["set"], "headers">,
   wait: PasswordBudgetWait,
@@ -79,10 +83,7 @@ export function refusePasswordBudget(
   const latest = spentIpWindows(set).reduce(
     (longest, window) =>
       window.deadline > longest.deadline ? window : longest,
-    {
-      deadline: now + wait.retryAfterSeconds * 1000,
-      limit: String(wait.limit),
-    },
+    { deadline: wait.freesAt, limit: String(wait.limit) },
   );
   const reset = String(Math.max(0, Math.ceil((latest.deadline - now) / 1000)));
   set.headers["RateLimit-Limit"] = latest.limit;
@@ -176,7 +177,7 @@ export async function checkPasswordWithinBudget(
       );
       if (waits.length > 0) {
         const wait = waits.reduce((longest, next) =>
-          next.retryAfterSeconds > longest.retryAfterSeconds ? next : longest,
+          next.freesAt > longest.freesAt ? next : longest,
         );
         return { outcome: "limited", wait };
       }
@@ -210,11 +211,8 @@ async function windowWait(
     select: { createdAt: true },
   });
   if (!row) return null;
-  const freesAt = row.createdAt.getTime() + windowMs;
-  return {
-    retryAfterSeconds: Math.ceil((freesAt - now.getTime()) / 1000),
-    limit,
-  };
+  // NOTE: #1299 (fullstack-master#952). Kept exact: the refusal rounds it from its own clock.
+  return { freesAt: row.createdAt.getTime() + windowMs, limit };
 }
 
 // NOTE: the windows only count rows from the last day, so pruning is housekeeping and never decides
