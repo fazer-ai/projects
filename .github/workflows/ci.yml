@@ -29,11 +29,24 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.classify.outputs.code }}
+      queue: ${{ steps.queue.outputs.queue }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+
+      # NOTE: `queue_proof: always` in .ship-exceptions.json lets the Forgejo workflow skip the unit
+      # and integration suites on a pull request. This flavor reads it only so `changes` stays the
+      # same script as the Forgejo one: here every suite runs on every pull request.
+      - name: Read whether the merge queue proves every pull request
+        id: queue
+        run: |
+          if jq -e '.queue_proof == "always"' .ship-exceptions.json >/dev/null 2>&1; then
+            echo "queue=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "queue=false" >> "$GITHUB_OUTPUT"
+          fi
 
       # NOTE: every doubt counts as code, and nothing here may end red: a failed `changes` skips the
       # real jobs, which `ci-required` then reports as a failure with no suite run. A rename lists
