@@ -44,6 +44,10 @@ function Body() {
 
 Enforced by `biome-plugins/always-render-modal.grit` (scoped to `src/client/**`): any JSX element whose name matches `*Modal` (or the bare `<Modal>`) wrapped in a `{cond && ...}` short-circuit or a `{cond ? ... : null}` ternary fails lint. The plugin rejects the unmount-on-close anti-pattern directly; the fix is to lift state into `useModalController` and always render the wrapper.
 
+## Radix is pinned
+
+The five direct Radix dependencies are pinned to exact versions in `package.json` (`@radix-ui/react-dialog` 1.3.1, `@radix-ui/react-dropdown-menu` 2.2.1, `@radix-ui/react-popover` 1.3.1, `@radix-ui/react-toast` 1.3.1 and `@radix-ui/react-tooltip` 1.4.1), because the next ones (dialog 1.3.6, menu 2.3.1 and portal 1.3.1) broke two things this doc depends on, measured on 20/12/2026. A nested `<Modal>` that opens in the same update as its parent lands before it in the DOM and inside an `aria-hidden` ancestor, so it sits under the parent and out of the accessibility tree. The UserMenu's language submenu on a narrow viewport stays open over the menu when focus moves to another item. Ten unit tests caught it. Before raising a pin, run them on the new versions: what to run and when to unpin are in fazer-ai/projects#1325.
+
 ## Side sheet and Escape owners inside a modal
 
 - **`variant="side"`** turns the same `<Modal>` into a sheet on the right edge: full screen on a phone, a column of `min(44rem, 100vw - 4rem)` from `md` up. Everything else (the unsaved-changes guard, Back, stacking) is unchanged, which is the point: the task panel is a `<Modal>` and gets all of it for free. `size` only applies to the centered variant.
