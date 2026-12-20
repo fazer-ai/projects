@@ -16,9 +16,8 @@ const {
   FilterTooBroadError,
   LOOKUP_LIMIT,
 } = await import("@/api/features/tasks/tasks/tasks.filter");
-const { openTaskWhere, closedTaskWhere, taskVisibleWhere } = await import(
-  "@/api/features/tasks/tasks/tasks.service"
-);
+const { openTaskWhere, closedTaskWhere, listedTaskWhere, taskVisibleWhere } =
+  await import("@/api/features/tasks/tasks/tasks.service");
 const { recurringWhere } = await import(
   "@/api/features/tasks/recurrence/recurrence.rules"
 );
@@ -33,11 +32,12 @@ const ctx = {
   now: Temporal.Instant.from("2026-09-23T22:00:00-03:00"),
 };
 
-// NOTE: The compiled filter sits next to the visibility, always: `{ AND: [visible, filter] }`.
+// NOTE: The compiled filter sits next to the visibility, always: `{ AND: [visible, filter] }`. The
+// visibility of a list leaves out a merged task (`listedTaskWhere`, fazer-ai/projects#1241).
 async function compiled(filter: unknown) {
   const { where } = await compileFilter(filter as never, ctx);
   const parts = (where as { AND: unknown[] }).AND;
-  expect(parts[0]).toEqual(taskVisibleWhere(viewer));
+  expect(parts[0]).toEqual(listedTaskWhere(viewer));
   return parts[1];
 }
 
@@ -48,7 +48,7 @@ beforeEach(() => {
 describe("compileFilter", () => {
   test("without a filter it is the visibility alone", async () => {
     expect((await compileFilter(undefined, ctx)).where).toEqual(
-      taskVisibleWhere(viewer),
+      listedTaskWhere(viewer),
     );
   });
 

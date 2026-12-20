@@ -277,7 +277,12 @@ async function commentReason(
   }
   const comment = await tx.comment.findFirst({
     where: { id: BigInt(commentId), deletedAt: null },
-    select: { mentionUserIds: true, body: true },
+    select: {
+      mentionUserIds: true,
+      body: true,
+      entityType: true,
+      entityId: true,
+    },
   });
   if (!comment) return "comment_deleted";
   // NOTE: a mention edited out of the comment before its push went out: the edit retracted the web
@@ -288,6 +293,14 @@ async function commentReason(
     !comment.mentionUserIds.some((id) => id === row.userId)
   ) {
     return "mention_removed";
+  }
+  // NOTE: fazer-ai/projects#1241. A comment a merge or its undo moved to another task since: its text
+  // now belongs to that task's readers, so the push goes with the excerpt it was written with.
+  if (
+    comment.entityType !== row.entityType ||
+    comment.entityId !== row.entityId
+  ) {
+    return null;
   }
   // NOTE: the text as it is now: an edit that corrected or redacted the comment reaches the device
   // corrected, whether or not the dispatcher has read the edit yet (Codex r8 and r9 on #758).

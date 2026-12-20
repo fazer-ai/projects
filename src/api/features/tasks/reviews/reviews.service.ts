@@ -684,6 +684,7 @@ const SETTLE_SELECT = {
       projectId: true,
       doneAt: true,
       deletedAt: true,
+      mergedIntoId: true,
       status: { select: { category: true } },
     },
   },
@@ -977,6 +978,9 @@ export async function settleReviews(
 // - its approver, the one NAMED, no longer active or no longer seeing the task (`approverStillSees`).
 type Lapse =
   | "deleted"
+  // NOTE: fazer-ai/projects#1241. Merged into another task: the request was about a task that is now
+  // a redirect, and it stays ended when the merge is undone.
+  | "merged"
   | "completed"
   | "closed"
   | "occurrence_changed"
@@ -989,6 +993,7 @@ async function lapseOf(
 ): Promise<Lapse | null> {
   const { task } = wait;
   if (task.deletedAt !== null) return "deleted";
+  if (task.mergedIntoId) return "merged";
   if (task.doneAt !== null || rolled) return "completed";
   if (CLOSING.includes(task.status.category)) return "closed";
   if (!(await onItsOccurrence(tx, wait))) return "occurrence_changed";
@@ -1025,6 +1030,7 @@ async function settleOne(
       meta: { reason },
     });
   if (lapse === "deleted") return gone("DELETED", "deleted");
+  if (lapse === "merged") return gone("CLOSED", "merged");
   if (lapse === "completed") {
     if (!actor || approverPerson(wait) !== actor.visibleAs) {
       return gone("COMPLETED", "completed");

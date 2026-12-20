@@ -23220,6 +23220,440 @@
         "operationId": "postV1TasksByIdReopen"
       }
     },
+    "/v1/tasks/{id}/merge": {
+      "post": {
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Merge a task into another",
+        "description": "The task in the path is absorbed by `intoId`: its comments, files, subtasks, links and people move there, and its pending review, recurrence and relative reminders end. It becomes a redirect, out of every list, readable with `mergedInto` and closed to writes. Widening who sees it needs the owner of its project or an admin.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9]{1,40}$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Optional, 1 to 128 characters. Makes a retry safe: the same key with the same request answers the recorded response with `Idempotent-Replayed: true` instead of writing again. The same key with a different request answers 422, and one sent while the first call still runs answers 409. A key belongs to the caller: for 24 hours it never runs the write twice, though the answer may be read again fresh. Past that, neither a replay nor a new write is guaranteed, so reconcile an older uncertain result instead of retrying it.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "intoId"
+                ],
+                "properties": {
+                  "intoId": {
+                    "pattern": "^[0-9]{1,40}$",
+                    "type": "string"
+                  },
+                  "dryRun": {
+                    "description": "When true, writes nothing and answers what the merge would move and end, whether it would show the task to more people, and the refusal it would get.",
+                    "type": "boolean"
+                  }
+                }
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "intoId"
+                ],
+                "properties": {
+                  "intoId": {
+                    "pattern": "^[0-9]{1,40}$",
+                    "type": "string"
+                  },
+                  "dryRun": {
+                    "description": "When true, writes nothing and answers what the merge would move and end, whether it would show the task to more people, and the refusal it would get.",
+                    "type": "boolean"
+                  }
+                }
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "intoId"
+                ],
+                "properties": {
+                  "intoId": {
+                    "pattern": "^[0-9]{1,40}$",
+                    "type": "string"
+                  },
+                  "dryRun": {
+                    "description": "When true, writes nothing and answers what the merge would move and end, whether it would show the task to more people, and the refusal it would get.",
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The target task as it is now, with what moved and what ended; with `dryRun`, the preview."
+          },
+          "400": {
+            "description": "Bad request: the body could not be parsed as JSON. Answered before the route runs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized: missing or invalid credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Unauthorized: missing or invalid credentials.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden: authenticated but not allowed, or the action is disabled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Forbidden: authenticated but not allowed, or the action is disabled.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Not found.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict, with the rule in `code`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Conflict, with the rule in `code`.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "merged",
+                        "cycle",
+                        "not_merged",
+                        "target_merged",
+                        "undo_conflict"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable: syntactically valid but semantically rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Unprocessable: syntactically valid but semantically rejected.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests: a budget is exhausted. Every /api path is under RATE_LIMIT_PER_MIN per client IP, or USER_RATE_LIMIT_PER_MIN per person for a verified session, or API_KEY_RATE_LIMIT_PER_MIN per key for a valid API key; the credential endpoint (POST /auth/google) carries a second, tighter STRICT_RATE_LIMIT_PER_MIN budget per IP on top of it. Answered by the rate limiter before the route runs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable: a dependency is down, retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Service unavailable: a dependency is down, retry.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postV1TasksByIdMerge"
+      }
+    },
+    "/v1/tasks/{id}/unmerge": {
+      "post": {
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Undo a task's merge",
+        "description": "Called on the merged task: what its merge moved goes back, and the target loses what the merge added only where it is still as the merge left it. What changed since stays and is named in `kept`. Widening who reads what was written on the target needs its project's owner or an admin.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9]{1,40}$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Optional, 1 to 128 characters. Makes a retry safe: the same key with the same request answers the recorded response with `Idempotent-Replayed: true` instead of writing again. The same key with a different request answers 422, and one sent while the first call still runs answers 409. A key belongs to the caller: for 24 hours it never runs the write twice, though the answer may be read again fresh. Past that, neither a replay nor a new write is guaranteed, so reconcile an older uncertain result instead of retrying it.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ task, kept }`: the task back on its own, and what the undo left on the target because it changed since the merge (`priority`, `dates`, `description`, `assignees`, `labels`, `subscribers`)."
+          },
+          "401": {
+            "description": "Unauthorized: missing or invalid credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Unauthorized: missing or invalid credentials.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden: authenticated but not allowed, or the action is disabled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Forbidden: authenticated but not allowed, or the action is disabled.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Not found.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict, with the rule in `code`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Conflict, with the rule in `code`.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "merged",
+                        "cycle",
+                        "not_merged",
+                        "target_merged",
+                        "undo_conflict"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable: the request failed the route's schema (a required field missing, or a field of the wrong type). Answered before the route runs, with an error naming the field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests: a budget is exhausted. Every /api path is under RATE_LIMIT_PER_MIN per client IP, or USER_RATE_LIMIT_PER_MIN per person for a verified session, or API_KEY_RATE_LIMIT_PER_MIN per key for a valid API key; the credential endpoint (POST /auth/google) carries a second, tighter STRICT_RATE_LIMIT_PER_MIN budget per IP on top of it. Answered by the rate limiter before the route runs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable: a dependency is down, retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Service unavailable: a dependency is down, retry.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postV1TasksByIdUnmerge"
+      }
+    },
     "/v1/tasks/{id}/move": {
       "post": {
         "tags": [
@@ -45414,7 +45848,7 @@
                   },
                   "kinds": {
                     "minItems": 1,
-                    "maxItems": 8,
+                    "maxItems": 9,
                     "description": "With `{ all: true }`, mark only unread notifications of these kinds. Ignored when `ids` is supplied.",
                     "type": "array",
                     "items": {
@@ -45426,6 +45860,7 @@
                         "comment",
                         "reminder",
                         "review",
+                        "merged",
                         "bug_report",
                         "export_request"
                       ]
@@ -45453,7 +45888,7 @@
                   },
                   "kinds": {
                     "minItems": 1,
-                    "maxItems": 8,
+                    "maxItems": 9,
                     "description": "With `{ all: true }`, mark only unread notifications of these kinds. Ignored when `ids` is supplied.",
                     "type": "array",
                     "items": {
@@ -45465,6 +45900,7 @@
                         "comment",
                         "reminder",
                         "review",
+                        "merged",
                         "bug_report",
                         "export_request"
                       ]
@@ -45492,7 +45928,7 @@
                   },
                   "kinds": {
                     "minItems": 1,
-                    "maxItems": 8,
+                    "maxItems": 9,
                     "description": "With `{ all: true }`, mark only unread notifications of these kinds. Ignored when `ids` is supplied.",
                     "type": "array",
                     "items": {
@@ -45504,6 +45940,7 @@
                         "comment",
                         "reminder",
                         "review",
+                        "merged",
                         "bug_report",
                         "export_request"
                       ]
@@ -46069,6 +46506,18 @@
                           }
                         }
                       },
+                      "merged": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "properties": {
+                          "web": {
+                            "type": "boolean"
+                          },
+                          "push": {
+                            "type": "boolean"
+                          }
+                        }
+                      },
                       "bug_report": {
                         "additionalProperties": false,
                         "type": "object",
@@ -46167,6 +46616,18 @@
                           }
                         }
                       },
+                      "merged": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "properties": {
+                          "web": {
+                            "type": "boolean"
+                          },
+                          "push": {
+                            "type": "boolean"
+                          }
+                        }
+                      },
                       "bug_report": {
                         "additionalProperties": false,
                         "type": "object",
@@ -46254,6 +46715,18 @@
                         }
                       },
                       "review": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "properties": {
+                          "web": {
+                            "type": "boolean"
+                          },
+                          "push": {
+                            "type": "boolean"
+                          }
+                        }
+                      },
+                      "merged": {
                         "additionalProperties": false,
                         "type": "object",
                         "properties": {

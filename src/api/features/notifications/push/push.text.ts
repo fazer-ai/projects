@@ -119,6 +119,11 @@ function verb(
       return translate("push.kinds.reminder", "Reminder");
     case "review":
       return reviewVerb(record(payload.review));
+    case "merged":
+      return translate(
+        "push.kinds.merged",
+        "merged a task you follow into this one",
+      );
     // NOTE: fazer-ai/projects#1251. Its push is written whole by `pushText`, never from a verb.
     case "bug_report":
       return translate("push.kinds.bug_report.title", "New bug report");

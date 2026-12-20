@@ -35,23 +35,34 @@ function eventKinds(
 }
 
 // NOTE: fazer-ai/projects#1251. `bug_report` is never written to the lists of kinds: its channels are
-// the row's `bugReportWeb` and `bugReportPush` (prisma/schema.prisma says why).
-const COLUMN_KIND: NotificationEventKind = "bug_report";
+// the row's `bugReportWeb` and `bugReportPush` (prisma/schema.prisma says why). `merged`
+// (fazer-ai/projects#1241) the same, in `mergedWeb` and `mergedPush`.
+const COLUMN_KINDS: readonly NotificationEventKind[] = ["bug_report", "merged"];
 
 function listKinds(
   kinds: readonly NotificationEventKind[],
 ): NotificationEventKind[] {
-  return kinds.filter((kind) => kind !== COLUMN_KIND);
+  return kinds.filter((kind) => !COLUMN_KINDS.includes(kind));
 }
 
-function withColumnKind(
+function withColumnKinds(
   kinds: NotificationEventKind[],
-  on: boolean,
+  on: ReadonlySet<NotificationEventKind>,
 ): NotificationEventKind[] {
   const listed = listKinds(kinds);
   return NOTIFICATION_EVENT_KINDS.filter(
-    (kind) => listed.includes(kind) || (on && kind === COLUMN_KIND),
+    (kind) => listed.includes(kind) || on.has(kind),
   );
+}
+
+function columnKinds(flags: {
+  bugReport: boolean;
+  merged: boolean;
+}): Set<NotificationEventKind> {
+  const on = new Set<NotificationEventKind>();
+  if (flags.bugReport) on.add("bug_report");
+  if (flags.merged) on.add("merged");
+  return on;
 }
 
 export async function preferencesOf(
@@ -73,13 +84,19 @@ export async function preferencesOf(
         userId,
         row
           ? {
-              webKinds: withColumnKind(
+              webKinds: withColumnKinds(
                 eventKinds(row.webKinds),
-                row.bugReportWeb,
+                columnKinds({
+                  bugReport: row.bugReportWeb,
+                  merged: row.mergedWeb,
+                }),
               ),
-              pushKinds: withColumnKind(
+              pushKinds: withColumnKinds(
                 eventKinds(row.pushKinds),
-                row.bugReportPush,
+                columnKinds({
+                  bugReport: row.bugReportPush,
+                  merged: row.mergedPush,
+                }),
               ),
             }
           : defaults(),
@@ -174,8 +191,10 @@ export async function updatePreferences(
     data: {
       webKinds: listKinds(after.webKinds),
       pushKinds: listKinds(after.pushKinds),
-      bugReportWeb: after.webKinds.includes(COLUMN_KIND),
-      bugReportPush: after.pushKinds.includes(COLUMN_KIND),
+      bugReportWeb: after.webKinds.includes("bug_report"),
+      bugReportPush: after.pushKinds.includes("bug_report"),
+      mergedWeb: after.webKinds.includes("merged"),
+      mergedPush: after.pushKinds.includes("merged"),
     },
   });
   return { before, after };

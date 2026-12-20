@@ -500,11 +500,18 @@ export function serializeActivity(row: ActivityRow) {
 // fazer-ai/projects#204) is routing for the feed, read by the PROJECT predicate in the query, not
 // part of what happened; it lists people a reader may have no business knowing about, so it stays
 // in the row and out of the answer.
+// NOTE: fazer-ai/projects#1241. `meta.mergeManifest` of a `task.merged` is the bookkeeping its undo
+// reads (every row it moved, internal ids and the target's description before it included), not
+// part of what happened; the answer carries `meta.moved`, the counts, instead.
 function answeredMeta(meta: unknown): unknown {
   if (meta === null || meta === undefined) return null;
   if (typeof meta !== "object" || Array.isArray(meta)) return meta;
-  if (!("audienceBefore" in meta)) return meta;
-  const { audienceBefore: _, ...rest } = meta as Record<string, unknown>;
+  if (!("audienceBefore" in meta) && !("mergeManifest" in meta)) return meta;
+  const {
+    audienceBefore: _,
+    mergeManifest: __,
+    ...rest
+  } = meta as Record<string, unknown>;
   return Object.keys(rest).length > 0 ? rest : null;
 }
 
@@ -527,6 +534,15 @@ const PROJECT_KEYS_OF_PROJECT = [
   "retargetedFrom",
 ] as const;
 const PROJECT_KEYS_OF_TASK = ["projectId", "mergedFromId"] as const;
+// NOTE: fazer-ai/projects#1241. The tasks a merge names: where the source went (`mergedIntoId`,
+// `intoId`), on the task that absorbed it, the source (`sourceId`), and on a redirect sent on by a
+// later merge, the task it pointed at before (`retargetedFrom`).
+const TASK_KEYS_OF_TASK = [
+  "mergedIntoId",
+  "intoId",
+  "sourceId",
+  "retargetedFrom",
+] as const;
 
 interface NamedKeys {
   project: readonly string[];
@@ -538,7 +554,11 @@ const NONE: NamedKeys = { project: [], task: [], taskLists: [] };
 
 function namedKeys(action: string): NamedKeys {
   if (action.startsWith("task.")) {
-    return { project: PROJECT_KEYS_OF_TASK, task: [], taskLists: ["ids"] };
+    return {
+      project: PROJECT_KEYS_OF_TASK,
+      task: TASK_KEYS_OF_TASK,
+      taskLists: ["ids"],
+    };
   }
   if (action.startsWith("project.")) {
     return { project: PROJECT_KEYS_OF_PROJECT, task: [], taskLists: [] };

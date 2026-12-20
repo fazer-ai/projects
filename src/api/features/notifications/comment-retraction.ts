@@ -5,6 +5,7 @@ import {
   Prisma,
 } from "@/../generated/prisma/client";
 import { preferencesOf } from "@/api/features/notifications/preferences.service";
+import { excerptOf } from "@/api/features/tasks/comments/comments.service";
 import { ServiceUnavailableError } from "@/api/lib/errors";
 import type { TransactionClient } from "@/api/lib/tx";
 
@@ -242,16 +243,26 @@ async function keepersOf(
 }
 
 // NOTE: The excerpt of the text as it is now, on every notification of the comment nobody has seen
-// yet: unread on the web.
+// yet: unread on the web. Read from the comment itself, never from the activity that asked: an edit
+// dispatched late carries the text of its moment, which a later edit may have redacted.
+// NOTE: fazer-ai/projects#1241. Only a notification about the task (or project) the comment is on
+// now: a comment a merge or its undo moved keeps the notifications written where it was, read by
+// whoever could see that task, and the text it has elsewhere is not theirs to read.
 async function refreshExcerpt(
   tx: TransactionClient,
   commentId: string,
-  excerpt: string,
 ): Promise<bigint[]> {
+  const comment = await tx.comment.findFirst({
+    where: { id: BigInt(commentId), deletedAt: null },
+    select: { body: true, entityType: true, entityId: true },
+  });
+  if (!comment) return [];
+  const excerpt = excerptOf(comment.body);
+  const here = Prisma.sql`n.entity_type::text = ${comment.entityType}::text AND n.entity_id = ${comment.entityId}`;
   const touched = await tx.$queryRaw<{ userId: bigint }[]>`
     UPDATE notifications n
     SET payload = n.payload || jsonb_build_object('excerpt', ${excerpt}::text)
-    WHERE ${ofComment(commentId)}
+    WHERE ${ofComment(commentId)} AND ${here}
       AND n.channel = 'WEB' AND n.read_at IS NULL
       AND n.payload->>'excerpt' IS DISTINCT FROM ${excerpt}::text
     RETURNING n.user_id AS "userId"
@@ -262,7 +273,7 @@ async function refreshExcerpt(
   await tx.$executeRaw`
     UPDATE notifications n
     SET payload = n.payload || jsonb_build_object('excerpt', ${excerpt}::text)
-    WHERE ${ofComment(commentId)}
+    WHERE ${ofComment(commentId)} AND ${here}
       AND n.channel = 'PUSH' AND n.sent_at IS NULL
       AND n.payload->>'excerpt' IS DISTINCT FROM ${excerpt}::text
   `;
@@ -310,7 +321,7 @@ export async function retractCommentNotifications(
       }
     }
     if (typeof meta.excerpt === "string")
-      for (const userId of await refreshExcerpt(tx, commentId, meta.excerpt))
+      for (const userId of await refreshExcerpt(tx, commentId))
         touched.add(userId);
   }
   return [...touched];
@@ -428,8 +439,6 @@ export async function retractMentionsNow(
   target: { entityType: EntityType; entityId: bigint },
   commentId: string,
   removed: readonly bigint[],
-  // NOTE: the comment's excerpt as the edit leaves it, for what the demotion keeps (Codex r10 on #473).
-  excerpt: string,
 ): Promise<RetractionResult> {
   if (removed.length === 0) return { outcomes: [], touched: [] };
   await takeDispatchLock(tx);
@@ -466,8 +475,8 @@ export async function retractMentionsNow(
     ...kept.map((row) => row.userId),
     ...(await retract(tx, gone)),
     // NOTE: a mention kept as a `comment` is read with the text as it is now, like everything unseen of
-    // the comment.
-    ...(await refreshExcerpt(tx, commentId, excerpt)),
+    // the comment (the edit is already written, Codex r10 on #473).
+    ...(await refreshExcerpt(tx, commentId)),
   ]);
   const pushed = await pushedOf(tx, commentId, ["mention"], removed);
   return {

@@ -1059,6 +1059,10 @@ model Task {
   // NOTE: fazer-ai/projects#387. Only for tasks already in the trash when the purge shipped: their
   // 30 days count from then, not from a deletion nobody could undo yet. Null for every deletion since.
   purgeNotBefore    DateTime?                @map("purge_not_before") @db.Timestamptz(3)
+  // NOTE: fazer-ai/projects#1241. Set on the SOURCE of a merge, which stays readable as a redirect to
+  // the task that absorbed it and is out of every list and count. Its partial index and the CHECK
+  // against itself live in the migration.
+  mergedIntoId      BigInt?                  @map("merged_into_id")
   createdAt         DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -1067,6 +1071,8 @@ model Task {
   doneBy        User?            @relation("TaskDoneBy", fields: [doneById], references: [id], onDelete: SetNull)
   deletedBy     User?            @relation("TaskDeletedBy", fields: [deletedById], references: [id], onDelete: SetNull)
   createdBy     User             @relation("TaskCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  mergedInto    Task?            @relation("TaskMerge", fields: [mergedIntoId], references: [id], onDelete: SetNull)
+  mergedFrom    Task[]           @relation("TaskMerge")
   assignees     TaskAssignee[]
   labels        TaskLabel[]
   recurrence    TaskRecurrence?
@@ -1215,6 +1221,10 @@ model Comment {
   externalId     String?    @map("external_id")
   // NOTE: fazer-ai/projects#947 (docs/portability.md 4.5), as on `Task`.
   importedAuthor Json?      @map("imported_author")
+  // NOTE: fazer-ai/projects#1241. The task a merge moved this comment from, null for a comment written
+  // where it is. No foreign key, like `attachments.task_id`: the mark is history, and a task purged
+  // later leaves it naming nothing.
+  mergedFromTaskId BigInt?  @map("merged_from_task_id")
   createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -1568,6 +1578,9 @@ enum NotificationKind {
   // NOTE: fazer-ai/projects#1251: a bug report arrived. Only an instance operator is told
   // (docs/bug-reports.md, "The operators are told in the app").
   bug_report
+  // NOTE: fazer-ai/projects#1241: a task you follow was merged into another, told once to its
+  // followers who did not already follow the task that absorbed it.
+  merged
 }
 
 // NOTE: One row per recipient, channel and event. `dedupeKey` names that triple (the activity or the
@@ -1623,6 +1636,10 @@ model NotificationPreference {
   // image rollback (docs/self-hosting.md, "Migrations during a rolling update").
   bugReportWeb  Boolean @default(true) @map("bug_report_web")
   bugReportPush Boolean @default(false) @map("bug_report_push")
+  // NOTE: fazer-ai/projects#1241. The channels of `merged` (a task you follow was merged into another),
+  // in columns of their own for the reason `bugReportWeb` is.
+  mergedWeb     Boolean @default(true) @map("merged_web")
+  mergedPush    Boolean @default(false) @map("merged_push")
   createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 

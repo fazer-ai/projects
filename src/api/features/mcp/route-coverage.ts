@@ -310,6 +310,8 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   "POST /api/v1/tasks/:id/complete": { tool: "task_complete" },
   "POST /api/v1/tasks/:id/reopen": { tool: "task_reopen" },
   "POST /api/v1/tasks/:id/move": { tool: "task_move" },
+  "POST /api/v1/tasks/:id/merge": { tool: "task_merge" },
+  "POST /api/v1/tasks/:id/unmerge": { tool: "task_unmerge" },
   "POST /api/v1/tasks/:id/description/checkbox": {
     tool: "task_checklist_toggle",
   },

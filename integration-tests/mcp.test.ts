@@ -68,6 +68,8 @@ const REGISTERED_TOOLS = [
   "task_complete",
   "task_reopen",
   "task_move",
+  "task_merge",
+  "task_unmerge",
   "task_delete",
   "tasks_trash",
   "task_restore",

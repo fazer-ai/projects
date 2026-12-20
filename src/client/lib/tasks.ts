@@ -420,6 +420,13 @@ export async function moveTask(id: string, projectId: string): Promise<Task> {
   );
 }
 
+// NOTE: fazer-ai/projects#1241. Undo a task's merge, on the merged task: it comes back on its own.
+export async function unmergeTask(id: string): Promise<Task> {
+  return unwrap(
+    await api.api.v1.tasks({ id }).unmerge.post({}, idempotencyHeaders()),
+  ).task;
+}
+
 export async function deleteTask(id: string): Promise<void> {
   unwrap(await api.api.v1.tasks({ id }).delete({}, idempotencyHeaders()));
 }

@@ -52,6 +52,7 @@ import { cancelImportedReview } from "@/api/features/tasks/reviews/reviews.servi
 import { defaultWorkflowId } from "@/api/features/tasks/statuses/statuses.service";
 import {
   applyProjectRemap,
+  asImportUndo,
   deleteTask,
   planProjectRemap,
   type TaskActor,
@@ -426,7 +427,7 @@ async function undoRow(
   try {
     const removed = await prisma.$transaction(
       async (tx) => {
-        const done = await act(tx);
+        const done = await asImportUndo(() => act(tx));
         await checkpoint(tx, done, done ? also : {});
         return done;
       },

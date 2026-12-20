@@ -55,6 +55,8 @@ export function notificationVerb(
       );
     case "bug_report":
       return t("inbox.kinds.bug_report", "New bug report");
+    case "merged":
+      return t("inbox.kinds.merged", "merged a task you follow into this one");
     default:
       kind satisfies never;
       return t("inbox.kinds.other", "sent you a notification");

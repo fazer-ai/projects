@@ -209,6 +209,32 @@ export function useDescribeActivity(
           "restored the attachment {{name}}",
           { name: String(meta.fileName ?? "?") },
         );
+      // NOTE: fazer-ai/projects#1241. A merge, on both tasks, and its undo. The other task is named
+      // by its number (`meta.intoId` on the source, `meta.sourceNumber` on the target).
+      case "task.merged":
+        return t("task.activity.merged", "merged this task into #{{number}}", {
+          number: String(after.mergedIntoId ?? meta.intoId ?? "?"),
+        });
+      case "task.unmerged":
+        return t(
+          "task.activity.unmerged",
+          "undid the merge of this task into #{{number}}",
+          { number: String(meta.intoId ?? "?") },
+        );
+      case "task.merged_here":
+        return t(
+          "task.activity.mergedHere",
+          "merged #{{number}} into this task",
+          {
+            number: String(meta.sourceNumber ?? "?"),
+          },
+        );
+      case "task.unmerged_here":
+        return t(
+          "task.activity.unmergedHere",
+          "undid the merge of #{{number}} into this task",
+          { number: String(meta.sourceNumber ?? "?") },
+        );
       case "reminder.added":
         return t("task.activity.reminderAdded", "added a reminder");
       case "reminder.removed":

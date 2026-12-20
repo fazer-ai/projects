@@ -1232,6 +1232,17 @@
             }
           ]
         },
+        "mergedIntoId": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "createdAt": {
           "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$",
           "type": "string"
@@ -1619,6 +1630,17 @@
                   "type": "string"
                 }
               }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mergedFromTaskId": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]+$",
+              "type": "string"
             },
             {
               "type": "null"

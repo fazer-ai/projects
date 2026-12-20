@@ -490,6 +490,12 @@ async function readSnapshotIn(
         deletedById: person(task.deletedById),
         external: externalOf(task.externalSource, task.externalId),
         importedAuthor: importedAuthorOf(task.importedAuthor),
+        // NOTE: fazer-ai/projects#1241. A task merged into one outside the export's scope says only
+        // that it was merged: null, as a project's `mergedIntoId`.
+        mergedIntoId:
+          task.mergedIntoId === null
+            ? null
+            : strOrNull(taskNumber.get(task.mergedIntoId) ?? null),
         createdAt: iso(task.createdAt),
         updatedAt: iso(task.updatedAt),
       });
@@ -573,6 +579,10 @@ async function readSnapshotIn(
           deletedAt: isoOrNull(c.deletedAt),
           external: externalOf(c.externalSource, c.externalId),
           importedAuthor: importedAuthorOf(c.importedAuthor),
+          mergedFromTaskId:
+            c.mergedFromTaskId === null
+              ? null
+              : strOrNull(taskNumber.get(c.mergedFromTaskId) ?? null),
           createdAt: iso(c.createdAt),
           updatedAt: iso(c.updatedAt),
         });

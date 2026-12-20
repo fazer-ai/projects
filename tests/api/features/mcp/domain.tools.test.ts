@@ -171,6 +171,8 @@ describe("the domain tools", () => {
       "task_complete",
       "task_reopen",
       "task_move",
+      "task_merge",
+      "task_unmerge",
       "task_delete",
       "task_restore",
       "task_purge",

@@ -1199,6 +1199,7 @@
       "bug_report": "Bug reports",
       "comment": "Comments",
       "mention": "Mentions",
+      "merged": "Merged tasks",
       "other": "Other notifications",
       "reminder": "Reminders",
       "review": "Reviews"
@@ -1211,6 +1212,7 @@
       "comment": "commented",
       "export_request": "asked you to export your Pessoal",
       "mention": "mentioned you",
+      "merged": "merged a task you follow into this one",
       "other": "sent you a notification",
       "reminder": "Reminder",
       "review": {
@@ -1582,6 +1584,7 @@
       "bug_report": "New bug reports",
       "comment": "Comments on tasks I follow",
       "mention": "Mentions",
+      "merged": "A task I follow merged into another",
       "reminder": "Reminders",
       "review": "Review requests"
     },
@@ -2503,6 +2506,8 @@
         "title": "title"
       },
       "loadFailed": "Could not load the activity.",
+      "merged": "merged this task into #{{number}}",
+      "mergedHere": "merged #{{number}} into this task",
       "moved": "moved the task to another project",
       "purged": "deleted the task for good",
       "recurrenceRemoved": "stopped the recurrence",
@@ -2531,6 +2536,8 @@
       "unassigned": "removed an assignee",
       "undoneRoll": "undid the last completion",
       "unknown": "updated the task",
+      "unmerged": "undid the merge of this task into #{{number}}",
+      "unmergedHere": "undid the merge of #{{number}} into this task",
       "updated": "changed {{fields}}",
       "updatedOther": "changed the task"
     },
@@ -2750,6 +2757,11 @@
       "remove": "Remove the link to #{{id}}",
       "search": "Find a task",
       "title": "Links"
+    },
+    "merged": {
+      "notice": "#{{number}} was merged here",
+      "undo": "Undo",
+      "undoFailed": "Could not undo the merge"
     },
     "move": {
       "done": "Moved to {{project}}",

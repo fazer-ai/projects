@@ -201,6 +201,8 @@ export async function newsOfTasks(
           id: true,
           body: true,
           createdAt: true,
+          entityType: true,
+          entityId: true,
           author: { select: AUTHOR_SELECT },
         },
       })
@@ -216,7 +218,10 @@ export async function newsOfTasks(
     if (row.action === "comment.created") {
       const id = commentIdOf(row.meta);
       const comment = id === null ? undefined : byComment.get(id);
-      if (!comment) continue;
+      // NOTE: fazer-ai/projects#1241. A comment a merge or its undo moved off this task since is no
+      // longer its news: its text belongs to the readers of the task it is on now.
+      if (comment?.entityType !== "TASK" || comment.entityId !== row.entityId)
+        continue;
       news.commentsCount += 1;
       const chars = Array.from(comment.body);
       news.comments.push({

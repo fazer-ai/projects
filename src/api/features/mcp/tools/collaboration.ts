@@ -197,11 +197,11 @@ const WHO_MAY_CHANGE =
   "You may change a comment you wrote, one your owner wrote, or (as a person) one your own agent wrote; not one another agent of your owner wrote. An admin-scope key may change any. Anyone else gets forbidden; a deleted comment, or one on a task you cannot see, is not_found.";
 
 const COMMENT_FIELDS =
-  "{ id, entityType, entityId, parentId, authorId, author: { id, handle, name, kind, avatarUrl, ownerId }, authorVia, body, mentionUserIds, mentionedHandles, editedAt, editedBy: { id, handle, name, kind } | null, createdAt, updatedAt }";
+  "{ id, entityType, entityId, parentId, authorId, author: { id, handle, name, kind, avatarUrl, ownerId }, authorVia, body, mentionUserIds, mentionedHandles, editedAt, editedBy: { id, handle, name, kind } | null, createdAt, updatedAt, mergedFrom: { id } | null }";
 
 const TASK_COMMENTS = defineTool({
   name: "task_comments",
-  description: `A task's root comments, oldest first: { data: [root], total, limit, offset }, where total, limit and offset count roots. Each comment is ${COMMENT_FIELDS}; parentId is the root a reply answers, null for a root. Each root also carries replies (its newest ${REPLIES_SHOWN}, oldest first), repliesCount (all of them: read the rest with comment_replies) and deleted: a root deleted while it has replies stays as deleted: true with an empty body; other deleted comments are left out. editedBy is who made the last edit (not always the author: a person and their agents may change each other's comments), null when it was never edited. limit defaults to ${COMMENTS_DEFAULT_LIMIT}, at most ${COMMENTS_MAX_LIMIT}. Same answer as GET /api/v1/tasks/:id/comments.`,
+  description: `A task's root comments, oldest first: { data: [root], total, limit, offset }, where total, limit and offset count roots. Each comment is ${COMMENT_FIELDS}; parentId is the root a reply answers, null for a root; mergedFrom names the task a merge brought the comment from. Each root also carries replies (its newest ${REPLIES_SHOWN}, oldest first), repliesCount (all of them: read the rest with comment_replies) and deleted: a root deleted while it has replies stays as deleted: true with an empty body; other deleted comments are left out. editedBy is who made the last edit (not always the author: a person and their agents may change each other's comments), null when it was never edited. limit defaults to ${COMMENTS_DEFAULT_LIMIT}, at most ${COMMENTS_MAX_LIMIT}. Same answer as GET /api/v1/tasks/:id/comments.`,
   mode: "read",
   scope: "read",
   input: Type.Object({
@@ -232,7 +232,7 @@ const TASK_COMMENTS = defineTool({
 
 const PROJECT_COMMENTS = defineTool({
   name: "project_comments",
-  description: `A project's root comments, oldest first: { data: [root], total, limit, offset }, where total, limit and offset count roots. Each comment is ${COMMENT_FIELDS}; parentId is the root a reply answers, null for a root. Each root also carries replies (its newest ${REPLIES_SHOWN}, oldest first), repliesCount (all of them: read the rest with comment_replies) and deleted: a root deleted while it has replies stays as deleted: true with an empty body; other deleted comments are left out. A project you cannot see is not_found. limit defaults to ${COMMENTS_DEFAULT_LIMIT}, at most ${COMMENTS_MAX_LIMIT}. Same answer as GET /api/v1/projects/:id/comments.`,
+  description: `A project's root comments, oldest first: { data: [root], total, limit, offset }, where total, limit and offset count roots. Each comment is ${COMMENT_FIELDS}; parentId is the root a reply answers, null for a root; mergedFrom names the task a merge brought the comment from. Each root also carries replies (its newest ${REPLIES_SHOWN}, oldest first), repliesCount (all of them: read the rest with comment_replies) and deleted: a root deleted while it has replies stays as deleted: true with an empty body; other deleted comments are left out. A project you cannot see is not_found. limit defaults to ${COMMENTS_DEFAULT_LIMIT}, at most ${COMMENTS_MAX_LIMIT}. Same answer as GET /api/v1/projects/:id/comments.`,
   mode: "read",
   scope: "read",
   input: Type.Object({

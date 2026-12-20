@@ -507,7 +507,13 @@
     "taskInvalidDate": "startAt and dueAt take an ISO timestamp with an offset, a YYYY-MM-DD date, or one of hoje, amanhã, today, tomorrow",
     "taskInvalidTimezone": "timezone must be an IANA timezone, such as America/Sao_Paulo",
     "taskLabelsConflict": "labelIds replaces the labels and cannot be combined with addLabelIds or removeLabelIds, and a label cannot be both added and removed",
+    "taskMergeCycle": "This merge would make the task a subtask of itself",
+    "taskMerged": "This task was merged into another: it cannot be changed, merged again or receive another task",
+    "taskMergeForbidden": "This merge would show the task's comments and files to people who cannot see it now. Only the owner of its project or an admin can do it",
+    "taskMergeSelf": "A task cannot be merged into itself",
+    "taskMergeTargetMerged": "The task this one was merged into was merged into another since. Undo that merge first",
     "taskNotFound": "Task not found",
+    "taskNotMerged": "This task is not merged into another, so there is no merge to undo",
     "taskProjectMerged": "A merged project is a redirect and cannot receive tasks",
     "taskReopenNotUndoable": "This recurring task is open: reopening undoes its last roll, and there is none to undo (no completion yet, or its date changed since the roll)",
     "taskReorderDuplicate": "ids cannot list a task twice",
@@ -517,6 +523,8 @@
     "taskUnknownAssignee": "Every assignee must be an existing, active user",
     "taskUnknownLabel": "Every label must be an existing label",
     "taskUnknownStatus": "statusId must be an existing status",
+    "taskUnmergeConflict": "A task or link this merge moved changed since (merged, purged or unlinked), so the merge cannot be undone safely. Nothing was changed",
+    "taskUnmergeForbidden": "Undoing this merge would show what was written on the task it went into to people who cannot see that task. Only the owner of that task's project or an admin can do it",
     "tooManyClientIds": "At most {{max}} clients at a time",
     "twoFactorAlreadyEnabled": "Two-step verification is already on.",
     "twoFactorCodeInvalid": "That code did not work. Use the current code from your app, or an unused recovery code.",
@@ -2026,6 +2034,15 @@
         "description": "Lists deleted tasks the caller can see under each project's privacy rules, including tasks from deleted projects. The most recently deleted tasks appear first.",
         "summary": "List the trash"
       },
+      "merge": {
+        "conflict": "Conflict, with the rule in `code`.",
+        "conflictCode": "`merged`: one of the two tasks is already merged. `cycle`: the merge would make the target its own ancestor. `not_merged`: there is no merge to undo. `target_merged`: the target was merged into another task since. `undo_conflict`: a task or link the merge moved was merged, purged or unlinked since, so the undo writes nothing.",
+        "dryRun": "When true, writes nothing and answers what the merge would move and end, whether it would show the task to more people, and the refusal it would get."
+      },
+      "mergeATask": {
+        "description": "The task in the path is absorbed by `intoId`: its comments, files, subtasks, links and people move there, and its pending review, recurrence and relative reminders end. It becomes a redirect, out of every list, readable with `mergedInto` and closed to writes. Widening who sees it needs the owner of its project or an admin.",
+        "summary": "Merge a task into another"
+      },
       "moveATaskToAnotherProject": {
         "description": "Moves the task to the last position in the destination project. Existing references such as `#<number>` continue to work.",
         "summary": "Move a task to another project"
@@ -2046,6 +2063,7 @@
       },
       "sendIdempotencyKey1To": "Send `Idempotency-Key` (1 to {{idempotencyKeyMaxLength}} characters) to make a retry safe: the same key with the same body replays the recorded response with `Idempotent-Replayed: true`.",
       "theCompletedTask": "Returns `{ task, rolled }`. `rolled` contains `{ previousDueAt, nextDueAt }` when the task advances and is null otherwise. For a recurring task, `completionId` identifies the completion recorded or found by this call and can be sent as `undoCompletionId` to `/reopen`.",
+      "theMergedTask": "The target task as it is now, with what moved and what ended; with `dryRun`, the preview.",
       "theMovedTask": "The moved task.",
       "theNewTask": "The new task. Dates use ISO timestamps with the task's offset. `mentionUserIds` identifies existing users mentioned by `@handle` in the Markdown description, and `descriptionText` contains the description without markup.",
       "thePatchedTask": "Dates use ISO timestamps with the task's offset. Completing a recurring task can include `completionId`. If the task advanced, `rolled` contains `{ previousDueAt, nextDueAt }`.",
@@ -2055,12 +2073,17 @@
       "theTaskDetails": "Includes the project, status, assignees, labels, author and `createdVia`. A personal project has `kind: PERSONAL`, and `createdBy.owner` identifies an agent’s owner and is null for a person. `recurrence` is null without a rule. The link, comment and attachment counts reflect what the caller can see, and `completionsCount` includes recorded occurrences even after the rule is removed.",
       "theTaskIsDeleted": "The task is deleted.",
       "theTaskIsGone": "The task is gone.",
+      "theUnmergedTask": "`{ task, kept }`: the task back on its own, and what the undo left on the target because it changed since the merge (`priority`, `dates`, `description`, `assignees`, `labels`, `subscribers`).",
       "theUpdatedTask": "The updated task.",
       "tickABoxOfTheDescription": {
         "description": "Toggles a checkbox in the task's Markdown description. Anyone who can edit the task can toggle its checkboxes, and the edit does not notify existing mentions again.",
         "summary": "Tick a box of the description"
       },
       "trashLimit": "Maximum number of results in the page. Defaults to 50 and accepts up to 200.",
+      "unmergeATask": {
+        "description": "Called on the merged task: what its merge moved goes back, and the target loses what the merge added only where it is still as the merge left it. What changed since stays and is named in `kept`. Widening who reads what was written on the target needs its project's owner or an admin.",
+        "summary": "Undo a task's merge"
+      },
       "updateAssigneeIds": "Replaces all assignees. To change individual assignees, use `addAssigneeIds`, `removeAssigneeIds`, or both, and omit `assigneeIds`.",
       "updateATask": {
         "description": "Updates only the supplied fields. Moving a task into or out of DONE completes or reopens it, including recurrence behavior. Changing `timezone` preserves the calendar date of a whole-day task.",
@@ -2249,6 +2272,7 @@
       "comment": "commented",
       "export_request": "asked you to export your Pessoal",
       "mention": "mentioned you",
+      "merged": "merged a task you follow into this one",
       "other": "sent you a notification",
       "reminder": "Reminder",
       "review": {
@@ -2273,5 +2297,8 @@
       "body": "Push notifications reach this browser.",
       "title": "Test notification"
     }
+  },
+  "tasks": {
+    "mergedFromHeading": "Merged from #{{number}}"
   }
 }

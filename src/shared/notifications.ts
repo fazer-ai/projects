@@ -11,6 +11,8 @@ export const NOTIFICATION_EVENT_KINDS = [
   // NOTE: fazer-ai/projects#259: everything about a review request (asked of me, answered, no
   // longer needed), told apart by `review.event` on the notification.
   "review",
+  // NOTE: fazer-ai/projects#1241: a task you followed was merged into another, which you now follow.
+  "merged",
   // NOTE: fazer-ai/projects#1251 (template #762): someone sent a bug report ("Report a problem", from
   // the screen or over MCP). Only an instance operator (`users.role` ADMIN) is told, and only while
   // bug reports are on (`offeredKinds`), so nobody else is offered the preference or the filter.

@@ -49,6 +49,8 @@ export interface CompactTask {
 // `TaskDetail` later fails to compile here until it is placed.
 const FULL_KEYS = {
   id: true,
+  mergedInto: true,
+  merged: true,
   projectId: true,
   project: true,
   statusId: true,

@@ -17,8 +17,15 @@ import {
   projectRef,
   taskPathId,
   taskRef,
+  tasksRefusal,
   taskWrite,
 } from "@/api/features/tasks/tasks/tasks.http";
+import {
+  mergeTask,
+  previewMerge,
+  unmergeTask,
+  visibleSummary,
+} from "@/api/features/tasks/tasks/tasks.merge";
 import {
   actorOf,
   authorizeDestination,
@@ -117,6 +124,38 @@ async function reauthorizedTask(
   const fresh = await getTask(actor.viewer, id);
   if (!fresh) throw new TaskNotFoundError("task");
   return fresh;
+}
+
+// NOTE: fazer-ai/projects#1241. The 409 of a merge and of its undo names its rule in `code`.
+function mergeConflict() {
+  return t.Object(
+    {
+      error: t.String(),
+      code: t.Optional(
+        t.Union(
+          [
+            t.Literal("merged"),
+            t.Literal("cycle"),
+            t.Literal("not_merged"),
+            t.Literal("target_merged"),
+            t.Literal("undo_conflict"),
+          ],
+          {
+            description: docText(
+              "openapi.tasks.merge.conflictCode",
+              "`merged`: one of the two tasks is already merged. `cycle`: the merge would make the target its own ancestor. `not_merged`: there is no merge to undo. `target_merged`: the target was merged into another task since. `undo_conflict`: a task or link the merge moved was merged, purged or unlinked since, so the undo writes nothing.",
+            ),
+          },
+        ),
+      ),
+    },
+    {
+      description: docText(
+        "openapi.tasks.merge.conflict",
+        "Conflict, with the rule in `code`.",
+      ),
+    },
+  );
 }
 
 // NOTE: Tasks, by screen and by agent. Visibility is the project's: a task in a project the caller
@@ -933,6 +972,124 @@ export const tasksController = new Elysia({
         ...idempotencyKeyHeader(),
       },
       response: errors(401, 403, 404, 409, 422, 503),
+    },
+  )
+  // NOTE: fazer-ai/projects#1241 (docs/collaboration.md "Merging tasks"). A dry run writes nothing,
+  // so it skips the idempotency ledger, and still needs the write scope: it answers what the merge
+  // would do to two tasks the caller may change.
+  .post(
+    "/tasks/:id/merge",
+    async ({ requirePrincipal, params, body, set, headers, request }) => {
+      const principal = await requirePrincipal();
+      const actor = actorOf(principal);
+      const pair = async () => {
+        const id = await authorizedTask(actor, params.id);
+        const intoId = await taskPathId(principal.orgId, body.intoId);
+        await authorizeTasks(actor.viewer, [intoId]);
+        return { id, intoId };
+      };
+      if (body.dryRun) {
+        try {
+          const { id, intoId } = await pair();
+          return await previewMerge(id, intoId, actor);
+        } catch (error) {
+          const refusal = tasksRefusal(error);
+          if (!refusal) throw error;
+          set.status = refusal.status;
+          return { ...refusal.extra, error: refusal.error } as {
+            error: string;
+          };
+        }
+      }
+      return taskWrite(
+        { principal, request, headers, body, set },
+        200,
+        pair,
+        (tx, { id, intoId }, changes) =>
+          mergeTask(id, intoId, actor, tx, changes),
+        async ({ intoId }, result) => ({
+          ...result,
+          moved: await visibleSummary(actor.viewer, result.moved),
+          task: await reauthorizedTask(actor, intoId),
+        }),
+      );
+    },
+    {
+      requireScope: "write",
+      params: IdParam,
+      body: t.Object({
+        intoId: Id,
+        dryRun: t.Optional(
+          t.Boolean({
+            description: docText(
+              "openapi.tasks.merge.dryRun",
+              "When true, writes nothing and answers what the merge would move and end, whether it would show the task to more people, and the refusal it would get.",
+            ),
+          }),
+        ),
+      }),
+      detail: {
+        ...doc(
+          docText(
+            "openapi.tasks.mergeATask.summary",
+            "Merge a task into another",
+          ),
+          docText(
+            "openapi.tasks.mergeATask.description",
+            "The task in the path is absorbed by `intoId`: its comments, files, subtasks, links and people move there, and its pending review, recurrence and relative reminders end. It becomes a redirect, out of every list, readable with `mergedInto` and closed to writes. Widening who sees it needs the owner of its project or an admin.",
+          ),
+        ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.tasks.theMergedTask",
+              "The target task as it is now, with what moved and what ended; with `dryRun`, the preview.",
+            ),
+          ),
+        }),
+        ...idempotencyKeyHeader(),
+      },
+      response: { ...errors(401, 403, 404, 422, 503), 409: mergeConflict() },
+    },
+  )
+  .post(
+    "/tasks/:id/unmerge",
+    async ({ requirePrincipal, params, body, set, headers, request }) => {
+      const principal = await requirePrincipal();
+      const actor = actorOf(principal);
+      return taskWrite(
+        { principal, request, headers, body, set },
+        200,
+        () => authorizedTask(actor, params.id),
+        (tx, id, changes) => unmergeTask(id, actor, tx, changes),
+        async (id, result) => ({
+          ...result,
+          task: await reauthorizedTask(actor, id),
+        }),
+      );
+    },
+    {
+      requireScope: "write",
+      params: IdParam,
+      detail: {
+        ...doc(
+          docText("openapi.tasks.unmergeATask.summary", "Undo a task's merge"),
+          docText(
+            "openapi.tasks.unmergeATask.description",
+            "Called on the merged task: what its merge moved goes back, and the target loses what the merge added only where it is still as the merge left it. What changed since stays and is named in `kept`. Widening who reads what was written on the target needs its project's owner or an admin.",
+          ),
+        ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.tasks.theUnmergedTask",
+              "`{ task, kept }`: the task back on its own, and what the undo left on the target because it changed since the merge (`priority`, `dates`, `description`, `assignees`, `labels`, `subscribers`).",
+            ),
+          ),
+        }),
+        ...idempotencyKeyHeader(),
+      },
+      response: { ...errors(401, 403, 404, 503), 409: mergeConflict() },
     },
   )
   .post(

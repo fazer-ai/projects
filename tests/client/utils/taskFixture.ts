@@ -4,6 +4,8 @@ import type { Task } from "@/client/lib/tasks";
 export function makeTask(overrides: Partial<Task> = {}): Task {
   return {
     id: "1",
+    mergedInto: null,
+    merged: false,
     projectId: "10",
     project: { id: "10", title: "Financeiro", kind: "STANDARD" },
     statusId: "2",

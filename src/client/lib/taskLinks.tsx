@@ -44,6 +44,11 @@ export interface TaskLocationState {
   // tab's first entry (a deep link opened fresh), which has no view behind to step back to.
   panelDepth?: number;
   fromStart?: boolean;
+  // NOTE: fazer-ai/projects#1241. The merged task whose address led here, which the panel names in
+  // a notice with its undo, and the task it led to: a link followed from there copies the state, and
+  // the notice belongs only to that task.
+  mergedFrom?: string;
+  mergedInto?: string;
 }
 
 export function panelDepthOf(location: Location): {

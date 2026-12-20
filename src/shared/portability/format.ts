@@ -308,6 +308,9 @@ export const TaskRecord = Type.Object(
     deletedById: Nullable(Id),
     external: Nullable(External),
     importedAuthor: Nullable(ImportedAuthor),
+    // NOTE: fazer-ai/projects#1241: the task this one was merged into, as a project's `mergedIntoId`.
+    // Optional, added within 1.0 (docs/portability.md, section 2.2).
+    mergedIntoId: Type.Optional(Nullable(Id)),
     createdAt: Instant,
     updatedAt: Instant,
   },
@@ -363,6 +366,9 @@ export const CommentRecord = Type.Object(
     deletedAt: Nullable(Instant),
     external: Nullable(External),
     importedAuthor: Nullable(ImportedAuthor),
+    // NOTE: fazer-ai/projects#1241: the task a merge brought this comment from. Optional, added
+    // within 1.0.
+    mergedFromTaskId: Type.Optional(Nullable(Id)),
     createdAt: Instant,
     updatedAt: Instant,
   },
@@ -810,6 +816,7 @@ export const COLUMN_MAP: readonly ColumnMapping[] = [
         excluded: "operational",
         why: "a one-off purge grace for rows trashed before the purge shipped",
       },
+      mergedIntoId: "mergedIntoId",
       createdAt: "createdAt",
       updatedAt: "updatedAt",
     },
@@ -898,6 +905,7 @@ export const COLUMN_MAP: readonly ColumnMapping[] = [
       editedById: "editedById",
       deletedAt: "deletedAt",
       parentId: "parentId",
+      mergedFromTaskId: "mergedFromTaskId",
       externalSource: "external",
       externalId: "external",
       importedAuthor: "importedAuthor",

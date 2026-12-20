@@ -45,6 +45,13 @@ import {
   TASK_ACTIVITY_MAX_LIMIT,
 } from "@/api/features/tasks/tasks/tasks.activity";
 import {
+  type MergeSummary,
+  mergeTask,
+  previewMerge,
+  unmergeTask,
+  visibleSummary,
+} from "@/api/features/tasks/tasks/tasks.merge";
+import {
   actorOf,
   authorizeDestination,
   authorizeTasks,
@@ -211,7 +218,7 @@ export async function reauthorizeTaskSnapshot(
 const TASK_GET = defineTool({
   name: "task_get",
   description:
-    "One task by its id, which never changes (not even when the task moves): title, description (markdown), status, priority 0 to 5, startAt/dueAt/allDay/timezone, doneAt, project { id, title, kind } (kind PERSONAL is the personal project), assignees, labels, recurrence (the rule, or null), review (the open review request { id, approver, requestedBy, requestedAt, note, onApprove, approverToldToday, nudgeAvailableAt }, or null: the task is waiting on approver, onApprove is what approving does (complete: completes the task; return: leaves it open, back with requestedBy, or requestedBy.owner for an agent), and approverToldToday means task_review_nudge would be refused until nudgeAvailableAt, the start of the approver's next day), links (each linked task carries news when other people changed it after this task last changed: its newest comments, inline up to 400 characters, and the names of the fields that moved; read it before acting, it may change what this task asks), createdBy and createdVia, plus attachmentsCount and attachments (the task's files, as task_attachments_list shows them; empty when attachments are not configured). Same answer as GET /api/v1/tasks/:id plus the attachments, without the people's avatarUrl and the plain-text copy of the description (descriptionText). A task in a project you cannot see is not_found.",
+    "One task by its id, which never changes (not even when the task moves): title, description (markdown), status, priority 0 to 5, startAt/dueAt/allDay/timezone, doneAt, project { id, title, kind } (kind PERSONAL is the personal project), assignees, labels, recurrence (the rule, or null), review (the open review request { id, approver, requestedBy, requestedAt, note, onApprove, approverToldToday, nudgeAvailableAt }, or null: the task is waiting on approver, onApprove is what approving does (complete: completes the task; return: leaves it open, back with requestedBy, or requestedBy.owner for an agent), and approverToldToday means task_review_nudge would be refused until nudgeAvailableAt, the start of the approver's next day), links (each linked task carries news when other people changed it after this task last changed: its newest comments, inline up to 400 characters, and the names of the fields that moved; read it before acting, it may change what this task asks), createdBy and createdVia, mergedInto ({ id, title } of the task it was merged into, or null: a merged task is a redirect, read that one instead), plus attachmentsCount and attachments (the task's files, as task_attachments_list shows them; empty when attachments are not configured). Same answer as GET /api/v1/tasks/:id plus the attachments, without the people's avatarUrl and the plain-text copy of the description (descriptionText). A task in a project you cannot see is not_found.",
   mode: "read",
   scope: "read",
   input: Type.Object({ taskId: TaskIdArg }),
@@ -776,6 +783,76 @@ const TASK_ACTIVITY = defineTool({
   },
 });
 
+// NOTE: fazer-ai/projects#1241 (docs/collaboration.md "Merging tasks").
+const TASK_MERGE = defineTool({
+  name: "task_merge",
+  description:
+    "Merge a task into another (intoId), for a duplicate: its comments (marked with mergedFrom), attachments, subtasks, links, agent sessions and absolute reminders move to intoId, its assignees, labels and followers are added there, and intoId's empty fields (priority, dates) take its values; intoId keeps its title and status and gets its description under a heading. Its pending review, recurrence and relative reminders end. It keeps its history and answers task_get with mergedInto, out of every list and closed to writes (conflict). With dryRun: true nothing is written and the answer is { dryRun, source, target, widensAudience, allowed, refusal, moves, ends }: run it first. A merge that would show the task to people who cannot see it now (widensAudience) needs its project's owner or an admin (forbidden). Returns { task, moved, ends }: intoId as a list row shows it, what moved and what ended. task_unmerge undoes it.",
+  mode: "write",
+  scope: "write",
+  input: Type.Object({
+    taskId: IdArg("The task to merge away (the duplicate)."),
+    intoId: IdArg("The task that absorbs it."),
+    dryRun: Type.Optional(
+      Type.Boolean({
+        description: "true answers what the merge would do and writes nothing.",
+      }),
+    ),
+  }),
+  prepare: async (args, { principal }) => {
+    const source = await existingTask(principal, args.taskId);
+    const into = await existingTask(principal, args.intoId);
+    return { id: source.id, intoId: into.id };
+  },
+  handler: async (args, { principal, client, changes, prepared }) => {
+    const actor = actorOf(principal);
+    if (args.dryRun) return previewMerge(prepared.id, prepared.intoId, actor);
+    const result = await mergeTask(
+      prepared.id,
+      prepared.intoId,
+      actor,
+      client,
+      changes,
+    );
+    return { ...result, task: compactTask(result.task) };
+  },
+  present: async (recorded, { principal, prepared }) => {
+    const viewer = viewerOf(principal);
+    if ("moves" in recorded)
+      return {
+        ...recorded,
+        moves: await visibleSummary(viewer, recorded.moves as MergeSummary),
+      };
+    if (!("moved" in recorded)) return recorded;
+    const task = await getTask(viewer, prepared.intoId);
+    return {
+      ...recorded,
+      moved: await visibleSummary(viewer, recorded.moved as MergeSummary),
+      task: task ? compactTask(task) : null,
+    };
+  },
+});
+
+const TASK_UNMERGE = defineTool({
+  name: "task_unmerge",
+  description: `Undo a task's merge, called on the merged task: everything the merge moved goes back, and the task it went into loses the assignees, labels, followers and field values the merge added, but only where they are still as the merge left them: what someone changed since stays, and kept names it (priority, dates, description, assignees, labels, subscribers). What was written there since stays, except replies to a thread that goes back; carrying those to people who cannot see the target needs its project's owner or an admin (forbidden). A review the merge ended stays ended. A task that is not merged, whose target was merged into another task since, or whose linked tasks or links changed since (merged, purged or unlinked) is a conflict, and nothing is written. Returns ${TASK_WRITE_ANSWER}, plus kept.`,
+  mode: "write",
+  scope: "write",
+  input: Type.Object({ taskId: TaskIdArg }),
+  prepare: (args, { principal }) => existingTask(principal, args.taskId),
+  handler: async (_args, { principal, client, changes, prepared }) => {
+    const { task, kept } = await unmergeTask(
+      prepared.id,
+      actorOf(principal),
+      client,
+      changes,
+    );
+    return { before: prepared.before, after: task, kept };
+  },
+  present: (recorded, { principal }) =>
+    reauthorizeTaskSnapshot(recorded, principal),
+});
+
 export const TASK_TOOLS = [
   TASK_GET,
   TASK_ACTIVITY,
@@ -785,6 +862,8 @@ export const TASK_TOOLS = [
   TASK_COMPLETE,
   TASK_REOPEN,
   TASK_MOVE,
+  TASK_MERGE,
+  TASK_UNMERGE,
   TASK_DELETE,
   TASKS_TRASH,
   TASK_RESTORE,

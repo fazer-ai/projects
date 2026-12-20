@@ -507,7 +507,13 @@
     "taskInvalidDate": "startAt e dueAt aceitam um horário ISO com offset, uma data YYYY-MM-DD ou uma das palavras hoje, amanhã, today, tomorrow",
     "taskInvalidTimezone": "timezone precisa ser um fuso IANA, como America/Sao_Paulo",
     "taskLabelsConflict": "labelIds substitui as etiquetas e não pode ser combinado com addLabelIds ou removeLabelIds, e uma etiqueta não pode ser adicionada e removida ao mesmo tempo",
+    "taskMergeCycle": "Essa mesclagem tornaria a tarefa subtarefa de si mesma",
+    "taskMerged": "Esta tarefa foi mesclada em outra: não pode ser alterada, mesclada de novo nem receber outra tarefa",
+    "taskMergeForbidden": "Essa mesclagem mostraria os comentários e arquivos da tarefa a pessoas que hoje não a veem. Só o dono do projeto dela ou um admin pode fazer isso",
+    "taskMergeSelf": "Uma tarefa não pode ser mesclada nela mesma",
+    "taskMergeTargetMerged": "A tarefa em que esta foi mesclada foi mesclada em outra depois. Desfaça essa mesclagem primeiro",
     "taskNotFound": "Tarefa não encontrada",
+    "taskNotMerged": "Esta tarefa não está mesclada em outra, então não há mesclagem para desfazer",
     "taskProjectMerged": "Um projeto fundido é um redirecionamento e não recebe tarefas",
     "taskReopenNotUndoable": "Esta tarefa recorrente está aberta: reabrir desfaz a última conclusão, e não há nenhuma para desfazer (nenhuma conclusão ainda, ou a data mudou depois dela)",
     "taskReorderDuplicate": "ids não pode listar a mesma tarefa duas vezes",
@@ -517,6 +523,8 @@
     "taskUnknownAssignee": "Todo responsável precisa ser um usuário existente e ativo",
     "taskUnknownLabel": "Toda etiqueta precisa existir",
     "taskUnknownStatus": "statusId precisa ser um status existente",
+    "taskUnmergeConflict": "Uma tarefa ou um vínculo que esta mesclagem moveu mudou desde então (foi mesclado, expurgado ou desvinculado), então a mesclagem não pode ser desfeita com segurança. Nada foi alterado",
+    "taskUnmergeForbidden": "Desfazer esta mesclagem mostraria o que foi escrito na tarefa de destino a pessoas que não a veem. Só o dono do projeto dessa tarefa ou um admin pode fazer isso",
     "tooManyClientIds": "No máximo {{max}} clientes por vez",
     "twoFactorAlreadyEnabled": "A verificação em duas etapas já está ativa.",
     "twoFactorCodeInvalid": "Esse código não funcionou. Use o código atual do seu app ou um código de recuperação ainda não usado.",
@@ -2026,6 +2034,15 @@
         "description": "Lista as tarefas excluídas que quem chama pode ver conforme as regras de privacidade de cada projeto, incluindo tarefas de projetos excluídos. As tarefas excluídas mais recentemente aparecem primeiro.",
         "summary": "Listar as tarefas da lixeira"
       },
+      "merge": {
+        "conflict": "Conflito, com a regra em `code`.",
+        "conflictCode": "`merged`: uma das duas tarefas já está mesclada. `cycle`: a mesclagem tornaria o destino ancestral de si mesmo. `not_merged`: não há mesclagem para desfazer. `target_merged`: o destino foi mesclado em outra tarefa depois. `undo_conflict`: uma tarefa ou um vínculo que a mesclagem moveu foi mesclado, expurgado ou desvinculado depois, e o desfazer não escreve nada.",
+        "dryRun": "Quando true, não grava nada e responde o que a mesclagem moveria e encerraria, se mostraria a tarefa a mais pessoas e a recusa que receberia."
+      },
+      "mergeATask": {
+        "description": "A tarefa do caminho é absorvida por `intoId`: seus comentários, arquivos, subtarefas, vínculos e pessoas vão para lá, e a revisão pendente, a recorrência e os lembretes relativos dela terminam. Ela vira um redirecionamento, fora de todas as listas, legível com `mergedInto` e fechada para escrita. Ampliar quem a vê exige o dono do projeto dela ou um admin.",
+        "summary": "Mesclar uma tarefa em outra"
+      },
       "moveATaskToAnotherProject": {
         "description": "Move a tarefa para a última posição no projeto de destino. Referências existentes como `#<número>` continuam funcionando.",
         "summary": "Mover uma tarefa para outro projeto"
@@ -2046,6 +2063,7 @@
       },
       "sendIdempotencyKey1To": "Envie `Idempotency-Key` (de 1 a {{idempotencyKeyMaxLength}} caracteres) para repetir a requisição com segurança. A mesma chave com o mesmo corpo devolve a resposta registrada com `Idempotent-Replayed: true`.",
       "theCompletedTask": "Retorna `{ task, rolled }`. `rolled` contém `{ previousDueAt, nextDueAt }` quando a tarefa avança e é nulo nos demais casos. Para uma tarefa recorrente, `completionId` identifica a conclusão registrada ou encontrada pela chamada e pode ser enviado como `undoCompletionId` para `/reopen`.",
+      "theMergedTask": "A tarefa de destino como está agora, com o que foi movido e o que terminou. Com `dryRun`, a prévia.",
       "theMovedTask": "A tarefa movida.",
       "theNewTask": "A nova tarefa. As datas usam timestamps ISO com o offset da tarefa. `mentionUserIds` identifica usuários existentes mencionados por `@handle` na descrição em Markdown, e `descriptionText` contém a descrição sem marcação.",
       "thePatchedTask": "As datas usam timestamps ISO com o offset da tarefa. A conclusão de uma tarefa recorrente pode incluir `completionId`. Se a tarefa avançou, `rolled` contém `{ previousDueAt, nextDueAt }`.",
@@ -2055,12 +2073,17 @@
       "theTaskDetails": "Inclui o projeto, o status, os responsáveis, as etiquetas, a autoria e `createdVia`. Um projeto pessoal tem `kind: PERSONAL`, e `createdBy.owner` identifica o dono de um agente e é nulo para uma pessoa. `recurrence` é nulo quando não há regra. As contagens de vínculos, comentários e anexos refletem o que quem chama pode ver, e `completionsCount` inclui as ocorrências registradas mesmo após a remoção da regra.",
       "theTaskIsDeleted": "A tarefa foi excluída.",
       "theTaskIsGone": "A tarefa foi removida.",
+      "theUnmergedTask": "`{ task, kept }`: a tarefa de volta, separada, e o que o desfazer deixou no destino porque mudou depois da mesclagem (`priority`, `dates`, `description`, `assignees`, `labels`, `subscribers`).",
       "theUpdatedTask": "A tarefa atualizada.",
       "tickABoxOfTheDescription": {
         "description": "Alterna a marcação de uma caixa na descrição em Markdown da tarefa. Quem pode editar a tarefa pode alternar suas caixas, e a edição não gera novas notificações para menções existentes.",
         "summary": "Marcar uma caixa na descrição"
       },
       "trashLimit": "Número máximo de resultados na página. O padrão é 50 e o limite é 200.",
+      "unmergeATask": {
+        "description": "Chamado na tarefa mesclada: o que a mesclagem moveu volta, e o destino perde o que a mesclagem acrescentou apenas onde continua como ela deixou. O que mudou desde então fica e é listado em `kept`. Mostrar o que foi escrito no destino a mais pessoas exige o dono do projeto dele ou um admin.",
+        "summary": "Desfazer a mesclagem de uma tarefa"
+      },
       "updateAssigneeIds": "Substitui todos os responsáveis. Para alterar responsáveis individualmente, use `addAssigneeIds`, `removeAssigneeIds` ou ambos e omita `assigneeIds`.",
       "updateATask": {
         "description": "Atualiza apenas os campos informados. Mover uma tarefa para dentro ou para fora de DONE conclui ou reabre a tarefa, respeitando a recorrência. Alterar `timezone` preserva a data de calendário de uma tarefa de dia inteiro.",
@@ -2249,6 +2272,7 @@
       "comment": "comentou",
       "export_request": "pediu que você exporte seu Pessoal",
       "mention": "mencionou você",
+      "merged": "mesclou nesta uma tarefa que você segue",
       "other": "enviou uma notificação",
       "reminder": "Lembrete",
       "review": {
@@ -2273,5 +2297,8 @@
       "body": "As notificações push chegam a este navegador.",
       "title": "Notificação de teste"
     }
+  },
+  "tasks": {
+    "mergedFromHeading": "Mesclada de #{{number}}"
   }
 }

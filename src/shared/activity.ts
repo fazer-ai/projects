@@ -23,6 +23,12 @@ export const ACTIVITY_ACTIONS = {
     "task.attachment_added",
     "task.attachment_removed",
     "task.attachment_restored",
+    // NOTE: fazer-ai/projects#1241. On the source of a merge (`task.merged`, its undo `task.unmerged`)
+    // and on the task that absorbed it (`task.merged_here`, `task.unmerged_here`).
+    "task.merged",
+    "task.unmerged",
+    "task.merged_here",
+    "task.unmerged_here",
     "recurrence.set",
     "recurrence.removed",
     "comment.created",

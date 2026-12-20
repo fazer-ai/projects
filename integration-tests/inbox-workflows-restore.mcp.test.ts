@@ -114,6 +114,7 @@ describeIntegration("the Inbox and workflows over MCP", () => {
         comment: { web: false, push: false },
         reminder: { web: true, push: true },
         review: { web: true, push: false },
+        merged: { web: true, push: false },
       },
     });
     expect(

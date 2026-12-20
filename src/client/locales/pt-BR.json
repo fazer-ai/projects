@@ -1226,6 +1226,7 @@
       "bug_report": "Relatos de problema",
       "comment": "Comentários",
       "mention": "Menções",
+      "merged": "Tarefas mescladas",
       "other": "Outras notificações",
       "reminder": "Lembretes",
       "review": "Revisões"
@@ -1238,6 +1239,7 @@
       "comment": "comentou",
       "export_request": "pediu que você exporte seu Pessoal",
       "mention": "mencionou você",
+      "merged": "mesclou nesta uma tarefa que você segue",
       "other": "enviou uma notificação",
       "reminder": "Lembrete",
       "review": {
@@ -1616,6 +1618,7 @@
       "bug_report": "Novos relatos de problema",
       "comment": "Comentários em tarefas que acompanho",
       "mention": "Menções",
+      "merged": "Tarefa que sigo mesclada em outra",
       "reminder": "Lembretes",
       "review": "Pedidos de revisão"
     },
@@ -2555,6 +2558,8 @@
         "title": "título"
       },
       "loadFailed": "Não foi possível carregar a atividade.",
+      "merged": "mesclou esta tarefa em #{{number}}",
+      "mergedHere": "mesclou #{{number}} nesta tarefa",
       "moved": "moveu a tarefa para outro projeto",
       "purged": "apagou a tarefa de vez",
       "recurrenceRemoved": "encerrou a recorrência",
@@ -2583,6 +2588,8 @@
       "unassigned": "removeu um responsável",
       "undoneRoll": "desfez a última conclusão",
       "unknown": "atualizou a tarefa",
+      "unmerged": "desfez a mesclagem desta tarefa em #{{number}}",
+      "unmergedHere": "desfez a mesclagem de #{{number}} nesta tarefa",
       "updated": "alterou {{fields}}",
       "updatedOther": "alterou a tarefa"
     },
@@ -2808,6 +2815,11 @@
       "remove": "Remover o vínculo com #{{id}}",
       "search": "Buscar uma tarefa",
       "title": "Vínculos"
+    },
+    "merged": {
+      "notice": "#{{number}} foi mesclada aqui",
+      "undo": "Desfazer",
+      "undoFailed": "Não foi possível desfazer a mesclagem"
     },
     "move": {
       "done": "Movida para {{project}}",

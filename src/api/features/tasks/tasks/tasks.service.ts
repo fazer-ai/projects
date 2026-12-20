@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import {
   Prisma,
   type ProjectKind,
@@ -251,12 +252,43 @@ export type TaskRule =
   | "all_day_mismatch"
   | "reorder_duplicate"
   | "reorder_projects"
-  | "reopen_not_undoable";
+  | "reopen_not_undoable"
+  // NOTE: fazer-ai/projects#1241. A task merged into itself, as a project's `merge_self`.
+  | "merge_self";
 
 export class TaskRuleError extends Error {
   constructor(readonly rule: TaskRule) {
     super(`task rule violated: ${rule}`);
     this.name = "TaskRuleError";
+  }
+}
+
+// NOTE: fazer-ai/projects#1241. A refusal about a merge, answered 409 with its rule as `code`: a
+// merged task is a redirect that takes no write (`merged`, merging it again or into it included), a
+// merge that would put the target under itself in the subtask tree (`cycle`), an undo of a task that
+// is not merged (`not_merged`), and an undo whose target was merged into another task since
+// (`target_merged`).
+export type TaskMergeRule =
+  | "merged"
+  | "cycle"
+  | "not_merged"
+  | "target_merged"
+  | "undo_conflict";
+
+export class TaskMergeError extends Error {
+  constructor(readonly rule: TaskMergeRule) {
+    super(`task merge refused: ${rule}`);
+    this.name = "TaskMergeError";
+  }
+}
+
+// NOTE: fazer-ai/projects#1241. A merge that would show the source's comments and files to people who
+// could not see it, asked by someone who is neither the source project's owner nor an admin.
+export class TaskMergeForbiddenError extends Error {
+  // NOTE: `unmerge` when the undo would carry back what was written on the target to more people.
+  constructor(readonly way: "merge" | "unmerge" = "merge") {
+    super("only the project's owner or an admin may widen who sees it");
+    this.name = "TaskMergeForbiddenError";
   }
 }
 
@@ -309,6 +341,8 @@ const TASK_SELECT = {
   importedAuthor: true,
   externalSource: true,
   externalId: true,
+  mergedIntoId: true,
+  mergedInto: { select: { number: true, title: true } },
   createdAt: true,
   updatedAt: true,
   project: { select: { id: true, number: true, title: true, kind: true } },
@@ -337,7 +371,7 @@ const TASK_SELECT = {
   waits: OPEN_REVIEW_OF_TASK,
 } as const satisfies Prisma.TaskSelect;
 
-type TaskRow = Prisma.TaskGetPayload<{ select: typeof TASK_SELECT }>;
+export type TaskRow = Prisma.TaskGetPayload<{ select: typeof TASK_SELECT }>;
 
 interface StatusRow {
   id: bigint;
@@ -348,6 +382,12 @@ interface StatusRow {
 
 export interface TaskDetail {
   id: string;
+  // NOTE: fazer-ai/projects#1241. The task a merge sent this one into, as `{ id, title }`, null when
+  // it was not merged and also when this reader cannot see that task, as a project's `mergedIntoId`
+  // is. `merged` says whether it was merged at all: a merged task is out of every list and refuses
+  // every write, and a client opening it goes to `mergedInto`.
+  mergedInto: { id: string; title: string } | null;
+  merged: boolean;
   projectId: string;
   // NOTE: `kind` tells the personal project apart, whose default title a client shows in the
   // reader's language (fazer-ai/projects#84).
@@ -469,6 +509,8 @@ export interface TaskAgentSessionView {
 // NOTE: What a task carries beyond its own row, and depends on who reads it: the links whose other
 // side the reader can see, the comments that are not deleted, and the reader's own last session.
 interface TaskExtras {
+  // NOTE: fazer-ai/projects#1241. Whether the reader sees the task this one was merged into.
+  mergedIntoVisible: boolean;
   links: TaskLinkView[];
   commentsCount: number;
   attachmentsCount: number;
@@ -482,6 +524,11 @@ function serializeTask(row: TaskRow, extras: TaskExtras): TaskDetail {
     // NOTE: the task's and its project's numbers in the organization, which are their ids on the
     // wire (docs/organizations.md, section 4.2).
     id: row.number.toString(),
+    mergedInto:
+      row.mergedInto && extras.mergedIntoVisible
+        ? { id: row.mergedInto.number.toString(), title: row.mergedInto.title }
+        : null,
+    merged: row.mergedIntoId !== null,
     projectId: row.project.number.toString(),
     project: {
       id: row.project.number.toString(),
@@ -568,13 +615,22 @@ export function taskVisibleWhere(viewer: ProjectViewer): Prisma.TaskWhereInput {
 // search. Not completed, not in a closing category, not in the trash. CANCELED closes a task
 // without `doneAt` (cancelling is not completing, and recurrence records completions), so `doneAt`
 // alone does not tell whether a task is still something to do.
+// NOTE: fazer-ai/projects#1241. A merged task is neither open nor closed: it lives on only as the
+// redirect to the task that absorbed it.
 export function openTaskWhere(): Prisma.TaskWhereInput {
-  return { deletedAt: null, ...openStateWhere() };
+  return { deletedAt: null, mergedIntoId: null, ...openStateWhere() };
 }
 
-// NOTE: The complement of `openTaskWhere` outside the trash: completed or cancelled.
+// NOTE: The complement of `openTaskWhere` outside the trash and the merged: completed or cancelled.
 export function closedTaskWhere(): Prisma.TaskWhereInput {
-  return { deletedAt: null, NOT: openStateWhere() };
+  return { deletedAt: null, mergedIntoId: null, NOT: openStateWhere() };
+}
+
+// NOTE: fazer-ai/projects#1241. What a list, a view, a search or a count reads: the visible tasks
+// that were not merged into another. `taskVisibleWhere` alone is what opens ONE task, which a merged
+// one still answers (as the redirect to where it went).
+export function listedTaskWhere(viewer: ProjectViewer): Prisma.TaskWhereInput {
+  return { ...taskVisibleWhere(viewer), mergedIntoId: null };
 }
 
 function openStateWhere(): Prisma.TaskWhereInput {
@@ -584,11 +640,14 @@ function openStateWhere(): Prisma.TaskWhereInput {
 export function isOpenTask(row: {
   doneAt: Date | null;
   deletedAt?: Date | null;
+  mergedIntoId?: bigint | null;
   status: { category: StatusCategory };
 }): boolean {
+  // NOTE: fazer-ai/projects#1241. A merged task is a redirect, never open, as in `openTaskWhere`.
   return (
     row.doneAt === null &&
     (row.deletedAt ?? null) === null &&
+    !row.mergedIntoId &&
     !CLOSING.includes(row.status.category)
   );
 }
@@ -633,10 +692,89 @@ registerFormerViewers("TASK", (principal) => audienceBeforeSql(principal));
 // (`projectId` in `before`/`after`), the project a merge took it from (`meta.mergedFromId`) and the
 // task's own project (`meta.projectId`). A reader who sees the task may not see where it came from
 // or went, and gets null there, in `/changes` and in the task's own history (`listTaskActivity`).
-export const taskActivityFilter = namedProjectFilter({
+const taskProjectFilter = namedProjectFilter({
   state: ["projectId"],
   meta: ["mergedFromId", "projectId"],
 });
+
+type TaskActivityRows = Awaited<ReturnType<typeof taskProjectFilter>>;
+
+// NOTE: fazer-ai/projects#1241. A merge names other tasks too: where the task went (`mergedIntoId` in
+// `before`/`after`, `meta.intoId`), on the task that absorbed it the source (`meta.sourceId`, with its
+// `meta.sourceNumber`), and on a redirect sent on, the task it pointed at (`meta.retargetedFrom`). A
+// reader who cannot see that task gets null there, judged by privacy alone as for projects, before
+// `activitiesOnWire` turns the ids into numbers.
+const TASK_STATE_KEYS = ["mergedIntoId"] as const;
+const TASK_META_KEYS = ["intoId", "sourceId", "retargetedFrom"] as const;
+
+async function namedTaskFilter(
+  viewer: ProjectViewer,
+  rows: TaskActivityRows,
+  db: Db,
+): Promise<TaskActivityRows> {
+  const record = (value: unknown) =>
+    value !== null && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null;
+  const idsIn = (value: unknown, keys: readonly string[]) => {
+    const object = record(value);
+    return object
+      ? keys.flatMap((key) => {
+          const id = object[key];
+          return typeof id === "string" && /^\d+$/.test(id) ? [id] : [];
+        })
+      : [];
+  };
+  const named = new Set(
+    rows.flatMap((row) => [
+      ...idsIn(row.before, TASK_STATE_KEYS),
+      ...idsIn(row.after, TASK_STATE_KEYS),
+      ...idsIn(row.meta, TASK_META_KEYS),
+    ]),
+  );
+  if (named.size === 0) return rows;
+  const seen = new Set(
+    (
+      await db.task.findMany({
+        where: {
+          AND: [
+            { id: { in: [...named].map(BigInt) } },
+            { project: privacyWhere(viewer) },
+          ],
+        },
+        select: { id: true },
+      })
+    ).map((row) => row.id.toString()),
+  );
+  const hide = (value: unknown, keys: readonly string[]) => {
+    const object = record(value);
+    if (!object) return value;
+    const out = { ...object };
+    for (const key of keys) {
+      const id = out[key];
+      if (typeof id === "string" && !seen.has(id)) {
+        out[key] = null;
+        if (key === "sourceId" && "sourceNumber" in out)
+          out.sourceNumber = null;
+      }
+    }
+    return out;
+  };
+  return rows.map((row) => ({
+    ...row,
+    before: hide(row.before, TASK_STATE_KEYS),
+    after: hide(row.after, TASK_STATE_KEYS),
+    meta: hide(row.meta, TASK_META_KEYS),
+  })) as TaskActivityRows;
+}
+
+export async function taskActivityFilter(
+  viewer: ProjectViewer,
+  rows: Parameters<typeof taskProjectFilter>[1],
+  db: Db = prisma,
+): Promise<TaskActivityRows> {
+  return namedTaskFilter(viewer, await taskProjectFilter(viewer, rows, db), db);
+}
 
 registerPayloadFilter("TASK", (principal, rows) =>
   taskActivityFilter(viewerOf(principal), rows),
@@ -651,7 +789,7 @@ async function taskMoveAudience(
   return was ? { audienceBefore: was } : undefined;
 }
 
-type Db = TransactionClient | typeof prisma;
+export type Db = TransactionClient | typeof prisma;
 
 async function commentCounts(
   db: Db,
@@ -917,6 +1055,27 @@ async function lastApprovals(
   return approvals;
 }
 
+// NOTE: fazer-ai/projects#1241. Which of these tasks' merge targets the reader sees.
+async function visibleMergeTargets(
+  db: Db,
+  viewer: ProjectViewer,
+  rows: readonly TaskRow[],
+): Promise<Set<bigint>> {
+  const targets = [
+    ...new Set(
+      rows.flatMap((row) =>
+        row.mergedIntoId === null ? [] : [row.mergedIntoId],
+      ),
+    ),
+  ];
+  if (targets.length === 0) return new Set();
+  const visible = await db.task.findMany({
+    where: { AND: [{ id: { in: targets } }, taskVisibleWhere(viewer)] },
+    select: { id: true },
+  });
+  return new Set(visible.map((task) => task.id));
+}
+
 // NOTE: Every task a route returns goes through here, so its links and its comment count are the
 // same wherever it shows up, and computed for the reader asking: a link whose other side that
 // reader cannot see is neither listed nor counted.
@@ -926,6 +1085,7 @@ async function detailsOf(
   rows: readonly TaskRow[],
 ): Promise<TaskDetail[]> {
   const ids = rows.map((row) => row.id);
+  const merged = await visibleMergeTargets(db, viewer, rows);
   const links = await linksOfTasks(db, ids, taskVisibleWhere(viewer));
   const comments = await commentCounts(db, ids);
   const attachments = await attachmentCounts(db, ids);
@@ -934,6 +1094,8 @@ async function detailsOf(
   const sessions = await lastAgentSessions(db, viewer, ids);
   return rows.map((row) =>
     serializeTask(row, {
+      mergedIntoVisible:
+        row.mergedIntoId !== null && merged.has(row.mergedIntoId),
       links: links.get(row.id) ?? [],
       commentsCount: comments.get(row.id) ?? 0,
       attachmentsCount: attachments.get(row.id) ?? 0,
@@ -944,7 +1106,7 @@ async function detailsOf(
   );
 }
 
-async function detailOf(
+export async function detailOf(
   db: Db,
   viewer: ProjectViewer,
   row: TaskRow,
@@ -953,7 +1115,7 @@ async function detailOf(
   return detail as TaskDetail;
 }
 
-async function readTask(db: Db, id: bigint): Promise<TaskRow> {
+export async function readTask(db: Db, id: bigint): Promise<TaskRow> {
   const row = await db.task.findUnique({ where: { id }, select: TASK_SELECT });
   if (!row) throw new TaskNotFoundError("task");
   return row;
@@ -971,7 +1133,7 @@ export async function taskDetailIn(
 
 // NOTE: Who a write that can end a review request acted as (fazer-ai/projects#259): the approver
 // completing a task is the approval, anyone else completing it clears the request.
-function reviewActor(actor: TaskActor) {
+export function reviewActor(actor: TaskActor) {
   return {
     userId: actor.viewer.userId,
     visibleAs: actor.viewer.visibleAs,
@@ -980,11 +1142,33 @@ function reviewActor(actor: TaskActor) {
   };
 }
 
+// NOTE: fazer-ai/projects#1241. The one caller that writes on a redirect: the undo of an import, which
+// removes the rows its run wrote, a merged task among them (`imports.undo.ts`). Every other write on a
+// merged task stays refused.
+const redirectWrites = new AsyncLocalStorage<true>();
+
+export function asImportUndo<T>(run: () => Promise<T>): Promise<T> {
+  return redirectWrites.run(true, run);
+}
+
 // NOTE: The preimage of every write is read UNDER the row lock, so two concurrent writes chain in
 // the audit trail instead of both describing a change from the same state. Prisma has no
 // `FOR UPDATE`, so the lock is taken raw and the row is then read through the visibility
 // predicate, which sees the latest committed state because nobody else can change it any more.
 export async function lockVisibleTask(
+  tx: TransactionClient,
+  viewer: ProjectViewer,
+  id: bigint,
+): Promise<TaskRow> {
+  const row = await lockVisibleTaskRow(tx, viewer, id);
+  // NOTE: fazer-ai/projects#1241. A merged task is a redirect: every write on it is refused.
+  if (row.mergedIntoId && !redirectWrites.getStore())
+    throw new TaskMergeError("merged");
+  return row;
+}
+
+// NOTE: `lockVisibleTask` without the refusal of a merged task, for the merge and its undo.
+export async function lockVisibleTaskRow(
   tx: TransactionClient,
   viewer: ProjectViewer,
   id: bigint,
@@ -1010,10 +1194,14 @@ export async function requireVisibleTask(
   await tx.$queryRaw`SELECT "id" FROM "tasks" WHERE "id" = ${id} FOR SHARE`;
   const row = await tx.task.findFirst({
     where: { AND: [{ id }, taskVisibleWhere(viewer)] },
-    select: { id: true, projectId: true },
+    select: { id: true, projectId: true, mergedIntoId: true },
   });
   if (!row) throw new TaskNotFoundError("task");
-  return row;
+  // NOTE: fazer-ai/projects#1241. Nothing new hangs off a merged task (a comment, a link, a file, a
+  // subscription): it all lives on the task that absorbed it.
+  if (row.mergedIntoId && !redirectWrites.getStore())
+    throw new TaskMergeError("merged");
+  return { id: row.id, projectId: row.projectId };
 }
 
 export async function isTaskVisible(
@@ -1487,7 +1675,7 @@ interface Derived {
 
 // NOTE: What the server derives from a description: the text search reads, and the people it
 // mentions (`resolveMentions`, the same reading a comment gets).
-async function deriveFromDescription(
+export async function deriveFromDescription(
   tx: TransactionClient,
   description: string | null,
   orgId: bigint,
@@ -1851,7 +2039,7 @@ export async function listProjectTasks(
       // here means the data actually returned is authorized by this same transaction's snapshot,
       // not just by the existence check above.
       const where: Prisma.TaskWhereInput = {
-        ...taskVisibleWhere(viewer),
+        ...listedTaskWhere(viewer),
         projectId,
         ...(options.done === undefined
           ? {}
@@ -3029,7 +3217,7 @@ export async function reorderTasks(
     const listed = async () => {
       const rows = await tx.task.findMany({
         where: { AND: [{ id: { in: ids } }, taskVisibleWhere(viewer)] },
-        select: { id: true, projectId: true },
+        select: { id: true, projectId: true, mergedIntoId: true },
       });
       const dates = await datesAndRollSeqFor(
         tx,
@@ -3040,6 +3228,7 @@ export async function reorderTasks(
         return {
           id: row.id,
           projectId: row.projectId,
+          mergedIntoId: row.mergedIntoId,
           dueAt: found?.dueAt ?? null,
           startAt: found?.startAt ?? null,
           recurrence:
@@ -3065,6 +3254,10 @@ export async function reorderTasks(
     // NOTE: Read again under the locks: a task may have moved or been deleted while this waited.
     const locked = await listed();
     if (locked.length !== ids.length) throw new TaskNotFoundError("task");
+    // NOTE: fazer-ai/projects#1241. A merged task is a redirect, closed to writes here as everywhere.
+    if (locked.some((task) => task.mergedIntoId)) {
+      throw new TaskMergeError("merged");
+    }
     if (locked.some((task) => task.projectId !== projectId)) {
       throw new TaskRuleError("reorder_projects");
     }

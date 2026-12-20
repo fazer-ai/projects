@@ -360,6 +360,15 @@ async function nudgeStates(
   );
 }
 
+function mergedFromOf(
+  kind: string,
+  payload: Record<string, unknown>,
+): { id: string } | null {
+  if (kind !== "merged") return null;
+  const from = payload.mergedFrom as { id?: unknown } | undefined;
+  return typeof from?.id === "string" ? { id: from.id } : null;
+}
+
 function exportRequestOf(
   kind: NotificationKind,
   payload: Record<string, unknown>,
@@ -522,6 +531,8 @@ export function serializeNotification(
     // NOTE: fazer-ai/projects#979. For an `export_request`, why it was sent: an owner or admin asked
     // (`manual`), or the organization's deletion was scheduled (`deletion`, with its due date).
     exportRequest: exportRequestOf(row.kind, payload),
+    // NOTE: fazer-ai/projects#1241. For a `merged`, the task merged into this one, by number.
+    mergedFrom: mergedFromOf(row.kind, payload),
     // NOTE: fazer-ai/projects#1251. For a `bug_report`, which report, and the start of its text read
     // from the report now, only for whoever can read the reports (null otherwise).
     bugReport:

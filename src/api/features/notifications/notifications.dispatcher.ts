@@ -86,6 +86,8 @@ const PRECEDENCE: Record<NotificationKind, number> = {
   export_request: 0,
   // NOTE: fazer-ai/projects#1251: written by its own job (bug-reports.notices.ts), never from an activity.
   bug_report: 0,
+  // NOTE: fazer-ai/projects#1241: the only kind `task.merged_here` gives.
+  merged: 0,
 };
 
 interface PendingActivity {
@@ -298,6 +300,11 @@ function candidatesOf(
     case "comment.updated":
       push(idList(meta.mentionedUserIds), "mention");
       break;
+    // NOTE: fazer-ai/projects#1241. Every follower of the source, told once on the target, which is
+    // the task they follow now.
+    case "task.merged_here":
+      push(idList(meta.notifyUserIds), "merged");
+      break;
     case "review.requested":
     case "review.approved":
     case "review.canceled":
@@ -429,6 +436,10 @@ function payloadFor(
       ...(excerpt !== undefined ? { excerpt } : {}),
       ...(typeof meta.commentId === "string"
         ? { commentId: meta.commentId }
+        : {}),
+      ...(activity.action === "task.merged_here" &&
+      typeof meta.sourceNumber === "string"
+        ? { mergedFrom: { id: meta.sourceNumber } }
         : {}),
       ...review,
     };

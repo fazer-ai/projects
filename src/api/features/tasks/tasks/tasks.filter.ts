@@ -15,6 +15,7 @@ import {
 import {
   closedTaskWhere,
   isOpenTask,
+  listedTaskWhere,
   openTaskWhere,
   taskVisibleWhere,
 } from "@/api/features/tasks/tasks/tasks.service";
@@ -136,7 +137,8 @@ export async function compileFilter(
   ctx: FilterContext,
   db: Db = prisma,
 ): Promise<CompiledFilter> {
-  const visible = taskVisibleWhere(ctx.viewer);
+  // NOTE: fazer-ai/projects#1241. A merged task is in no view, search or count.
+  const visible = listedTaskWhere(ctx.viewer);
   if (!filter) return { where: visible, resolved: {}, pinned: [] };
   const { filter: dated, resolved } = resolveFilterDates(filter, {
     timeZone: ctx.timeZone,
@@ -384,7 +386,7 @@ async function matchText(
       ? []
       : await db.$queryRaw<Array<{ id: bigint }>>`
     SELECT "id" FROM "tasks"
-    WHERE "deleted_at" IS NULL
+    WHERE "deleted_at" IS NULL AND "merged_into_id" IS NULL
       AND "project_id" = ANY(${visible}::bigint[])
       AND "search_vector" @@ (${query})
     LIMIT ${LOOKUP_LIMIT + 1}
@@ -401,7 +403,7 @@ async function matchText(
           await db.$queryRaw<Array<{ id: bigint }>>`
     SELECT "id" FROM "tasks"
     WHERE "org_id" = ${viewer.orgId} AND "number" = ${id} AND "deleted_at" IS NULL
-      AND "project_id" = ANY(${visible}::bigint[])
+      AND "merged_into_id" IS NULL AND "project_id" = ANY(${visible}::bigint[])
   `
         )[0]?.id ?? null);
   const ids = rows.map((row) => row.id);

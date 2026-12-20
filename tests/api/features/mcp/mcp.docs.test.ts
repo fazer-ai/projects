@@ -44,6 +44,9 @@ const ISSUE_TOOLS = [
   "task_complete",
   "task_reopen",
   "task_move",
+  // NOTE: fazer-ai/projects#1241: merging a duplicate task, and its undo.
+  "task_merge",
+  "task_unmerge",
   "task_delete",
   // NOTE: fazer-ai/projects#387: the trash.
   "tasks_trash",

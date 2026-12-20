@@ -152,6 +152,8 @@ A key is minted by its agent's owner in the web app, Settings → Agents (`POST 
 | `task_complete` | write | returns `rolled.nextDueAt` for a recurring task | `POST /tasks/:id/complete` |
 | `task_reopen` | write | back to the default status, or undo the last roll | `POST /tasks/:id/reopen` |
 | `task_move` | write | to another project, same id | `POST /tasks/:id/move` |
+| `task_merge` | write | a duplicate into another task; `dryRun` previews and writes nothing | `POST /tasks/:id/merge` |
+| `task_unmerge` | write | undo a merge, on the merged task | `POST /tasks/:id/unmerge` |
 | `task_delete` | write, confirm | to the trash | `DELETE /tasks/:id` |
 | `tasks_trash` | read | the trash, newest deletion first | `GET /tasks/trash` |
 | `task_restore` | write | back from the trash | `POST /tasks/:id/restore` |
@@ -688,6 +690,28 @@ On an open recurring task it undoes the last roll; with no roll to undo, or a da
 
 ```json
 { "task": { "id": "4", "project": { "id": "2", "title": "Time", "kind": "STANDARD" }, "...": "..." }, "changed": { "project": { "before": { "id": "3", "title": "Acme Corp", "kind": "STANDARD" }, "after": { "id": "2", "title": "Time", "kind": "STANDARD" } } } }
+```
+
+### `task_merge`
+
+```json
+{ "name": "task_merge", "arguments": { "taskId": "12", "intoId": "7", "dryRun": true } }
+```
+
+```json
+{ "dryRun": true, "source": { "id": "12", "title": "Login quebra no Safari" }, "target": { "id": "7", "title": "Login falha no Safari" }, "widensAudience": false, "allowed": true, "refusal": null, "moves": { "comments": { "count": 3, "ids": ["40", "41", "44"] }, "...": "..." }, "ends": { "review": null, "recurrence": null, "relativeReminders": 0 } }
+```
+
+Without `dryRun` it answers `{ task, moved, ends }`, with `task` the target as a list row. The merged task answers `task_get` with `mergedInto: { id, title }` and refuses every write with `conflict`.
+
+### `task_unmerge`
+
+```json
+{ "name": "task_unmerge", "arguments": { "taskId": "12" } }
+```
+
+```json
+{ "task": { "id": "12", "title": "Login quebra no Safari", "...": "..." }, "changed": {} }
 ```
 
 ### `task_delete`

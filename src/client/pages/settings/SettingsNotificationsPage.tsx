@@ -30,6 +30,7 @@ import { SettingsSection } from "./SettingsSection";
 // t('notificationSettings.kinds.reminder', 'Reminders')
 // t('notificationSettings.kinds.review', 'Review requests')
 // t('notificationSettings.kinds.bug_report', 'New bug reports')
+// t('notificationSettings.kinds.merged', 'A task I follow merged into another')
 // NOTE: the English default rides along with each key, so the label is right even where no catalog
 // is loaded (a test that stubs react-i18next).
 const KIND_LABELS: Record<NotificationEventKind, [string, string]> = {
@@ -43,6 +44,10 @@ const KIND_LABELS: Record<NotificationEventKind, [string, string]> = {
   reminder: ["notificationSettings.kinds.reminder", "Reminders"],
   review: ["notificationSettings.kinds.review", "Review requests"],
   bug_report: ["notificationSettings.kinds.bug_report", "New bug reports"],
+  merged: [
+    "notificationSettings.kinds.merged",
+    "A task I follow merged into another",
+  ],
 };
 
 // NOTE: Settings → Notifications (fazer-ai/projects#88): per event, the channels it goes to. Every

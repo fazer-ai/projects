@@ -1843,6 +1843,44 @@ export class ImportWriter {
         data: { mergedIntoId: into.id, updatedAt: date(p.updatedAt) },
       });
     }
+    // NOTE: fazer-ai/projects#1241. A merged task the same way, and the mark of a comment a merge
+    // brought, both written only on what this run created. A target outside the archive leaves the
+    // task unmerged here: a redirect to nothing would hide it from every list.
+    for (const task of this.model.tasks) {
+      const t = task.exact;
+      if (!t?.mergedIntoId) continue;
+      const self = this.tasks.get(t.id);
+      const into = this.tasks.get(t.mergedIntoId);
+      if (!self?.created || self.excluded || !into || into.excluded) continue;
+      if (self.id === into.id) continue;
+      await prisma.task.updateMany({
+        where: { id: self.id, mergedIntoId: null },
+        data: { mergedIntoId: into.id, updatedAt: date(t.updatedAt) },
+      });
+    }
+    const marks = new Map<bigint, bigint>();
+    for (const comment of this.model.comments) {
+      const c = comment.exact;
+      if (!c?.mergedFromTaskId) continue;
+      const self = this.comments.get(c.id);
+      const from = this.tasks.get(c.mergedFromTaskId);
+      if (self !== undefined && from) marks.set(self, from.id);
+    }
+    if (marks.size === 0) return;
+    const ofRun = await prisma.importItem.findMany({
+      where: {
+        importId: this.target.importId,
+        entityType: "comment",
+        entityId: { in: [...marks.keys()] },
+      },
+      select: { entityId: true },
+    });
+    for (const { entityId } of ofRun) {
+      await prisma.comment.updateMany({
+        where: { id: entityId, mergedFromTaskId: null },
+        data: { mergedFromTaskId: marks.get(entityId) as bigint },
+      });
+    }
   }
 
   private async writeSavedViews() {

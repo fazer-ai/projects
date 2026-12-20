@@ -131,6 +131,7 @@ describe("SettingsNotificationsPage", () => {
       "Comments on tasks I follow on the web",
       "Reminders on the web",
       "Review requests on the web",
+      "A task I follow merged into another on the web",
     ]);
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(document.querySelector('input[type="time"]')).toBeNull();

@@ -122,6 +122,7 @@ const COMMENT_SELECT = {
   editedAt: true,
   deletedAt: true,
   parentId: true,
+  mergedFromTaskId: true,
   createdAt: true,
   updatedAt: true,
   author: {
@@ -156,6 +157,7 @@ interface CommentRow {
   editedAt: Date | null;
   deletedAt: Date | null;
   parentId: bigint | null;
+  mergedFromTaskId: bigint | null;
   createdAt: Date;
   updatedAt: Date;
   author: OwnerSource & {
@@ -225,6 +227,9 @@ export interface CommentView {
   reactions: ReactionView[];
   // NOTE: fazer-ai/projects#458. The root this comment answers, null for a root.
   parentId: string | null;
+  // NOTE: fazer-ai/projects#1241. The task this comment was written on, by its number, when a merge
+  // brought it here; null for a comment written where it is (or whose first task was purged).
+  mergedFrom: { id: string } | null;
 }
 
 // NOTE: fazer-ai/projects#458. A root as a page of its thread shows it: with its newest replies
@@ -281,6 +286,8 @@ async function serializeComments(
       row.entityType === "PROJECT" ? "project" : "task",
       row.entityId,
     );
+    if (row.mergedFromTaskId !== null)
+      numbers.want("task", row.mergedFromTaskId);
   }
   await numbers.resolve(db as TransactionClient);
   return rows.map((row) => ({
@@ -322,7 +329,17 @@ async function serializeComments(
     updatedAt: row.updatedAt.toISOString(),
     reactions: reactionsOf(row.reactions),
     parentId: row.parentId?.toString() ?? null,
+    mergedFrom: mergedFromOf(numbers, row.mergedFromTaskId),
   }));
+}
+
+function mergedFromOf(
+  numbers: NumberLookup,
+  taskId: bigint | null,
+): { id: string } | null {
+  if (taskId === null) return null;
+  const id = numbers.wire("task", taskId);
+  return id === null ? null : { id };
 }
 
 // NOTE: a root deleted while it had replies says only that it was there.
@@ -936,7 +953,6 @@ export async function updateComment(
     { entityType: target.type, entityId: target.id },
     view.id,
     removed,
-    excerptOf(body),
   );
   const before: Record<string, unknown> = { body: row.body };
   const after: Record<string, unknown> = { body };

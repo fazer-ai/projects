@@ -759,6 +759,41 @@ describeIntegration("Web Push", () => {
     expect(sent[0]?.payload.body).not.toContain("1234");
   });
 
+  test("a comment a merge moved to a task the person cannot see goes out as it was written, not as edited there (fazer-ai/projects#1241)", async () => {
+    const { asGabriel, asAna, asLucas, ana } = await people();
+    await okJson(await subscribe(asLucas));
+    const { task, comment } = await mentionLucas(
+      asGabriel,
+      asAna,
+      "@lucas olha isso",
+    );
+    const secret = await createProject(asGabriel, {
+      title: "Segredo",
+      isPrivate: true,
+      memberIds: [ana.id.toString()],
+    });
+    const target = await createTask(asGabriel, {
+      projectId: secret.id,
+      title: "Privada",
+    });
+    await okJson(
+      await json(
+        `/api/v1/tasks/${task.id}/merge`,
+        "POST",
+        { intoId: target.id },
+        asGabriel,
+      ),
+    );
+    const edited = await patchComment(asAna, comment.id, {
+      body: "@lucas texto secreto",
+    });
+    expect(edited.status).toBe(200);
+    await deliverAll();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.payload.body).toContain("olha isso");
+    expect(sent[0]?.payload.body).not.toContain("secreto");
+  });
+
   test("unsubscribing removes only my own browser", async () => {
     const { asLucas, asAna } = await people();
     await okJson(await subscribe(asLucas));

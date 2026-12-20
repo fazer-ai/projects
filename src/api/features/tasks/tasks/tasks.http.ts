@@ -53,6 +53,9 @@ import {
   type TaskChange,
   TaskChecklistConflictError,
   TaskConflictError,
+  TaskMergeError,
+  TaskMergeForbiddenError,
+  type TaskMergeRule,
   TaskNotFoundError,
   type TaskRule,
   TaskRuleError,
@@ -181,6 +184,30 @@ export function tasksRefusal(error: unknown): {
   }
   if (error instanceof TaskRuleError) {
     return { status: 422, error: taskRuleMessage(error.rule) };
+  }
+  // NOTE: fazer-ai/projects#1241. The rule by name too, so a client tells "already merged" from
+  // "would close a cycle" without reading the sentence.
+  if (error instanceof TaskMergeError) {
+    return {
+      status: 409,
+      error: taskMergeMessage(error.rule),
+      extra: { code: error.rule },
+    };
+  }
+  if (error instanceof TaskMergeForbiddenError) {
+    return {
+      status: 403,
+      error:
+        error.way === "unmerge"
+          ? translate(
+              "errors.taskUnmergeForbidden",
+              "Undoing this merge would show what was written on the task it went into to people who cannot see that task. Only the owner of that task's project or an admin can do it",
+            )
+          : translate(
+              "errors.taskMergeForbidden",
+              "This merge would show the task's comments and files to people who cannot see it now. Only the owner of its project or an admin can do it",
+            ),
+    };
   }
   if (error instanceof ReviewRuleError) {
     return { status: 422, error: reviewRuleMessage(error.rule) };
@@ -624,6 +651,41 @@ function taskRuleMessage(rule: TaskRule): string {
       return translate(
         "errors.taskReopenNotUndoable",
         "This recurring task is open: reopening undoes its last roll, and there is none to undo (no completion yet, or its date changed since the roll)",
+      );
+    case "merge_self":
+      return translate(
+        "errors.taskMergeSelf",
+        "A task cannot be merged into itself",
+      );
+  }
+}
+
+function taskMergeMessage(rule: TaskMergeRule): string {
+  switch (rule) {
+    case "merged":
+      return translate(
+        "errors.taskMerged",
+        "This task was merged into another: it cannot be changed, merged again or receive another task",
+      );
+    case "cycle":
+      return translate(
+        "errors.taskMergeCycle",
+        "This merge would make the task a subtask of itself",
+      );
+    case "not_merged":
+      return translate(
+        "errors.taskNotMerged",
+        "This task is not merged into another, so there is no merge to undo",
+      );
+    case "target_merged":
+      return translate(
+        "errors.taskMergeTargetMerged",
+        "The task this one was merged into was merged into another since. Undo that merge first",
+      );
+    case "undo_conflict":
+      return translate(
+        "errors.taskUnmergeConflict",
+        "A task or link this merge moved changed since (merged, purged or unlinked), so the merge cannot be undone safely. Nothing was changed",
       );
   }
 }
