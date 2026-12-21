@@ -510,6 +510,7 @@
     "taskInvalidDate": "startAt e dueAt aceitam um horário ISO com offset, uma data YYYY-MM-DD ou uma das palavras hoje, amanhã, today, tomorrow",
     "taskInvalidTimezone": "timezone precisa ser um fuso IANA, como America/Sao_Paulo",
     "taskLabelsConflict": "labelIds substitui as etiquetas e não pode ser combinado com addLabelIds ou removeLabelIds, e uma etiqueta não pode ser adicionada e removida ao mesmo tempo",
+    "taskMergeAudienceUnconfirmed": "Este merge mostraria os comentários e anexos da tarefa a pessoas que hoje não a veem. Confira o merge de novo, confirme isso e então mescle",
     "taskMergeCycle": "Essa mesclagem tornaria a tarefa subtarefa de si mesma",
     "taskMerged": "Esta tarefa foi mesclada em outra: não pode ser alterada, mesclada de novo nem receber outra tarefa",
     "taskMergeForbidden": "Essa mesclagem mostraria os comentários e arquivos da tarefa a pessoas que hoje não a veem. Só o dono do projeto dela ou um admin pode fazer isso",
@@ -2049,8 +2050,9 @@
         "summary": "Listar as tarefas da lixeira"
       },
       "merge": {
+        "confirmAudience": "O `audienceKey` do dry run, enviado depois que a pessoa confirmou que o merge mostra a tarefa a quem hoje não a vê. Um merge que amplia o público é recusado com 409 `audience_unconfirmed`, sem gravar nada, quando ele falta ou quando os leitores mudaram desde aquele dry run.",
         "conflict": "Conflito, com a regra em `code`.",
-        "conflictCode": "`merged`: uma das duas tarefas já está mesclada. `cycle`: a mesclagem tornaria o destino ancestral de si mesmo. `not_merged`: não há mesclagem para desfazer. `target_merged`: o destino foi mesclado em outra tarefa depois. `undo_conflict`: uma tarefa ou um vínculo que a mesclagem moveu foi mesclado, expurgado ou desvinculado depois, e o desfazer não escreve nada. `undo_stale`: a tarefa informada em `intoId` não é o destino da última mesclagem da tarefa. `uploads_pending`: um arquivo ainda está sendo enviado para a tarefa que o perderia.",
+        "conflictCode": "`merged`: uma das duas tarefas já está mesclada. `cycle`: a mesclagem tornaria o destino ancestral de si mesmo. `not_merged`: não há mesclagem para desfazer. `target_merged`: o destino foi mesclado em outra tarefa depois. `undo_conflict`: uma tarefa ou um vínculo que a mesclagem moveu foi mesclado, expurgado ou desvinculado depois, e o desfazer não escreve nada. `undo_stale`: a tarefa informada em `intoId` não é o destino da última mesclagem da tarefa. `uploads_pending`: um arquivo ainda está sendo enviado para a tarefa que o perderia. `audience_unconfirmed`: a mesclagem mostraria a tarefa a mais pessoas e `confirmAudience` falta ou não corresponde mais a elas.",
         "dryRun": "Quando true, não grava nada e responde o que a mesclagem moveria e encerraria, se mostraria a tarefa a mais pessoas e a recusa que receberia."
       },
       "mergeATask": {

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   type LinkKind,
   Prisma,
@@ -21,6 +22,7 @@ import {
 import {
   type ProjectViewer,
   projectAudienceSnapshots,
+  projectAudiences,
 } from "@/api/features/tasks/projects/projects.service";
 import { cancelReminderJobs } from "@/api/features/tasks/reminders/reminders.schedule";
 // NOTE: A deliberate import cycle, as the tasks service has with the reviews service.
@@ -206,6 +208,8 @@ interface MergePlan {
   data: Prisma.TaskUncheckedUpdateInput;
   description: string | null | undefined;
   widensAudience: boolean;
+  // NOTE: fazer-ai/projects#1314. Who would start reading the source, as a key: null when nobody.
+  audienceKey: string | null;
   allowed: boolean;
   cycle: boolean;
 }
@@ -555,16 +559,6 @@ async function planMerge(
   ]);
   const from = audiences.get(source.projectId);
   const into = audiences.get(target.projectId);
-  const widensAudience =
-    source.projectId !== target.projectId &&
-    !!from &&
-    !!into &&
-    !from.everyone &&
-    (into.everyone || into.userIds.some((id) => !from.userIds.includes(id)));
-  // NOTE: fazer-ai/projects#1317. The heading names the source by number only when everyone who reads
-  // the target could already see the source: otherwise a private task's number would show in a more
-  // public one. Readers by `privacyWhere`, admins included, which `widensAudience` (who may merge)
-  // leaves out: an admin reads every standard project and no one else's personal one.
   const kinds = new Map(
     (
       await db.project.findMany({
@@ -573,6 +567,41 @@ async function planMerge(
       })
     ).map((row) => [row.id, row.kind]),
   );
+  // NOTE: fazer-ai/projects#1314. The readers the source would gain, by the real reading rule
+  // (`projectAudiences`, the same as `privacyWhere`): the participants of each project's access
+  // chain and the organization's active admins, who read every standard project and no one else's
+  // personal one, so a personal task merged into a standard project shows to them.
+  const readers = await projectAudiences(db as TransactionClient, [
+    source.projectId,
+    target.projectId,
+  ]);
+  const fromReaders = readers.get(source.projectId);
+  const intoReaders = readers.get(target.projectId);
+  const gained: string[] | null =
+    source.projectId === target.projectId ||
+    !fromReaders ||
+    !intoReaders ||
+    fromReaders.everyone
+      ? []
+      : intoReaders.everyone
+        ? null
+        : [...new Set(intoReaders.userIds.map(String))].filter(
+            (id) => !fromReaders.userIds.some((from) => String(from) === id),
+          );
+  const widensAudience = gained === null || gained.length > 0;
+  // NOTE: the confirmation a merge that widens the audience needs is this key, which the dry run
+  // answers: a merge whose gained readers changed since (one more person, or the whole organization)
+  // computes another and is refused.
+  const audienceKey = widensAudience
+    ? createHash("sha256")
+        .update(gained === null ? "everyone" : [...gained].sort().join(","))
+        .digest("hex")
+        .slice(0, 32)
+    : null;
+  // NOTE: fazer-ai/projects#1317. The heading names the source by number only when everyone who reads
+  // the target could already see the source: otherwise a private task's number would show in a more
+  // public one. Readers by `privacyWhere`, admins included, as `widensAudience` reads them: an admin
+  // reads every standard project and no one else's personal one.
   const namesSource =
     source.projectId === target.projectId ||
     (!!from &&
@@ -636,6 +665,7 @@ async function planMerge(
     data,
     description,
     widensAudience,
+    audienceKey,
     allowed,
     cycle: await closesCycle(db, source.id, target.id, links),
   };
@@ -814,6 +844,9 @@ export interface MergePreview {
   // NOTE: whoever sees the target but not the source would read what moves: only the source
   // project's owner or an admin may merge then, and `allowed` says whether the caller is one.
   widensAudience: boolean;
+  // NOTE: fazer-ai/projects#1314. A key of the readers the source would gain, null when it gains
+  // none: a merge that widens the audience is written only with this key (`confirmAudience`).
+  audienceKey: string | null;
   allowed: boolean;
   // NOTE: the refusal the merge itself would answer, null when it would go through.
   refusal: "uploads_pending" | "cycle" | "privacy" | null;
@@ -899,6 +932,7 @@ export async function previewMerge(
       source: { id: source.number.toString(), title: source.title },
       target: { id: target.number.toString(), title: target.title },
       widensAudience: plan.widensAudience,
+      audienceKey: plan.audienceKey,
       allowed: plan.allowed,
       refusal: pending
         ? "uploads_pending"
@@ -938,6 +972,11 @@ export async function mergeTask(
   actor: TaskActor,
   client?: TransactionClient,
   changes?: TaskChange[],
+  // NOTE: fazer-ai/projects#1314. The dry run's `audienceKey` the caller showed and the person
+  // confirmed. A merge that widens the audience is refused (409 `audience_unconfirmed`) unless it
+  // matches the key computed here, inside the merge's transaction, so a confirmation never covers
+  // readers the person was not shown.
+  { confirmAudience }: { confirmAudience?: string } = {},
 ): Promise<MergeResult> {
   const { viewer } = actor;
   return inTransaction(client, changes, async (tx, emit) => {
@@ -949,6 +988,8 @@ export async function mergeTask(
     const plan = await planMerge(tx, viewer, source, target);
     if (plan.cycle) throw new TaskMergeError("cycle");
     if (!plan.allowed) throw new TaskMergeForbiddenError();
+    if (plan.widensAudience && plan.audienceKey !== confirmAudience)
+      throw new TaskMergeError("audience_unconfirmed");
     const moved = await summaryOf(tx, viewer, source, target, plan);
     const ends = endsOf(source, plan);
     const mergedAt = new Date();

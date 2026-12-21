@@ -431,6 +431,93 @@ export async function unmergeTask(id: string, intoId?: string): Promise<Task> {
   ).task;
 }
 
+// NOTE: fazer-ai/projects#1314. The merge's two answers, from the treaty: with `dryRun` the preview
+// (what would move and end, whether more people would read it, the refusal it would get), without it
+// the target as it is now with what moved.
+type MergeAnswer = DataOf<TaskRoute["merge"]["post"]>;
+export type MergePreview = Extract<MergeAnswer, { dryRun: true }>;
+export type MergeResult = Exclude<MergeAnswer, { dryRun: true }>;
+
+export async function previewMerge(
+  id: string,
+  intoId: string,
+): Promise<MergePreview> {
+  const answer = unwrap(
+    await api.api.v1.tasks({ id }).merge.post({ intoId, dryRun: true }),
+  );
+  if (!("dryRun" in answer)) throw new Error("merge preview without dryRun");
+  return answer;
+}
+
+// NOTE: fazer-ai/projects#1314. `confirmAudience` is the dry run's `audienceKey`, sent only when the
+// person confirmed the warning that the merge shows the task to more people: the server refuses such
+// a merge without it, or when those readers changed since (409 `audience_unconfirmed`).
+export async function mergeTask(
+  id: string,
+  intoId: string,
+  { confirmAudience }: { confirmAudience?: string } = {},
+): Promise<MergeResult> {
+  const answer = unwrap(
+    await api.api.v1
+      .tasks({ id })
+      .merge.post(
+        confirmAudience === undefined
+          ? { intoId }
+          : { intoId, confirmAudience },
+        idempotencyHeaders(),
+      ),
+  );
+  if ("dryRun" in answer) throw new Error("merge answered a preview");
+  return answer;
+}
+
+// NOTE: fazer-ai/projects#1314. A merge whose answer said no (a 4xx the client read) did not happen.
+// Anything else (nobody answered, the body broke halfway, the server failed) may have committed.
+export function isMergeRefusal(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    !error.unreadable &&
+    error.status >= 400 &&
+    error.status < 500
+  );
+}
+
+// NOTE: the task as the server has it now, or null: the offline copy says nothing about a write that
+// may have just committed, so an answer from it is no answer.
+async function freshTask(id: string): Promise<Task | null> {
+  try {
+    const { task, fromCopy } = await fetchTaskRead(id);
+    return fromCopy ? null : task;
+  } catch {
+    return null;
+  }
+}
+
+// NOTE: whether a merge with no answer landed, read from the task that would have gone: true when it
+// is merged into that target now, false when it is not merged, null when that cannot be known.
+export async function mergeLanded(
+  id: string,
+  intoId: string,
+): Promise<boolean | null> {
+  const task = await freshTask(id);
+  if (!task) return null;
+  if (task.mergedInto?.id === intoId) return true;
+  return task.merged ? null : false;
+}
+
+// NOTE: the same for an undo: true when the task is on its own now (this undo, or another one, such
+// as the notice's, brought it back), false while it is still merged into that target, null when that
+// cannot be known.
+export async function unmergeLanded(
+  id: string,
+  intoId: string,
+): Promise<boolean | null> {
+  const task = await freshTask(id);
+  if (!task) return null;
+  if (!task.merged && task.mergedInto === null) return true;
+  return task.mergedInto?.id === intoId ? false : null;
+}
+
 export async function deleteTask(id: string): Promise<void> {
   unwrap(await api.api.v1.tasks({ id }).delete({}, idempotencyHeaders()));
 }

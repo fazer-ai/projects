@@ -510,6 +510,7 @@
     "taskInvalidDate": "startAt and dueAt take an ISO timestamp with an offset, a YYYY-MM-DD date, or one of hoje, amanhã, today, tomorrow",
     "taskInvalidTimezone": "timezone must be an IANA timezone, such as America/Sao_Paulo",
     "taskLabelsConflict": "labelIds replaces the labels and cannot be combined with addLabelIds or removeLabelIds, and a label cannot be both added and removed",
+    "taskMergeAudienceUnconfirmed": "This merge would show the task's comments and files to people who cannot see it now. Check the merge again and confirm that, then merge",
     "taskMergeCycle": "This merge would make the task a subtask of itself",
     "taskMerged": "This task was merged into another: it cannot be changed, merged again or receive another task",
     "taskMergeForbidden": "This merge would show the task's comments and files to people who cannot see it now. Only the owner of its project or an admin can do it",
@@ -2049,6 +2050,7 @@
         "summary": "List the trash"
       },
       "merge": {
+        "confirmAudience": "The dry run's `audienceKey`, sent once the person confirmed that the merge shows the task to people who cannot see it now. A merge that widens the audience is refused with 409 `audience_unconfirmed`, writing nothing, when it is missing or the readers changed since that dry run.",
         "conflict": "Conflict, with the rule in `code`.",
         "conflictCode": "`merged`: one of the two tasks is already merged. `cycle`: the merge would make the target its own ancestor. `not_merged`: there is no merge to undo. `target_merged`: the target was merged into another task since. `undo_conflict`: a task or link the merge moved was merged, purged or unlinked since, so the undo writes nothing. `undo_stale`: the target named in `intoId` is not the task's last merge's. `uploads_pending`: a file is still uploading to the task that would lose it.",
         "dryRun": "When true, writes nothing and answers what the merge would move and end, whether it would show the task to more people, and the refusal it would get."

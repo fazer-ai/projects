@@ -1,5 +1,5 @@
 import { GitMerge, Undo2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router";
 import { Button } from "@/client/components/Button";
@@ -60,6 +60,31 @@ export function useMergedRedirect(
   return target !== null;
 }
 
+// NOTE: fazer-ai/projects#1314. The notices on screen, by "source>target", each with the history
+// entry it is drawn on. An Undo outside the notice (the toast the merge screen shows) retires that
+// entry's notice: it is no longer drawn, whatever the discard guard answers, and it leaves for the
+// task it brought back once the guard lets it (Keep editing stays on the target, without the notice).
+// The retirement is kept by entry, outside the component, so the panel's remount on Discard
+// (`TaskPanelHost.discardBody`) draws a notice that is still retired and leaves from there. A merge
+// undone with no notice on screen retires nothing.
+const liveNotices = new Map<string, string>();
+const retiredEntries = new Set<string>();
+const retiredListeners = new Set<() => void>();
+
+export function noteMergeUndone(sourceId: string, targetId: string): void {
+  const entry = liveNotices.get(`${sourceId}>${targetId}`);
+  if (entry === undefined) return;
+  retiredEntries.add(entry);
+  for (const listener of retiredListeners) listener();
+}
+
+function subscribeRetired(listener: () => void): () => void {
+  retiredListeners.add(listener);
+  return () => {
+    retiredListeners.delete(listener);
+  };
+}
+
 // NOTE: "#12 foi mesclada aqui", above the task a merged task's address led to, with its undo, which
 // brings the merged task back and opens it.
 export function MergedNotice({
@@ -88,8 +113,33 @@ export function MergedNotice({
   }, [location.key]);
   const state = location.state as TaskLocationState | null;
   const sourceId = state?.mergedFrom;
-  if (!sourceId || sourceId === taskId || state?.mergedInto !== taskId)
-    return null;
+  const shown =
+    !!sourceId && sourceId !== taskId && state?.mergedInto === taskId;
+  const retired = useSyncExternalStore(subscribeRetired, () =>
+    retiredEntries.has(location.key),
+  );
+  const leave = useRef<() => void>(() => undefined);
+  leave.current = () => {
+    if (!sourceId) return;
+    void guard(() => {
+      if (entry.current === null) return;
+      const { mergedFrom: _, mergedInto: __, ...rest } = state ?? {};
+      navigate(taskPath(sourceId), { replace: true, state: rest });
+    });
+  };
+  const key = shown ? `${sourceId}>${taskId}` : null;
+  useEffect(() => {
+    if (key === null) return;
+    const at = location.key;
+    liveNotices.set(key, at);
+    return () => {
+      if (liveNotices.get(key) === at) liveNotices.delete(key);
+    };
+  }, [key, location.key]);
+  useEffect(() => {
+    if (shown && retired) leave.current();
+  }, [shown, retired]);
+  if (!shown || !sourceId || retired) return null;
 
   // NOTE: the undo leaves this task for the one it brings back, so a draft here is asked about first,
   // and the task is held still while the request runs. A refusal (403, 409) is told here, inside the

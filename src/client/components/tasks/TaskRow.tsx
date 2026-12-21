@@ -10,6 +10,7 @@ import {
   MoreHorizontal,
   PanelRightOpen,
   Repeat,
+  SquareCheck,
   UserCheck,
 } from "lucide-react";
 import {
@@ -37,6 +38,10 @@ import {
 } from "@/client/components/tasks/RowAgentSession";
 import { SetDateButton } from "@/client/components/tasks/SetDateButton";
 import { TaskDateChip } from "@/client/components/tasks/TaskDateChip";
+import {
+  useRowSelection,
+  useTaskSelection,
+} from "@/client/components/tasks/TaskListContext";
 import { useTaskActions } from "@/client/components/tasks/useTaskActions";
 import { useMe } from "@/client/contexts/MeContext";
 import { useCopyLink } from "@/client/hooks/useCopyLink";
@@ -266,6 +271,9 @@ function useLineFold(
   task: Pick<RowTask, "labels" | "priority" | "commentsCount">,
   hasDate: boolean,
   hasSession = false,
+  // NOTE: fazer-ai/projects#1314. Whether the row draws its selection box: the box takes room from
+  // the strip, so turning it on or off measures the fold again from nothing.
+  selecting = false,
 ): LineFold {
   const shown = Math.min(MAX_LINE_LABELS, task.labels.length);
   const steps: FoldStep[] = [
@@ -281,7 +289,7 @@ function useLineFold(
     // title given up stacks rather than cut the id.
     "stack",
   ];
-  const contentKey = `${task.labels.map((label) => label.id).join(",")}|${steps.join(",")}`;
+  const contentKey = `${task.labels.map((label) => label.id).join(",")}|${steps.join(",")}|${selecting ? "select" : ""}`;
   // NOTE: the fold belongs to the contents it was measured for, so different ones start over in
   // the same render. Resetting from an effect instead ran after the first measurement had folded a
   // step, undid it within the same batch, and left the strip clipped until something else
@@ -689,6 +697,11 @@ export function TaskRow({
   // NOTE: fazer-ai/projects#1237. The reader's latest session that wrote on the task, copied from
   // the row; a delivered occurrence stands for what was done, and is the same task, so it has it too.
   const session = useRowSessionAction(task.lastAgentSession ?? null);
+  // NOTE: fazer-ai/projects#1314. The list's selection, for the bulk merge: a delivered occurrence is
+  // history, never a task to merge.
+  const selection = useTaskSelection();
+  const selectionState = useRowSelection(task.id);
+  const selectable = !delivered && selection !== null;
   const {
     labelCap,
     priorityCompact,
@@ -704,6 +717,7 @@ export function TaskRow({
     { labels: task.labels, priority: task.priority, commentsCount },
     hasDate,
     session !== null,
+    selectable && selectionState !== 0,
   );
   // NOTE: one line shared by title and strip from `sm` up, unless the row gave that up (`stack`).
   const shared = line && !stacked;
@@ -718,6 +732,11 @@ export function TaskRow({
   // refuses with its own message, exactly like `TaskPanelBody.toggleDone` already does with no
   // local latch of its own (round 35/38 team decision).
   const busy = useTaskBusy(task.id);
+  const selectionEntry = {
+    id: task.id,
+    title: task.title,
+    createdAt: task.createdAt,
+  };
   // NOTE: every write in `taskMutations.ts` updates its shared `taskSnapshots` cache with the
   // server's own response BEFORE the caller's own `await` resolves (`useTaskSnapshot`, round 42
   // review) — reading it here, merged over the `task` prop whenever it is strictly fresher
@@ -803,6 +822,21 @@ export function TaskRow({
       )}
     >
       {sortable?.handle}
+      {selectable && selectionState !== 0 && (
+        <input
+          type="checkbox"
+          data-row-select
+          checked={selectionState === 2}
+          onChange={() => selection?.toggle(selectionEntry)}
+          aria-label={t("task.row.select", "Select {{title}}", {
+            title: task.title,
+          })}
+          className={cn(
+            "mt-px h-4.5 w-4.5 shrink-0 rounded accent-accent-solid",
+            { "sm:mt-0": shared },
+          )}
+        />
+      )}
       <span
         className={cn("relative mt-px flex h-4.5 w-4.5 shrink-0", {
           "sm:mt-0": shared,
@@ -977,6 +1011,13 @@ export function TaskRow({
               onSelect={() => actions.move(task)}
             />
           </>
+        )}
+        {selectable && selectionState !== 2 && (
+          <MenuItem
+            icon={SquareCheck}
+            label={t("task.row.selectMenu", "Select")}
+            onSelect={() => selection?.start(selectionEntry)}
+          />
         )}
         <MenuItem
           icon={PanelRightOpen}

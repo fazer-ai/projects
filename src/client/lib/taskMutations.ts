@@ -651,7 +651,7 @@ function madeOnServer(
 // NOTE: who the write was made by, taken when it was submitted, before any wait (the task read from
 // the copy, the writes ahead on this task): it is neither sent nor queued once someone else is signed
 // in, another tab's sign-in included (Codex r95 on #438).
-function submittedBy(): () => void {
+export function submittedBy(): () => void {
   const user = offlineUser();
   const identity = offlineIdentity();
   return () => {

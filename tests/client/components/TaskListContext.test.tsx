@@ -3,15 +3,21 @@
 import { describe, expect, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { memo, type ReactNode } from "react";
+import { MemoryRouter } from "react-router";
 import { ToastProvider } from "@/client/components/Toast";
 import {
   TaskListProvider,
   useTaskListState,
 } from "@/client/components/tasks/TaskListContext";
 
-// NOTE: `MoveTaskDialog`, always mounted by `TaskListProvider`, reads `useToast()`.
+// NOTE: `MoveTaskDialog`, always mounted by `TaskListProvider`, reads `useToast()`, and the bulk merge
+// it mounts (fazer-ai/projects#1314) links to the merged task, so it needs a router, as every list has.
 function Wrapped({ children }: { children: ReactNode }) {
-  return <ToastProvider>{children}</ToastProvider>;
+  return (
+    <MemoryRouter>
+      <ToastProvider>{children}</ToastProvider>
+    </MemoryRouter>
+  );
 }
 
 // NOTE: `TaskListProvider` used to also hold `kept` (a completed or rolled row shown ahead of the

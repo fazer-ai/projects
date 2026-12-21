@@ -34,6 +34,10 @@ const DECISIONS: Record<string, { mark: boolean; why: string }> = {
     mark: false,
     why: "a notification names its task; a review's own notification says what happened",
   },
+  "src/client/components/tasks/MergeTaskDialog.tsx": {
+    mark: false,
+    why: "a search for the task that stays in a merge; the dry run's preview says when a review ends",
+  },
   "src/client/components/tasks/MoveTaskDialog.tsx": {
     mark: false,
     why: "a dialog about one task, opened from a row that has the mark",

@@ -722,6 +722,11 @@ function taskMergeMessage(rule: TaskMergeRule): string {
         "errors.taskMergeUploadsPending",
         "A file is still uploading to this task. Wait for it to finish, then try again",
       );
+    case "audience_unconfirmed":
+      return translate(
+        "errors.taskMergeAudienceUnconfirmed",
+        "This merge would show the task's comments and files to people who cannot see it now. Check the merge again and confirm that, then merge",
+      );
   }
 }
 

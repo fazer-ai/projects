@@ -23266,6 +23266,11 @@
                   "dryRun": {
                     "description": "When true, writes nothing and answers what the merge would move and end, whether it would show the task to more people, and the refusal it would get.",
                     "type": "boolean"
+                  },
+                  "confirmAudience": {
+                    "maxLength": 64,
+                    "description": "The dry run's `audienceKey`, sent once the person confirmed that the merge shows the task to people who cannot see it now. A merge that widens the audience is refused with 409 `audience_unconfirmed`, writing nothing, when it is missing or the readers changed since that dry run.",
+                    "type": "string"
                   }
                 }
               }
@@ -23284,6 +23289,11 @@
                   "dryRun": {
                     "description": "When true, writes nothing and answers what the merge would move and end, whether it would show the task to more people, and the refusal it would get.",
                     "type": "boolean"
+                  },
+                  "confirmAudience": {
+                    "maxLength": 64,
+                    "description": "The dry run's `audienceKey`, sent once the person confirmed that the merge shows the task to people who cannot see it now. A merge that widens the audience is refused with 409 `audience_unconfirmed`, writing nothing, when it is missing or the readers changed since that dry run.",
+                    "type": "string"
                   }
                 }
               }
@@ -23302,6 +23312,11 @@
                   "dryRun": {
                     "description": "When true, writes nothing and answers what the merge would move and end, whether it would show the task to more people, and the refusal it would get.",
                     "type": "boolean"
+                  },
+                  "confirmAudience": {
+                    "maxLength": 64,
+                    "description": "The dry run's `audienceKey`, sent once the person confirmed that the merge shows the task to people who cannot see it now. A merge that widens the audience is refused with 409 `audience_unconfirmed`, writing nothing, when it is missing or the readers changed since that dry run.",
+                    "type": "string"
                   }
                 }
               }
@@ -23410,7 +23425,8 @@
                         "target_merged",
                         "undo_conflict",
                         "undo_stale",
-                        "uploads_pending"
+                        "uploads_pending",
+                        "audience_unconfirmed"
                       ]
                     }
                   }
@@ -23650,7 +23666,8 @@
                         "target_merged",
                         "undo_conflict",
                         "undo_stale",
-                        "uploads_pending"
+                        "uploads_pending",
+                        "audience_unconfirmed"
                       ]
                     }
                   }

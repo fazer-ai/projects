@@ -1,6 +1,7 @@
 import {
   ArrowRightLeft,
   Check,
+  GitMerge,
   History,
   Link2,
   MessageSquare,
@@ -56,6 +57,10 @@ import {
   MergedNotice,
   useMergedRedirect,
 } from "@/client/components/tasks/MergedNotice";
+import {
+  type MergeSource,
+  MergeTaskDialog,
+} from "@/client/components/tasks/MergeTaskDialog";
 import { MoveTaskDialog } from "@/client/components/tasks/MoveTaskDialog";
 import {
   type PickerOption,
@@ -517,6 +522,7 @@ function TaskDetail({
   const requestClose = useRequestClose();
   const navigate = useNavigate();
   const move = useModalController<Task>();
+  const mergeInto = useModalController<MergeSource>();
   const confirm = useModalController<ConfirmPayload>();
   const priorityLabel = usePriorityLabel();
   const statuses = useStatuses();
@@ -977,6 +983,14 @@ function TaskDetail({
             <ArrowRightLeft className="h-4 w-4" aria-hidden="true" />
             {t("task.row.move", "Move to…")}
           </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => mergeInto.open({ id: task.id, title: task.title })}
+          >
+            <GitMerge className="h-4 w-4" aria-hidden="true" />
+            {t("task.panel.mergeInto", "Merge into…")}
+          </Button>
           <Button size="sm" variant="danger" onClick={remove}>
             <Trash2 className="h-4 w-4" aria-hidden="true" />
             {t("task.delete.confirm", "Delete")}
@@ -1171,6 +1185,7 @@ function TaskDetail({
         </div>
 
         <MoveTaskDialog modal={move} />
+        <MergeTaskDialog modal={mergeInto} />
         <ConfirmDialog modal={confirm} />
       </div>
     </AttachmentViewerProvider>

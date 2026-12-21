@@ -869,6 +869,39 @@ describe("TaskRow", () => {
     }
   });
 
+  test("a strip folded while the row was selecting unfolds once selecting stops (Codex r2 on #1338)", async () => {
+    // NOTE: the selection box takes room from the strip: 350px while it is drawn, 1000px without.
+    // The strip needs 300px plus 100px per label chip.
+    const unmeasure = measureStrip(
+      () => (document.querySelector("[data-row-select]") ? 350 : 1000),
+      (meta) => 300 + 100 * drawnLabels(meta),
+    );
+    try {
+      const task = makeTask({
+        id: "7",
+        labels: [
+          { id: "1", title: "cliente", color: null },
+          { id: "2", title: "infra", color: null },
+        ],
+      });
+      const { api } = await setup([task], {});
+      restore = api.restore;
+      const meta = () =>
+        row("Pagar o DAS").querySelector("[data-row-meta]") as HTMLElement;
+      await waitFor(() => expect(drawnLabels(meta())).toBe(2));
+      fireEvent.keyDown(
+        screen.getByRole("button", { name: "Actions for Pagar o DAS" }),
+        { key: "Enter" },
+      );
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Select" }));
+      await waitFor(() => expect(drawnLabels(meta())).toBe(0));
+      fireEvent.click(screen.getByRole("button", { name: "Stop selecting" }));
+      await waitFor(() => expect(drawnLabels(meta())).toBe(2));
+    } finally {
+      unmeasure();
+    }
+  });
+
   test("with no labels to give up, a crowded line folds its comment count and keeps the project's link", async () => {
     // NOTE: a long date, a priority and the project with the sidebar open overflowed the strip even
     // with no labels, and the project went out of sight (R5 review). 400px of those plus 80px of

@@ -277,7 +277,11 @@ export type TaskMergeRule =
   // NOTE: fazer-ai/projects#1317. An undo naming a target that is not the task's last merge's.
   | "undo_stale"
   // NOTE: fazer-ai/projects#1317. A file still uploading on the task that would lose it.
-  | "uploads_pending";
+  | "uploads_pending"
+  // NOTE: fazer-ai/projects#1314. A merge that would show the source to more people, written without
+  // the dry run's `audienceKey` for those readers: the caller reviewed an audience that is not the one
+  // at the write.
+  | "audience_unconfirmed";
 
 export class TaskMergeError extends Error {
   constructor(readonly rule: TaskMergeRule) {

@@ -2643,6 +2643,28 @@
         "wrap": "Wrap lines"
       }
     },
+    "bulkMerge": {
+      "audience": "More people see #{{target}} than {{list}}. After the merge, whoever sees #{{target}} reads their comments, files and description.",
+      "audienceChanged": "Who sees these tasks changed since the check, so the merge stopped. Read the merges again before confirming the rest.",
+      "audienceConfirm": "I understand that more people will read them",
+      "checking": "Checking the merges…",
+      "confirm": "Merge into #{{number}}",
+      "description": "Choose the task that stays. The others are merged into it one at a time: their comments, files and subtasks go to it, and each one can be undone.",
+      "done_one": "{{count}} task merged into #{{target}}",
+      "done_other": "{{count}} tasks merged into #{{target}}",
+      "ends": "What ends with the merge:",
+      "keeper": "The task that stays",
+      "openMerged": "Open #{{number}}",
+      "otherPerson": "someone else signed in on this browser, so nothing more was sent",
+      "refused": "These cannot go into #{{target}}. Choose another task to stay, or stop selecting them:",
+      "reportFailed": "#{{number}} was not merged: {{reason}}",
+      "reportMerged": "Merged into #{{target}}: {{list}}.",
+      "reportNotTried": "Not tried, still selected: {{list}}.",
+      "reportUndo": "To undo one of them later, open it: it leads to #{{target}} with its Undo.",
+      "reportUnknown": "It is not known whether #{{number}} was merged: the server did not confirm it, and the task could not be read to check. Open it to see.",
+      "title_one": "Merge {{count}} task",
+      "title_other": "Merge {{count}} tasks"
+    },
     "comments": {
       "actions": "Comment actions",
       "checkboxFailed": "Could not tick the box",
@@ -2777,6 +2799,80 @@
       "undo": "Undo",
       "undoFailed": "Could not undo the merge"
     },
+    "mergeDialog": {
+      "audience": "More people see #{{target}} than #{{source}}. After the merge, whoever sees #{{target}} reads the comments, files and description that come from #{{source}}.",
+      "audienceChanged": "Who sees these tasks changed since the check. Read the merge again before confirming it.",
+      "audienceConfirm": "I understand that more people will read it",
+      "back": "Choose another task",
+      "changes": {
+        "description": "The description of #{{source}} is added at the end of the description of #{{target}}.",
+        "fields": "Empty fields of #{{target}} take the value of #{{source}}: {{fields}}.",
+        "linksDropped_one": "{{count}} link of #{{source}} is removed: a link between the two tasks, one #{{target}} already has, or the one that makes #{{source}} a subtask when #{{target}} is already a subtask of another task.",
+        "linksDropped_other": "{{count}} links of #{{source}} are removed: links between the two tasks, links #{{target}} already has, and the one that makes #{{source}} a subtask when #{{target}} is already a subtask of another task.",
+        "subscribers_one": "{{count}} person who follows #{{source}} starts following #{{target}}.",
+        "subscribers_other": "{{count}} people who follow #{{source}} start following #{{target}}."
+      },
+      "confirm": "Merge into #{{number}}",
+      "done": "#{{source}} merged into #{{target}}",
+      "ends": {
+        "recurrence": "The recurrence of #{{source}} will be removed. Its past completions stay in its history.",
+        "reminders_one": "{{count}} reminder relative to the dates of #{{source}} will be removed.",
+        "reminders_other": "{{count}} reminders relative to the dates of #{{source}} will be removed.",
+        "review": "The pending review of #{{source}} will be closed, and undoing the merge does not reopen it."
+      },
+      "failed": "Could not merge the task",
+      "field": {
+        "dueAt": "due date",
+        "other": "another field",
+        "priority": "priority",
+        "startAt": "start date"
+      },
+      "hint": "Type part of the title or the number of the task this one duplicates.",
+      "into": "#{{source}} goes into #{{target}} {{title}}, which keeps its own title, status and filled fields.",
+      "moves_one": "{{list}} goes to #{{target}}.",
+      "moves_other": "{{list}} go to #{{target}}.",
+      "movesNothing": "No comments, files or subtasks go to #{{target}}.",
+      "otherPerson": "Someone else signed in on this browser since this merge was checked, so nothing was sent. Choose the task again to check it as the person signed in now.",
+      "part": {
+        "assignees_one": "{{count}} assignee",
+        "assignees_other": "{{count}} assignees",
+        "attachments_one": "{{count}} file",
+        "attachments_other": "{{count}} files",
+        "comments_one": "{{count}} comment",
+        "comments_other": "{{count}} comments",
+        "labels_one": "{{count}} label",
+        "labels_other": "{{count}} labels",
+        "links_one": "{{count}} link",
+        "links_other": "{{count}} links",
+        "reminders_one": "{{count}} reminder",
+        "reminders_other": "{{count}} reminders",
+        "sessions_one": "{{count}} agent session",
+        "sessions_other": "{{count}} agent sessions",
+        "subtasks_one": "{{count}} subtask",
+        "subtasks_other": "{{count}} subtasks"
+      },
+      "previewFailed": "Could not check this merge",
+      "refusal": {
+        "cycle": "The merge would make #{{target}} a subtask of itself, because one of the two tasks sits above the other among the subtasks.",
+        "other": "This merge cannot be done.",
+        "privacy": "Only the owner of the project of #{{source}} or an admin can merge it into a task more people see.",
+        "uploads": "A file is still being sent to #{{source}}. Wait for it to finish and try again."
+      },
+      "results": "Tasks found",
+      "search": "Search the task that stays",
+      "searchFailed": "Could not search the tasks",
+      "title": "Merge #{{number}} into…",
+      "titleBare": "Merge into…",
+      "unconfirmed": "The server did not confirm the merge, and #{{number}} could not be read to check it. Open it to see whether it was merged.",
+      "undoFailedOne": "#{{number}} was not brought back: {{reason}}",
+      "undoFailedReason": "Could not undo",
+      "undone_one": "Merge undone",
+      "undone_other": "Merges undone",
+      "undoOtherPerson": "Undo stopped: someone else signed in on this browser. Still merged: {{list}}.",
+      "undoStopped": "#{{number}} was not brought back: {{reason}}. Still merged: {{list}}.",
+      "undoUnknown": "It is not known whether #{{number}} came back: the server did not confirm it. Open it to check.",
+      "undoUnknownRest": "It is not known whether #{{number}} came back: the server did not confirm it. Open it to check. Still merged: {{list}}."
+    },
     "move": {
       "done": "Moved to {{project}}",
       "failed": "Could not move the task",
@@ -2792,6 +2888,7 @@
       "createdByImported": "Created by {{name}}, imported from {{source}}",
       "createdByImportedNoSource": "Created by {{name}}, imported",
       "loading": "Loading task",
+      "mergeInto": "Merge into…",
       "notFound": "Task not found",
       "notFoundDescription": "It may have been deleted, or the link is wrong.",
       "reopen": "Reopen",
@@ -2977,6 +3074,8 @@
       "postpone": "Postpone to tomorrow",
       "recurring": "Repeats: {{spec}}",
       "reopen": "Reopen {{title}}",
+      "select": "Select {{title}}",
+      "selectMenu": "Select",
       "session": {
         "copiedCommand": "Command copied: {{which}}",
         "copiedId": "Session ID copied: {{which}}",
@@ -2992,6 +3091,14 @@
         "openItem": "Open agent session",
         "seen": "last seen {{when}}"
       }
+    },
+    "select": {
+      "cancel": "Stop selecting",
+      "count_one": "{{count}} task selected",
+      "count_other": "{{count}} tasks selected",
+      "merge_one": "Merge {{count}} task",
+      "merge_other": "Merge {{count}} tasks",
+      "toolbar": "Selected tasks"
     },
     "setDate": {
       "apply": "Set",

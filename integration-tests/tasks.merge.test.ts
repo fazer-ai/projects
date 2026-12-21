@@ -87,8 +87,24 @@ const merge = (headers: Headers, id: string, body: Record<string, unknown>) =>
 const unmerge = (headers: Headers, id: string) =>
   json(`${TASKS}/${id}/unmerge`, "POST", {}, headers);
 
+// NOTE: fazer-ai/projects#1314. Confirms the audience the dry run names, as a caller that showed its
+// warning does: the tests that call it are about what a merge does, not about that confirmation.
+async function audienceKeyOf(headers: Headers, id: string, intoId: string) {
+  return (
+    await okJson<{ audienceKey: string | null }>(
+      await merge(headers, id, { intoId, dryRun: true }),
+    )
+  ).audienceKey;
+}
+
 async function mergeOk(headers: Headers, id: string, intoId: string) {
-  return okJson<MergeAnswer>(await merge(headers, id, { intoId }));
+  const key = await audienceKeyOf(headers, id, intoId);
+  return okJson<MergeAnswer>(
+    await merge(headers, id, {
+      intoId,
+      ...(key === null ? {} : { confirmAudience: key }),
+    }),
+  );
 }
 
 async function refusal(res: Response, status: number) {
@@ -763,6 +779,211 @@ describeIntegration("task merge (#1241)", () => {
       await merge(s.asLucas, back.id, { intoId: into.id, dryRun: true }),
     );
     expect(narrow.widensAudience).toBe(false);
+  });
+
+  test("a merge that widens the audience is written only with the dry run's audienceKey, checked at the write and not at the preview, over REST and MCP (bug: a confirmation of an earlier preview covering an audience that grew since)", async () => {
+    const s = await scene();
+    const token = (
+      await createKeyByCookie(await sessionCookieFor(s.gabriel), {
+        name: "mcp",
+        scopes: ["read", "write"],
+      })
+    ).token;
+    const secret = await createProject(s.asGabriel, {
+      title: "Segredo",
+      isPrivate: true,
+      memberIds: [s.lucas.id.toString()],
+    });
+    const open = await createProject(s.asGabriel, { title: "Aberto" });
+    const source = await createTask(s.asGabriel, {
+      title: "Fonte",
+      projectId: secret.id,
+    });
+    const target = await createTask(s.asGabriel, {
+      title: "Alvo",
+      projectId: secret.id,
+    });
+
+    // NOTE: reviewed while both share the private project: nothing to confirm.
+    const before = await okJson<{
+      widensAudience: boolean;
+      audienceKey: string | null;
+    }>(
+      await merge(s.asGabriel, source.id, { intoId: target.id, dryRun: true }),
+    );
+    expect(before).toMatchObject({ widensAudience: false, audienceKey: null });
+    // NOTE: then the target goes where everyone sees it.
+    await okJson(await moveTask(s.asGabriel, target.id, open.id));
+
+    const unconfirmed = await refusal(
+      await merge(s.asGabriel, source.id, { intoId: target.id }),
+      409,
+    );
+    expect(unconfirmed.code).toBe("audience_unconfirmed");
+    expect(unconfirmed.error).not.toMatch(/audience_unconfirmed/);
+    const viaMcp = await toolError(token, "task_merge", {
+      taskId: source.id,
+      intoId: target.id,
+    });
+    expect(viaMcp.code).toBe("conflict");
+    expect(viaMcp.message).toMatch(/confirm/);
+    expect(
+      ((await readTask(s.asGabriel, source.id)) as Merged).mergedInto,
+    ).toBeNull();
+
+    const preview = await toolData<{ audienceKey: string | null }>(
+      token,
+      "task_merge",
+      { taskId: source.id, intoId: target.id, dryRun: true },
+    );
+    expect(preview.audienceKey).toMatch(/^[0-9a-f]{32}$/);
+    const viaTool = await toolData<{ task: { id: string } }>(
+      token,
+      "task_merge",
+      {
+        taskId: source.id,
+        intoId: target.id,
+        confirmAudience: preview.audienceKey,
+      },
+    );
+    expect(viaTool.task.id).toBe(target.id);
+    expect(
+      ((await readTask(s.asGabriel, source.id)) as Merged).mergedInto?.id,
+    ).toBe(target.id);
+
+    // NOTE: a merge that shows nobody anything new needs no confirmation.
+    const a = await createTask(s.asGabriel, { title: "A", projectId: open.id });
+    const b = await createTask(s.asGabriel, { title: "B", projectId: open.id });
+    await okJson(await merge(s.asGabriel, a.id, { intoId: b.id }));
+    // NOTE: and over REST, with the key, the widening merge goes through.
+    const c = await createTask(s.asGabriel, {
+      title: "C",
+      projectId: secret.id,
+    });
+    const key = await audienceKeyOf(s.asGabriel, c.id, b.id);
+    expect(key).not.toBeNull();
+    await okJson(
+      await merge(s.asGabriel, c.id, {
+        intoId: b.id,
+        confirmAudience: key,
+      }),
+    );
+  });
+
+  test("a confirmation is for the readers it named: one more reader at the preview, then the whole organization, refuses the old key over REST and MCP (bug: confirmWidens true covering a target that went public after the preview)", async () => {
+    const s = await scene();
+    const token = (
+      await createKeyByCookie(await sessionCookieFor(s.gabriel), {
+        name: "mcp",
+        scopes: ["read", "write"],
+      })
+    ).token;
+    const secret = await createProject(s.asGabriel, {
+      title: "Segredo",
+      isPrivate: true,
+      memberIds: [s.lucas.id.toString()],
+    });
+    const wider = await createProject(s.asGabriel, {
+      title: "Com a Ana",
+      isPrivate: true,
+      memberIds: [s.lucas.id.toString(), s.ana.id.toString()],
+    });
+    const open = await createProject(s.asGabriel, { title: "Aberto" });
+    const source = await createTask(s.asGabriel, {
+      title: "Fonte",
+      projectId: secret.id,
+    });
+    const target = await createTask(s.asGabriel, {
+      title: "Alvo",
+      projectId: wider.id,
+    });
+
+    const seen = await okJson<{
+      widensAudience: boolean;
+      audienceKey: string | null;
+    }>(
+      await merge(s.asGabriel, source.id, { intoId: target.id, dryRun: true }),
+    );
+    expect(seen.widensAudience).toBe(true);
+    expect(seen.audienceKey).not.toBeNull();
+    // NOTE: confirmed for Ana alone, then the target goes where everyone sees it.
+    await okJson(await moveTask(s.asGabriel, target.id, open.id));
+
+    const stale = await refusal(
+      await merge(s.asGabriel, source.id, {
+        intoId: target.id,
+        confirmAudience: seen.audienceKey,
+      }),
+      409,
+    );
+    expect(stale.code).toBe("audience_unconfirmed");
+    expect(
+      (
+        await toolError(token, "task_merge", {
+          taskId: source.id,
+          intoId: target.id,
+          confirmAudience: seen.audienceKey,
+        })
+      ).code,
+    ).toBe("conflict");
+    expect(
+      ((await readTask(s.asGabriel, source.id)) as Merged).mergedInto,
+    ).toBeNull();
+
+    const now = await audienceKeyOf(s.asGabriel, source.id, target.id);
+    expect(now).not.toBeNull();
+    expect(now).not.toBe(seen.audienceKey);
+    await okJson(
+      await merge(s.asGabriel, source.id, {
+        intoId: target.id,
+        confirmAudience: now,
+      }),
+    );
+  });
+
+  test("a personal task merged into a private project only its owner is in widens the audience, because the admins read the target and not the source, so it needs the key (bug: a personal description shown to the admins with no confirmation)", async () => {
+    const s = await scene();
+    const own = await createProject(s.asLucas, {
+      title: "Só do Lucas",
+      isPrivate: true,
+    });
+    const personal = await createTask(s.asLucas, {
+      title: "Pessoal",
+      description: "texto pessoal",
+    });
+    const mine = await createTask(s.asLucas, {
+      title: "No projeto",
+      projectId: own.id,
+    });
+
+    const seen = await okJson<{
+      widensAudience: boolean;
+      audienceKey: string | null;
+      allowed: boolean;
+    }>(await merge(s.asLucas, personal.id, { intoId: mine.id, dryRun: true }));
+    expect(seen).toMatchObject({ widensAudience: true, allowed: true });
+    expect(seen.audienceKey).not.toBeNull();
+    expect(
+      (
+        await refusal(
+          await merge(s.asLucas, personal.id, { intoId: mine.id }),
+          409,
+        )
+      ).code,
+    ).toBe("audience_unconfirmed");
+    expect(
+      (await readTask(s.asAdmin, mine.id)).description ?? "",
+    ).not.toContain("texto pessoal");
+
+    await okJson(
+      await merge(s.asLucas, personal.id, {
+        intoId: mine.id,
+        confirmAudience: seen.audienceKey,
+      }),
+    );
+    expect((await readTask(s.asAdmin, mine.id)).description ?? "").toContain(
+      "texto pessoal",
+    );
   });
 
   test("a dry run writes nothing and lists what would move and end (bug: a preview that merges)", async () => {

@@ -23266,6 +23266,11 @@
                   "dryRun": {
                     "description": "Quando true, não grava nada e responde o que a mesclagem moveria e encerraria, se mostraria a tarefa a mais pessoas e a recusa que receberia.",
                     "type": "boolean"
+                  },
+                  "confirmAudience": {
+                    "maxLength": 64,
+                    "description": "O `audienceKey` do dry run, enviado depois que a pessoa confirmou que o merge mostra a tarefa a quem hoje não a vê. Um merge que amplia o público é recusado com 409 `audience_unconfirmed`, sem gravar nada, quando ele falta ou quando os leitores mudaram desde aquele dry run.",
+                    "type": "string"
                   }
                 }
               }
@@ -23284,6 +23289,11 @@
                   "dryRun": {
                     "description": "Quando true, não grava nada e responde o que a mesclagem moveria e encerraria, se mostraria a tarefa a mais pessoas e a recusa que receberia.",
                     "type": "boolean"
+                  },
+                  "confirmAudience": {
+                    "maxLength": 64,
+                    "description": "O `audienceKey` do dry run, enviado depois que a pessoa confirmou que o merge mostra a tarefa a quem hoje não a vê. Um merge que amplia o público é recusado com 409 `audience_unconfirmed`, sem gravar nada, quando ele falta ou quando os leitores mudaram desde aquele dry run.",
+                    "type": "string"
                   }
                 }
               }
@@ -23302,6 +23312,11 @@
                   "dryRun": {
                     "description": "Quando true, não grava nada e responde o que a mesclagem moveria e encerraria, se mostraria a tarefa a mais pessoas e a recusa que receberia.",
                     "type": "boolean"
+                  },
+                  "confirmAudience": {
+                    "maxLength": 64,
+                    "description": "O `audienceKey` do dry run, enviado depois que a pessoa confirmou que o merge mostra a tarefa a quem hoje não a vê. Um merge que amplia o público é recusado com 409 `audience_unconfirmed`, sem gravar nada, quando ele falta ou quando os leitores mudaram desde aquele dry run.",
+                    "type": "string"
                   }
                 }
               }
@@ -23410,7 +23425,8 @@
                         "target_merged",
                         "undo_conflict",
                         "undo_stale",
-                        "uploads_pending"
+                        "uploads_pending",
+                        "audience_unconfirmed"
                       ]
                     }
                   }
@@ -23650,7 +23666,8 @@
                         "target_merged",
                         "undo_conflict",
                         "undo_stale",
-                        "uploads_pending"
+                        "uploads_pending",
+                        "audience_unconfirmed"
                       ]
                     }
                   }

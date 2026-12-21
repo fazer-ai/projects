@@ -788,7 +788,7 @@ const TASK_ACTIVITY = defineTool({
 const TASK_MERGE = defineTool({
   name: "task_merge",
   description:
-    "Merge a task into another (intoId), for a duplicate: its comments (marked with mergedFrom), attachments, subtasks, links, agent sessions and absolute reminders move to intoId, its assignees, labels and followers are added there, and intoId's empty fields (priority, dates) take its values; intoId keeps its title and status and gets its description under a heading. Its pending review, recurrence and relative reminders end. It keeps its history and answers task_get with mergedInto, out of every list and closed to writes (conflict). With dryRun: true nothing is written and the answer is { dryRun, source, target, widensAudience, allowed, refusal, moves, ends }: run it first. A merge that would show the task to people who cannot see it now (widensAudience) needs its project's owner or an admin (forbidden). Returns { task, moved, ends }: intoId as a list row shows it, what moved and what ended. task_unmerge undoes it.",
+    "Merge a task into another (intoId), for a duplicate: its comments (marked with mergedFrom), attachments, subtasks, links, agent sessions and absolute reminders move to intoId, its assignees, labels and followers are added there, and intoId's empty fields (priority, dates) take its values; intoId keeps its title and status and gets its description under a heading. Its pending review, recurrence and relative reminders end. It keeps its history and answers task_get with mergedInto, out of every list and closed to writes (conflict). With dryRun: true nothing is written and the answer is { dryRun, source, target, widensAudience, audienceKey, allowed, refusal, moves, ends }: run it first. A merge that would show the task to people who cannot see it now (widensAudience) needs its project's owner or an admin (forbidden), and confirmAudience set to the dry run's audienceKey once you told the person and they agreed; without it, or when the readers changed since that dry run, that merge is a conflict (audience_unconfirmed) and nothing is written. Returns { task, moved, ends }: intoId as a list row shows it, what moved and what ended. task_unmerge undoes it.",
   mode: "write",
   scope: "write",
   input: Type.Object({
@@ -797,6 +797,13 @@ const TASK_MERGE = defineTool({
     dryRun: Type.Optional(
       Type.Boolean({
         description: "true answers what the merge would do and writes nothing.",
+      }),
+    ),
+    confirmAudience: Type.Optional(
+      Type.String({
+        maxLength: 64,
+        description:
+          "The dry run's audienceKey, once the person agreed that the merge shows the task to people who cannot see it now. Required for such a merge.",
       }),
     ),
   }),
@@ -814,6 +821,7 @@ const TASK_MERGE = defineTool({
       actor,
       client,
       changes,
+      { confirmAudience: args.confirmAudience },
     );
     return { ...result, task: compactTask(result.task) };
   },

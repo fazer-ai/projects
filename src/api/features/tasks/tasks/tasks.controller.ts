@@ -141,11 +141,12 @@ function mergeConflict() {
             t.Literal("undo_conflict"),
             t.Literal("undo_stale"),
             t.Literal("uploads_pending"),
+            t.Literal("audience_unconfirmed"),
           ],
           {
             description: docText(
               "openapi.tasks.merge.conflictCode",
-              "`merged`: one of the two tasks is already merged. `cycle`: the merge would make the target its own ancestor. `not_merged`: there is no merge to undo. `target_merged`: the target was merged into another task since. `undo_conflict`: a task or link the merge moved was merged, purged or unlinked since, so the undo writes nothing. `undo_stale`: the target named in `intoId` is not the task's last merge's. `uploads_pending`: a file is still uploading to the task that would lose it.",
+              "`merged`: one of the two tasks is already merged. `cycle`: the merge would make the target its own ancestor. `not_merged`: there is no merge to undo. `target_merged`: the target was merged into another task since. `undo_conflict`: a task or link the merge moved was merged, purged or unlinked since, so the undo writes nothing. `undo_stale`: the target named in `intoId` is not the task's last merge's. `uploads_pending`: a file is still uploading to the task that would lose it. `audience_unconfirmed`: the merge would show the task to more people and `confirmAudience` is missing or no longer matches them.",
             ),
           },
         ),
@@ -1008,7 +1009,9 @@ export const tasksController = new Elysia({
         200,
         pair,
         (tx, { id, intoId }, changes) =>
-          mergeTask(id, intoId, actor, tx, changes),
+          mergeTask(id, intoId, actor, tx, changes, {
+            confirmAudience: body.confirmAudience,
+          }),
         async ({ intoId }, result) => ({
           ...result,
           moved: await visibleSummary(actor.viewer, result.moved),
@@ -1026,6 +1029,15 @@ export const tasksController = new Elysia({
             description: docText(
               "openapi.tasks.merge.dryRun",
               "When true, writes nothing and answers what the merge would move and end, whether it would show the task to more people, and the refusal it would get.",
+            ),
+          }),
+        ),
+        confirmAudience: t.Optional(
+          t.String({
+            maxLength: 64,
+            description: docText(
+              "openapi.tasks.merge.confirmAudience",
+              "The dry run's `audienceKey`, sent once the person confirmed that the merge shows the task to people who cannot see it now. A merge that widens the audience is refused with 409 `audience_unconfirmed`, writing nothing, when it is missing or the readers changed since that dry run.",
             ),
           }),
         ),

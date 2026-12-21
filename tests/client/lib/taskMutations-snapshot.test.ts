@@ -372,6 +372,8 @@ describe("every write leaves what it learned about the task in the snapshot", ()
       "recordTaskRead",
       "resetTaskMutationsForTests",
       "restorableDate",
+      // NOTE: fazer-ai/projects#1314. Who a write was made by, read by the merge screens' loops.
+      "submittedBy",
       "useTaskBusy",
       "useTaskSnapshot",
     ];
