@@ -500,9 +500,10 @@ export function serializeActivity(row: ActivityRow) {
 // fazer-ai/projects#204) is routing for the feed, read by the PROJECT predicate in the query, not
 // part of what happened; it lists people a reader may have no business knowing about, so it stays
 // in the row and out of the answer.
-// NOTE: fazer-ai/projects#1241. `meta.mergeManifest` of a `task.merged` is the bookkeeping its undo
-// reads (every row it moved, internal ids and the target's description before it included), not
-// part of what happened; the answer carries `meta.moved`, the counts, instead.
+// NOTE: fazer-ai/projects#1241 and #1317. `meta.mergeManifest` is what a `task.merged` written by a
+// version before `task_merges` keeps for its undo (every row it moved, internal ids, the target's
+// description before it), and such a version still writes it during a rolling update: bookkeeping,
+// never part of the answer, which carries `meta.moved`, the counts.
 function answeredMeta(meta: unknown): unknown {
   if (meta === null || meta === undefined) return null;
   if (typeof meta !== "object" || Array.isArray(meta)) return meta;

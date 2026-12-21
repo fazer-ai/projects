@@ -12,6 +12,7 @@ import {
   CommentBodyBlankError,
   CommentChecklistConflictError,
   CommentForbiddenError,
+  CommentMovedError,
   CommentNotFoundError,
   CommentReactionEmojiError,
 } from "@/api/features/tasks/comments/comments.service";
@@ -170,6 +171,23 @@ export function tasksRefusal(error: unknown): {
         "That checklist item changed since you saw it; nothing was saved",
       ),
       extra: { current: error.current },
+    };
+  }
+  if (error instanceof CommentMovedError) {
+    return {
+      status: 409,
+      error:
+        error.taskNumber === null
+          ? translate(
+              "errors.commentMovedAway",
+              "This conversation was moved to another place by a merge; nothing was saved",
+            )
+          : translate(
+              "errors.commentMoved",
+              "This conversation is on task #{{number}} now, after a merge; nothing was saved",
+              { number: error.taskNumber },
+            ),
+      extra: { code: "comment_moved", taskId: error.taskNumber },
     };
   }
   if (error instanceof CommentChecklistConflictError) {
@@ -418,7 +436,9 @@ export function tasksRefusal(error: unknown): {
   if (error instanceof AttachmentRuleError) {
     return {
       status:
-        error.rule === "stale_attempt" || error.rule === "stale_write"
+        error.rule === "stale_attempt" ||
+        error.rule === "stale_write" ||
+        error.rule === "task_changed"
           ? 409
           : 422,
       error: attachmentRuleMessage(error.rule),
@@ -490,6 +510,11 @@ function attachmentRuleMessage(rule: AttachmentRule): string {
       return translate(
         "errors.attachmentStaleWrite",
         "This upload took too long to start and was discarded; send the file again",
+      );
+    case "task_changed":
+      return translate(
+        "errors.attachmentTaskChanged",
+        "The task this file was being sent to was merged into another meanwhile; send the file again on the task it is on now",
       );
     case "no_preview":
       return translate(
@@ -686,6 +711,16 @@ function taskMergeMessage(rule: TaskMergeRule): string {
       return translate(
         "errors.taskUnmergeConflict",
         "A task or link this merge moved changed since (merged, purged or unlinked), so the merge cannot be undone safely. Nothing was changed",
+      );
+    case "undo_stale":
+      return translate(
+        "errors.taskUnmergeStale",
+        "This task's merge changed since you saw it: it was undone, or merged into another task. Nothing was changed",
+      );
+    case "uploads_pending":
+      return translate(
+        "errors.taskMergeUploadsPending",
+        "A file is still uploading to this task. Wait for it to finish, then try again",
       );
   }
 }

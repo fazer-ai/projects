@@ -192,11 +192,15 @@ describe("a merged task's address", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Undo|Desfazer/ }));
     await waitFor(() => expect(undone).toBe(true));
+    // NOTE: the undo names the target the notice shows, so the server refuses it once the task's last
+    // merge went elsewhere (fazer-ai/projects#1317).
     expect(
-      api.calls.some(
-        (c) => c.method === "POST" && c.path === "/api/v1/tasks/12/unmerge",
-      ),
-    ).toBe(true);
+      api.calls
+        .filter(
+          (c) => c.method === "POST" && c.path === "/api/v1/tasks/12/unmerge",
+        )
+        .map((c) => c.body),
+    ).toEqual([{ intoId: "70" }]);
     // NOTE: the source is back on its own: its address opens it, with no notice.
     await waitFor(() =>
       expect(screen.getByTestId("location").textContent).toBe("/t/12"),

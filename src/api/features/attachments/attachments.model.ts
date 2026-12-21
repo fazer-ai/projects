@@ -52,6 +52,8 @@ export type AttachmentRule =
   | "mismatch"
   | "stale_attempt"
   | "stale_write"
+  // NOTE: fazer-ai/projects#1317. A pending file a merge or its undo carried to another task.
+  | "task_changed"
   | "no_preview"
   | "not_text";
 

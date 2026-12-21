@@ -1092,6 +1092,101 @@ describeIntegration("account erasure at the due date", () => {
     );
   });
 
+  // NOTE: fazer-ai/projects#1317. A merge's undo manifest, in `task_merges`, names the people it added:
+  // the erased account leaves it, and the counts the merge's history keeps stay counts.
+  test("a merge's undo manifest in another organization keeps no id of the erased account (bug: task_merges outside the payloads)", async () => {
+    const { user: ana } = await signUp("ana@example.com", "time-a");
+    const { user: bia, orgId: biaOrg } = await signUp(
+      "bia@example.com",
+      "time-b",
+    );
+    await prisma.organizationMember.create({
+      data: { orgId: biaOrg, userId: ana.id, role: "member" },
+    });
+    const asBia = await headersFor(bia, "time-b");
+    const project = await okJson<{ id: string }>(
+      await json("/api/v1/projects", "POST", { title: "Time B" }, asBia),
+      201,
+    );
+    const source = await okJson<{ id: string }>(
+      await json(
+        "/api/v1/tasks",
+        "POST",
+        {
+          title: "Duplicada",
+          projectId: project.id,
+          assigneeIds: [ana.id.toString()],
+        },
+        asBia,
+      ),
+      201,
+    );
+    const target = await okJson<{ id: string }>(
+      await json(
+        "/api/v1/tasks",
+        "POST",
+        { title: "Original", projectId: project.id },
+        asBia,
+      ),
+      201,
+    );
+    await okJson(
+      await json(
+        `/api/v1/tasks/${source.id}/merge`,
+        "POST",
+        { intoId: target.id },
+        asBia,
+      ),
+    );
+    const merge = await prisma.taskMerge.findFirstOrThrow({
+      where: { orgId: biaOrg },
+      select: { id: true, sourceId: true, manifest: true },
+    });
+    const before = merge.manifest as {
+      assigneesAdded: string[];
+      subscriptionsAdded: Array<{ userId: string }>;
+    };
+    expect(before.assigneesAdded).toEqual([ana.id.toString()]);
+    expect(before.subscriptionsAdded.map((s) => s.userId)).toContain(
+      ana.id.toString(),
+    );
+
+    const asAna = await headersFor(ana, "time-a");
+    const { deletion } = await schedule(asAna);
+    const requestId = BigInt(deletion.id);
+    await makeDue(requestId);
+    expect((await executeAccountDeletion(requestId, new Date())).kind).toBe(
+      "executed",
+    );
+    const after = (
+      await prisma.taskMerge.findUniqueOrThrow({
+        where: { id: merge.id },
+        select: { manifest: true },
+      })
+    ).manifest as {
+      assigneesAdded: string[];
+      subscriptionsAdded: Array<{ userId: string }>;
+    };
+    const tomb = after.assigneesAdded[0] as string;
+    expect(tomb).not.toBe(ana.id.toString());
+    expect(
+      await prisma.user.findUnique({ where: { id: BigInt(tomb) } }),
+    ).not.toBeNull();
+    expect(after.subscriptionsAdded.map((s) => s.userId)).not.toContain(
+      ana.id.toString(),
+    );
+    const activity = await prisma.activity.findFirstOrThrow({
+      where: {
+        entityType: "TASK",
+        entityId: merge.sourceId,
+        action: "task.merged",
+      },
+      select: { meta: true },
+    });
+    const meta = activity.meta as { moved: { assigneesAdded: number } };
+    expect(meta.moved.assigneesAdded).toBe(1);
+  });
+
   // NOTE: fazer-ai/projects#968. An import's plan lists the archive's people by name and e-mail, with
   // the member each one is here, and a personal run names its recipient: the erased account leaves
   // every plan, and the other people of the archive stay as they were.

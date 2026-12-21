@@ -52,6 +52,8 @@ const tasksRoute = Object.assign(
   },
 );
 const posted: Record<string, unknown>[] = [];
+// NOTE: the bodies a reply or a comment edit went with, online.
+const commentBodies: Record<string, unknown>[] = [];
 let during: (() => void) | null = null;
 
 interface Sent {
@@ -74,7 +76,16 @@ await stubModule("@/client/lib/api", {
           comments: { post: eden(() => ({ id: "c2" })) },
         }),
         comments: (_: { id: string }) => ({
-          replies: { post: eden(() => ({ id: "c3", parentId: "40" })) },
+          replies: {
+            post: async (body: Record<string, unknown>) => {
+              commentBodies.push(body);
+              return eden(() => ({ id: "c3", parentId: "40" }))();
+            },
+          },
+          patch: async (body: Record<string, unknown>) => {
+            commentBodies.push(body);
+            return eden(() => ({ id: "40" }))();
+          },
         }),
       },
     },
@@ -205,6 +216,7 @@ beforeEach(async () => {
   users.clear();
   sent.length = 0;
   posted.length = 0;
+  commentBodies.length = 0;
   during = null;
   cut = null;
   patchAnswer = null;
@@ -1026,6 +1038,51 @@ describe("the offline write queue", () => {
       ["kc", "pending"],
     ]);
     expect(delays.length).toBeGreaterThan(0);
+  });
+
+  // NOTE: fazer-ai/projects#1317. A reply and an edit name the task they were written on, so a thread a
+  // merge or its undo moved meanwhile is refused instead of written in front of another audience; a
+  // queued reply the server refuses that way is a refusal with its reason, never sent again.
+  test("a reply and an edit carry the task they were written on, and a queued reply refused as moved stays refused with where it went", async () => {
+    await tasks.postReply(
+      { type: "TASK", id: "12" },
+      { id: "40", rootId: "40" },
+      "online",
+      "ko",
+    );
+    await tasks.editComment("40", "editado", "ke", "12");
+    expect(commentBodies).toEqual([
+      { body: "online", taskId: "12" },
+      { body: "editado", taskId: "12" },
+    ]);
+
+    offline.on = true;
+    await tasks.postReply(
+      { type: "TASK", id: "12" },
+      { id: "40", rootId: "40" },
+      "offline",
+      "kq",
+    );
+    server = () =>
+      Response.json(
+        {
+          error: "This conversation is on task #70 now",
+          code: "comment_moved",
+          taskId: "70",
+        },
+        { status: 409 },
+      );
+    offline.on = false;
+    await queue.replayQueue();
+    expect(sent.map((req) => req.body)).toEqual([
+      { body: "offline", taskId: "12" },
+    ]);
+    expect(queue.queuedWritesNow().map((w) => [w.key, w.state])).toEqual([
+      ["kq", "failed"],
+    ]);
+    expect(queue.queuedWritesNow()[0]?.failure?.message).toBe(
+      "This conversation is on task #70 now",
+    );
   });
 
   test("a write that cannot go behind the waiting ones fails instead of overtaking them", async () => {
@@ -6117,11 +6174,128 @@ describe("the offline write queue: replies", () => {
     await queue.replayQueue();
     expect(sent.map((s) => [s.path, s.key, s.body])).toEqual([
       ["/api/v1/tasks/12/comments", "kr", { body: "a raiz" }],
-      ["/api/v1/comments/50/replies", "ka", { body: "a resposta" }],
+      [
+        "/api/v1/comments/50/replies",
+        "ka",
+        { body: "a resposta", taskId: "12" },
+      ],
     ]);
     expect(queue.realCommentIdOf(temp)).toBe("50");
     // NOTE: a comment's id is not a task's: the tasks' map stays as it was.
     expect(queue.realIdOf(temp)).toBe(temp);
+  });
+
+  // NOTE: fazer-ai/projects#1317. Task and thread synced, then someone merged the task before the
+  // reply went: it names the task by its real id from the first send on, and every retry sends that.
+  test("a reply on a task created offline names the task's real id from its first send, retries included, and so does an edit", async () => {
+    offline.on = true;
+    const made = await tasks.createTask({ title: "Nova" }, "kt");
+    const temp = String(made.id);
+    const root = await tasks.postComment(temp, "a raiz", "kr");
+    await tasks.postReply(
+      { type: "TASK", id: temp },
+      { id: String(root.id), rootId: String(root.id) },
+      "a resposta",
+      "ka",
+    );
+    let replies = 0;
+    server = (req) => {
+      if (req.path === "/api/v1/tasks")
+        return Response.json(
+          { ...TASK, id: "99", title: "Nova" },
+          { status: 201 },
+        );
+      if (!req.path.endsWith("/replies"))
+        return Response.json({ ...rootOf("50") }, { status: 201 });
+      replies += 1;
+      return replies === 1
+        ? Response.json({ error: "Unavailable" }, { status: 503 })
+        : Response.json(
+            {
+              error: "This conversation is on task #70 now",
+              code: "comment_moved",
+              taskId: "70",
+            },
+            { status: 409 },
+          );
+    };
+    await queue.replayQueue();
+    await queue.replayQueue();
+    const sentReplies = sent.filter((s) => s.path.endsWith("/replies"));
+    expect(sentReplies.map((s) => [s.path, s.key, s.body])).toEqual([
+      [
+        "/api/v1/comments/50/replies",
+        "ka",
+        { body: "a resposta", taskId: "99" },
+      ],
+      [
+        "/api/v1/comments/50/replies",
+        "ka",
+        { body: "a resposta", taskId: "99" },
+      ],
+    ]);
+    expect(queue.queuedWritesNow().map((w) => [w.key, w.state])).toEqual([
+      ["ka", "failed"],
+    ]);
+    // NOTE: an edit made from the panel still open on the temporary id names the real one too.
+    offline.on = false;
+    await tasks.editComment("50", "editado", "ke", temp);
+    expect(commentBodies.at(-1)).toEqual({ body: "editado", taskId: "99" });
+  });
+
+  // NOTE: fazer-ai/projects#1317. A reply an earlier version queued on a task with its text alone takes
+  // that task before its first send. One that version already sent with no answer may or may not be on
+  // the server, and sent again with its text alone a merge since would put it on the task the thread
+  // went to: it is kept with its key and body and not sent, and Try again sends it naming its task.
+  test("a reply an earlier version queued with its text alone names its task on the first send, and one already sent is kept unsent for the person to check (bug: resent with no task to a thread merged meanwhile)", async () => {
+    offline.on = true;
+    await tasks.postReply(
+      { type: "TASK", id: "12" },
+      { id: "40", rootId: "40" },
+      "nunca enviada",
+      "ka",
+    );
+    await tasks.postReply(
+      { type: "TASK", id: "12" },
+      { id: "41", rootId: "41" },
+      "já enviada",
+      "kb",
+    );
+    const store = users.get("7") as Map<string, { body: string }>;
+    for (const [key, value] of [...store.entries()]) {
+      if (!key.startsWith("#q/")) continue;
+      const write = JSON.parse(value.body);
+      write.body = { body: write.body.body };
+      if (write.key === "kb") write.sentAt = Date.now();
+      else delete write.sentAt;
+      store.set(key, { ...value, body: JSON.stringify(write) });
+    }
+    queue.resetOfflineQueueForTests();
+    server = (req) =>
+      Response.json(
+        { ...rootOf(req.key === "ka" ? "50" : "51"), parentId: "40" },
+        { status: 201 },
+      );
+    offline.on = false;
+    await queue.replayQueue();
+    expect(sent.map((s) => [s.key, s.body])).toEqual([
+      ["ka", { body: "nunca enviada", taskId: "12" }],
+    ]);
+    const kept = queue.queuedWritesNow().find((w) => w.key === "kb");
+    expect([kept?.state, kept?.failure?.status, kept?.body]).toEqual([
+      "failed",
+      queue.REPLY_UNCHECKED,
+      { body: "já enviada" },
+    ]);
+    // NOTE: kept across a reload, never sent by a later replay.
+    queue.resetOfflineQueueForTests();
+    await queue.replayQueue();
+    expect(sent.map((s) => s.key)).toEqual(["ka"]);
+    await queue.redoWrite("kb", "kb2");
+    expect(sent.map((s) => [s.key, s.body])).toEqual([
+      ["ka", { body: "nunca enviada", taskId: "12" }],
+      ["kb2", { body: "já enviada", taskId: "12" }],
+    ]);
   });
 
   test("a reply waiting shows under its root in the thread's copy, and the page still counts roots", async () => {

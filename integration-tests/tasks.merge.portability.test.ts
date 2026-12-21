@@ -41,6 +41,9 @@ const { registerAppJobs } = await import("@/api/jobs");
 const { runTickOnce } = await import("@/api/features/core/jobs/jobs.runtime");
 const { applyImport, createFileImport, parseImport, requestApply } =
   await import("@/api/features/portability/imports.service");
+const { ImportWriter } = await import(
+  "@/api/features/portability/imports.writer"
+);
 
 const originalExportsDir = config.exports.dir;
 let dir = "";
@@ -223,6 +226,167 @@ describeIntegration(
         select: { title: true, deletedAt: true },
       });
       expect(after.every((t) => t.deletedAt !== null)).toBe(true);
+    });
+
+    test("a redirect is written with both tasks locked and read again: a target merged back into its source meanwhile is left alone and named in the report (bug: a resumed import closing a cycle of redirects)", async () => {
+      const dona = await createHuman({
+        email: "dona@example.com",
+        handle: "dona",
+        name: "Dona Exemplo",
+        orgRole: "owner",
+      });
+      const headers = withCookie(await sessionCookieFor(dona));
+      await openOrganization(2n, "outra");
+      await prisma.organizationMember.create({
+        data: { orgId: 2n, userId: dona.id, role: "owner" },
+      });
+      const project = await createProject(headers, { title: "Time" });
+      const source = await createTask(headers, {
+        title: "Duplicada",
+        projectId: project.id,
+      });
+      const target = await createTask(headers, {
+        title: "Original",
+        projectId: project.id,
+      });
+      await okJson(
+        await json(
+          `/api/v1/tasks/${source.id}/merge`,
+          "POST",
+          { intoId: target.id },
+          headers,
+        ),
+      );
+      const exported = await exportTo(headers, "b.zip");
+      const id = await createFileImport({
+        orgId: 2n,
+        userId: dona.id,
+        archivePath: exported.path,
+      });
+      await runInOrganization(2n, dona.id, () => parseImport(2n, id));
+      await requestApply(2n, id, dona.id);
+
+      // NOTE: what a person does between the run's phases (or before a resumed run reaches them):
+      // the target is merged into the source the archive merges into it.
+      const proto = ImportWriter.prototype as unknown as {
+        writeMergePointers: () => Promise<void>;
+      };
+      const original = proto.writeMergePointers;
+      proto.writeMergePointers = async function (this: unknown) {
+        const [dup, orig] = await Promise.all(
+          ["Duplicada", "Original"].map((title) =>
+            prisma.task.findFirstOrThrow({
+              where: { orgId: 2n, title },
+              select: { id: true },
+            }),
+          ),
+        );
+        await prisma.task.update({
+          where: { id: orig?.id },
+          data: { mergedIntoId: dup?.id },
+        });
+        return original.call(this);
+      };
+      try {
+        await runInOrganization(2n, dona.id, () => applyImport(2n, id));
+      } finally {
+        proto.writeMergePointers = original;
+      }
+
+      const there = await prisma.task.findMany({
+        where: { orgId: 2n, title: { in: ["Duplicada", "Original"] } },
+        select: { title: true, mergedIntoId: true },
+      });
+      expect(there.find((t) => t.title === "Duplicada")?.mergedIntoId).toBe(
+        null,
+      );
+      const run = await prisma.import.findUniqueOrThrow({
+        where: { id: BigInt(id) },
+      });
+      const losses = (run.report as { losses?: Array<{ kind: string }> })
+        ?.losses;
+      expect(losses?.map((l) => l.kind)).toContain("merge_pointer_conflict");
+    });
+
+    test("a redirect is not written onto a task another one was merged into meanwhile, and is named in the report (bug: a resumed import leaving a chain of redirects)", async () => {
+      const dona = await createHuman({
+        email: "dona@example.com",
+        handle: "dona",
+        name: "Dona Exemplo",
+        orgRole: "owner",
+      });
+      const headers = withCookie(await sessionCookieFor(dona));
+      await openOrganization(2n, "outra");
+      await prisma.organizationMember.create({
+        data: { orgId: 2n, userId: dona.id, role: "owner" },
+      });
+      const project = await createProject(headers, { title: "Time" });
+      const source = await createTask(headers, {
+        title: "Duplicada",
+        projectId: project.id,
+      });
+      const target = await createTask(headers, {
+        title: "Original",
+        projectId: project.id,
+      });
+      await okJson(
+        await json(
+          `/api/v1/tasks/${source.id}/merge`,
+          "POST",
+          { intoId: target.id },
+          headers,
+        ),
+      );
+      await createTask(headers, { title: "Terceira", projectId: project.id });
+      const exported = await exportTo(headers, "b.zip");
+      const id = await createFileImport({
+        orgId: 2n,
+        userId: dona.id,
+        archivePath: exported.path,
+      });
+      await runInOrganization(2n, dona.id, () => parseImport(2n, id));
+      await requestApply(2n, id, dona.id);
+
+      // NOTE: what a person does between the run's phases: another task merged into the one this run
+      // is about to redirect.
+      const proto = ImportWriter.prototype as unknown as {
+        writeMergePointers: () => Promise<void>;
+      };
+      const original = proto.writeMergePointers;
+      let imported: bigint | null = null;
+      proto.writeMergePointers = async function (this: unknown) {
+        const dup = await prisma.task.findFirstOrThrow({
+          where: { orgId: 2n, title: "Duplicada" },
+          orderBy: { id: "desc" },
+          select: { id: true },
+        });
+        imported = dup.id;
+        await prisma.task.updateMany({
+          where: { orgId: 2n, title: "Terceira" },
+          data: { mergedIntoId: dup.id },
+        });
+        return original.call(this);
+      };
+      try {
+        await runInOrganization(2n, dona.id, () => applyImport(2n, id));
+      } finally {
+        proto.writeMergePointers = original;
+      }
+
+      expect(
+        (
+          await prisma.task.findUniqueOrThrow({
+            where: { id: imported as unknown as bigint },
+            select: { mergedIntoId: true },
+          })
+        ).mergedIntoId,
+      ).toBe(null);
+      const run = await prisma.import.findUniqueOrThrow({
+        where: { id: BigInt(id) },
+      });
+      const losses = (run.report as { losses?: Array<{ kind: string }> })
+        ?.losses;
+      expect(losses?.map((l) => l.kind)).toContain("merge_pointer_conflict");
     });
   },
 );

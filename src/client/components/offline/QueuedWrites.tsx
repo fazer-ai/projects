@@ -10,6 +10,7 @@ import {
   dismissWrite,
   MAY_HAVE_LANDED,
   type QueuedWrite,
+  REPLY_UNCHECKED,
   realIdOf,
   redoWrite,
   useQueuedWrites,
@@ -195,16 +196,21 @@ function FailedWrite({ write }: { write: QueuedWrite }) {
                   "offline.queue.mayHaveLanded",
                   "Not sent again: it went out once with no answer, too long ago to be sure it was not saved. Check before doing it again.",
                 )
-              : write.failure?.status === VERSION_UNKNOWN
+              : write.failure?.status === REPLY_UNCHECKED
                 ? t(
-                    "offline.queue.versionUnknown",
-                    "Not sent: the version this edit was made on is no longer known. Save it again to send it on the task as it is now.",
+                    "offline.queue.replyUnchecked",
+                    "Not sent again: it went out once with no answer from an earlier version of the app, which did not say which task the conversation was on. Check whether it was saved before doing it again.",
                   )
-                : (write.failure?.message ??
-                  t(
-                    "offline.queue.refused",
-                    "The server did not accept this change.",
-                  ))}
+                : write.failure?.status === VERSION_UNKNOWN
+                  ? t(
+                      "offline.queue.versionUnknown",
+                      "Not sent: the version this edit was made on is no longer known. Save it again to send it on the task as it is now.",
+                    )
+                  : (write.failure?.message ??
+                    t(
+                      "offline.queue.refused",
+                      "The server did not accept this change.",
+                    ))}
       </p>
       {conflict && fields.length > 0 && (
         // biome-ignore lint/plugin/require-paged-table: the fields of one queued write that conflict with the server, at most the task's own fields

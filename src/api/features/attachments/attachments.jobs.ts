@@ -11,6 +11,7 @@ import logger from "@/api/lib/logger";
 // NOTE: fazer-ai/projects#648. The sweep is a maintenance pass over every organization's rows and
 // objects, which owns no business rule of any of them: through the system client.
 import prisma from "@/api/lib/system-prisma";
+import type { TransactionClient } from "@/api/lib/tx";
 import config from "@/config";
 
 // NOTE: fazer-ai/projects#210. Deleting means deleting: the sweep takes out of the bucket every file
@@ -75,6 +76,46 @@ function dueSql(now: Date): Prisma.Sql {
       OR NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = a.task_id)
     )
   )`;
+}
+
+// NOTE: fazer-ai/projects#1317. A PENDING upload the sweep would take (`dueSql`'s first branch): past
+// the hour, and no URL or server write can start on its keys any more. It can never finish, so a write
+// that would otherwise wait for it (a task merge or its undo, `uploads_pending`) turns it into a
+// tombstone itself, in its own transaction, as phase 1 does: database only, keys kept, so the sweep
+// deletes them on a later pass, or once the bucket is configured again on an installation that
+// turned attachments off, where the sweep does not run. A row locked by a publish still in flight is
+// skipped (`SKIP LOCKED`): a publish locks the file before the task, and waiting here, under the task's
+// lock, would deadlock with it.
+export function abandonedUploadSql(now: Date): Prisma.Sql {
+  const pendingBefore = new Date(now.getTime() - PENDING_TTL_MS);
+  const writableBefore = new Date(now.getTime() - CLOCK_SKEW_MS);
+  return Prisma.sql`(
+    a.swept_at IS NULL AND a.deleted_at IS NULL AND a.status = 'PENDING'
+    AND a.created_at < ${pendingBefore}
+    AND (a.writable_until IS NULL OR a.writable_until < ${writableBefore})
+  )`;
+}
+
+export async function tombstoneAbandonedUploads(
+  tx: TransactionClient,
+  scope: Prisma.Sql,
+  now: Date,
+): Promise<number> {
+  const abandoned = abandonedUploadSql(now);
+  return tx.$executeRaw`
+    WITH picked AS MATERIALIZED (
+      SELECT a.id AS picked_id FROM attachments a WHERE ${scope} AND ${abandoned}
+      ORDER BY a.id
+      FOR UPDATE OF a SKIP LOCKED
+    )
+    UPDATE attachments a
+    SET swept_at = ${now},
+        deleted_at = ${now},
+        external_source = NULL,
+        external_id = NULL
+    FROM picked
+    WHERE a.id = picked.picked_id AND ${abandoned}
+  `;
 }
 
 async function deleteKey(

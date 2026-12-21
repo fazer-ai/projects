@@ -933,6 +933,480 @@ describeIntegration("task merge (#1241)", () => {
     expect(list.data.map((t) => t.id)).toContain(source.id);
   });
 
+  test("a private source's number is shown only to who sees it: the comments' mergedFrom, the Inbox notice and the description's heading (bug: a private task's number read in a public one)", async () => {
+    const s = await scene();
+    const secret = await createProject(s.asGabriel, {
+      title: "Segredo",
+      isPrivate: true,
+      memberIds: [s.lucas.id.toString()],
+    });
+    const open = await createProject(s.asGabriel, { title: "Aberto" });
+    const source = await createTask(s.asLucas, {
+      title: "Fonte",
+      projectId: secret.id,
+      description: "texto da fonte",
+    });
+    const target = await createTask(s.asLucas, {
+      title: "Alvo",
+      projectId: open.id,
+    });
+    const written = await okJson<{ id: string }>(
+      await postTaskComment(s.asLucas, source.id, { body: "na fonte" }),
+      201,
+    );
+    // NOTE: a comment on a task the reader cannot see is not found, read alone too.
+    expect(
+      (await api(`/api/v1/comments/${written.id}`, { headers: s.asAna }))
+        .status,
+    ).toBe(404);
+    expect((await subscribe(s.asLucas, source.id)).status).toBeLessThan(300);
+    await dispatch();
+    await mergeOk(s.asGabriel, source.id, target.id);
+    await dispatch();
+    await dispatch();
+
+    const marks = async (headers: Headers) =>
+      ((await commentList(headers, target.id)).data as MergedComment[]).map(
+        (c) => c.mergedFrom,
+      );
+    expect(await marks(s.asLucas)).toEqual([{ id: source.id }]);
+    expect(await marks(s.asAna)).toEqual([null]);
+
+    const description = (await readTask(s.asAna, target.id)).description ?? "";
+    expect(description).toContain("texto da fonte");
+    expect(description).not.toContain(`#${source.id}`);
+    expect(description).toContain("Merged from another task");
+
+    const inbox = async () =>
+      (
+        await okJson<{
+          data: Array<{ kind: string; mergedFrom: { id: string } | null }>;
+        }>(await api("/api/v1/notifications", { headers: s.asLucas }))
+      ).data
+        .filter((n) => n.kind === "merged")
+        .map((n) => n.mergedFrom);
+    expect(await inbox()).toEqual([{ id: source.id }]);
+    // NOTE: Lucas leaves the private project: the notice stays, the number goes.
+    await okJson(
+      await json(
+        `/api/v1/projects/${secret.id}`,
+        "PATCH",
+        { memberIds: [] },
+        s.asGabriel,
+      ),
+    );
+    expect(await inbox()).toEqual([null]);
+    expect(await marks(s.asLucas)).toEqual([null]);
+  });
+
+  // NOTE: fazer-ai/projects#1317. Readers by `privacyWhere`: an admin reads every standard project and
+  // no one else's personal one, and a description carries the headings of the merges made into it.
+  test("the heading names the source only when every reader of the target sees it, admins included, and an earlier merge's heading the source carries loses its number too (bugs: a personal task's number read by an admin in its owner's private project, a private task's number copied into a public one)", async () => {
+    const s = await scene();
+    const own = await createProject(s.asLucas, {
+      title: "Só do Lucas",
+      isPrivate: true,
+    });
+    const personal = await createTask(s.asLucas, {
+      title: "Pessoal",
+      description: "texto pessoal",
+    });
+    const kind = await prisma.task.findUniqueOrThrow({
+      where: { id: await dbId(personal.id) },
+      select: { project: { select: { kind: true } } },
+    });
+    expect(kind.project.kind).toBe("PERSONAL");
+    const mine = await createTask(s.asLucas, {
+      title: "No projeto",
+      projectId: own.id,
+    });
+    await mergeOk(s.asLucas, personal.id, mine.id);
+    const seenByAdmin = (await readTask(s.asAdmin, mine.id)).description ?? "";
+    expect(seenByAdmin).toContain("texto pessoal");
+    expect(seenByAdmin).not.toContain(`#${personal.id}`);
+    expect(seenByAdmin).toContain("Merged from another task");
+
+    // NOTE: merged inside one private project, the heading names the task. Carried on into a public
+    // one, it does not, and neither does the one before it.
+    const secret = await createProject(s.asGabriel, {
+      title: "Segredo",
+      isPrivate: true,
+    });
+    const first = await createTask(s.asGabriel, {
+      title: "Primeira",
+      projectId: secret.id,
+      description: "da primeira",
+    });
+    const second = await createTask(s.asGabriel, {
+      title: "Segunda",
+      projectId: secret.id,
+      description: "da segunda",
+    });
+    await mergeOk(s.asGabriel, first.id, second.id);
+    expect((await readTask(s.asGabriel, second.id)).description).toContain(
+      `## Merged from #${first.id}`,
+    );
+    const open = await s.task("Pública", { description: "da pública" });
+    await mergeOk(s.asGabriel, second.id, open.id);
+    const seenByAna = (await readTask(s.asAna, open.id)).description ?? "";
+    expect(seenByAna).toBe(
+      "da pública\n\n## Merged from another task\n\nda segunda\n\n## Merged from another task\n\nda primeira",
+    );
+    // NOTE: the undo gives the public task its description back.
+    await okJson(await unmerge(s.asGabriel, second.id));
+    expect((await readTask(s.asAna, open.id)).description).toBe("da pública");
+  });
+
+  test("a reply or an edit naming the task the writer saw is refused with 409 comment_moved once a merge or its undo moved the thread, over REST and MCP, and one without it still goes (bug: a private reply posted on the public task it moved to)", async () => {
+    const s = await scene();
+    const token = (
+      await createKeyByCookie(await sessionCookieFor(s.gabriel), {
+        name: "mcp",
+        scopes: ["read", "write"],
+      })
+    ).token;
+    const source = await s.task("Fonte");
+    const target = await s.task("Alvo");
+    const root = await okJson<{ id: string }>(
+      await postTaskComment(s.asGabriel, source.id, { body: "na fonte" }),
+      201,
+    );
+    await mergeOk(s.asGabriel, source.id, target.id);
+
+    const reply = (headers: Headers, body: Record<string, unknown>) =>
+      json(`/api/v1/comments/${root.id}/replies`, "POST", body, headers);
+    const edit = (body: Record<string, unknown>) =>
+      json(`/api/v1/comments/${root.id}`, "PATCH", body, s.asGabriel);
+    const moved = async (res: Response) => {
+      const body = (await res.json()) as { code?: string; taskId?: string };
+      return `${res.status} ${body.code ?? ""} ${body.taskId ?? ""}`;
+    };
+    expect(
+      await moved(
+        await reply(s.asGabriel, { body: "resposta", taskId: source.id }),
+      ),
+    ).toBe(`409 comment_moved ${target.id}`);
+    expect(
+      await moved(await edit({ body: "editado", taskId: source.id })),
+    ).toBe(`409 comment_moved ${target.id}`);
+    expect(
+      await prisma.comment.count({ where: { parentId: BigInt(root.id) } }),
+    ).toBe(0);
+    expect(
+      (
+        await prisma.comment.findUniqueOrThrow({
+          where: { id: BigInt(root.id) },
+        })
+      ).body,
+    ).toBe("na fonte");
+    expect(
+      (
+        await toolError(token, "task_comment", {
+          taskId: source.id,
+          body: "pelo agente",
+          replyToCommentId: root.id,
+        })
+      ).code,
+    ).toBe("conflict");
+    expect(
+      (
+        await toolError(token, "comment_update", {
+          commentId: root.id,
+          body: "pelo agente",
+          taskId: source.id,
+        })
+      ).code,
+    ).toBe("conflict");
+
+    // NOTE: where the conversation is now, for the screen that held a draft of it.
+    const found = await okJson<{ entityType: string; entityId: string }>(
+      await api(`/api/v1/comments/${root.id}`, { headers: s.asGabriel }),
+    );
+    expect([found.entityType, found.entityId]).toEqual(["TASK", target.id]);
+    expect(
+      (await api("/api/v1/comments/999999", { headers: s.asGabriel })).status,
+    ).toBe(404);
+
+    // NOTE: named with the task it is on, or not named at all, the write goes.
+    await okJson(
+      await reply(s.asGabriel, { body: "no alvo", taskId: target.id }),
+      201,
+    );
+    await okJson(await reply(s.asGabriel, { body: "sem tarefa" }), 201);
+
+    // NOTE: the undo carries the thread back: the target is the stale one now.
+    await okJson(await unmerge(s.asGabriel, source.id));
+    expect(await moved(await edit({ body: "depois", taskId: target.id }))).toBe(
+      `409 comment_moved ${source.id}`,
+    );
+    await okJson(await edit({ body: "depois", taskId: source.id }));
+  });
+
+  // NOTE: fazer-ai/projects#1317. The query v1.38.0 finds the undo's manifest with, as it shipped: the
+  // source's newest `task.merged` carrying one.
+  const manifestAsTheReleaseBeforeReadsIt = async (sourceId: bigint) => {
+    const rows = await prisma.$queryRaw<Array<{ manifest: unknown }>>`
+      SELECT "meta" -> 'mergeManifest' AS "manifest" FROM "activities"
+      WHERE "entity_type" = 'TASK' AND "entity_id" = ${sourceId} AND "action" = 'task.merged'
+        AND "meta" ? 'mergeManifest'
+      ORDER BY "id" DESC
+      LIMIT 1
+    `;
+    return rows[0]?.manifest ?? null;
+  };
+
+  test("the undo's manifest lives in task_merges alone: no activity row of the source keeps it, a merge removes the copies of the source's earlier merges, and the release before finds none (bugs: the private target's description stored in the source's history, and v1.38.0 undoing an older merge of the same pair after a rollback)", async () => {
+    const s = await scene();
+    const token = (
+      await createKeyByCookie(await sessionCookieFor(s.gabriel), {
+        name: "mcp",
+        scopes: ["read"],
+      })
+    ).token;
+    const secret = await createProject(s.asGabriel, {
+      title: "Segredo",
+      isPrivate: true,
+    });
+    const source = await s.task("Pública", { description: "da pública" });
+    const target = await createTask(s.asGabriel, {
+      title: "Privada",
+      projectId: secret.id,
+      description: "texto confidencial do alvo",
+    });
+    const sourceId = await dbId(source.id);
+    const stored = async () =>
+      JSON.stringify(
+        await prisma.activity.findMany({
+          where: { entityType: "TASK", entityId: sourceId },
+          select: { action: true, before: true, after: true, meta: true },
+        }),
+      );
+
+    await mergeOk(s.asGabriel, source.id, target.id);
+    expect(await stored()).toContain("task.merged");
+    expect(await stored()).not.toContain("mergeManifest");
+    expect(await stored()).not.toContain("texto confidencial do alvo");
+    expect(await manifestAsTheReleaseBeforeReadsIt(sourceId)).toBeNull();
+    await okJson(await unmerge(s.asGabriel, source.id));
+
+    // NOTE: merged again by the release before during the swap (its manifest in the activity), and
+    // undone here from there.
+    await mergeOk(s.asGabriel, source.id, target.id);
+    await asTheReleaseBefore(source.id);
+    expect(await manifestAsTheReleaseBeforeReadsIt(sourceId)).not.toBeNull();
+    await okJson(await unmerge(s.asGabriel, source.id));
+    expect((await readTask(s.asGabriel, target.id)).description).toBe(
+      "texto confidencial do alvo",
+    );
+
+    // NOTE: merged once more, here: the copy that merge left is gone, so the release before, after a
+    // rollback, refuses the undo instead of running it with that merge's rows.
+    await okJson(
+      await patchTask(s.asGabriel, target.id, {
+        description: "texto confidencial do alvo, revisto",
+      }),
+    );
+    await mergeOk(s.asGabriel, source.id, target.id);
+    expect(await manifestAsTheReleaseBeforeReadsIt(sourceId)).toBeNull();
+    expect(await stored()).not.toContain("mergeManifest");
+    expect(await stored()).not.toContain("texto confidencial do alvo");
+    const merges = await prisma.taskMerge.findMany({
+      where: { sourceId },
+      orderBy: { id: "asc" },
+      select: { targetId: true, manifest: true },
+    });
+    expect(JSON.stringify(merges.at(-1)?.manifest)).toContain(
+      "texto confidencial do alvo, revisto",
+    );
+
+    await ageChanges();
+    const history = await (
+      await api(`${TASKS}/${source.id}/activity`, { headers: s.asGabriel })
+    ).text();
+    const feed = JSON.stringify(await changesFor(s.asGabriel));
+    const mcp = JSON.stringify(
+      await toolData(token, "task_activity", { taskId: source.id }),
+    );
+    for (const answer of [history, feed, mcp]) {
+      expect(answer).toContain("task.merged");
+      expect(answer).not.toContain("mergeManifest");
+    }
+    await okJson(await unmerge(s.asGabriel, source.id));
+    expect((await readTask(s.asGabriel, target.id)).description).toBe(
+      "texto confidencial do alvo, revisto",
+    );
+  });
+
+  // NOTE: fazer-ai/projects#1317. v1.38.0 kept a merge's manifest in the source's `task.merged` activity,
+  // and keeps writing it there while a rolling update runs both releases.
+  const asTheReleaseBefore = async (sourceNumber: string) => {
+    const sourceId = await dbId(sourceNumber);
+    const merges = await prisma.taskMerge.findMany({ where: { sourceId } });
+    const manifest = merges.at(-1)?.manifest;
+    expect(manifest).toBeDefined();
+    await prisma.taskMerge.deleteMany({ where: { sourceId } });
+    const activity = await prisma.activity.findFirst({
+      where: { entityType: "TASK", entityId: sourceId, action: "task.merged" },
+      orderBy: { id: "desc" },
+    });
+    await prisma.activity.update({
+      where: { id: activity?.id as bigint },
+      data: {
+        meta: {
+          ...(activity?.meta as Record<string, unknown>),
+          mergeManifest: manifest as never,
+        },
+      },
+    });
+    return { sourceId, manifest };
+  };
+
+  test("a merge the release before recorded (its manifest in the activity): no history or feed answer shows the manifest, and its undo still runs (bug: not_merged)", async () => {
+    const s = await scene();
+    const token = (
+      await createKeyByCookie(await sessionCookieFor(s.gabriel), {
+        name: "mcp",
+        scopes: ["read", "write"],
+      })
+    ).token;
+    const source = await s.task("Antiga", { description: "da antiga" });
+    const target = await s.task("Alvo", { description: "do alvo" });
+    const root = await okJson<{ id: string }>(
+      await postTaskComment(s.asGabriel, source.id, { body: "na antiga" }),
+      201,
+    );
+    await mergeOk(s.asGabriel, source.id, target.id);
+    await asTheReleaseBefore(source.id);
+    // NOTE: an agent answering the thread on the task it saw is told where it went, not not_found.
+    expect(
+      (
+        await toolError(token, "task_comment", {
+          taskId: source.id,
+          body: "pelo agente",
+          replyToCommentId: root.id,
+        })
+      ).code,
+    ).toBe("conflict");
+    await ageChanges();
+    const history = await (
+      await api(`${TASKS}/${source.id}/activity`, { headers: s.asGabriel })
+    ).text();
+    expect(history).toContain("task.merged");
+    expect(history).not.toContain("mergeManifest");
+    const feed = JSON.stringify(await changesFor(s.asGabriel));
+    expect(feed).toContain("task.merged");
+    expect(feed).not.toContain("mergeManifest");
+    await okJson(await unmerge(s.asGabriel, source.id));
+    expect((await readTask(s.asGabriel, target.id)).description).toBe(
+      "do alvo",
+    );
+  });
+
+  test("the migration copies a merge the release before recorded into task_merges, in order, and a merge it makes during the swap after a newer one is the one undone", async () => {
+    const s = await scene();
+    const source = await s.task("Antiga", { description: "da antiga" });
+    const target = await s.task("Alvo", { description: "do alvo" });
+    await mergeOk(s.asGabriel, source.id, target.id);
+    const { sourceId, manifest } = await asTheReleaseBefore(source.id);
+    const sql = await Bun.file(
+      new URL(
+        "../prisma/migrations/20261220130000_task_merges_backfill/migration.sql",
+        import.meta.url,
+      ).pathname,
+    ).text();
+    await prisma.$executeRawUnsafe(sql);
+    const copied = await prisma.taskMerge.findMany({
+      where: { sourceId },
+      select: { targetId: true, manifest: true },
+    });
+    expect(copied).toEqual([
+      { targetId: await dbId(target.id), manifest: manifest as never },
+    ]);
+    await okJson(await unmerge(s.asGabriel, source.id));
+    expect((await readTask(s.asGabriel, target.id)).description).toBe(
+      "do alvo",
+    );
+
+    // NOTE: merged again by this release, undone, then by the release before during the swap: the
+    // undo returns that last merge, not the one this release recorded.
+    const other = await s.task("Outro", { description: "do outro" });
+    await mergeOk(s.asGabriel, source.id, other.id);
+    await okJson(await unmerge(s.asGabriel, source.id));
+    await mergeOk(s.asGabriel, source.id, target.id);
+    const lastByThisRelease = await prisma.taskMerge.findMany({
+      where: { sourceId },
+      orderBy: { id: "asc" },
+    });
+    await asTheReleaseBefore(source.id);
+    await prisma.taskMerge.createMany({
+      data: lastByThisRelease.slice(0, -1).map(({ id: _, ...row }) => ({
+        ...row,
+        manifest: row.manifest as never,
+      })),
+    });
+    await okJson(await unmerge(s.asGabriel, source.id));
+    expect((await readTask(s.asGabriel, target.id)).description).toBe(
+      "do alvo",
+    );
+    expect(
+      ((await readTask(s.asGabriel, source.id)) as Merged).mergedInto,
+    ).toBe(null);
+  });
+
+  test("a comment write replayed by its key names the source it came from only while the reader can still open it, over REST and MCP (bug: the recorded mergedFrom of a source made private since)", async () => {
+    const s = await scene();
+    const origin = await createProject(s.asGabriel, { title: "Origem" });
+    const source = await createTask(s.asGabriel, {
+      title: "Fonte",
+      projectId: origin.id,
+    });
+    const target = await s.task("Alvo");
+    const comment = await okJson<{ id: string }>(
+      await postTaskComment(s.asAna, source.id, { body: "da Ana" }),
+      201,
+    );
+    await mergeOk(s.asGabriel, source.id, target.id);
+    const token = (
+      await createKeyByCookie(await sessionCookieFor(s.ana), {
+        name: "mcp",
+        scopes: ["read", "write"],
+      })
+    ).token;
+    const edit = () =>
+      json(
+        `/api/v1/comments/${comment.id}`,
+        "PATCH",
+        { body: "editado" },
+        { ...s.asAna, "idempotency-key": "edicao-da-ana" },
+      );
+    const react = () =>
+      toolData<{ after: { mergedFrom: { id: string } | null } }>(
+        token,
+        "comment_react",
+        { commentId: comment.id, emoji: "👍", idempotencyKey: "reacao-da-ana" },
+      );
+    const editedFrom = async () =>
+      (await okJson<{ mergedFrom: { id: string } | null }>(await edit()))
+        .mergedFrom;
+    expect(await editedFrom()).toEqual({ id: source.id });
+    expect((await react()).after.mergedFrom).toEqual({ id: source.id });
+
+    await okJson(
+      await json(
+        `/api/v1/projects/${origin.id}`,
+        "PATCH",
+        { isPrivate: true },
+        s.asGabriel,
+      ),
+    );
+    const replayed = await edit();
+    expect(replayed.headers.get("idempotent-replayed")).toBe("true");
+    expect(
+      (await okJson<{ mergedFrom: unknown }>(replayed)).mergedFrom,
+    ).toBeNull();
+    expect((await react()).after.mergedFrom).toBeNull();
+  });
+
   test("the undo is refused while the target is merged into another task (bug: an undo that sends things back into a redirect)", async () => {
     const s = await scene();
     const a = await s.task("A");
@@ -1007,6 +1481,50 @@ describeIntegration("task merge (#1241)", () => {
     expect(
       (await toolError(token, "task_unmerge", { taskId: source.id })).code,
     ).toBe("conflict");
+  });
+
+  test("an undo naming the target it was shown is refused with 409 undo_stale once the task's last merge went elsewhere, over REST and MCP (bug: an old notice undoing a later merge into another task)", async () => {
+    const s = await scene();
+    const token = (
+      await createKeyByCookie(await sessionCookieFor(s.gabriel), {
+        name: "mcp",
+        scopes: ["read", "write"],
+      })
+    ).token;
+    const a = await s.task("A");
+    const b = await s.task("B");
+    const c = await s.task("C");
+    await mergeOk(s.asGabriel, a.id, b.id);
+    await okJson(await unmerge(s.asGabriel, a.id));
+    await mergeOk(s.asGabriel, a.id, c.id);
+
+    const stale = await json(
+      `${TASKS}/${a.id}/unmerge`,
+      "POST",
+      { intoId: b.id },
+      s.asGabriel,
+    );
+    expect((await refusal(stale, 409)).code).toBe("undo_stale");
+    expect(
+      (
+        await toolError(token, "task_unmerge", {
+          taskId: a.id,
+          intoId: b.id,
+        })
+      ).code,
+    ).toBe("conflict");
+    expect(((await readTask(s.asGabriel, a.id)) as Merged).mergedInto?.id).toBe(
+      c.id,
+    );
+    await okJson(
+      await json(
+        `${TASKS}/${a.id}/unmerge`,
+        "POST",
+        { intoId: c.id },
+        s.asGabriel,
+      ),
+    );
+    expect(((await readTask(s.asGabriel, a.id)) as Merged).merged).toBe(false);
   });
 
   test("the undo keeps what someone changed on the target since, field by field, and names it in kept (bug: an undo overwriting later edits, or a second merge's text)", async () => {

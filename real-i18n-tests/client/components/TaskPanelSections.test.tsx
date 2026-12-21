@@ -266,7 +266,7 @@ describe("TaskComments", () => {
     );
     expect(api.writes().map((c) => [c.method, c.path, c.body])).toEqual([
       ["POST", "/api/v1/tasks/3/comments", { body: "**feito**" }],
-      ["PATCH", "/api/v1/comments/1", { body: "corrigido" }],
+      ["PATCH", "/api/v1/comments/1", { body: "corrigido", taskId: "3" }],
     ]);
   });
 

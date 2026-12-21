@@ -11,11 +11,13 @@ import {
   createComment,
   createReply,
   deleteComment,
+  getComment,
   listComments,
   listReplies,
   reactToComment,
   toggleCommentChecklistItem,
   updateComment,
+  visibleMergedFrom,
 } from "@/api/features/tasks/comments/comments.service";
 import { viewerOf } from "@/api/features/tasks/projects/projects.service";
 import {
@@ -29,7 +31,7 @@ import {
 } from "@/api/features/tasks/tasks/tasks.service";
 import type { Principal } from "@/api/lib/auth";
 import { authPlugin } from "@/api/lib/auth";
-import { idOfNumber } from "@/api/lib/entity-numbers";
+import { idOfNumber, NO_SUCH_ID } from "@/api/lib/entity-numbers";
 import { translate } from "@/api/lib/i18n";
 import {
   doc,
@@ -39,7 +41,8 @@ import {
   jsonResponse,
   successResponses,
 } from "@/api/lib/openapi";
-import { parseId } from "@/shared/ids";
+import type { TransactionClient } from "@/api/lib/tx";
+import { ID_PATTERN, parseId } from "@/shared/ids";
 import { REACTION_EMOJI_MAX_LENGTH } from "@/shared/reactions";
 import { COMMENT_BODY_MAX_LENGTH } from "@/shared/text-limits";
 
@@ -73,9 +76,58 @@ const COMMENT_TEXT = t.String({
   ),
 });
 
+// NOTE: fazer-ai/projects#1317. The task the writer saw the comment on: a reply or an edit sent once a
+// merge or its undo carried the thread elsewhere is refused (409 `comment_moved`) instead of landing
+// in front of another audience.
 const BODY = t.Object({
   body: COMMENT_TEXT,
+  taskId: t.Optional(
+    t.String({
+      pattern: ID_PATTERN,
+      description: docText(
+        "openapi.comments.expectedTaskId",
+        "The task the caller saw the comment on. When given, the write is refused (409 `comment_moved`, with `taskId`, the task it is on now) if a merge or its undo moved the conversation since.",
+      ),
+    }),
+  ),
 });
+
+const COMMENT_MOVED = t.Object(
+  {
+    error: t.String(),
+    code: t.Optional(
+      t.Literal("comment_moved", {
+        description: docText(
+          "openapi.comments.movedCode",
+          "`comment_moved`: a merge or its undo moved the conversation away from the task named in `taskId` since.",
+        ),
+      }),
+    ),
+    taskId: t.Optional(
+      t.Union([t.String(), t.Null()], {
+        description: docText(
+          "openapi.comments.movedTaskId",
+          "The task the conversation is on now, null when it is not on a task.",
+        ),
+      }),
+    ),
+  },
+  {
+    description: docText(
+      "openapi.comments.movedConflict",
+      "Conflict: the conversation moved to another task since (`comment_moved`), or the idempotency key is still running.",
+    ),
+  },
+);
+
+async function expectedTask(
+  orgId: bigint,
+  raw: string | undefined,
+  tx: TransactionClient,
+): Promise<bigint | undefined> {
+  if (raw === undefined) return undefined;
+  return (await idOfNumber("task", orgId, raw, tx)) ?? NO_SUCH_ID;
+}
 
 // NOTE: holdout s4 on #488. A new comment on a task or a project is a root: a reply goes to
 // `POST /comments/:id/replies`, so a `parentId` sent here is refused (422) instead of dropped.
@@ -247,6 +299,7 @@ export const commentsController = new Elysia({
         },
         (tx, target, changes) =>
           createComment(target, body.body, actor, tx, {}, changes),
+        (_, answer) => visibleMergedFrom(actor.viewer, answer),
       );
     },
     {
@@ -320,6 +373,7 @@ export const commentsController = new Elysia({
         },
         (tx, target, changes) =>
           createComment(target, body.body, actor, tx, {}, changes),
+        (_, answer) => visibleMergedFrom(actor.viewer, answer),
       );
     },
     {
@@ -348,6 +402,44 @@ export const commentsController = new Elysia({
         ...idempotencyKeyHeader(),
       },
       response: errors(401, 403, 404, 409, 422, 503),
+    },
+  )
+  .get(
+    "/comments/:id",
+    async ({ requirePrincipal, params, set }) => {
+      const principal = await requirePrincipal();
+      const id = parseId(params.id);
+      const comment =
+        id === null ? null : await getComment(viewerOf(principal), id);
+      if (!comment) {
+        set.status = 404;
+        return {
+          error: translate("errors.commentNotFound", "Comment not found"),
+        };
+      }
+      return comment;
+    },
+    {
+      requireScope: "read",
+      params: IdParam,
+      detail: {
+        ...doc(
+          docText("openapi.comments.getAComment.summary", "Get a comment"),
+          docText(
+            "openapi.comments.getAComment.description",
+            "Reads one comment, with the task or project it is on now (`entityType`, `entityId`). A deleted comment, or one on a task or project the caller cannot see, is 404.",
+          ),
+        ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.comments.theComment",
+              "The comment, in the shape a thread answers it.",
+            ),
+          ),
+        }),
+      },
+      response: errors(401, 403, 404, 503),
     },
   )
   .get(
@@ -410,7 +502,16 @@ export const commentsController = new Elysia({
           await authorizeCommentReader(actor.viewer, id);
           return id;
         },
-        (tx, id, changes) => createReply(id, body.body, actor, tx, changes),
+        async (tx, id, changes) =>
+          createReply(
+            id,
+            body.body,
+            actor,
+            tx,
+            changes,
+            await expectedTask(principal.orgId, body.taskId, tx),
+          ),
+        (_, answer) => visibleMergedFrom(actor.viewer, answer),
       );
     },
     {
@@ -438,7 +539,7 @@ export const commentsController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: { ...errors(401, 403, 404, 422, 503), 409: COMMENT_MOVED },
     },
   )
   .patch(
@@ -461,9 +562,11 @@ export const commentsController = new Elysia({
             actor,
             tx,
             changes,
+            await expectedTask(principal.orgId, body.taskId, tx),
           );
           return { ...after, notifications };
         },
+        (_, answer) => visibleMergedFrom(actor.viewer, answer),
       );
     },
     {
@@ -489,8 +592,9 @@ export const commentsController = new Elysia({
         ...idempotencyKeyHeader(),
       },
       response: {
-        ...errors(401, 403, 404, 409, 422),
+        ...errors(401, 403, 404, 422),
         403: COMMENT_EDIT_FORBIDDEN,
+        409: COMMENT_MOVED,
         503: NOTIFICATION_WRITE_UNAVAILABLE,
       },
     },
@@ -511,6 +615,7 @@ export const commentsController = new Elysia({
         async (tx, id, changes) =>
           (await toggleCommentChecklistItem(id, body, actor, tx, changes))
             .after,
+        (_, answer) => visibleMergedFrom(actor.viewer, answer),
       );
     },
     {
@@ -579,6 +684,7 @@ export const commentsController = new Elysia({
         async (tx, id, changes) =>
           (await reactToComment(id, body.emoji, true, actor, tx, changes))
             .after,
+        (_, answer) => visibleMergedFrom(actor.viewer, answer),
       );
     },
     {
@@ -633,6 +739,7 @@ export const commentsController = new Elysia({
         async (tx, id, changes) =>
           (await reactToComment(id, body.emoji, false, actor, tx, changes))
             .after,
+        (_, answer) => visibleMergedFrom(actor.viewer, answer),
       );
     },
     {
@@ -699,6 +806,7 @@ export const commentsController = new Elysia({
           const { notifications } = await deleteComment(id, actor, tx, changes);
           return { success: true as const, notifications };
         },
+        (_, answer) => visibleMergedFrom(actor.viewer, answer),
       );
     },
     {

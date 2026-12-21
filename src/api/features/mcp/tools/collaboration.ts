@@ -35,6 +35,7 @@ import {
   reactToComment,
   toggleCommentChecklistItem,
   updateComment,
+  visibleMergedFrom,
 } from "@/api/features/tasks/comments/comments.service";
 import { LINK_KIND_INPUTS } from "@/api/features/tasks/links/links.rules";
 import {
@@ -58,6 +59,7 @@ import {
   readSubscriber,
   type SubscribedEntity,
 } from "@/api/features/tasks/subscriptions/subscriptions.store";
+import { mergedBetween } from "@/api/features/tasks/tasks/tasks.merge";
 import {
   actorOf,
   authorizeTasks,
@@ -105,8 +107,17 @@ async function prepareComment(
     where: { id: replyTo },
     select: { entityType: true, entityId: true },
   });
-  if (answered?.entityType !== target.type || answered.entityId !== target.id)
-    throw commentNotFound();
+  if (!answered) throw commentNotFound();
+  if (answered.entityType !== target.type || answered.entityId !== target.id) {
+    // NOTE: fazer-ai/projects#1317. A comment a merge or its undo carried between this task and the
+    // one it is on is left to the write, which checks again under the comment's lock and answers a
+    // conflict naming where it is now; any other comment elsewhere is not_found, as before.
+    const moved =
+      target.type === "TASK" &&
+      answered.entityType === "TASK" &&
+      (await mergedBetween(prisma, target.id, answered.entityId));
+    if (!moved) throw commentNotFound();
+  }
   return { target, replyTo };
 }
 
@@ -132,6 +143,7 @@ async function writeComment(
           actor,
           writeClient(context),
           context.changes,
+          target.type === "TASK" ? target.id : undefined,
         );
   return withoutAvatars({
     created: comment,
@@ -142,7 +154,7 @@ async function writeComment(
 const TASK_COMMENT = defineTool({
   name: "task_comment",
   description:
-    "Comment on a task. The body is markdown; every @handle of an existing, active user outside code is a mention, which subscribes them to the task (an unknown handle stays text). You are subscribed as a commenter. With replyToCommentId, the comment is a reply in that comment's thread: replies are one level deep, so answering a reply adds to the same root, and its parentId is that root; the root's author and whoever replied in the thread hear of it. A deleted comment, or one that is not on this task, is not_found. Returns { created, mentionedHandles }: the comment, and the handles it mentioned.",
+    "Comment on a task. The body is markdown; every @handle of an existing, active user outside code is a mention, which subscribes them to the task (an unknown handle stays text). You are subscribed as a commenter. With replyToCommentId, the comment is a reply in that comment's thread: replies are one level deep, so answering a reply adds to the same root, and its parentId is that root; the root's author and whoever replied in the thread hear of it. A deleted comment is not_found, and one that is on another task now (a merge or its undo moved the conversation) is a conflict whose message names that task. Returns { created, mentionedHandles }: the comment, and the handles it mentioned.",
   mode: "write",
   scope: "write",
   input: Type.Object({
@@ -160,6 +172,8 @@ const TASK_COMMENT = defineTool({
       args.replyToCommentId,
     ),
   handler: (args, context) => writeComment(args.body, context),
+  present: (recorded, { principal }) =>
+    visibleMergedFrom(viewerOf(principal), recorded),
 });
 
 // NOTE: fazer-ai/projects#495. A project's thread, with the same rules and the same replies as a
@@ -189,6 +203,8 @@ const PROJECT_COMMENT = defineTool({
       args.replyToCommentId,
     ),
   handler: (args, context) => writeComment(args.body, context),
+  present: (recorded, { principal }) =>
+    visibleMergedFrom(viewerOf(principal), recorded),
 });
 
 // NOTE: fazer-ai/projects#265. Who may change a comment, said once for both writes: the same rule
@@ -303,19 +319,33 @@ const COMMENT_UPDATE = defineTool({
   input: Type.Object({
     commentId: CommentIdArg,
     body: Type.String({ minLength: 1, maxLength: 50_000 }),
+    taskId: Type.Optional(
+      IdArg(
+        "The task you saw the comment on. When given, the edit is refused (conflict) if a merge or its undo moved the conversation to another task since; the message names where it is now.",
+      ),
+    ),
   }),
   prepare: async (args, { principal }) => {
     const id = requireToolId(args.commentId, commentNotFound);
     await authorizeComment(viewerOf(principal), id);
-    return id;
+    return {
+      id,
+      taskId:
+        args.taskId === undefined
+          ? undefined
+          : await requireTaskToolId(principal.orgId, args.taskId, () =>
+              taskNotFound(),
+            ),
+    };
   },
   handler: async (args, context) => {
     const { before, after, notifications } = await updateComment(
-      context.prepared,
+      context.prepared.id,
       args.body,
       actorOf(context.principal),
       writeClient(context),
       context.changes,
+      context.prepared.taskId,
     );
     return withoutAvatars({
       before,
@@ -324,6 +354,8 @@ const COMMENT_UPDATE = defineTool({
       notifications,
     });
   },
+  present: (recorded, { principal }) =>
+    visibleMergedFrom(viewerOf(principal), recorded),
 });
 
 // NOTE: fazer-ai/projects#454. A box of a comment, by whoever may edit it.
@@ -348,6 +380,8 @@ const COMMENT_CHECKLIST_TOGGLE = defineTool({
     );
     return withoutAvatars({ before, after });
   },
+  present: (recorded, { principal }) =>
+    visibleMergedFrom(viewerOf(principal), recorded),
 });
 
 // NOTE: fazer-ai/projects#407. Reactions, as REST has them: the same check before the ledger and the
@@ -384,6 +418,8 @@ const COMMENT_REACT = defineTool({
         context.changes,
       ),
     ),
+  present: (recorded, { principal }) =>
+    visibleMergedFrom(viewerOf(principal), recorded),
 });
 
 const COMMENT_DELETE = defineTool({
@@ -406,6 +442,8 @@ const COMMENT_DELETE = defineTool({
     );
     return withoutAvatars({ before, after: null, notifications });
   },
+  present: (recorded, { principal }) =>
+    visibleMergedFrom(viewerOf(principal), recorded),
 });
 
 const TASK_LINK = defineTool({

@@ -33,6 +33,10 @@ import {
   CommentReactions,
   useReactionToggle,
 } from "@/client/components/tasks/CommentReactions";
+import {
+  StrandedCommentDrafts,
+  type StrandedDraft,
+} from "@/client/components/tasks/StrandedCommentDrafts";
 import { useMe } from "@/client/contexts/MeContext";
 import {
   projectCommentsKey,
@@ -934,7 +938,12 @@ function CommentThread({
         const last = editKeysRef.current.get(id);
         const key = last && last.body === body ? last.key : newKey();
         editKeysRef.current.set(id, { key, body });
-        const result = await editComment(id, body, key);
+        const result = await editComment(
+          id,
+          body,
+          key,
+          target.type === "TASK" ? target.id : undefined,
+        );
         // NOTE: round 39 review: retired on SUCCESS, unlike a failure -- without this, a LATER edit
         // back to this exact same body (changed elsewhere, or genuinely re-typed) reused this now-
         // stale, already-applied key, and the ledger's own replay answered with the recorded response
@@ -1100,6 +1109,45 @@ function CommentThread({
   >({});
   const editingDrafts = editingDraftsProp ?? localEditingDrafts;
   const setEditingDrafts = onEditingDraftsChangeProp ?? setLocalEditingDrafts;
+  // NOTE: fazer-ai/projects#1317. A draft whose editor this thread does not render: its comment (or,
+  // for a reply, its root) is not among the roots shown and the replies shown under them, or the root
+  // is the placeholder of a deleted one, which has no editor of its own (its replies and the reply box
+  // stay). Where it is now is read for each (`StrandedCommentDrafts`), so it does not depend on what
+  // this mount saw before a tab switch: one still on this thread, pages up or behind "more replies",
+  // is left alone; one a merge or its undo carried away, or deleted, is listed on its own instead of
+  // staying behind the discard guard with nothing on screen.
+  const rendered = new Set<string>();
+  for (const root of shown?.data ?? []) {
+    if (!root.deleted) rendered.add(root.id);
+    rendered.add(replyDraftKey(root.id));
+    for (const reply of repliesOf(root)) rendered.add(reply.id);
+  }
+  const stranded: StrandedDraft[] = shown
+    ? Object.entries(editingDrafts).flatMap(([draftKey, text]) => {
+        if (rendered.has(draftKey)) return [];
+        const reply = draftKey.startsWith("reply:");
+        const commentId = reply ? draftKey.slice("reply:".length) : draftKey;
+        if (isTemporaryId(commentId)) return [];
+        if (reply && text.trim() === "") return [];
+        return [
+          {
+            key: draftKey,
+            commentId,
+            kind: reply ? ("reply" as const) : ("edit" as const),
+            text,
+          },
+        ];
+      })
+    : [];
+  const discardStranded = (draftKey: string) => {
+    editKeysRef.current.delete(draftKey);
+    setEditingDrafts((current) => {
+      if (!(draftKey in current)) return current;
+      const next = { ...current };
+      delete next[draftKey];
+      return next;
+    });
+  };
   // NOTE: Codex r1 on #488. A root written offline takes the server's id when the queue sends it:
   // the reply being written under it, and the key that retries it, go with it.
   useEffect(() => {
@@ -1666,6 +1714,11 @@ function CommentThread({
 
   return (
     <div className="flex flex-col gap-4">
+      <StrandedCommentDrafts
+        drafts={stranded}
+        target={target}
+        onDiscard={discardStranded}
+      />
       {failedFirst && shown && loadError}
       {shown && shown.offset > 0 && (
         <div className="flex justify-center">

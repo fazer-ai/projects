@@ -1021,6 +1021,10 @@ export const COLUMN_MAP: readonly ColumnMapping[] = [
       },
       uploadKey: { excluded: "operational", why: "an upload's staging key" },
       uploadDeletedAt: { excluded: "operational", why: "a sweep stamp" },
+      uploadTaskId: {
+        excluded: "operational",
+        why: "the task an upload in flight began on (#1317); an exported file is complete",
+      },
       fileName: "fileName",
       contentType: "contentType",
       size: "size",
@@ -1203,6 +1207,10 @@ export const EXCLUDED_MODELS: Readonly<
     why: "each person's request counts per day, the source's own usage (#804)",
   },
   Job: { excluded: "operational", why: "the job queue" },
+  TaskMerge: {
+    excluded: "operational",
+    why: "the undo manifest of a task merge (#1317); the merge itself travels as its two pointers, mergedIntoId and mergedFromTaskId",
+  },
   ProjectAccessPath: {
     excluded: "recomputed",
     why: "written by a database trigger from the tree",

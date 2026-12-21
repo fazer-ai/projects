@@ -89,6 +89,16 @@ export class CommentReactionEmojiError extends Error {
   }
 }
 
+// NOTE: fazer-ai/projects#1317. A reply or an edit sent from the task the writer saw, while a merge or
+// its undo has carried the thread to another task since: 409 `comment_moved`, with the task it is on
+// now (the caller sees it, or the answer is the 404 of a comment it cannot see).
+export class CommentMovedError extends Error {
+  constructor(readonly taskNumber: string | null) {
+    super("the comment is on another task now");
+    this.name = "CommentMovedError";
+  }
+}
+
 export class CommentBodyBlankError extends Error {
   constructor() {
     super("comment body is blank");
@@ -268,6 +278,7 @@ function reactionsOf(rows: CommentRow["reactions"]): ReactionView[] {
 async function serializeComments(
   db: Db,
   rows: readonly CommentRow[],
+  viewer: ProjectViewer,
 ): Promise<CommentView[]> {
   const ids = [...new Set(rows.flatMap((row) => row.mentionUserIds))];
   const users =
@@ -290,6 +301,7 @@ async function serializeComments(
       numbers.want("task", row.mergedFromTaskId);
   }
   await numbers.resolve(db as TransactionClient);
+  const sources = await seenSources(db, rows, viewer);
   return rows.map((row) => ({
     id: row.id.toString(),
     entityType: row.entityType as CommentEntityType,
@@ -329,8 +341,91 @@ async function serializeComments(
     updatedAt: row.updatedAt.toISOString(),
     reactions: reactionsOf(row.reactions),
     parentId: row.parentId?.toString() ?? null,
-    mergedFrom: mergedFromOf(numbers, row.mergedFromTaskId),
+    mergedFrom: sources.has(row.mergedFromTaskId ?? -1n)
+      ? mergedFromOf(numbers, row.mergedFromTaskId)
+      : null,
   }));
+}
+
+// NOTE: fazer-ai/projects#1317. The tasks a merge brought these comments from that this reader may
+// open: the mark names a task's number only to who sees it, since a private source's number in a
+// public task's thread says that task exists.
+async function seenSources(
+  db: Db,
+  rows: readonly CommentRow[],
+  viewer: ProjectViewer,
+): Promise<Set<bigint>> {
+  const ids = [
+    ...new Set(
+      rows.flatMap((row) =>
+        row.mergedFromTaskId === null ? [] : [row.mergedFromTaskId],
+      ),
+    ),
+  ];
+  if (ids.length === 0) return new Set();
+  const seen = await db.task.findMany({
+    where: { AND: [{ id: { in: ids } }, taskVisibleWhere(viewer)] },
+    select: { id: true },
+  });
+  return new Set(seen.map((task) => task.id));
+}
+
+// NOTE: fazer-ai/projects#1317. A comment write's answer again, for the reader asking now: an
+// idempotent replay answers what was recorded, whose `mergedFrom` named the source to whoever wrote it
+// (`seenSources`); a source this reader cannot open now reads as null, as the merge's own summary does
+// (`visibleSummary`). Every `mergedFrom` in the answer counts (`before`, `after`, `created`, a page).
+export async function visibleMergedFrom<T>(
+  viewer: ProjectViewer,
+  answer: T,
+): Promise<T> {
+  const named = new Set<string>();
+  const walk = (
+    node: unknown,
+    visit: (owner: Record<string, unknown>) => void,
+  ) => {
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item, visit);
+      return;
+    }
+    if (node === null || typeof node !== "object") return;
+    const record = node as Record<string, unknown>;
+    visit(record);
+    for (const value of Object.values(record)) walk(value, visit);
+  };
+  const sourceOf = (record: Record<string, unknown>) => {
+    const from = record.mergedFrom;
+    return from !== null &&
+      typeof from === "object" &&
+      typeof (from as { id?: unknown }).id === "string" &&
+      /^\d+$/.test((from as { id: string }).id)
+      ? (from as { id: string }).id
+      : null;
+  };
+  walk(answer, (record) => {
+    const id = sourceOf(record);
+    if (id !== null) named.add(id);
+  });
+  if (named.size === 0) return answer;
+  const seen = new Set(
+    (
+      await prisma.task.findMany({
+        where: {
+          AND: [
+            { orgId: viewer.orgId },
+            { number: { in: [...named].map(BigInt) } },
+            taskVisibleWhere(viewer),
+          ],
+        },
+        select: { number: true },
+      })
+    ).map((task) => task.number.toString()),
+  );
+  const copy = structuredClone(answer);
+  walk(copy, (record) => {
+    const id = sourceOf(record);
+    if (id !== null && !seen.has(id)) record.mergedFrom = null;
+  });
+  return copy;
 }
 
 function mergedFromOf(
@@ -357,6 +452,7 @@ function placeholderOf(view: CommentView): CommentView {
 async function threadsOf(
   db: Db,
   roots: readonly CommentRow[],
+  viewer: ProjectViewer,
 ): Promise<ThreadView[]> {
   if (roots.length === 0) return [];
   const rootIds = roots.map((row) => row.id);
@@ -383,8 +479,8 @@ async function threadsOf(
           select: COMMENT_SELECT,
         });
   const [rootViews, replyViews] = await Promise.all([
-    serializeComments(db, roots),
-    serializeComments(db, replyRows),
+    serializeComments(db, roots, viewer),
+    serializeComments(db, replyRows, viewer),
   ]);
   const countOf = new Map(
     counts.map((row) => [row.parentId?.toString(), row._count._all]),
@@ -400,8 +496,12 @@ async function threadsOf(
   });
 }
 
-async function serializeComment(db: Db, row: CommentRow): Promise<CommentView> {
-  const [view] = await serializeComments(db, [row]);
+async function serializeComment(
+  db: Db,
+  row: CommentRow,
+  viewer: ProjectViewer,
+): Promise<CommentView> {
+  const [view] = await serializeComments(db, [row], viewer);
   return view as CommentView;
 }
 
@@ -664,7 +764,7 @@ export async function listComments(
         }),
       ]);
       return {
-        data: await threadsOf(tx, rows),
+        data: await threadsOf(tx, rows, viewer),
         total,
         limit: options.limit,
         offset: options.offset,
@@ -676,6 +776,28 @@ export async function listComments(
 
 // NOTE: fazer-ai/projects#458. Every reply of a root, oldest first, for the thread's "N more
 // replies": a root that is gone with no reply left, or on an entity the caller cannot see, is null.
+// NOTE: fazer-ai/projects#1317. One comment, as a thread shows it, so a screen holding a draft of one
+// a merge or its undo moved can say where it is now. null for a comment that is gone, deleted, or on
+// a task or project the caller cannot see.
+export async function getComment(
+  viewer: ProjectViewer,
+  id: bigint,
+): Promise<CommentView | null> {
+  return prisma.$transaction(async (tx) => {
+    const row = await tx.comment.findUnique({
+      where: { id },
+      select: COMMENT_SELECT,
+    });
+    if (!row || row.deletedAt !== null) return null;
+    const target = {
+      type: row.entityType as CommentEntityType,
+      id: row.entityId,
+    };
+    if (!(await isTargetVisible(tx, viewer, target))) return null;
+    return serializeComment(tx, row, viewer);
+  });
+}
+
 export async function listReplies(
   viewer: ProjectViewer,
   rootId: bigint,
@@ -716,7 +838,7 @@ export async function listReplies(
         if (live === 0) return null;
       }
       return {
-        data: await serializeComments(tx, rows),
+        data: await serializeComments(tx, rows, viewer),
         total,
         limit: options.limit,
         offset: options.offset,
@@ -771,7 +893,7 @@ export async function createComment(
       "MENTIONED",
     )),
   ];
-  const view = await serializeComment(tx, row);
+  const view = await serializeComment(tx, row, viewer);
   await recordActivity(tx, {
     orgId: viewer.orgId,
     entityType: target.type,
@@ -806,6 +928,7 @@ export async function createReply(
   actor: TaskActor,
   tx: TransactionClient,
   changes?: TaskChange[],
+  expectedTaskId?: bigint,
 ): Promise<CommentView> {
   requireText(body);
   const { viewer } = actor;
@@ -837,6 +960,7 @@ export async function createReply(
   };
   if (!(await isTargetVisible(tx, viewer, target)))
     throw new CommentNotFoundError();
+  await requireOnTask(tx, target, expectedTaskId);
   const repliers = await tx.comment.findMany({
     where: { parentId: rootId, deletedAt: null },
     select: { authorId: true },
@@ -875,6 +999,25 @@ export async function createReply(
   );
 }
 
+// NOTE: fazer-ai/projects#1317. Under the comment's lock (a merge and its undo lock every thread they
+// move), so the thread cannot move between this and the write.
+async function requireOnTask(
+  tx: TransactionClient,
+  target: CommentTarget,
+  expectedTaskId: bigint | undefined,
+): Promise<void> {
+  if (expectedTaskId === undefined) return;
+  if (target.type === "TASK" && target.id === expectedTaskId) return;
+  const now =
+    target.type === "TASK"
+      ? await tx.task.findUnique({
+          where: { id: target.id },
+          select: { number: true },
+        })
+      : null;
+  throw new CommentMovedError(now?.number.toString() ?? null);
+}
+
 // NOTE: Locked, then checked in the order a probe must not be able to tell apart: a comment that
 // is gone and one on an entity the caller cannot see are the same 404, and only then does
 // authorship decide between a 403 and the write.
@@ -911,6 +1054,7 @@ export async function updateComment(
   actor: TaskActor,
   tx: TransactionClient,
   changes?: TaskChange[],
+  expectedTaskId?: bigint,
 ): Promise<{
   before: CommentView;
   after: CommentView;
@@ -918,8 +1062,9 @@ export async function updateComment(
 }> {
   const { viewer } = actor;
   const { row, target } = await lockChangeableComment(tx, viewer, id);
+  await requireOnTask(tx, target, expectedTaskId);
   requireText(body);
-  const found = await serializeComment(tx, row);
+  const found = await serializeComment(tx, row, viewer);
   if (body === row.body)
     return { before: found, after: found, notifications: [] };
   const mentions = await resolveMentions(tx, body, viewer.orgId);
@@ -946,7 +1091,7 @@ export async function updateComment(
     added,
     "MENTIONED",
   );
-  const view = await serializeComment(tx, updated);
+  const view = await serializeComment(tx, updated, viewer);
   // NOTE: before the activities, which stay the write's last statements (docs/api.md).
   const retraction = await retractMentionsNow(
     tx,
@@ -1008,7 +1153,9 @@ export async function toggleCommentChecklistItem(
   const { row } = await lockChangeableComment(tx, actor.viewer, id);
   const body = toggleChecklistItem(row.body, toggle);
   if (body === null) {
-    throw new CommentChecklistConflictError(await serializeComment(tx, row));
+    throw new CommentChecklistConflictError(
+      await serializeComment(tx, row, actor.viewer),
+    );
   }
   return updateComment(id, body, actor, tx, changes);
 }
@@ -1027,7 +1174,7 @@ export async function deleteComment(
 }> {
   const { viewer } = actor;
   const { row, target } = await lockChangeableComment(tx, viewer, id);
-  const found = await serializeComment(tx, row);
+  const found = await serializeComment(tx, row, viewer);
   const deletedAt = new Date();
   await tx.comment.update({ where: { id }, data: { deletedAt } });
   // NOTE: a deleted comment takes its reactions with it (fazer-ai/projects#407).
@@ -1086,7 +1233,7 @@ export async function reactToComment(
   if (!(await isTargetVisible(tx, viewer, target))) {
     throw new CommentNotFoundError();
   }
-  const before = await serializeComment(tx, row);
+  const before = await serializeComment(tx, row, viewer);
   const changed = add
     ? await tx.$executeRaw`
         INSERT INTO "comment_reactions" ("comment_id", "user_id", "emoji", "org_id")
@@ -1107,6 +1254,7 @@ export async function reactToComment(
       where: { id },
       select: COMMENT_SELECT,
     })) as CommentRow,
+    viewer,
   );
   if (changed === 0) return { before: after, after };
   await recordActivity(tx, {

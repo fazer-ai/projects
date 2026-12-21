@@ -311,6 +311,52 @@ describe("the queued writes on screen", () => {
     expect(screen.queryByText("Not saved")).toBeNull();
   });
 
+  // NOTE: fazer-ai/projects#1317. A reply an earlier client sent once, with its text alone and no
+  // answer: kept unsent, saying why, and Try again sends it naming its task.
+  test("a reply an earlier version sent once with no answer is shown not sent again, and Try again sends it naming its task", async () => {
+    store.set("GET /api/v1/me ", {
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ user: { id: "7", handle: "ana", name: "Ana" } }),
+      savedAt: Date.now(),
+    });
+    await act(async () => {
+      await queue.queueReply(
+        { type: "TASK", id: "12" },
+        { id: "40", rootId: "40" },
+        "a resposta",
+        "ka",
+      );
+    });
+    for (const [key, value] of [...store.entries()]) {
+      if (!key.startsWith("#q/")) continue;
+      const entry = value as { body: string };
+      const write = JSON.parse(entry.body);
+      write.body = { body: write.body.body };
+      write.sentAt = Date.now();
+      store.set(key, { ...entry, body: JSON.stringify(write) });
+    }
+    queue.resetOfflineQueueForTests();
+    await act(async () => {
+      await queue.replayQueue();
+    });
+    expect(sent).toEqual([]);
+    show();
+    act(() => openQueuedWrites());
+    expect(
+      await screen.findByText(
+        "Not sent again: it went out once with no answer from an earlier version of the app, which did not say which task the conversation was on. Check whether it was saved before doing it again.",
+      ),
+    ).toBeInTheDocument();
+    answer = () => Response.json({ id: "c3", parentId: "40" }, { status: 201 });
+    await act(async () => {
+      screen.getByRole("button", { name: "Try again" }).click();
+    });
+    await waitFor(() => expect(sent.length).toBe(1));
+    expect(sent[0]?.body).toEqual({ body: "a resposta", taskId: "12" });
+    expect(sent[0]?.key).not.toBe("ka");
+  });
+
   // NOTE: Codex r98 on #438.
   test("Save mine the device cannot keep says so", async () => {
     show();

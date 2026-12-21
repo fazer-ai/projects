@@ -259,6 +259,7 @@ model Organization {
   notificationRows                 Notification[]
   reminderRows                     Reminder[]
   agentSessionRows                 AgentSession[]
+  taskMergeRows                    TaskMerge[]
   mcpOAuthAuthorizationCodeRows    McpOAuthAuthorizationCode[]
   mcpOAuthPendingAuthorizationRows McpOAuthPendingAuthorization[]
   mcpOAuthAccessTokenRows          McpOAuthAccessToken[]
@@ -1081,6 +1082,9 @@ model Task {
   waits         TaskWait[]
   // NOTE: fazer-ai/projects#1033.
   agentSessions AgentSession[]
+  // NOTE: fazer-ai/projects#1317.
+  mergesAway    TaskMerge[]      @relation("TaskMergeSource")
+  mergesHere    TaskMerge[]      @relation("TaskMergeTarget")
 
   org Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
 
@@ -1721,6 +1725,27 @@ model Reminder {
 // session) that touched one task, recorded by the client's hook through `agent_session_touch`. Seen
 // only by `ownerId`, the agent's person: a session is of no use to anyone else, and `cwd` is a
 // directory on that person's machine. One row per agent, client, session and task.
+// NOTE: fazer-ai/projects#1317. One merge of a task into another and what its undo needs to put back
+// (`MergeManifest` in tasks.merge.ts): the rows it moved, added and removed, whole, the target's fields
+// and description as they were. Kept out of `activities`, which a reader of either task can see.
+model TaskMerge {
+  orgId      BigInt   @default(dbgenerated("app_org_id()")) @map("org_id")
+  id         BigInt   @id @default(autoincrement())
+  sourceId   BigInt   @map("source_id")
+  targetId   BigInt   @map("target_id")
+  manifest   Json
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  source Task         @relation("TaskMergeSource", fields: [orgId, sourceId], references: [orgId, id], onDelete: Cascade)
+  target Task         @relation("TaskMergeTarget", fields: [orgId, targetId], references: [orgId, id], onDelete: Cascade)
+  org    Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@unique([orgId, id])
+  @@index([orgId, sourceId, id])
+  @@index([orgId, targetId])
+  @@map("task_merges")
+}
+
 model AgentSession {
   orgId          BigInt   @default(dbgenerated("app_org_id()")) @map("org_id")
   id             BigInt   @id @default(autoincrement())
@@ -1990,6 +2015,9 @@ model Attachment {
   // rollback) must leave these rows behind for the sweep, which deletes their objects from the
   // bucket. A cascade would drop the keys with the rows and orphan every object.
   taskId          BigInt           @map("task_id")
+  // NOTE: fazer-ai/projects#1317. The task an upload began on: publishing refuses a PENDING file a
+  // merge or its undo carried to another task since. Null for a row an older version wrote.
+  uploadTaskId    BigInt?          @map("upload_task_id")
   commentId       BigInt?          @map("comment_id")
   // NOTE: Null once the uploader's row is gone (the importer's rollback of a person it created).
   uploadedById    BigInt?          @map("uploaded_by_id")

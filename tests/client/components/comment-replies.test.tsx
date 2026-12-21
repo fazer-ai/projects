@@ -12,7 +12,7 @@ import {
   within,
 } from "@testing-library/react";
 import { useRef, useState } from "react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { reactI18nextMock } from "@/tests/utils/fake-t";
 import { stubModule } from "@/tests/utils/stub-module";
 import { reply as answer, deferred, installFakeApi } from "../utils/fakeApi";
@@ -31,6 +31,7 @@ const { replacePostedComment } = await import("@/client/lib/postedComments");
 const { TasksLiveProvider } = await import(
   "@/client/contexts/TasksLiveContext"
 );
+const { TaskNavigationProvider } = await import("@/client/lib/taskLinks");
 
 // NOTE: fazer-ai/projects#458. Replies, one level deep: under their root, oldest first, the newest
 // few with the rest on request, a composer under the thread, and a deleted root's place kept.
@@ -133,9 +134,11 @@ function show(
   routes: Parameters<typeof installFakeApi>[0] = {},
   {
     socket = null,
+    guard,
     ...props
   }: Parameters<typeof Thread>[0] & {
     socket?: ReturnType<typeof fakeSockets>["factory"] | null;
+    guard?: (action: () => unknown) => unknown;
   } = {},
 ) {
   const api = installFakeApi({
@@ -168,8 +171,15 @@ function show(
           }}
         >
           <TasksLiveProvider enabled socket={socket}>
-            <MemoryRouter>
-              <Thread {...props} />
+            <MemoryRouter initialEntries={["/t/1"]}>
+              {guard ? (
+                <TaskNavigationProvider guardRef={{ current: guard }}>
+                  <Thread {...props} />
+                </TaskNavigationProvider>
+              ) : (
+                <Thread {...props} />
+              )}
+              <Where />
             </MemoryRouter>
           </TasksLiveProvider>
         </MeContext.Provider>
@@ -177,6 +187,42 @@ function show(
     </ToastProvider>,
   );
   return api;
+}
+
+function Where() {
+  const location = useLocation();
+  return (
+    <output data-testid="where">{location.pathname + location.hash}</output>
+  );
+}
+
+// NOTE: opens the editor of a comment on screen and types into it.
+async function editTo(id: string, text: string) {
+  const item = document.querySelector<HTMLElement>(
+    `[data-comment-id='${id}']`,
+  ) as HTMLElement;
+  const trigger = within(item).getAllByRole("button", {
+    name: "Comment actions",
+  })[0] as HTMLElement;
+  act(() => {
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+    fireEvent.click(trigger);
+  });
+  act(() => {
+    fireEvent.click(
+      within(screen.getByRole("menu")).getByRole("menuitem", {
+        name: "Edit comment",
+      }),
+    );
+  });
+  fireEvent.change(
+    await within(
+      document.querySelector<HTMLElement>(
+        `[data-comment-id='${id}']`,
+      ) as HTMLElement,
+    ).findByRole("textbox", { name: "Edit comment" }),
+    { target: { value: text } },
+  );
 }
 
 const bodies = () =>
@@ -512,7 +558,7 @@ describe("comment replies (fazer-ai/projects#458)", () => {
     );
     const write = api.writes()[0];
     expect(write?.path).toBe("/api/v1/comments/10/replies");
-    expect(write?.body).toEqual({ body: "@ana pode deixar" });
+    expect(write?.body).toEqual({ body: "@ana pode deixar", taskId: "1" });
     expect(write?.headers["idempotency-key"]).toBeTruthy();
     await waitFor(() => expect(screen.queryByLabelText("Reply")).toBeNull());
     expect(thread.querySelector("[data-comment-id='12']")).not.toBeNull();
@@ -1204,5 +1250,260 @@ describe("comment replies (fazer-ai/projects#458)", () => {
     fireEvent.change(box, { target: { value: "oi @ANA" } });
     answer();
     expect(box.value).toBe("oi @ANA");
+  });
+
+  // NOTE: fazer-ai/projects#1317. A merge or its undo carrying a conversation away while it is being
+  // edited or answered takes its editor with it: the draft stays, on its own, with where it went.
+  test("a draft whose conversation a merge carried away stays in a block of its own, with where it went, copy and discard; an edit names the task it was written on", async () => {
+    const sockets = fakeSockets();
+    const held: (() => unknown)[] = [];
+    let page = [
+      root(comment("10", ME, "a raiz"), []),
+      root(comment("20", ME, "outra"), []),
+    ];
+    const api = show(
+      [],
+      {
+        "GET /api/v1/tasks/:id/comments": () => ({
+          data: page,
+          total: page.length,
+          limit: 200,
+          offset: 0,
+        }),
+        "GET /api/v1/comments/:id": (call) =>
+          call.path.endsWith("/10")
+            ? { ...comment("10", ME, "a raiz"), entityId: "70" }
+            : answer(404, { error: "Comment not found" }),
+        "PATCH /api/v1/comments/:id": () =>
+          answer(409, {
+            error: "This conversation is on task #70 now",
+            code: "comment_moved",
+            taskId: "70",
+          }),
+      },
+      {
+        socket: sockets.factory,
+        lifted: true,
+        guard: (action) => held.push(action),
+      },
+    );
+    act(() => sockets.opened[0]?.open());
+    await screen.findByText("a raiz");
+    const item = document.querySelector<HTMLElement>(
+      "[data-comment-id='10']",
+    ) as HTMLElement;
+    const trigger = within(item).getAllByRole("button", {
+      name: "Comment actions",
+    })[0] as HTMLElement;
+    act(() => {
+      fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+      fireEvent.click(trigger);
+    });
+    act(() => {
+      fireEvent.click(
+        within(screen.getByRole("menu")).getByRole("menuitem", {
+          name: "Edit comment",
+        }),
+      );
+    });
+    fireEvent.change(
+      await screen.findByRole("textbox", { name: "Edit comment" }),
+      { target: { value: "texto novo" } },
+    );
+    // NOTE: the save names the task it was written on, and its refusal keeps the editor open.
+    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(
+        api.calls.filter((c) => c.method === "PATCH").map((c) => c.body),
+      ).toEqual([{ body: "texto novo", taskId: "1" }]),
+    );
+    const other = document.querySelector<HTMLElement>(
+      "[data-comment-id='20']",
+    ) as HTMLElement;
+    fireEvent.click(within(other).getByRole("button", { name: "Reply" }));
+    fireEvent.change(await screen.findByLabelText("Reply"), {
+      target: { value: "resposta presa" },
+    });
+
+    page = [];
+    act(() =>
+      sockets.opened[0]?.message({
+        type: "tasks.changed",
+        taskId: "1",
+        projectId: "1",
+        action: "comments",
+        origin: "another-tab-1",
+      }),
+    );
+    const block = await screen.findByRole("region", {
+      name: "Drafts of conversations that left this task",
+    });
+    // NOTE: where "Keep editing" leaves the reader: the block takes the focus as it appears.
+    await waitFor(() => expect(document.activeElement).toBe(block));
+    expect(within(block).getByText("texto novo")).toBeTruthy();
+    expect(within(block).getByText("resposta presa")).toBeTruthy();
+    const moved = await within(block).findByRole("link", {
+      name: "The conversation is on #70 now.",
+    });
+    expect(moved.getAttribute("href")).toBe("/t/70#c-10");
+    // NOTE: a plain click asks the panel's discard guard first, which here holds it: the drafts are
+    // still unsaved. A modified click is the browser's, for another tab, and leaves this one alone.
+    expect(fireEvent.click(moved, { ctrlKey: true })).toBe(true);
+    expect(held).toHaveLength(0);
+    fireEvent.click(moved);
+    expect(held).toHaveLength(1);
+    expect(screen.getByTestId("where").textContent).toBe("/t/1");
+    act(() => {
+      held[0]?.();
+    });
+    expect(screen.getByTestId("where").textContent).toBe("/t/70#c-10");
+    await within(block).findByText(
+      /The conversation is no longer on this task\./,
+    );
+    const drafts = () =>
+      Array.from(block.querySelectorAll("[data-stranded-draft]")).map((el) =>
+        el.getAttribute("data-stranded-draft"),
+      );
+    expect(drafts()).toEqual(["10", "reply:20"]);
+    fireEvent.click(
+      within(
+        block.querySelector("[data-stranded-draft='reply:20']") as HTMLElement,
+      ).getByRole("button", { name: "Discard draft" }),
+    );
+    await waitFor(() => expect(drafts()).toEqual(["10"]));
+  });
+
+  // NOTE: fazer-ai/projects#1317. Where a draft's conversation is comes from a read of it, not from what
+  // the thread saw before a tab switch: one that left while another tab was open is still listed, and
+  // one still on this thread, behind "more replies", is not.
+  test("a draft whose conversation left while another tab was open is listed when the thread comes back, and one still here is not", async () => {
+    let page = [
+      root(comment("10", ME, "a raiz"), []),
+      root(comment("20", ME, "outra"), [comment("22", ANA, "a nova", "20")], 2),
+    ];
+    show(
+      [],
+      {
+        "GET /api/v1/tasks/:id/comments": () => ({
+          data: page,
+          total: page.length,
+          limit: 200,
+          offset: 0,
+        }),
+        "GET /api/v1/comments/:id/replies": () => ({
+          data: [
+            comment("21", ME, "a antiga", "20"),
+            comment("22", ANA, "a nova", "20"),
+          ],
+          total: 2,
+          limit: 200,
+          offset: 0,
+        }),
+        "GET /api/v1/comments/:id": (call) =>
+          call.path.endsWith("/10")
+            ? { ...comment("10", ME, "a raiz"), entityId: "70" }
+            : { ...comment("21", ME, "a antiga", "20") },
+      },
+      { lifted: true },
+    );
+    await screen.findByText("a raiz");
+    await editTo("10", "texto novo");
+    fireEvent.click(screen.getByRole("button", { name: /more repl/ }));
+    await screen.findByText("a antiga");
+    await editTo("21", "resposta editada");
+    fireEvent.click(screen.getByRole("button", { name: "toggle" }));
+    page = [page[1] as (typeof page)[number]];
+    fireEvent.click(screen.getByRole("button", { name: "toggle" }));
+    const block = await screen.findByRole("region", {
+      name: "Drafts of conversations that left this task",
+    });
+    await within(block).findByRole("link", {
+      name: "The conversation is on #70 now.",
+    });
+    expect(
+      Array.from(block.querySelectorAll("[data-stranded-draft]")).map((el) =>
+        el.getAttribute("data-stranded-draft"),
+      ),
+    ).toEqual(["10"]);
+    expect(within(block).queryByText("resposta editada")).toBeNull();
+  });
+
+  // NOTE: fazer-ai/projects#1317. The editors the thread renders, not the rows it keeps: a reply read with
+  // "more replies" whose root left, and a root deleted since, which stays as a placeholder with no
+  // editor of its own.
+  test("a draft is listed when its editor is gone: an expanded reply whose root left, and a root now a deleted placeholder", async () => {
+    const sockets = fakeSockets();
+    let page = [
+      root(
+        comment("10", ME, "a raiz"),
+        [comment("12", ANA, "a nova", "10")],
+        2,
+      ),
+      root(comment("30", ME, "a outra raiz"), [
+        comment("31", ANA, "resposta", "30"),
+      ]),
+    ];
+    show(
+      [],
+      {
+        "GET /api/v1/tasks/:id/comments": () => ({
+          data: page,
+          total: page.length,
+          limit: 200,
+          offset: 0,
+        }),
+        "GET /api/v1/comments/:id/replies": () => ({
+          data: [
+            comment("11", ME, "a antiga", "10"),
+            comment("12", ANA, "a nova", "10"),
+          ],
+          total: 2,
+          limit: 200,
+          offset: 0,
+        }),
+        "GET /api/v1/comments/:id": (call) =>
+          call.path.endsWith("/11")
+            ? { ...comment("11", ME, "a antiga", "10"), entityId: "70" }
+            : answer(404, { error: "Comment not found" }),
+      },
+      { socket: sockets.factory, lifted: true },
+    );
+    act(() => sockets.opened[0]?.open());
+    await screen.findByText("a raiz");
+    fireEvent.click(screen.getByRole("button", { name: /more repl/ }));
+    await screen.findByText("a antiga");
+    await editTo("11", "resposta editada");
+    await editTo("30", "raiz editada");
+    page = [
+      root(
+        comment("30", ME, "a outra raiz"),
+        [comment("31", ANA, "resposta", "30")],
+        1,
+        true,
+      ),
+    ];
+    act(() =>
+      sockets.opened[0]?.message({
+        type: "tasks.changed",
+        taskId: "1",
+        projectId: "1",
+        action: "comments",
+        origin: "another-tab-1",
+      }),
+    );
+    const block = await screen.findByRole("region", {
+      name: "Drafts of conversations that left this task",
+    });
+    await within(block).findByRole("link", {
+      name: "The conversation is on #70 now.",
+    });
+    await waitFor(() =>
+      expect(
+        Array.from(block.querySelectorAll("[data-stranded-draft]")).map((el) =>
+          el.getAttribute("data-stranded-draft"),
+        ),
+      ).toEqual(["11", "30"]),
+    );
+    expect(within(block).getByText("raiz editada")).toBeTruthy();
   });
 });

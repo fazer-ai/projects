@@ -14,6 +14,7 @@ import {
   requireTaskToolId,
   requireToolId,
   TitleListArg,
+  toolId,
   toolIds,
 } from "@/api/features/mcp/tools/args";
 import {
@@ -835,17 +836,30 @@ const TASK_MERGE = defineTool({
 
 const TASK_UNMERGE = defineTool({
   name: "task_unmerge",
-  description: `Undo a task's merge, called on the merged task: everything the merge moved goes back, and the task it went into loses the assignees, labels, followers and field values the merge added, but only where they are still as the merge left them: what someone changed since stays, and kept names it (priority, dates, description, assignees, labels, subscribers). What was written there since stays, except replies to a thread that goes back; carrying those to people who cannot see the target needs its project's owner or an admin (forbidden). A review the merge ended stays ended. A task that is not merged, whose target was merged into another task since, or whose linked tasks or links changed since (merged, purged or unlinked) is a conflict, and nothing is written. Returns ${TASK_WRITE_ANSWER}, plus kept.`,
+  description: `Undo a task's merge, called on the merged task: everything the merge moved goes back, and the task it went into loses the assignees, labels, followers and field values the merge added, but only where they are still as the merge left them: what someone changed since stays, and kept names it (priority, dates, description, assignees, labels, subscribers). What was written there since stays, except replies to a thread that goes back; carrying those to people who cannot see the target needs its project's owner or an admin (forbidden). A review the merge ended stays ended. A task that is not merged, whose target was merged into another task since, or whose linked tasks or links changed since (merged, purged or unlinked) is a conflict, and nothing is written. Pass intoId, the task you saw it merged into, to be refused (conflict, undo_stale) when its last merge went elsewhere since. A file still uploading to the task that would lose it is a conflict too (uploads_pending). Returns ${TASK_WRITE_ANSWER}, plus kept.`,
   mode: "write",
   scope: "write",
-  input: Type.Object({ taskId: TaskIdArg }),
+  input: Type.Object({
+    taskId: TaskIdArg,
+    intoId: Type.Optional(
+      IdArg(
+        "The task you saw this one merged into: the undo goes on only while its last merge went there.",
+      ),
+    ),
+  }),
   prepare: (args, { principal }) => existingTask(principal, args.taskId),
-  handler: async (_args, { principal, client, changes, prepared }) => {
+  handler: async (args, { principal, client, changes, prepared }) => {
     const { task, kept } = await unmergeTask(
       prepared.id,
       actorOf(principal),
       client,
       changes,
+      {
+        intoNumber:
+          args.intoId === undefined
+            ? undefined
+            : (toolId(args.intoId)?.toString() ?? ""),
+      },
     );
     return { before: prepared.before, after: task, kept };
   },

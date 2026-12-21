@@ -101,7 +101,7 @@ export function MergedNotice({
     try {
       await guard(async () => {
         try {
-          await unmergeTask(sourceId);
+          await unmergeTask(sourceId, taskId);
         } catch (error) {
           showToast(
             errorMessage(

@@ -136,6 +136,11 @@ export const DEPENDENCY_FAILED = 424;
 // idempotency window: sent again it could be done twice, so the person checks first (Codex r13 on
 // #438).
 export const MAY_HAVE_LANDED = 410;
+// NOTE: fazer-ai/projects#1317. Answered for a reply an earlier version sent once with no answer and
+// with its text alone: its key's ledger, if the server got it, holds that body, and sent again as it
+// is a merge since would put it on the task the thread went to. Kept with its key and body, never
+// sent again by itself: the person checks the conversation, and Try again sends it naming the task.
+export const REPLY_UNCHECKED = 412;
 // NOTE: under the server's 24 h (`IDEMPOTENCY_TTL_MS`), with room for its hourly purge and clocks.
 export const KEY_HORIZON_MS = 20 * 60 * 60 * 1000;
 export const VERSION_UNKNOWN = 428;
@@ -1431,7 +1436,12 @@ export function queueReply(
       kind: "comment",
       method: "POST",
       path: `/api/v1/comments/${answered.id}/replies`,
-      body: { body },
+      // NOTE: fazer-ai/projects#1317. As `postReply` sends it: a thread a merge moved meanwhile is
+      // refused (409 `comment_moved`), and the reply stays here, refused, with the server's reason.
+      body:
+        target.type === "TASK" && !isTemporaryId(target.id)
+          ? { body, taskId: target.id }
+          : { body },
       taskId: target.type === "TASK" ? target.id : null,
       local,
       after: null,
@@ -1652,6 +1662,26 @@ function answeredTask(
   return write.kind === "comment" ? null : task;
 }
 
+// NOTE: fazer-ai/projects#1317. A reply goes out naming the task it was written on, so a merge between
+// its writing and its send is refused (409 `comment_moved`) instead of posting it on the task the
+// thread went to. A task still waiting for its server id is named by that id once it has it, and a
+// reply an earlier version queued with its text alone takes the task it was queued on before its
+// first send, and one that version already sent is not sent again (`REPLY_UNCHECKED`). Set before the first
+// send and kept in the body, which every retry sends as it is: a body already sent is never changed,
+// since its key's ledger refuses another. Undefined when the write needs none, null when the task
+// never got its id.
+function expectedTaskOf(write: QueuedWrite): string | null | undefined {
+  if (
+    write.kind !== "comment" ||
+    !write.path.endsWith("/replies") ||
+    write.taskId === null ||
+    write.body.taskId !== undefined
+  )
+    return undefined;
+  if (!isTemporaryId(write.taskId)) return write.taskId;
+  return state.ids[write.taskId] ?? null;
+}
+
 async function send(
   write: QueuedWrite,
   owner: string,
@@ -1693,8 +1723,28 @@ async function send(
       );
       return "next";
     }
+    if (write.sentAt !== undefined && expectedTaskOf(write) !== undefined) {
+      await settle(() =>
+        fail(owner, write, { status: REPLY_UNCHECKED, message: null }),
+      );
+      return "next";
+    }
     if (write.sentAt === undefined) {
-      const sent: QueuedWrite = { ...write, sentAt: Date.now() };
+      const seenOn = expectedTaskOf(write);
+      if (seenOn === null) {
+        await settle(() =>
+          fail(owner, write, { status: DEPENDENCY_FAILED, message: null }),
+        );
+        return "next";
+      }
+      if (seenOn !== undefined) body.taskId = seenOn;
+      const sent: QueuedWrite = {
+        ...write,
+        sentAt: Date.now(),
+        ...(seenOn !== undefined && {
+          body: { ...write.body, taskId: seenOn },
+        }),
+      };
       await serial(async () => {
         await persist(owner, sent);
         state = {
@@ -1721,9 +1771,10 @@ async function send(
           "content-type": "application/json",
           "idempotency-key": write.key,
         },
-        // NOTE: the body as it was made, never remapped: a lost answer is replayed under its key,
-        // and the ledger refuses the same key with another body; no body field holds a task id,
-        // while text typed in one may (Codex r15 on #438).
+        // NOTE: the body as it was first sent, never remapped after: a lost answer is replayed under
+        // its key, and the ledger refuses the same key with another body; text typed in one may hold
+        // a task id (Codex r15 on #438). The one task id a body holds is set before that first send
+        // (`expectedTaskOf`).
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(sendWaitMs),
       });
@@ -1773,7 +1824,11 @@ async function send(
     // NOTE: a 409 with no task is the ledger saying this key's first request is still running (the
     // connection dropped while the server worked): it is tried again under the same key, never a
     // refusal, or a redo under a new key could land beside it (Codex r3 on #438).
-    if (response.status === 409 && !current) {
+    if (
+      response.status === 409 &&
+      !current &&
+      !(isRecord(answer) && answer.code === "comment_moved")
+    ) {
       retryLater(response);
       return "stop";
     }

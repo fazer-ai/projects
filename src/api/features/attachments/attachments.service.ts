@@ -29,6 +29,7 @@ import {
   TEXT_PREVIEW_MAX_BYTES,
 } from "@/api/features/attachments/attachments.rules";
 import {
+  assertUploadStayed,
   finishStaged,
   stageAndWrite,
 } from "@/api/features/attachments/attachments.server-write";
@@ -189,6 +190,7 @@ export async function beginUpload(
     data: {
       orgId: actor.viewer.orgId,
       taskId,
+      uploadTaskId: taskId,
       commentId: input.commentId ?? null,
       uploadedById: actor.viewer.userId,
       uploadedVia: actor.via,
@@ -369,6 +371,7 @@ export async function completeUpload(
     throw new AttachmentNotFoundError();
   }
   if (!frozen) throw new AttachmentRuleError("not_uploaded");
+  await assertUploadStayed(tx, id);
   // NOTE: fazer-ai/projects#694. The size the bytes were checked against, under the organization's
   // lock: two uploads begun when both fit are refused here if together they do not.
   await holdStorageRoom(tx, actor.viewer.orgId, row.size);

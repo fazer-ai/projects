@@ -200,6 +200,7 @@ const ENTITY_KEYS: Record<string, string> = {
 // t('imports.losses.view_filter_names_ids', 'Saved views whose filter names something by its id, which the import does not carry over yet: {{count}}')
 // t('imports.losses.status_merged', 'Statuses mapped to one of the same kind here: {{count}}')
 // t('imports.losses.outside_pessoal', 'Rows outside your Pessoal, left out: {{count}}')
+// t('imports.losses.merge_pointer_conflict', 'Merged tasks left unmerged, since one of the two changed here while the import ran: {{count}}')
 const LOSS_KEYS: Record<string, string> = {
   assignment_unmapped: "imports.losses.assignment_unmapped",
   member_unmapped: "imports.losses.member_unmapped",
@@ -216,6 +217,7 @@ const LOSS_KEYS: Record<string, string> = {
   view_filter_names_ids: "imports.losses.view_filter_names_ids",
   status_merged: "imports.losses.status_merged",
   outside_pessoal: "imports.losses.outside_pessoal",
+  merge_pointer_conflict: "imports.losses.merge_pointer_conflict",
 };
 
 // t('imports.undoItems.task', 'Tasks moved to the trash for 30 days: {{count}}')

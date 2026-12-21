@@ -1,10 +1,14 @@
-import type {
-  LinkKind,
+import {
+  type LinkKind,
   Prisma,
-  RecurrenceMode,
-  ReminderAnchor,
-  ReminderKind,
+  type RecurrenceMode,
+  type ReminderAnchor,
+  type ReminderKind,
 } from "@/../generated/prisma/client";
+import {
+  abandonedUploadSql,
+  tombstoneAbandonedUploads,
+} from "@/api/features/attachments/attachments.jobs";
 import {
   type RecordActivityInput,
   recordActivities,
@@ -43,14 +47,17 @@ import { NumberLookup } from "@/api/lib/entity-numbers";
 import { translate } from "@/api/lib/i18n";
 import prisma from "@/api/lib/prisma";
 import type { TransactionClient } from "@/api/lib/tx";
+import en from "@/api/locales/en.json";
+import ptBR from "@/api/locales/pt-BR.json";
 import { formatInstant } from "@/shared/dates";
 
 // Merging a task into another (fazer-ai/projects#1241, docs/collaboration.md "Merging tasks"). The
 // source is absorbed by the target and nothing is lost: its comments, files, links, subtasks, agent
 // sessions and absolute reminders move, its assignees, labels and followers are added, and the
 // target's empty fields take the source's values. The source keeps its history and completions and
-// becomes a redirect (`mergedIntoId`), out of every list, that refuses every write. The `task.merged`
-// activity records exactly what moved (`meta.mergeManifest`), which is what the undo returns.
+// becomes a redirect (`mergedIntoId`), out of every list, that refuses every write. Each merge records
+// exactly what moved in `task_merges` (the manifest), which is what the undo returns: never in an
+// activity, whose row a reader of either task's history reaches (fazer-ai/projects#1317).
 
 interface LinkRowJson {
   id: string;
@@ -287,21 +294,43 @@ async function closesCycle(
   return (await ancestorsOf(db, inherited)).has(targetId);
 }
 
-// NOTE: The heading of the source's description in the target's, in the caller's language.
+// NOTE: fazer-ai/projects#1317. A heading an earlier merge wrote, in any language the app writes it
+// in: `## Merged from #12`, `## Mesclada de #12`, alone on its line.
+const NUMBERED_HEADING = new RegExp(
+  `^## (?:${[en, ptBR]
+    .map((catalog) =>
+      catalog.tasks.mergedFromHeading
+        .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+        .replace("\\{\\{number\\}\\}", "[0-9]+"),
+    )
+    .join("|")})[ \\t\\r]*$`,
+  "gm",
+);
+
+// NOTE: The heading of the source's description in the target's, in the caller's language. With no
+// number (`sourceNumber` null), the headings of earlier merges the source's description carries lose
+// theirs too: they name tasks the target's readers may not see.
 function mergedDescription(
   target: string | null,
   source: string | null,
-  sourceNumber: bigint,
+  sourceNumber: bigint | null,
 ): string | null | undefined {
   if (source === null || source.trim() === "") return undefined;
-  const heading = translate(
-    "tasks.mergedFromHeading",
-    "Merged from #{{number}}",
-    {
-      number: sourceNumber.toString(),
-    },
+  const hidden = translate(
+    "tasks.mergedFromHiddenHeading",
+    "Merged from another task",
   );
-  const section = `## ${heading}\n\n${source}`;
+  const heading =
+    sourceNumber === null
+      ? hidden
+      : translate("tasks.mergedFromHeading", "Merged from #{{number}}", {
+          number: sourceNumber.toString(),
+        });
+  const body =
+    sourceNumber === null
+      ? source.replace(NUMBERED_HEADING, () => `## ${hidden}`)
+      : source;
+  const section = `## ${heading}\n\n${body}`;
   return target === null || target.trim() === ""
     ? section
     : `${target}\n\n${section}`;
@@ -518,12 +547,6 @@ async function planMerge(
     filled.dueAt = null;
     data.dueAt = source.dueAt;
   }
-  const description = mergedDescription(
-    target.description,
-    source.description,
-    source.number,
-  );
-
   // NOTE: Whoever could see the target but not the source would read the source's comments and files
   // there: that takes what changing a project's privacy takes, its owner or an admin.
   const audiences = await projectAudienceSnapshots(db as TransactionClient, [
@@ -538,6 +561,34 @@ async function planMerge(
     !!into &&
     !from.everyone &&
     (into.everyone || into.userIds.some((id) => !from.userIds.includes(id)));
+  // NOTE: fazer-ai/projects#1317. The heading names the source by number only when everyone who reads
+  // the target could already see the source: otherwise a private task's number would show in a more
+  // public one. Readers by `privacyWhere`, admins included, which `widensAudience` (who may merge)
+  // leaves out: an admin reads every standard project and no one else's personal one.
+  const kinds = new Map(
+    (
+      await db.project.findMany({
+        where: { id: { in: [source.projectId, target.projectId] } },
+        select: { id: true, kind: true },
+      })
+    ).map((row) => [row.id, row.kind]),
+  );
+  const namesSource =
+    source.projectId === target.projectId ||
+    (!!from &&
+      !!into &&
+      (from.everyone ||
+        (!into.everyone &&
+          into.userIds.every((id) => from.userIds.includes(id)) &&
+          !(
+            kinds.get(target.projectId) === "STANDARD" &&
+            kinds.get(source.projectId) !== "STANDARD"
+          ))));
+  const description = mergedDescription(
+    target.description,
+    source.description,
+    namesSource ? source.number : null,
+  );
   let allowed = true;
   if (widensAudience) {
     const project = await db.project.findUnique({
@@ -765,7 +816,7 @@ export interface MergePreview {
   widensAudience: boolean;
   allowed: boolean;
   // NOTE: the refusal the merge itself would answer, null when it would go through.
-  refusal: "cycle" | "privacy" | null;
+  refusal: "uploads_pending" | "cycle" | "privacy" | null;
   moves: MergeSummary;
   ends: MergeEnds;
 }
@@ -831,6 +882,17 @@ export async function previewMerge(
   const { viewer } = actor;
   return prisma.$transaction(async (tx) => {
     const { source, target } = await preparePair(tx, viewer, id, intoId);
+    const pending = await assertNoUploadsPending(
+      tx,
+      { taskId: id },
+      false,
+    ).then(
+      () => false,
+      (error) => {
+        if (error instanceof TaskMergeError) return true;
+        throw error;
+      },
+    );
     const plan = await planMerge(tx, viewer, source, target);
     return {
       dryRun: true as const,
@@ -838,7 +900,13 @@ export async function previewMerge(
       target: { id: target.number.toString(), title: target.title },
       widensAudience: plan.widensAudience,
       allowed: plan.allowed,
-      refusal: plan.cycle ? "cycle" : plan.allowed ? null : "privacy",
+      refusal: pending
+        ? "uploads_pending"
+        : plan.cycle
+          ? "cycle"
+          : plan.allowed
+            ? null
+            : "privacy",
       moves: await summaryOf(tx, viewer, source, target, plan),
       ends: endsOf(source, plan),
     };
@@ -877,6 +945,7 @@ export async function mergeTask(
     // NOTE: the SUBTASK_OF tree's lock, after the tasks as `createTaskLink` takes it: the cycle check
     // below holds only while nobody else changes the tree.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${TASK_LINK_TREE_LOCK_KEY}::bigint)`;
+    await assertNoUploadsPending(tx, { taskId: id });
     const plan = await planMerge(tx, viewer, source, target);
     if (plan.cycle) throw new TaskMergeError("cycle");
     if (!plan.allowed) throw new TaskMergeForbiddenError();
@@ -1176,6 +1245,7 @@ export async function mergeTask(
       },
     ];
     await recordActivities(tx, activities);
+    await forgetOlderManifests(tx, id);
     await recordActivity(tx, {
       ...base,
       entityId: id,
@@ -1185,7 +1255,14 @@ export async function mergeTask(
       meta: {
         intoId: intoId.toString(),
         moved: counts,
-        mergeManifest: manifest,
+      },
+    });
+    await tx.taskMerge.create({
+      data: {
+        orgId: viewer.orgId,
+        sourceId: id,
+        targetId: intoId,
+        manifest: manifest as unknown as Prisma.InputJsonValue,
       },
     });
 
@@ -1206,19 +1283,72 @@ export async function mergeTask(
   });
 }
 
-// NOTE: The manifest of the source's last merge, which its undo returns.
+// NOTE: fazer-ai/projects#1317. v1.38.0 finds an undo's manifest only in the source's newest
+// `task.merged` that carries one (`meta.mergeManifest`), and this release writes none there. So an
+// earlier merge of the source, undone by now (a merged task takes no merge), would be the one it finds
+// after a rollback, and it would undo this merge with that merge's rows. Every such copy goes when the
+// source is merged again: the undo of a merge already undone needs none, and the backfill copied the
+// older ones to `task_merges`. Without one, v1.38.0 refuses the undo (`not_merged`) and undoes nothing
+// wrong (docs/collaboration.md, "Rollout and rollback").
+async function forgetOlderManifests(
+  tx: TransactionClient,
+  id: bigint,
+): Promise<void> {
+  await tx.$executeRaw`
+    UPDATE "activities" SET "meta" = "meta" - 'mergeManifest'
+    WHERE "entity_type" = 'TASK' AND "entity_id" = ${id} AND "action" = 'task.merged'
+      AND "meta" ? 'mergeManifest'
+  `;
+}
+
+// NOTE: The manifest of the source's last merge, which its undo returns. This release keeps it in
+// `task_merges` alone. One before it (v1.38.0) keeps it only in the source's `task.merged` activity
+// (`meta.mergeManifest`), and during a rolling update that release still makes merges, so the source's
+// last own `task.merged` (`meta.intoId`, which a redirect sent on by a later merge does not carry)
+// says where its manifest is: in the activity when it carries one, in `task_merges` otherwise
+// (fazer-ai/projects#1317). The migration copied the older ones to `task_merges` too.
 async function lastManifest(
   tx: TransactionClient,
   id: bigint,
 ): Promise<MergeManifest | null> {
-  const rows = await tx.$queryRaw<Array<{ manifest: MergeManifest }>>`
+  const [last] = await tx.$queryRaw<Array<{ manifest: MergeManifest | null }>>`
     SELECT "meta" -> 'mergeManifest' AS "manifest" FROM "activities"
     WHERE "entity_type" = 'TASK' AND "entity_id" = ${id} AND "action" = 'task.merged'
-      AND "meta" ? 'mergeManifest'
+      AND "meta" ? 'intoId'
     ORDER BY "id" DESC
     LIMIT 1
   `;
-  return rows[0]?.manifest ?? null;
+  if (last?.manifest) return last.manifest;
+  const row = await tx.taskMerge.findFirst({
+    where: { sourceId: id },
+    orderBy: { id: "desc" },
+    select: { manifest: true },
+  });
+  return (row?.manifest as unknown as MergeManifest | undefined) ?? null;
+}
+
+// NOTE: fazer-ai/projects#1317. Whether one of the two tasks was ever merged into the other, by any
+// release: a `task_merges` row, or a `task.merged` activity, which every release writes, naming the
+// target (`meta.intoId`, an internal id).
+export async function mergedBetween(
+  db: TransactionClient | typeof prisma,
+  a: bigint,
+  b: bigint,
+): Promise<boolean> {
+  const [row] = await db.$queryRaw<Array<{ found: boolean }>>`
+    SELECT (
+      EXISTS (
+        SELECT 1 FROM "task_merges"
+        WHERE ("source_id" = ${a} AND "target_id" = ${b}) OR ("source_id" = ${b} AND "target_id" = ${a})
+      ) OR EXISTS (
+        SELECT 1 FROM "activities"
+        WHERE "entity_type" = 'TASK' AND "action" = 'task.merged'
+          AND (("entity_id" = ${a} AND "meta" ->> 'intoId' = ${b.toString()})
+            OR ("entity_id" = ${b} AND "meta" ->> 'intoId' = ${a.toString()}))
+      )
+    ) AS "found"
+  `;
+  return row?.found ?? false;
 }
 
 const ids = (values: readonly string[]) => values.map((value) => BigInt(value));
@@ -1311,6 +1441,44 @@ async function writtenSinceMerge(
     if (session) return true;
   }
   return false;
+}
+
+// NOTE: fazer-ai/projects#1317. A file still uploading (PENDING) on the task that would lose it holds
+// the merge and its undo off (409 `uploads_pending`): carried to the other task, it would finish
+// there, in front of another audience. The task's row lock, already held, is what keeps a new upload
+// from beginning meanwhile (`beginUpload` shares it), so this reads without locking the files, and a
+// publish waiting on the same task lock is seen here as PENDING. For the undo, only the files it
+// would carry back count: the merge's own, and those of the threads it returns. One that can never
+// finish (past the hour, no URL alive, `tombstoneAbandonedUploads`) holds nothing: it becomes a
+// tombstone here, as the sweep would make it, which also covers an installation that turned
+// attachments off, where no sweep runs and the row would otherwise hold the merge forever. The dry run
+// (`write` false) leaves it as it is and does not count it either.
+async function assertNoUploadsPending(
+  tx: TransactionClient,
+  where: {
+    taskId: bigint;
+    ids?: readonly bigint[];
+    threads?: readonly bigint[];
+  },
+  write = true,
+): Promise<void> {
+  const now = new Date();
+  const scoped = where.ids !== undefined || where.threads !== undefined;
+  const ids = [...(where.ids ?? [])];
+  const threads = [...(where.threads ?? [])];
+  const scope = Prisma.sql`a."task_id" = ${where.taskId}
+    AND (${!scoped} OR a."id" = ANY(${ids}::bigint[]) OR a."comment_id" IN (
+      SELECT c."id" FROM "comments" c
+      WHERE c."id" = ANY(${threads}::bigint[]) OR c."parent_id" = ANY(${threads}::bigint[])
+    ))`;
+  if (write) await tombstoneAbandonedUploads(tx, scope, now);
+  const [row] = await tx.$queryRaw<Array<{ id: bigint }>>`
+    SELECT a."id" FROM "attachments" a
+    WHERE ${scope} AND a."status" = 'PENDING' AND a."deleted_at" IS NULL
+      AND NOT ${abandonedUploadSql(now)}
+    LIMIT 1
+  `;
+  if (row) throw new TaskMergeError("uploads_pending");
 }
 
 // NOTE: The moved comments and every reply on them, locked until the undo commits: an edit takes the
@@ -1436,6 +1604,9 @@ export async function unmergeTask(
   actor: TaskActor,
   client?: TransactionClient,
   changes?: TaskChange[],
+  // NOTE: fazer-ai/projects#1317. The target the caller was shown (its number), when it names one:
+  // an undo asked from an old notice is refused (`undo_stale`) once the task's last merge is another.
+  expected?: { intoNumber?: string },
 ): Promise<UnmergeResult> {
   const { viewer } = actor;
   return inTransaction(client, changes, async (tx, emit) => {
@@ -1449,6 +1620,14 @@ export async function unmergeTask(
     const manifest = await lastManifest(tx, id);
     if (!manifest) throw new TaskMergeError("not_merged");
     const intoId = BigInt(manifest.intoId);
+    if (expected?.intoNumber !== undefined) {
+      const into = await tx.task.findUnique({
+        where: { id: intoId },
+        select: { number: true },
+      });
+      if (into?.number.toString() !== expected.intoNumber)
+        throw new TaskMergeError("undo_stale");
+    }
     if (head.mergedIntoId !== intoId) throw new TaskMergeError("target_merged");
     const { source, target } = await lockPair(tx, viewer, id, intoId);
     if (target.mergedIntoId !== null) throw new TaskMergeError("target_merged");
@@ -1457,6 +1636,11 @@ export async function unmergeTask(
     const comments = ids(manifest.comments);
     await assertUndoGraph(tx, id, intoId, manifest);
     await lockMovedThreads(tx, intoId, comments);
+    await assertNoUploadsPending(tx, {
+      taskId: intoId,
+      ids: ids(manifest.attachments),
+      threads: comments,
+    });
     await assertUndoAudience(
       tx,
       viewer,

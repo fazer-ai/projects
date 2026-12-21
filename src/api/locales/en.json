@@ -209,6 +209,7 @@
     "attachmentsNotConfigured": "File attachments are not configured on this server",
     "attachmentStaleAttempt": "This completion took too long and was discarded; complete the upload again",
     "attachmentStaleWrite": "This upload took too long to start and was discarded; send the file again",
+    "attachmentTaskChanged": "The task this file was being sent to was merged into another meanwhile; send the file again on the task it is on now",
     "attachmentTooLarge": "The file is over the {{limit}} limit per attachment",
     "bodyInvalid": "The request body is invalid",
     "bugReport": {
@@ -262,6 +263,8 @@
     "codeSignInUnavailable": "Signing in with a code by email is turned off on this server.",
     "commentBodyBlank": "A comment cannot be blank",
     "commentForbidden": "Only the comment's author, the person who owns the agent that wrote it, the author's own agent or an admin can change it",
+    "commentMoved": "This conversation is on task #{{number}} now, after a merge; nothing was saved",
+    "commentMovedAway": "This conversation was moved to another place by a merge; nothing was saved",
     "commentNotFound": "Comment not found",
     "commentReactionEmoji": "A reaction is one emoji",
     "crossOrganization": "Something this request names does not exist",
@@ -512,6 +515,7 @@
     "taskMergeForbidden": "This merge would show the task's comments and files to people who cannot see it now. Only the owner of its project or an admin can do it",
     "taskMergeSelf": "A task cannot be merged into itself",
     "taskMergeTargetMerged": "The task this one was merged into was merged into another since. Undo that merge first",
+    "taskMergeUploadsPending": "A file is still uploading to this task. Wait for it to finish, then try again",
     "taskNotFound": "Task not found",
     "taskNotMerged": "This task is not merged into another, so there is no merge to undo",
     "taskProjectMerged": "A merged project is a redirect and cannot receive tasks",
@@ -525,6 +529,7 @@
     "taskUnknownStatus": "statusId must be an existing status",
     "taskUnmergeConflict": "A task or link this merge moved changed since (merged, purged or unlinked), so the merge cannot be undone safely. Nothing was changed",
     "taskUnmergeForbidden": "Undoing this merge would show what was written on the task it went into to people who cannot see that task. Only the owner of that task's project or an admin can do it",
+    "taskUnmergeStale": "This task's merge changed since you saw it: it was undone, or merged into another task. Nothing was changed",
     "tooManyClientIds": "At most {{max}} clients at a time",
     "twoFactorAlreadyEnabled": "Two-step verification is already on.",
     "twoFactorCodeInvalid": "That code did not work. Use the current code from your app, or an unused recovery code.",
@@ -957,6 +962,11 @@
         "summary": "Edit a comment"
       },
       "editForbidden": "Forbidden. A comment is changed by its author, by the person who owns the agent that wrote it, by the agent of the person who wrote it (not a sibling agent of the same owner), or by a credential with the `admin` scope. Write access to the task alone is not enough.",
+      "expectedTaskId": "The task the caller saw the comment on. When given, the write is refused (409 `comment_moved`, with `taskId`, the task it is on now) if a merge or its undo moved the conversation since.",
+      "getAComment": {
+        "description": "Reads one comment, with the task or project it is on now (`entityType`, `entityId`). A deleted comment, or one on a task or project the caller cannot see, is 404.",
+        "summary": "Get a comment"
+      },
       "listACommentSReplies": {
         "description": "Lists the replies to a root comment from oldest to newest, excluding deleted replies.",
         "summary": "List a comment's replies"
@@ -967,6 +977,9 @@
       "listATaskSComments": {
         "summary": "List a task's comments"
       },
+      "movedCode": "`comment_moved`: a merge or its undo moved the conversation away from the task named in `taskId` since.",
+      "movedConflict": "Conflict: the conversation moved to another task since (`comment_moved`), or the idempotency key is still running.",
+      "movedTaskId": "The task the conversation is on now, null when it is not on a task.",
       "notificationWriteUnavailable": "Service unavailable. Retry if a dependency is down. If the write timed out waiting for notification processing, retry with the same `Idempotency-Key`.",
       "reactionEmoji": "One fully qualified emoji as supplied by an emoji picker, such as `❤️`.",
       "reactionEmojiQuery": "Send one fully qualified emoji as `?emoji=` if the client sends no body with `DELETE`.",
@@ -990,6 +1003,7 @@
         "limit": "Maximum number of top-level comments per page. Defaults to 50 and is capped at 200.",
         "offset": "Number of top-level comments to skip."
       },
+      "theComment": "The comment, in the shape a thread answers it.",
       "theCommentIsDeletedNotifications": "Returns `{ success: true, notifications }`. The `notifications` array is empty if the comment caused no notifications. Entries contain `handle`, `channel` (`WEB`, `PUSH` or null for `not_sent`) and `outcome`. The outcomes are `removed` (unread and removed from the inbox), `kept_read` (already read and kept without the excerpt), `kept_as_comment` (kept as a comment notification), `not_sent` (no notification was sent) and `pushed` (already delivered to the device).",
       "theCommentWithItsReactions": "The comment with `reactions`, an array of `{ emoji, count, users }` ordered by the oldest remaining reaction for each emoji.",
       "theEditedComment": "The edited comment, with its updated `editedAt`.",
@@ -2036,7 +2050,7 @@
       },
       "merge": {
         "conflict": "Conflict, with the rule in `code`.",
-        "conflictCode": "`merged`: one of the two tasks is already merged. `cycle`: the merge would make the target its own ancestor. `not_merged`: there is no merge to undo. `target_merged`: the target was merged into another task since. `undo_conflict`: a task or link the merge moved was merged, purged or unlinked since, so the undo writes nothing.",
+        "conflictCode": "`merged`: one of the two tasks is already merged. `cycle`: the merge would make the target its own ancestor. `not_merged`: there is no merge to undo. `target_merged`: the target was merged into another task since. `undo_conflict`: a task or link the merge moved was merged, purged or unlinked since, so the undo writes nothing. `undo_stale`: the target named in `intoId` is not the task's last merge's. `uploads_pending`: a file is still uploading to the task that would lose it.",
         "dryRun": "When true, writes nothing and answers what the merge would move and end, whether it would show the task to more people, and the refusal it would get."
       },
       "mergeATask": {
@@ -2080,6 +2094,9 @@
         "summary": "Tick a box of the description"
       },
       "trashLimit": "Maximum number of results in the page. Defaults to 50 and accepts up to 200.",
+      "unmerge": {
+        "intoId": "The task the caller saw this one merged into. When given, the undo is refused (409 `undo_stale`) unless the task's last merge went there."
+      },
       "unmergeATask": {
         "description": "Called on the merged task: what its merge moved goes back, and the target loses what the merge added only where it is still as the merge left it. What changed since stays and is named in `kept`. Widening who reads what was written on the target needs its project's owner or an admin.",
         "summary": "Undo a task's merge"
@@ -2299,6 +2316,7 @@
     }
   },
   "tasks": {
-    "mergedFromHeading": "Merged from #{{number}}"
+    "mergedFromHeading": "Merged from #{{number}}",
+    "mergedFromHiddenHeading": "Merged from another task"
   }
 }

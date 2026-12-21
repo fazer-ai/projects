@@ -66,7 +66,7 @@ import {
   jsonResponse,
   successResponses,
 } from "@/api/lib/openapi";
-import { parseId } from "@/shared/ids";
+import { ID_PATTERN, parseId } from "@/shared/ids";
 import {
   RECURRENCE_SPEC_MAX_LENGTH,
   TASK_DESCRIPTION_MAX_LENGTH,
@@ -139,11 +139,13 @@ function mergeConflict() {
             t.Literal("not_merged"),
             t.Literal("target_merged"),
             t.Literal("undo_conflict"),
+            t.Literal("undo_stale"),
+            t.Literal("uploads_pending"),
           ],
           {
             description: docText(
               "openapi.tasks.merge.conflictCode",
-              "`merged`: one of the two tasks is already merged. `cycle`: the merge would make the target its own ancestor. `not_merged`: there is no merge to undo. `target_merged`: the target was merged into another task since. `undo_conflict`: a task or link the merge moved was merged, purged or unlinked since, so the undo writes nothing.",
+              "`merged`: one of the two tasks is already merged. `cycle`: the merge would make the target its own ancestor. `not_merged`: there is no merge to undo. `target_merged`: the target was merged into another task since. `undo_conflict`: a task or link the merge moved was merged, purged or unlinked since, so the undo writes nothing. `undo_stale`: the target named in `intoId` is not the task's last merge's. `uploads_pending`: a file is still uploading to the task that would lose it.",
             ),
           },
         ),
@@ -1061,7 +1063,13 @@ export const tasksController = new Elysia({
         { principal, request, headers, body, set },
         200,
         () => authorizedTask(actor, params.id),
-        (tx, id, changes) => unmergeTask(id, actor, tx, changes),
+        (tx, id, changes) =>
+          unmergeTask(id, actor, tx, changes, {
+            intoNumber:
+              body?.intoId === undefined
+                ? undefined
+                : (parseId(body.intoId)?.toString() ?? ""),
+          }),
         async (id, result) => ({
           ...result,
           task: await reauthorizedTask(actor, id),
@@ -1071,6 +1079,19 @@ export const tasksController = new Elysia({
     {
       requireScope: "write",
       params: IdParam,
+      body: t.Optional(
+        t.Object({
+          intoId: t.Optional(
+            t.String({
+              pattern: ID_PATTERN,
+              description: docText(
+                "openapi.tasks.unmerge.intoId",
+                "The task the caller saw this one merged into. When given, the undo is refused (409 `undo_stale`) unless the task's last merge went there.",
+              ),
+            }),
+          ),
+        }),
+      ),
       detail: {
         ...doc(
           docText("openapi.tasks.unmergeATask.summary", "Undo a task's merge"),

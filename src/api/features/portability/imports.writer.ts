@@ -1830,6 +1830,45 @@ export class ImportWriter {
     }
   }
 
+  // NOTE: fazer-ai/projects#1317. One redirect, with both tasks locked (in id order, as the merge
+  // locks them) and read again: a run resumed hours later finds them as people left them, and a task
+  // merged since, a target that now points back or is merged itself (a cycle, or a chain the one-hop
+  // rule forbids), or an end moved out of the run's scope is never overwritten. Returns why it was
+  // refused, null once written (or found already written).
+  private async writeMergePointer(
+    tx: TransactionClient,
+    selfId: bigint,
+    intoId: bigint,
+    updatedAt: Date,
+  ): Promise<string | null> {
+    const rows = await tx.$queryRaw<
+      Array<{ id: bigint; mergedIntoId: bigint | null }>
+    >`SELECT "id", "merged_into_id" AS "mergedIntoId" FROM "tasks"
+      WHERE "id" IN (${selfId}, ${intoId}) ORDER BY "id" FOR UPDATE`;
+    const self = rows.find((row) => row.id === selfId);
+    const into = rows.find((row) => row.id === intoId);
+    if (!self || !into) return "one of the two tasks is gone";
+    if (self.mergedIntoId === intoId) return null;
+    if (self.mergedIntoId !== null)
+      return "it was merged into another task since";
+    if (into.mergedIntoId !== null)
+      return into.mergedIntoId === selfId
+        ? "its target was merged into it since"
+        : "its target was merged into another task since";
+    // NOTE: a task merged into this one since would be left pointing at a redirect, the chain the
+    // one-hop rule forbids. A merge into it takes its row lock, held here, so none lands meanwhile.
+    const [reaching] = await tx.$queryRaw<Array<{ id: bigint }>>`
+      SELECT "id" FROM "tasks" WHERE "merged_into_id" = ${selfId} LIMIT 1`;
+    if (reaching) return "another task was merged into it since";
+    if (!(await this.inScope(tx, selfId)) || !(await this.inScope(tx, intoId)))
+      return "one of the two tasks left the import's scope";
+    await tx.task.update({
+      where: { id: selfId },
+      data: { mergedIntoId: intoId, updatedAt },
+    });
+    return null;
+  }
+
   // NOTE: A merged project points at the one it went into, which may come after it in the archive.
   private async writeMergePointers() {
     for (const project of this.model.projects) {
@@ -1853,10 +1892,16 @@ export class ImportWriter {
       const into = this.tasks.get(t.mergedIntoId);
       if (!self?.created || self.excluded || !into || into.excluded) continue;
       if (self.id === into.id) continue;
-      await prisma.task.updateMany({
-        where: { id: self.id, mergedIntoId: null },
-        data: { mergedIntoId: into.id, updatedAt: date(t.updatedAt) },
-      });
+      const refused = await prisma.$transaction((tx) =>
+        this.writeMergePointer(tx, self.id, into.id, date(t.updatedAt)),
+      );
+      if (refused) {
+        this.loss(
+          "merge_pointer_conflict",
+          `tasks:${t.id}`,
+          `the task was not merged into tasks:${t.mergedIntoId}: ${refused}`,
+        );
+      }
     }
     const marks = new Map<bigint, bigint>();
     for (const comment of this.model.comments) {

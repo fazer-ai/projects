@@ -209,6 +209,7 @@
     "attachmentsNotConfigured": "Os anexos não estão configurados neste servidor",
     "attachmentStaleAttempt": "Esta conclusão demorou demais e foi descartada; conclua o envio de novo",
     "attachmentStaleWrite": "Este envio demorou demais para começar e foi descartado; envie o arquivo de novo",
+    "attachmentTaskChanged": "A tarefa para a qual este arquivo estava sendo enviado foi mesclada em outra enquanto isso. Envie o arquivo de novo na tarefa em que ele está agora",
     "attachmentTooLarge": "O arquivo passa do limite de {{limit}} por anexo",
     "bodyInvalid": "O corpo da requisição é inválido",
     "bugReport": {
@@ -262,6 +263,8 @@
     "codeSignInUnavailable": "A entrada com código por e-mail está desligada neste servidor.",
     "commentBodyBlank": "Um comentário não pode ficar em branco",
     "commentForbidden": "Só quem escreveu o comentário, a pessoa dona do agente que o escreveu, o agente de quem o escreveu ou um admin pode alterá-lo",
+    "commentMoved": "Esta conversa agora está na tarefa #{{number}}, depois de uma mesclagem. Nada foi salvo",
+    "commentMovedAway": "Esta conversa foi levada para outro lugar por uma mesclagem. Nada foi salvo",
     "commentNotFound": "Comentário não encontrado",
     "commentReactionEmoji": "Uma reação é um emoji só",
     "crossOrganization": "Algo que este pedido cita não existe",
@@ -512,6 +515,7 @@
     "taskMergeForbidden": "Essa mesclagem mostraria os comentários e arquivos da tarefa a pessoas que hoje não a veem. Só o dono do projeto dela ou um admin pode fazer isso",
     "taskMergeSelf": "Uma tarefa não pode ser mesclada nela mesma",
     "taskMergeTargetMerged": "A tarefa em que esta foi mesclada foi mesclada em outra depois. Desfaça essa mesclagem primeiro",
+    "taskMergeUploadsPending": "Um arquivo ainda está sendo enviado para esta tarefa. Espere o envio terminar e tente de novo",
     "taskNotFound": "Tarefa não encontrada",
     "taskNotMerged": "Esta tarefa não está mesclada em outra, então não há mesclagem para desfazer",
     "taskProjectMerged": "Um projeto fundido é um redirecionamento e não recebe tarefas",
@@ -525,6 +529,7 @@
     "taskUnknownStatus": "statusId precisa ser um status existente",
     "taskUnmergeConflict": "Uma tarefa ou um vínculo que esta mesclagem moveu mudou desde então (foi mesclado, expurgado ou desvinculado), então a mesclagem não pode ser desfeita com segurança. Nada foi alterado",
     "taskUnmergeForbidden": "Desfazer esta mesclagem mostraria o que foi escrito na tarefa de destino a pessoas que não a veem. Só o dono do projeto dessa tarefa ou um admin pode fazer isso",
+    "taskUnmergeStale": "A mesclagem desta tarefa mudou desde que você a viu: foi desfeita ou a tarefa foi mesclada em outra. Nada foi alterado",
     "tooManyClientIds": "No máximo {{max}} clientes por vez",
     "twoFactorAlreadyEnabled": "A verificação em duas etapas já está ativa.",
     "twoFactorCodeInvalid": "Esse código não funcionou. Use o código atual do seu app ou um código de recuperação ainda não usado.",
@@ -957,6 +962,11 @@
         "summary": "Editar um comentário"
       },
       "editForbidden": "Proibido. Um comentário é alterado por quem o escreveu, pela pessoa dona do agente que o escreveu, pelo agente da pessoa que o escreveu (não por outro agente da mesma pessoa) ou por uma credencial com o escopo `admin`. Só ter acesso de escrita à tarefa não basta.",
+      "expectedTaskId": "A tarefa em que o chamador viu o comentário. Quando informada, a escrita é recusada (409 `comment_moved`, com `taskId`, a tarefa em que ele está agora) se uma mesclagem ou o desfazer dela moveu a conversa desde então.",
+      "getAComment": {
+        "description": "Lê um comentário, com a tarefa ou o projeto em que ele está agora (`entityType`, `entityId`). Um comentário apagado, ou numa tarefa ou projeto que o chamador não vê, é 404.",
+        "summary": "Ler um comentário"
+      },
       "listACommentSReplies": {
         "description": "Lista as respostas a um comentário raiz da mais antiga à mais recente, excluindo as respostas excluídas.",
         "summary": "Listar as respostas de um comentário"
@@ -967,6 +977,9 @@
       "listATaskSComments": {
         "summary": "Listar os comentários de uma tarefa"
       },
+      "movedCode": "`comment_moved`: uma mesclagem ou o desfazer dela tirou a conversa da tarefa informada em `taskId` desde então.",
+      "movedConflict": "Conflito: a conversa foi para outra tarefa desde então (`comment_moved`), ou a chave de idempotência ainda está em execução.",
+      "movedTaskId": "A tarefa em que a conversa está agora, null quando ela não está numa tarefa.",
       "notificationWriteUnavailable": "Serviço indisponível. Tente novamente se uma dependência estiver indisponível. Se a gravação excedeu o tempo de espera pelo processamento das notificações, tente novamente com a mesma `Idempotency-Key`.",
       "reactionEmoji": "Um único emoji na forma totalmente qualificada, como fornecida por um seletor de emojis, por exemplo `❤️`.",
       "reactionEmojiQuery": "Envie um único emoji na forma totalmente qualificada como `?emoji=` se o cliente enviar `DELETE` sem corpo.",
@@ -990,6 +1003,7 @@
         "limit": "Número máximo de comentários principais por página. O padrão é 50 e o limite é 200.",
         "offset": "Número de comentários principais a pular."
       },
+      "theComment": "O comentário, no formato em que uma conversa o devolve.",
       "theCommentIsDeletedNotifications": "Retorna `{ success: true, notifications }`. A lista `notifications` fica vazia se o comentário não gerou notificações. As entradas contêm `handle`, `channel` (`WEB`, `PUSH` ou null para `not_sent`) e `outcome`. Os resultados são `removed` (não lida e removida da caixa de entrada), `kept_read` (já lida e mantida sem o trecho), `kept_as_comment` (mantida como notificação de comentário), `not_sent` (nenhuma notificação enviada) e `pushed` (já entregue ao dispositivo).",
       "theCommentWithItsReactions": "O comentário com `reactions`, uma lista de `{ emoji, count, users }` ordenada pela reação mais antiga ainda presente para cada emoji.",
       "theEditedComment": "O comentário editado, com `editedAt` atualizado.",
@@ -2036,7 +2050,7 @@
       },
       "merge": {
         "conflict": "Conflito, com a regra em `code`.",
-        "conflictCode": "`merged`: uma das duas tarefas já está mesclada. `cycle`: a mesclagem tornaria o destino ancestral de si mesmo. `not_merged`: não há mesclagem para desfazer. `target_merged`: o destino foi mesclado em outra tarefa depois. `undo_conflict`: uma tarefa ou um vínculo que a mesclagem moveu foi mesclado, expurgado ou desvinculado depois, e o desfazer não escreve nada.",
+        "conflictCode": "`merged`: uma das duas tarefas já está mesclada. `cycle`: a mesclagem tornaria o destino ancestral de si mesmo. `not_merged`: não há mesclagem para desfazer. `target_merged`: o destino foi mesclado em outra tarefa depois. `undo_conflict`: uma tarefa ou um vínculo que a mesclagem moveu foi mesclado, expurgado ou desvinculado depois, e o desfazer não escreve nada. `undo_stale`: a tarefa informada em `intoId` não é o destino da última mesclagem da tarefa. `uploads_pending`: um arquivo ainda está sendo enviado para a tarefa que o perderia.",
         "dryRun": "Quando true, não grava nada e responde o que a mesclagem moveria e encerraria, se mostraria a tarefa a mais pessoas e a recusa que receberia."
       },
       "mergeATask": {
@@ -2080,6 +2094,9 @@
         "summary": "Marcar uma caixa na descrição"
       },
       "trashLimit": "Número máximo de resultados na página. O padrão é 50 e o limite é 200.",
+      "unmerge": {
+        "intoId": "A tarefa em que o chamador viu esta mesclada. Quando informada, o desfazer é recusado (409 `undo_stale`) se a última mesclagem da tarefa não foi para ela."
+      },
       "unmergeATask": {
         "description": "Chamado na tarefa mesclada: o que a mesclagem moveu volta, e o destino perde o que a mesclagem acrescentou apenas onde continua como ela deixou. O que mudou desde então fica e é listado em `kept`. Mostrar o que foi escrito no destino a mais pessoas exige o dono do projeto dele ou um admin.",
         "summary": "Desfazer a mesclagem de uma tarefa"
@@ -2299,6 +2316,7 @@
     }
   },
   "tasks": {
-    "mergedFromHeading": "Mesclada de #{{number}}"
+    "mergedFromHeading": "Mesclada de #{{number}}",
+    "mergedFromHiddenHeading": "Mesclada de outra tarefa"
   }
 }

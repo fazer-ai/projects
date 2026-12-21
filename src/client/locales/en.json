@@ -1073,6 +1073,7 @@
       "attachments_off": "Attachments left out, since this server stores no files: {{count}}",
       "icon_missing": "Project icons that did not come: {{count}}",
       "member_unmapped": "Project memberships of people with no match here: {{count}}",
+      "merge_pointer_conflict": "Merged tasks left unmerged, since one of the two changed here while the import ran: {{count}}",
       "other_one": "Other rows that do not come in as they were: {{count}}",
       "other_other": "Other rows that do not come in as they were: {{count}}",
       "outside_pessoal": "Rows outside your Pessoal, left out: {{count}}",
@@ -1643,6 +1644,7 @@
       "notSavedCount_one": "{{count}} change not saved: review",
       "notSavedCount_other": "{{count}} changes not saved: review",
       "refused": "The server did not accept this change.",
+      "replyUnchecked": "Not sent again: it went out once with no answer from an earlier version of the app, which did not say which task the conversation was on. Check whether it was saved before doing it again.",
       "retry": "Try again",
       "retryFailed": "Could not save it on this device. Try again.",
       "saveMine": "Save mine",
@@ -2682,6 +2684,17 @@
       "replyLabel": "Reply",
       "replyPlaceholder": "Write a reply, @ to mention someone",
       "saveFailed": "Could not save the comment",
+      "stranded": {
+        "copied": "Draft copied",
+        "copy": "Copy text",
+        "copyFailed": "Could not copy the draft",
+        "discard": "Discard draft",
+        "edit": "Your edit was not saved.",
+        "gone": "The conversation is no longer on this task.",
+        "movedTo": "The conversation is on #{{number}} now.",
+        "reply": "Your reply was not sent.",
+        "title": "Drafts of conversations that left this task"
+      },
       "title": "Comments"
     },
     "copyLink": "Copy link",

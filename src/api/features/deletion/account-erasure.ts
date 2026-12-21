@@ -215,6 +215,10 @@ const PAYLOADS: Array<[string, string]> = [
   ["activities", "before"],
   ["activities", "after"],
   ["activities", "meta"],
+  // NOTE: fazer-ai/projects#1317. A merge's undo manifest names the people it added (assignees,
+  // followers, reminders) and the authors of the links it moved, as one v1.38.0 kept in `activities.meta`
+  // does.
+  ["task_merges", "manifest"],
   ["notifications", "payload"],
   ["operator_audit", "payload"],
   ["jobs", "payload"],
@@ -276,6 +280,12 @@ export type Redaction = {
 
 function isPersonKey(key: string | null): boolean {
   return key !== null && PERSON_KEY.test(key.replace(/_/g, "").toLowerCase());
+}
+
+// NOTE: fazer-ai/projects#1317. A merge manifest's `assigneesAdded` lists the people it added, as
+// strings; the same key in a merge's `meta.moved` is a count, a number, which stays as it is.
+function isPersonListKey(key: string | null): boolean {
+  return key === "assigneesAdded";
 }
 
 export type Owned = {
@@ -428,7 +438,8 @@ export function redactPayload(
     if (r.email !== null && value.toLowerCase() === r.email) return null;
     if (isHandleKey(key) && r.handles.has(bare(value)))
       return r.tombstoneHandle;
-    if (isPersonKey(key) && r.ids.has(value)) return r.tombstoneId;
+    if ((isPersonKey(key) || isPersonListKey(key)) && r.ids.has(value))
+      return r.tombstoneId;
     if (ownedBy(key, value, r)) return null;
     // NOTE: fazer-ai/projects#961. A text (an excerpt, a description or a comment kept by the
     // history) has its mentions of theirs written as the tombstone's.

@@ -369,6 +369,34 @@ function mergedFromOf(
   return typeof from?.id === "string" ? { id: from.id } : null;
 }
 
+// NOTE: fazer-ai/projects#1317. Of the tasks the page's `merged` notices name, the ones this reader may
+// open now: the notice names a task by number only to who sees it, since following a task does not
+// keep its privacy from changing, and a private source's number says that task exists.
+async function seenMergeSources(
+  tx: TransactionClient,
+  viewer: ProjectViewer,
+  rows: readonly NotificationRow[],
+): Promise<Set<string>> {
+  const numbers = [
+    ...new Set(
+      rows.flatMap((row) => {
+        const id = mergedFromOf(row.kind, snapshot(row.payload))?.id;
+        return id !== undefined && /^\d+$/.test(id) ? [BigInt(id)] : [];
+      }),
+    ),
+  ];
+  if (numbers.length === 0) return new Set();
+  const seen = await tx.task.findMany({
+    where: {
+      number: { in: numbers },
+      deletedAt: null,
+      project: visibleWhere(viewer),
+    },
+    select: { number: true },
+  });
+  return new Set(seen.map((task) => task.number.toString()));
+}
+
 function exportRequestOf(
   kind: NotificationKind,
   payload: Record<string, unknown>,
@@ -478,6 +506,7 @@ export function serializeNotification(
   row: NotificationRow,
   nudges: Map<string, Nudge> = new Map(),
   reports: BugReportReading = { readable: false, excerpts: new Map() },
+  sources: ReadonlySet<string> = new Set(),
 ) {
   const payload = snapshot(row.payload);
   const reportId =
@@ -532,7 +561,10 @@ export function serializeNotification(
     // (`manual`), or the organization's deletion was scheduled (`deletion`, with its due date).
     exportRequest: exportRequestOf(row.kind, payload),
     // NOTE: fazer-ai/projects#1241. For a `merged`, the task merged into this one, by number.
-    mergedFrom: mergedFromOf(row.kind, payload),
+    // NOTE: fazer-ai/projects#1317. Only when the reader sees that task (`seenMergeSources`).
+    mergedFrom: ((from) => (from && sources.has(from.id) ? from : null))(
+      mergedFromOf(row.kind, payload),
+    ),
     // NOTE: fazer-ai/projects#1251. For a `bug_report`, which report, and the start of its text read
     // from the report now, only for whoever can read the reports (null otherwise).
     bugReport:
@@ -763,7 +795,7 @@ export async function listNotifications(
   offset: number;
   nextCursor: string | null;
 }> {
-  const [total, rows, unread, kindUnread, nudges, more] =
+  const [total, rows, unread, kindUnread, nudges, more, sources] =
     await prisma.$transaction(
       async (tx) => {
         const inbox = await inboxWhere(tx, viewer);
@@ -815,6 +847,7 @@ export async function listNotifications(
           }),
           await nudgeStates(tx, page, new Date()),
           more,
+          await seenMergeSources(tx, viewer, page),
         ] as const;
       },
       { isolationLevel: "RepeatableRead" },
@@ -835,7 +868,9 @@ export async function listNotifications(
     }
   }
   return {
-    data: rows.map((row) => serializeNotification(row, nudges, reports)),
+    data: rows.map((row) =>
+      serializeNotification(row, nudges, reports, sources),
+    ),
     total,
     unread,
     kindUnread,

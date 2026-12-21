@@ -361,6 +361,9 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
 
   "GET /api/v1/comments/:id/replies": { tool: "comment_replies" },
   "POST /api/v1/comments/:id/replies": { tool: "task_comment" },
+  "GET /api/v1/comments/:id": {
+    none: "where one comment is now, for the web app's block of drafts whose conversation a merge moved; an agent naming the task it saw on a reply or an edit is refused with comment_moved and the task the comment is on now",
+  },
   "PATCH /api/v1/comments/:id": { tool: "comment_update" },
   "DELETE /api/v1/comments/:id": { tool: "comment_delete" },
   "POST /api/v1/comments/:id/checkbox": { tool: "comment_checklist_toggle" },

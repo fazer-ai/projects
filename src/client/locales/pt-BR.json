@@ -1093,6 +1093,7 @@
       "attachments_off": "Anexos deixados de fora, porque este servidor não guarda arquivos: {{count}}",
       "icon_missing": "Ícones de projeto que não vieram: {{count}}",
       "member_unmapped": "Participações em projetos de pessoas sem correspondência aqui: {{count}}",
+      "merge_pointer_conflict": "Tarefas mescladas que ficaram sem mesclar, porque uma das duas mudou aqui durante a importação: {{count}}",
       "other_one": "Outras linhas que não entram como estavam: {{count}}",
       "other_many": "Outras linhas que não entram como estavam: {{count}}",
       "other_other": "Outras linhas que não entram como estavam: {{count}}",
@@ -1678,6 +1679,7 @@
       "notSavedCount_many": "{{count}} alterações não salvas: revisar",
       "notSavedCount_other": "{{count}} alterações não salvas: revisar",
       "refused": "O servidor não aceitou esta alteração.",
+      "replyUnchecked": "Não reenviada: saiu uma vez sem resposta, de uma versão anterior do app, que não dizia em qual tarefa estava a conversa. Confira se ela foi salva antes de fazer de novo.",
       "retry": "Tentar de novo",
       "retryFailed": "Não deu para guardar neste aparelho. Tente de novo.",
       "saveMine": "Salvar a minha",
@@ -2740,6 +2742,17 @@
       "replyLabel": "Resposta",
       "replyPlaceholder": "Escreva uma resposta, @ para mencionar alguém",
       "saveFailed": "Não foi possível salvar o comentário",
+      "stranded": {
+        "copied": "Rascunho copiado",
+        "copy": "Copiar texto",
+        "copyFailed": "Não foi possível copiar o rascunho",
+        "discard": "Descartar rascunho",
+        "edit": "Sua edição não foi salva.",
+        "gone": "A conversa não está mais nesta tarefa.",
+        "movedTo": "A conversa agora está em #{{number}}.",
+        "reply": "Sua resposta não foi enviada.",
+        "title": "Rascunhos de conversas que saíram desta tarefa"
+      },
       "title": "Comentários"
     },
     "copyLink": "Copiar link",

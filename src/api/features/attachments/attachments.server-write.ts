@@ -70,6 +70,7 @@ export async function stageAndWrite(
   const staged = await db.attachment.create({
     data: {
       taskId,
+      uploadTaskId: taskId,
       orgId: origin.orgId,
       uploadedById: origin.uploadedById,
       uploadedVia: origin.via,
@@ -90,6 +91,21 @@ export async function stageAndWrite(
   }
   await s3.write(staged.storageKey, bytes, { type: file.contentType });
   return { id: staged.id, taskId };
+}
+
+// NOTE: fazer-ai/projects#1317. A PENDING file is published only on the task its upload began on: one a
+// merge or its undo carried to another task (with another audience) is refused, and the caller
+// starts again on the task it is on now. The merge and the undo refuse a task with an upload in
+// flight, so this is the second barrier. A row written without `upload_task_id` is not checked.
+export async function assertUploadStayed(
+  tx: TransactionClient,
+  id: bigint,
+): Promise<void> {
+  const [row] = await tx.$queryRaw<
+    Array<{ taskId: bigint; uploadTaskId: bigint | null }>
+  >`SELECT "task_id" AS "taskId", "upload_task_id" AS "uploadTaskId" FROM "attachments" WHERE "id" = ${id}`;
+  if (row && row.uploadTaskId !== null && row.uploadTaskId !== row.taskId)
+    throw new AttachmentRuleError("task_changed");
 }
 
 export async function finishStaged(
@@ -125,6 +141,7 @@ export async function finishStaged(
     `;
     if (pending) await hooks.holdRoom(tx, origin.orgId, pending.size);
   }
+  await assertUploadStayed(tx, staged.id);
   // NOTE: Only a staging row still PENDING and not swept; otherwise the write is refused and the
   // caller's transaction rolls back, leaving whatever is left to the sweep.
   const { count } = await tx.attachment.updateMany({

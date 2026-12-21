@@ -131,6 +131,8 @@ export const PURGED_TABLES = [
   "reminders",
   // NOTE: fazer-ai/projects#1033.
   "agent_sessions",
+  // NOTE: fazer-ai/projects#1317.
+  "task_merges",
   "task_assignees",
   "task_labels",
   "tasks",

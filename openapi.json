@@ -23408,7 +23408,9 @@
                         "cycle",
                         "not_merged",
                         "target_merged",
-                        "undo_conflict"
+                        "undo_conflict",
+                        "undo_stale",
+                        "uploads_pending"
                       ]
                     }
                   }
@@ -23505,9 +23507,68 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "intoId": {
+                    "pattern": "^[0-9]{1,40}$",
+                    "description": "The task the caller saw this one merged into. When given, the undo is refused (409 `undo_stale`) unless the task's last merge went there.",
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "intoId": {
+                    "pattern": "^[0-9]{1,40}$",
+                    "description": "The task the caller saw this one merged into. When given, the undo is refused (409 `undo_stale`) unless the task's last merge went there.",
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "intoId": {
+                    "pattern": "^[0-9]{1,40}$",
+                    "description": "The task the caller saw this one merged into. When given, the undo is refused (409 `undo_stale`) unless the task's last merge went there.",
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "`{ task, kept }`: the task back on its own, and what the undo left on the target because it changed since the merge (`priority`, `dates`, `description`, `assignees`, `labels`, `subscribers`)."
+          },
+          "400": {
+            "description": "Bad request: the body could not be parsed as JSON. Answered before the route runs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
           },
           "401": {
             "description": "Unauthorized: missing or invalid credentials.",
@@ -23587,7 +23648,9 @@
                         "cycle",
                         "not_merged",
                         "target_merged",
-                        "undo_conflict"
+                        "undo_conflict",
+                        "undo_stale",
+                        "uploads_pending"
                       ]
                     }
                   }
@@ -26663,13 +26726,13 @@
         "operationId": "postV1ProjectsByIdComments"
       }
     },
-    "/v1/comments/{id}/replies": {
+    "/v1/comments/{id}": {
       "get": {
         "tags": [
           "Comments"
         ],
-        "summary": "List a comment's replies",
-        "description": "Lists the replies to a root comment from oldest to newest, excluding deleted replies.",
+        "summary": "Get a comment",
+        "description": "Reads one comment, with the task or project it is on now (`entityType`, `entityId`). A deleted comment, or one on a task or project the caller cannot see, is 404.",
         "parameters": [
           {
             "name": "id",
@@ -26679,61 +26742,11 @@
               "pattern": "^[0-9]{1,40}$",
               "type": "string"
             }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "minimum": 1,
-              "maximum": 200,
-              "multipleOf": 1,
-              "description": "Maximum number of replies per page. Defaults to 50 and is capped at 200.",
-              "anyOf": [
-                {
-                  "format": "numeric",
-                  "default": 0,
-                  "type": "string"
-                },
-                {
-                  "minimum": 1,
-                  "maximum": 200,
-                  "multipleOf": 1,
-                  "description": "Maximum number of replies per page. Defaults to 50 and is capped at 200.",
-                  "type": "number"
-                }
-              ]
-            }
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "minimum": 0,
-              "maximum": 9007199254740991,
-              "multipleOf": 1,
-              "description": "Number of replies to skip.",
-              "anyOf": [
-                {
-                  "format": "numeric",
-                  "default": 0,
-                  "type": "string"
-                },
-                {
-                  "minimum": 0,
-                  "maximum": 9007199254740991,
-                  "multipleOf": 1,
-                  "description": "Number of replies to skip.",
-                  "type": "number"
-                }
-              ]
-            }
           }
         ],
         "responses": {
           "200": {
-            "description": "A page of replies in `{ data, total, limit, offset }`."
+            "description": "The comment, in the shape a thread answers it."
           },
           "401": {
             "description": "Unauthorized: missing or invalid credentials.",
@@ -26848,248 +26861,8 @@
             }
           }
         },
-        "operationId": "getV1CommentsByIdReplies"
+        "operationId": "getV1CommentsById"
       },
-      "post": {
-        "tags": [
-          "Comments"
-        ],
-        "summary": "Reply to a comment",
-        "description": "Replies to a comment in its root thread, even when replying to another reply. A deleted root can still receive replies while it has at least one reply that has not been deleted.",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "pattern": "^[0-9]{1,40}$",
-              "type": "string"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": false,
-            "description": "Optional, 1 to 128 characters. Makes a retry safe: the same key with the same request answers the recorded response with `Idempotent-Replayed: true` instead of writing again. The same key with a different request answers 422, and one sent while the first call still runs answers 409. A key belongs to the caller: for 24 hours it never runs the write twice, though the answer may be read again fresh. Past that, neither a replay nor a new write is guaranteed, so reconcile an older uncertain result instead of retrying it.",
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 128
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "body"
-                ],
-                "properties": {
-                  "body": {
-                    "minLength": 1,
-                    "maxLength": 50000,
-                    "description": "Nonblank Markdown text. An `@handle` for an active user outside a code span or block is recognized as a mention. Handles are matched without regard to case and counted once. Unknown handles remain plain text.",
-                    "type": "string"
-                  }
-                }
-              }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "body"
-                ],
-                "properties": {
-                  "body": {
-                    "minLength": 1,
-                    "maxLength": 50000,
-                    "description": "Nonblank Markdown text. An `@handle` for an active user outside a code span or block is recognized as a mention. Handles are matched without regard to case and counted once. Unknown handles remain plain text.",
-                    "type": "string"
-                  }
-                }
-              }
-            },
-            "multipart/form-data": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "body"
-                ],
-                "properties": {
-                  "body": {
-                    "minLength": 1,
-                    "maxLength": 50000,
-                    "description": "Nonblank Markdown text. An `@handle` for an active user outside a code span or block is recognized as a mention. Handles are matched without regard to case and counted once. Unknown handles remain plain text.",
-                    "type": "string"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "The new reply, with the root comment ID in `parentId` and recognized mentions in `mentionUserIds` and `mentionedHandles`."
-          },
-          "400": {
-            "description": "Bad request: the body could not be parsed as JSON. Answered before the route runs.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized: missing or invalid credentials.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "description": "Unauthorized: missing or invalid credentials.",
-                  "type": "object",
-                  "required": [
-                    "error"
-                  ],
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden: authenticated but not allowed, or the action is disabled.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "description": "Forbidden: authenticated but not allowed, or the action is disabled.",
-                  "type": "object",
-                  "required": [
-                    "error"
-                  ],
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "description": "Not found.",
-                  "type": "object",
-                  "required": [
-                    "error"
-                  ],
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict: a duplicate, or the resource is in the wrong state.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "description": "Conflict: a duplicate, or the resource is in the wrong state.",
-                  "type": "object",
-                  "required": [
-                    "error"
-                  ],
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Unprocessable: syntactically valid but semantically rejected.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "description": "Unprocessable: syntactically valid but semantically rejected.",
-                  "type": "object",
-                  "required": [
-                    "error"
-                  ],
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many requests: a budget is exhausted. Every /api path is under RATE_LIMIT_PER_MIN per client IP, or USER_RATE_LIMIT_PER_MIN per person for a verified session, or API_KEY_RATE_LIMIT_PER_MIN per key for a valid API key; the credential endpoint (POST /auth/google) carries a second, tighter STRICT_RATE_LIMIT_PER_MIN budget per IP on top of it. Answered by the rate limiter before the route runs.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service unavailable: a dependency is down, retry.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "description": "Service unavailable: a dependency is down, retry.",
-                  "type": "object",
-                  "required": [
-                    "error"
-                  ],
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "operationId": "postV1CommentsByIdReplies"
-      }
-    },
-    "/v1/comments/{id}": {
       "patch": {
         "tags": [
           "Comments"
@@ -27133,6 +26906,11 @@
                     "maxLength": 50000,
                     "description": "Nonblank Markdown text. An `@handle` for an active user outside a code span or block is recognized as a mention. Handles are matched without regard to case and counted once. Unknown handles remain plain text.",
                     "type": "string"
+                  },
+                  "taskId": {
+                    "pattern": "^[0-9]{1,40}$",
+                    "description": "The task the caller saw the comment on. When given, the write is refused (409 `comment_moved`, with `taskId`, the task it is on now) if a merge or its undo moved the conversation since.",
+                    "type": "string"
                   }
                 }
               }
@@ -27149,6 +26927,11 @@
                     "maxLength": 50000,
                     "description": "Nonblank Markdown text. An `@handle` for an active user outside a code span or block is recognized as a mention. Handles are matched without regard to case and counted once. Unknown handles remain plain text.",
                     "type": "string"
+                  },
+                  "taskId": {
+                    "pattern": "^[0-9]{1,40}$",
+                    "description": "The task the caller saw the comment on. When given, the write is refused (409 `comment_moved`, with `taskId`, the task it is on now) if a merge or its undo moved the conversation since.",
+                    "type": "string"
                   }
                 }
               }
@@ -27164,6 +26947,11 @@
                     "minLength": 1,
                     "maxLength": 50000,
                     "description": "Nonblank Markdown text. An `@handle` for an active user outside a code span or block is recognized as a mention. Handles are matched without regard to case and counted once. Unknown handles remain plain text.",
+                    "type": "string"
+                  },
+                  "taskId": {
+                    "pattern": "^[0-9]{1,40}$",
+                    "description": "The task the caller saw the comment on. When given, the write is refused (409 `comment_moved`, with `taskId`, the task it is on now) if a merge or its undo moved the conversation since.",
                     "type": "string"
                   }
                 }
@@ -27251,11 +27039,11 @@
             }
           },
           "409": {
-            "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+            "description": "Conflict: the conversation moved to another task since (`comment_moved`), or the idempotency key is still running.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+                  "description": "Conflict: the conversation moved to another task since (`comment_moved`), or the idempotency key is still running.",
                   "type": "object",
                   "required": [
                     "error"
@@ -27263,6 +27051,18 @@
                   "properties": {
                     "error": {
                       "type": "string"
+                    },
+                    "code": {
+                      "description": "`comment_moved`: a merge or its undo moved the conversation away from the task named in `taskId` since.",
+                      "const": "comment_moved",
+                      "type": "string"
+                    },
+                    "taskId": {
+                      "description": "The task the conversation is on now, null when it is not on a task.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   }
                 }
@@ -27494,6 +27294,459 @@
           }
         },
         "operationId": "deleteV1CommentsById"
+      }
+    },
+    "/v1/comments/{id}/replies": {
+      "get": {
+        "tags": [
+          "Comments"
+        ],
+        "summary": "List a comment's replies",
+        "description": "Lists the replies to a root comment from oldest to newest, excluding deleted replies.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9]{1,40}$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "minimum": 1,
+              "maximum": 200,
+              "multipleOf": 1,
+              "description": "Maximum number of replies per page. Defaults to 50 and is capped at 200.",
+              "anyOf": [
+                {
+                  "format": "numeric",
+                  "default": 0,
+                  "type": "string"
+                },
+                {
+                  "minimum": 1,
+                  "maximum": 200,
+                  "multipleOf": 1,
+                  "description": "Maximum number of replies per page. Defaults to 50 and is capped at 200.",
+                  "type": "number"
+                }
+              ]
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "multipleOf": 1,
+              "description": "Number of replies to skip.",
+              "anyOf": [
+                {
+                  "format": "numeric",
+                  "default": 0,
+                  "type": "string"
+                },
+                {
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "multipleOf": 1,
+                  "description": "Number of replies to skip.",
+                  "type": "number"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of replies in `{ data, total, limit, offset }`."
+          },
+          "401": {
+            "description": "Unauthorized: missing or invalid credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Unauthorized: missing or invalid credentials.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden: authenticated but not allowed, or the action is disabled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Forbidden: authenticated but not allowed, or the action is disabled.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Not found.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable: the request failed the route's schema (a required field missing, or a field of the wrong type). Answered before the route runs, with an error naming the field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests: a budget is exhausted. Every /api path is under RATE_LIMIT_PER_MIN per client IP, or USER_RATE_LIMIT_PER_MIN per person for a verified session, or API_KEY_RATE_LIMIT_PER_MIN per key for a valid API key; the credential endpoint (POST /auth/google) carries a second, tighter STRICT_RATE_LIMIT_PER_MIN budget per IP on top of it. Answered by the rate limiter before the route runs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable: a dependency is down, retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Service unavailable: a dependency is down, retry.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getV1CommentsByIdReplies"
+      },
+      "post": {
+        "tags": [
+          "Comments"
+        ],
+        "summary": "Reply to a comment",
+        "description": "Replies to a comment in its root thread, even when replying to another reply. A deleted root can still receive replies while it has at least one reply that has not been deleted.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9]{1,40}$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Optional, 1 to 128 characters. Makes a retry safe: the same key with the same request answers the recorded response with `Idempotent-Replayed: true` instead of writing again. The same key with a different request answers 422, and one sent while the first call still runs answers 409. A key belongs to the caller: for 24 hours it never runs the write twice, though the answer may be read again fresh. Past that, neither a replay nor a new write is guaranteed, so reconcile an older uncertain result instead of retrying it.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "body"
+                ],
+                "properties": {
+                  "body": {
+                    "minLength": 1,
+                    "maxLength": 50000,
+                    "description": "Nonblank Markdown text. An `@handle` for an active user outside a code span or block is recognized as a mention. Handles are matched without regard to case and counted once. Unknown handles remain plain text.",
+                    "type": "string"
+                  },
+                  "taskId": {
+                    "pattern": "^[0-9]{1,40}$",
+                    "description": "The task the caller saw the comment on. When given, the write is refused (409 `comment_moved`, with `taskId`, the task it is on now) if a merge or its undo moved the conversation since.",
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "body"
+                ],
+                "properties": {
+                  "body": {
+                    "minLength": 1,
+                    "maxLength": 50000,
+                    "description": "Nonblank Markdown text. An `@handle` for an active user outside a code span or block is recognized as a mention. Handles are matched without regard to case and counted once. Unknown handles remain plain text.",
+                    "type": "string"
+                  },
+                  "taskId": {
+                    "pattern": "^[0-9]{1,40}$",
+                    "description": "The task the caller saw the comment on. When given, the write is refused (409 `comment_moved`, with `taskId`, the task it is on now) if a merge or its undo moved the conversation since.",
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "body"
+                ],
+                "properties": {
+                  "body": {
+                    "minLength": 1,
+                    "maxLength": 50000,
+                    "description": "Nonblank Markdown text. An `@handle` for an active user outside a code span or block is recognized as a mention. Handles are matched without regard to case and counted once. Unknown handles remain plain text.",
+                    "type": "string"
+                  },
+                  "taskId": {
+                    "pattern": "^[0-9]{1,40}$",
+                    "description": "The task the caller saw the comment on. When given, the write is refused (409 `comment_moved`, with `taskId`, the task it is on now) if a merge or its undo moved the conversation since.",
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new reply, with the root comment ID in `parentId` and recognized mentions in `mentionUserIds` and `mentionedHandles`."
+          },
+          "400": {
+            "description": "Bad request: the body could not be parsed as JSON. Answered before the route runs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized: missing or invalid credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Unauthorized: missing or invalid credentials.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden: authenticated but not allowed, or the action is disabled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Forbidden: authenticated but not allowed, or the action is disabled.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Not found.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict: the conversation moved to another task since (`comment_moved`), or the idempotency key is still running.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Conflict: the conversation moved to another task since (`comment_moved`), or the idempotency key is still running.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "`comment_moved`: a merge or its undo moved the conversation away from the task named in `taskId` since.",
+                      "const": "comment_moved",
+                      "type": "string"
+                    },
+                    "taskId": {
+                      "description": "The task the conversation is on now, null when it is not on a task.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable: syntactically valid but semantically rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Unprocessable: syntactically valid but semantically rejected.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests: a budget is exhausted. Every /api path is under RATE_LIMIT_PER_MIN per client IP, or USER_RATE_LIMIT_PER_MIN per person for a verified session, or API_KEY_RATE_LIMIT_PER_MIN per key for a valid API key; the credential endpoint (POST /auth/google) carries a second, tighter STRICT_RATE_LIMIT_PER_MIN budget per IP on top of it. Answered by the rate limiter before the route runs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable: a dependency is down, retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Service unavailable: a dependency is down, retry.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postV1CommentsByIdReplies"
       }
     },
     "/v1/comments/{id}/checkbox": {

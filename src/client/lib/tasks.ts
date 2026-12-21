@@ -421,9 +421,13 @@ export async function moveTask(id: string, projectId: string): Promise<Task> {
 }
 
 // NOTE: fazer-ai/projects#1241. Undo a task's merge, on the merged task: it comes back on its own.
-export async function unmergeTask(id: string): Promise<Task> {
+// NOTE: fazer-ai/projects#1317. `intoId`, the target the notice shows: the server refuses the undo
+// (409 `undo_stale`) when the task's last merge went elsewhere since.
+export async function unmergeTask(id: string, intoId?: string): Promise<Task> {
   return unwrap(
-    await api.api.v1.tasks({ id }).unmerge.post({}, idempotencyHeaders()),
+    await api.api.v1
+      .tasks({ id })
+      .unmerge.post(intoId ? { intoId } : {}, idempotencyHeaders()),
   ).task;
 }
 
@@ -852,6 +856,11 @@ export async function postReply(
   const key = idempotencyKey ?? newKey();
   const id = target.type === "TASK" ? realIdOf(target.id) : target.id;
   const answeredId = realCommentIdOf(answered.id);
+  // NOTE: fazer-ai/projects#1317. The task the reply was written on: if a merge or its undo moved the
+  // thread since, the server refuses it (409 `comment_moved`) instead of posting it elsewhere. Not for
+  // a task still waiting for its server id, which no merge can have touched.
+  const seenOn =
+    target.type === "TASK" && !isTemporaryId(id) ? { taskId: id } : {};
   const queue = (attempted: boolean, owner: string | null, sentAt?: number) =>
     queueReply(
       { type: target.type, id },
@@ -866,7 +875,7 @@ export async function postReply(
     unwrap(
       await api.api.v1
         .comments({ id: answeredId })
-        .replies.post({ body }, idempotencyHeaders(key)),
+        .replies.post({ body, ...seenOn }, idempotencyHeaders(key)),
     );
   const waiting = () =>
     isTemporaryId(answeredId) ||
@@ -880,14 +889,33 @@ export async function postReply(
   );
 }
 
+// NOTE: fazer-ai/projects#1317. One comment, with where it is now; null when it is gone or out of
+// sight (404).
+export async function fetchComment(id: string): Promise<Comment | null> {
+  const route: CommentRoute = api.api.v1.comments({ id });
+  const answer = await route.get();
+  if (answer.error?.status === 404) return null;
+  return unwrap(answer) as Comment;
+}
+
+// NOTE: fazer-ai/projects#1317. `taskId`, the task the comment was edited on, as a reply sends it.
 export async function editComment(
   id: string,
   body: string,
   idempotencyKey?: string,
+  taskId?: string,
 ): Promise<Comment> {
   const route: CommentRoute = api.api.v1.comments({ id });
+  // NOTE: fazer-ai/projects#1317. A task created offline is named by the id the server gave it, once
+  // it has one: the panel may still be open on the temporary one.
+  const seenOn = taskId === undefined ? undefined : realIdOf(taskId);
   return unwrap(
-    await route.patch({ body }, idempotencyHeaders(idempotencyKey)),
+    await route.patch(
+      seenOn === undefined || isTemporaryId(seenOn)
+        ? { body }
+        : { body, taskId: seenOn },
+      idempotencyHeaders(idempotencyKey),
+    ),
   );
 }
 
