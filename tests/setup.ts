@@ -13,6 +13,7 @@ import { resetConnectivityForTests } from "@/client/lib/connectivity";
 import { clearNudgeHolds } from "@/client/lib/nudgeHolds";
 import { clearPostedComments } from "@/client/lib/postedComments";
 import { resetPwaUpdatesForTests } from "@/client/lib/pwa";
+import { resetTaskMutationsForTests } from "@/client/lib/taskMutations";
 import { waitForBackGuardSettled } from "@/client/lib/unsavedGuard";
 import { guardClock } from "@/tests/utils/clock-guard";
 import { guardDomPrototypes } from "@/tests/utils/dom-guard";
@@ -231,6 +232,10 @@ afterEach(async () => {
   resetConnectivityForTests();
   // NOTE: #548. And whether an update was announced: an updater mounted after one shows its toast.
   resetPwaUpdatesForTests();
+  // NOTE: #1279. And the task snapshots, write queues and busy marks of `taskMutations.ts`: a save
+  // in MyTasksPage.test.tsx left its answer for task 1, and the snapshot file's case about a task the
+  // cache never held found it there when it ran first in its file.
+  resetTaskMutationsForTests();
   // NOTE: #548. And React's pressed mouse: a `mouseDown` with no `mouseUp` silenced every later
   // `onSelect`, and MarkdownEditor's mention list never searched (tests/utils/mouse-release.ts).
   releaseMouse();
