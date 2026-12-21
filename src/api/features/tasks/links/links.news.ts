@@ -86,8 +86,7 @@ const NEWS_ACTIONS = [
 ];
 
 export type NewsSince =
-  | { kind: "time"; at: Date }
-  | { kind: "activity"; afterId: bigint };
+  { kind: "time"; at: Date } | { kind: "activity"; afterId: bigint };
 
 function changesOf(action: string, after: Prisma.JsonValue): string[] {
   if (action !== "task.updated") {

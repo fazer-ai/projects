@@ -53,14 +53,7 @@ export const FILTER_TEXT_MAX_LENGTH = 200;
 export const FILTER_STRING_MAX_LENGTH = 255;
 
 type ValueKind =
-  | "id"
-  | "user"
-  | "enum"
-  | "bool"
-  | "int"
-  | "date"
-  | "string"
-  | "text";
+  "id" | "user" | "enum" | "bool" | "int" | "date" | "string" | "text";
 
 interface FieldSpec {
   kind: ValueKind;
@@ -292,8 +285,7 @@ export interface FilterError {
 }
 
 export type FilterValidation =
-  | { ok: true; filter: FilterNode }
-  | { ok: false; error: FilterError };
+  { ok: true; filter: FilterNode } | { ok: false; error: FilterError };
 
 class FilterInvalid extends Error {
   constructor(readonly error: FilterError) {
@@ -750,8 +742,7 @@ export interface SortSpec {
 }
 
 export type SortValidation =
-  | { ok: true; sort: SortSpec[] }
-  | { ok: false; error: FilterError };
+  { ok: true; sort: SortSpec[] } | { ok: false; error: FilterError };
 
 function sortError(path: string, message: string): SortValidation {
   return { ok: false, error: { code: "invalidSort", path, message } };

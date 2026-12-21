@@ -672,10 +672,7 @@ describe("MarkdownEditor mention list transitions", () => {
   });
 
   type Step =
-    | { type: string }
-    | { wait: true }
-    | { answer: Person[] }
-    | { close: true };
+    { type: string } | { wait: true } | { answer: Person[] } | { close: true };
   type Expect = { state: string; drawn: boolean; held: boolean };
 
   const LUCAS = PEOPLE[1] as Person;

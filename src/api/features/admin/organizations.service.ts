@@ -72,8 +72,7 @@ export class OrganizationSuspensionError extends Error {
 // NOTE: what acted for the operator, kept in the record's `payload` (Codex r3 on #895): the web session,
 // or an agent's key through MCP, so two keys of the operator and the browser stay told apart.
 export type SuspensionActor =
-  | { via: "WEB" }
-  | { via: "MCP"; agentId: bigint; keyId: bigint | null };
+  { via: "WEB" } | { via: "MCP"; agentId: bigint; keyId: bigint | null };
 
 function payloadOf(actor: SuspensionActor) {
   return actor.via === "WEB"

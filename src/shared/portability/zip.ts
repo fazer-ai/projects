@@ -67,10 +67,7 @@ export function unsafePathReason(path: string): string | null {
 }
 
 export type ZipContent =
-  | Uint8Array
-  | string
-  | AsyncIterable<Uint8Array>
-  | Iterable<Uint8Array>;
+  Uint8Array | string | AsyncIterable<Uint8Array> | Iterable<Uint8Array>;
 
 export interface ZipSink {
   write(chunk: Uint8Array): unknown;

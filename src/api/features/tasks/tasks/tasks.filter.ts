@@ -703,12 +703,7 @@ function asDates(value: ResolvedFilterCondition["value"]): Date[] {
 const NULLABLE = new Set<OrderedField>(["dueAt", "startAt", "doneAt"]);
 
 type OrderedField =
-  | "priority"
-  | "dueAt"
-  | "startAt"
-  | "doneAt"
-  | "createdAt"
-  | "updatedAt";
+  "priority" | "dueAt" | "startAt" | "doneAt" | "createdAt" | "updatedAt";
 
 // NOTE: `between` is inclusive at both ends, which is why `endOfWeek` is the last millisecond of
 // Sunday rather than Monday's midnight.

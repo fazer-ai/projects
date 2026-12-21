@@ -20,11 +20,7 @@ import { TASK_TITLE_MAX_LENGTH } from "@/shared/text-limits";
 export type QuickAddLocale = "pt" | "en";
 
 export type QuickAddKind =
-  | "date"
-  | "time"
-  | "recurrence"
-  | "project"
-  | "assignee";
+  "date" | "time" | "recurrence" | "project" | "assignee";
 
 export interface QuickAddMatch {
   kind: QuickAddKind;

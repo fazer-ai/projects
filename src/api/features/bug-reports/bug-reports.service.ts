@@ -103,8 +103,7 @@ export interface BugReportOrganization {
 }
 
 export type BugReportOrigin =
-  | { source: "web" }
-  | { source: "mcp"; clientId: string; clientName: string };
+  { source: "web" } | { source: "mcp"; clientId: string; clientName: string };
 
 export interface BugReportAttachmentMeta {
   filename: string;

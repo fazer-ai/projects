@@ -12,8 +12,7 @@ export interface BugReportPayload {
 }
 
 export type TransportResult<T> =
-  | { ok: true; value: T }
-  | { ok: false; error: string | null };
+  { ok: true; value: T } | { ok: false; error: string | null };
 
 export interface BugReportTransport {
   // NOTE: the record the server would store, computed by the code that stores it.

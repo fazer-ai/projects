@@ -1355,12 +1355,7 @@ const ids = (values: readonly string[]) => values.map((value) => BigInt(value));
 
 // NOTE: What an undo left as it is, because someone changed it after the merge.
 export type UnmergeKept =
-  | "priority"
-  | "dates"
-  | "description"
-  | "assignees"
-  | "labels"
-  | "subscribers";
+  "priority" | "dates" | "description" | "assignees" | "labels" | "subscribers";
 
 export interface UnmergeResult {
   task: TaskDetail;

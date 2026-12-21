@@ -291,8 +291,7 @@ export function emptyNeutralModel(source: NeutralSource): NeutralModel {
 // run's zone (the house rule for a whole day, docs/data-model.md) and the task carries a loss of
 // precision. Two days stay a whole-day task; two instants stay timed.
 export type SourceDate =
-  | { kind: "day"; date: string }
-  | { kind: "instant"; at: string };
+  { kind: "day"; date: string } | { kind: "instant"; at: string };
 
 export interface NormalizedDates {
   startAt: string | null;

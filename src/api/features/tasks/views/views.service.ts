@@ -56,10 +56,7 @@ import {
 // snapshot, so the numbers on the tabs are the lengths of the lists under them.
 
 export type SearchInputCode =
-  | FilterError["code"]
-  | "invalidTimezone"
-  | "invalidJson"
-  | "filterTooBroad";
+  FilterError["code"] | "invalidTimezone" | "invalidJson" | "filterTooBroad";
 
 // NOTE: A request whose filter, sort or time zone cannot be read: a 422 that names where, as a JSON
 // Pointer into the request (`/filter/and/1`, `/sort/0/field`, `/tz`).

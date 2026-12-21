@@ -10,8 +10,7 @@ export type ProjectIcon =
 
 // NOTE: what a write sends; an image is uploaded on its own route (`PUT /projects/:id/icon`).
 export type ProjectIconInput =
-  | { kind: "color" }
-  | { kind: "emoji"; emoji: string };
+  { kind: "color" } | { kind: "emoji"; emoji: string };
 
 export const PROJECT_ICON_KINDS = ["color", "emoji", "image"] as const;
 

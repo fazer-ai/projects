@@ -113,8 +113,7 @@ export interface ScheduleJobInput {
 }
 
 type WithOptionalClient<T extends unknown[]> =
-  | T
-  | [client: TransactionClient | undefined, ...rest: T];
+  T | [client: TransactionClient | undefined, ...rest: T];
 
 // NOTE: The optional transaction client comes FIRST (`upsertJob(tx, input)`), as the issue specifies,
 // so the arity tells the two shapes apart.
@@ -437,12 +436,7 @@ export function sanitizeJobError(error: unknown): string {
 }
 
 export type JobOutcome =
-  | "done"
-  | "rescheduled"
-  | "retrying"
-  | "dead"
-  | "rearmed"
-  | "superseded";
+  "done" | "rescheduled" | "retrying" | "dead" | "rearmed" | "superseded";
 
 interface Closing {
   status: "PENDING" | "DONE" | "DEAD";

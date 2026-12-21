@@ -182,12 +182,7 @@ export interface JWTPayload {
 // "email" is the code mailed to the address (EMAIL_CODE_LOGIN_ENABLED, fazer-ai/projects#1032), "email+code"
 // the same plus the second step: it proves the mailbox, as a password proves the secret, and no more.
 export type SignInMethod =
-  | "password"
-  | "password+code"
-  | "email"
-  | "email+code"
-  | "google"
-  | "passkey";
+  "password" | "password+code" | "email" | "email+code" | "google" | "passkey";
 
 const SIGN_IN_METHODS: readonly SignInMethod[] = [
   "password",

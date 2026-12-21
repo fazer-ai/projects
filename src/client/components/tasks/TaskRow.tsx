@@ -222,13 +222,7 @@ export function AssigneeAvatars({
 const MAX_LINE_LABELS = 2;
 
 type FoldStep =
-  | "priority"
-  | "label"
-  | "session"
-  | "comments"
-  | "date"
-  | "title"
-  | "stack";
+  "priority" | "label" | "session" | "comments" | "date" | "title" | "stack";
 
 export interface LineFold {
   labelCap: number;

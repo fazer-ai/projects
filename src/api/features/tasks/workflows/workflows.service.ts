@@ -51,9 +51,7 @@ export class WorkflowForbiddenError extends Error {
 }
 
 export type WorkflowRule =
-  | "name_blank"
-  | "workflow_in_use"
-  | "default_workflow";
+  "name_blank" | "workflow_in_use" | "default_workflow";
 
 export class WorkflowRuleError extends Error {
   constructor(readonly rule: WorkflowRule) {

@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
   // NOTE: fazer-ai/projects#603. The theme tokens (`text-text-muted`, `bg-bg-hover`) live in this
   // file's `@theme`; without it useTailwindSortedClasses reads them as unknown classes and moves
   // them to the front of every list.
@@ -49,8 +49,11 @@
     "enabled": true,
     "rules": {
       "preset": "recommended",
+      // NOTE: fazer-ai/projects#1319. Off because Biome marks this rule's fix as unsafe (`biome
+      // explain useTailwindSortedClasses` shows "Fix: unsafe"), so a version bump that changes how
+      // it reads a class turns into class reorders no safe fix stands behind.
       "nursery": {
-        "useTailwindSortedClasses": "warn"
+        "useTailwindSortedClasses": "off"
       },
       // NOTE: fazer-ai/projects#603. The rule rewrites a ternary into Math.min or Math.max without
       // looking at the operands' type, and most of its hits here compare bigint ids (Math.max

@@ -9,11 +9,7 @@ import { dirname, join, normalize } from "node:path";
 import ts from "typescript-api";
 
 export type RootName =
-  | "unit"
-  | "real-modules"
-  | "real-i18n"
-  | "integration"
-  | "layout";
+  "unit" | "real-modules" | "real-i18n" | "integration" | "layout";
 
 export interface TestRoot {
   name: RootName;

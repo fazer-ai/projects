@@ -67,8 +67,7 @@ const HOUR_MS = 60 * 60 * 1000;
 const EXPIRY_PRESETS = ["never", "168", "720", "2160", "8760"] as const;
 const ADMIN_EXPIRY_PRESETS = ["24", "72", "168"] as const;
 type ExpiryPreset =
-  | (typeof EXPIRY_PRESETS)[number]
-  | (typeof ADMIN_EXPIRY_PRESETS)[number];
+  (typeof EXPIRY_PRESETS)[number] | (typeof ADMIN_EXPIRY_PRESETS)[number];
 const DEFAULT_EXPIRY: ExpiryPreset = "never";
 const DEFAULT_ADMIN_EXPIRY: ExpiryPreset = String(
   ADMIN_KEY_DEFAULT_TTL_MS / HOUR_MS,

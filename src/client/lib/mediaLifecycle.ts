@@ -31,11 +31,7 @@ export interface MediaResume {
 }
 
 export type MediaPhase =
-  | "loading"
-  | "playing"
-  | "renewing"
-  | "renewal-failed"
-  | "cannot-play";
+  "loading" | "playing" | "renewing" | "renewal-failed" | "cannot-play";
 
 export interface MediaState {
   phase: MediaPhase;

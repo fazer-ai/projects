@@ -8,10 +8,7 @@ import { PRO_INFO_URL } from "@/shared/edition";
 // NOTE: docs/editions.md, section 6. A feature only the Pro edition has. Gating a new one is a member
 // here and its title and body below, under `upgrade.<feature>`, in both catalogs.
 export type ProFeature =
-  | "guest"
-  | "domainJoin"
-  | "auditExport"
-  | "projectRoles";
+  "guest" | "domainJoin" | "auditExport" | "projectRoles";
 
 // NOTE: what the Free shows where a Pro feature would be: the feature's name, one sentence on what it
 // does, and the shared call to action. Every edition carries the component, and only the Free draws

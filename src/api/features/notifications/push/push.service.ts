@@ -434,8 +434,7 @@ export function pushPayloadOf(
 }
 
 export type DeliveryOutcome =
-  | { sent: number; gone: number; failed: number }
-  | { skipped: string };
+  { sent: number; gone: number; failed: number } | { skipped: string };
 
 type SubscriptionRow = {
   id: bigint;

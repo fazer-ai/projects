@@ -885,8 +885,7 @@ export async function listNotifications(
 // NOTE: `kinds` narrows "all" to those kinds, so "Mark all read" on a list filtered by kind marks
 // what the list shows and nothing it hides (fazer-ai/projects#228).
 export type MarkTarget =
-  | { all: true; kinds?: NotificationKind[] }
-  | { ids: bigint[] };
+  { all: true; kinds?: NotificationKind[] } | { ids: bigint[] };
 
 // NOTE: Idempotent: a notification already read keeps the moment it was first read, and an id that
 // is not the caller's (or not a web notification) is ignored rather than refused, so a list of ids

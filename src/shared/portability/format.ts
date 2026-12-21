@@ -573,11 +573,7 @@ export function renderExportSchema(): string {
 // is `isPrivate`; `externalId` of a status folds into `external`), and a join table names the record
 // key that carries it.
 export type ExcludedKind =
-  | "recomputed"
-  | "operational"
-  | "internal"
-  | "secret"
-  | "identity";
+  "recomputed" | "operational" | "internal" | "secret" | "identity";
 
 export interface ColumnMapping {
   model: string;

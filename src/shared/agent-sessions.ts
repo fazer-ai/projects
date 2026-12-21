@@ -211,8 +211,7 @@ function programOf(word: string): string {
 }
 
 export type ResumeTemplateProblem =
-  | "resume_template_id"
-  | "resume_template_position";
+  "resume_template_id" | "resume_template_position";
 
 // NOTE: the two defaults are constants of this file, not the person's: they pass as they are, the
 // PowerShell one with its `if (...) { ... }`, which the grammar below leaves out.

@@ -96,8 +96,7 @@ export interface AssembleInput {
 // NOTE: `manifest` is null when the run found the zip already complete in the bucket (a run that died
 // between completing the upload and the READY write): the file is final, only its size is read back.
 export type AssembleResult =
-  | { done: true; manifest: Manifest | null; size: number }
-  | { done: false };
+  { done: true; manifest: Manifest | null; size: number } | { done: false };
 
 const CHECKPOINT_EVERY_MS = 15_000;
 

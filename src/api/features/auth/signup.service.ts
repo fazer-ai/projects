@@ -64,10 +64,7 @@ function siteUrl(path: string): string {
 }
 
 export type SignupCodeRequestOutcome =
-  | "sent"
-  | "account-exists"
-  | "cooldown"
-  | "daily-cap";
+  "sent" | "account-exists" | "cooldown" | "daily-cap";
 
 // NOTE: fazer-ai/projects#1028. Every code this file mails (the password sign-up's and the sign-in's) is a row of `signup_codes` keyed by the address, under one budget: whichever
 // screen asks, the cooldown, the daily cap and the attempts are the address's, so splitting the asks
@@ -408,11 +405,7 @@ export async function completeUncodedSignup(
 }
 
 export type SignInCodeRequestOutcome =
-  | "sent"
-  | "signup-sent"
-  | "nothing-sent"
-  | "cooldown"
-  | "daily-cap";
+  "sent" | "signup-sent" | "nothing-sent" | "cooldown" | "daily-cap";
 
 // NOTE: fazer-ai/projects#1028, behind EMAIL_CODE_LOGIN_ENABLED since #1032. The code of POST /auth/code: an address with an account that can sign
 // in gets a sign-in code; one with no account gets a sign-up code when it may sign up (`mayCreate`,

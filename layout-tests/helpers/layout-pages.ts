@@ -26,8 +26,7 @@ export interface LayoutVisit {
 }
 
 export type LayoutRoute =
-  | { visit: (seed: LayoutSeed) => LayoutVisit[] }
-  | { exempt: string };
+  { visit: (seed: LayoutSeed) => LayoutVisit[] } | { exempt: string };
 
 const at =
   (path: string, ready: string, signedOut = false) =>

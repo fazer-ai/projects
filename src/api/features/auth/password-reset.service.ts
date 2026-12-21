@@ -58,10 +58,7 @@ function generateCode(): string {
 }
 
 export type PasswordResetRequestOutcome =
-  | "sent"
-  | "no-account"
-  | "cooldown"
-  | "daily-cap";
+  "sent" | "no-account" | "cooldown" | "daily-cap";
 
 // NOTE: the outcome is for logs and tests only. The endpoint answers the same
 // thing whatever happens here, and does not wait for it, so neither the body
@@ -176,8 +173,7 @@ function resetBinding(user: {
 }
 
 export type PasswordResetVerifyOutcome =
-  | { ok: true; resetToken: string }
-  | { ok: false };
+  { ok: true; resetToken: string } | { ok: false };
 
 // NOTE: every failure is the same `{ ok: false }`: no account, no live code,
 // a wrong code, an expired one, one out of attempts. Telling them apart would
@@ -253,8 +249,7 @@ export async function verifyPasswordResetCode(
 }
 
 export type PasswordResetOutcome =
-  | { ok: true; user: { id: bigint; email: string } }
-  | { ok: false };
+  { ok: true; user: { id: bigint; email: string } } | { ok: false };
 
 export async function resetPassword(
   token: string,

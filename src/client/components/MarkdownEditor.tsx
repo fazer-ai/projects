@@ -144,8 +144,7 @@ function rowStillMatches(row: ReferenceRow, query: string): boolean {
 type ReferenceKind = "task" | "project";
 
 type Trigger =
-  | (MentionQuery & { kind: "person" })
-  | (TaskQuery & { kind: ReferenceKind });
+  (MentionQuery & { kind: "person" }) | (TaskQuery & { kind: ReferenceKind });
 
 function triggerAt(text: string, caret: number): Trigger | null {
   const mention = findMentionQuery(text, caret);
