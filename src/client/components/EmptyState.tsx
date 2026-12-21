@@ -11,6 +11,10 @@ interface EmptyStateProps {
   // result of a filter the user can clear.
   action?: ReactNode;
   className?: string;
+  // NOTE: inside a card or a section, where the page-level padding is too tall for a one-line
+  // state. A prop, not a padding class through `className`: `cn` concatenates without merging, so
+  // the default `py-12` would win over a caller's `py-8` by stylesheet order.
+  compact?: boolean;
 }
 
 // Centered zero-state block. Use it as the `empty` slot of <DataBoundary>, or
@@ -20,12 +24,14 @@ export function EmptyState({
   title,
   description,
   action,
+  compact = false,
   className,
 }: EmptyStateProps) {
   return (
     <div
       className={cn(
-        "flex flex-col items-center justify-center gap-3 px-6 py-12 text-center",
+        "flex flex-col items-center justify-center gap-3 px-6 text-center",
+        { "py-12": !compact, "py-8": compact },
         className,
       )}
     >

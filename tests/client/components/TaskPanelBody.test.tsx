@@ -5887,3 +5887,20 @@ test("moving the panel to another task leaves one Reminders section, the new tas
   console.error = original;
   expect(errors.filter((e) => e.includes("same key"))).toEqual([]);
 });
+
+// NOTE: fazer-ai/projects#1337. The panel's column spaces its sections with a gap; the tabs and their
+// panel are one section, or that gap lands between the tabs and what they show, on top of the
+// panel's own padding.
+test("the comment tabs and their panel are one block of the panel's column", async () => {
+  await open(makeTask());
+  const tablist = await screen.findByRole("tablist", {
+    name: "Conversation and history",
+  });
+  const panel = screen.getByRole("tabpanel", { name: /Comments/ });
+  const block = tablist.parentElement;
+  expect(block).not.toBeNull();
+  expect(panel.parentElement).toBe(block);
+  const children = Array.from(block?.children ?? []);
+  expect(children.length).toBe(2);
+  expect(children[0] === tablist && children[1] === panel).toBe(true);
+});

@@ -1115,55 +1115,60 @@ function TaskDetail({
           confirm={confirm}
         />
 
-        <Tabs
-          aria-label={t("task.panel.sections", "Conversation and history")}
-          value={tab}
-          onChange={setTab}
-          items={[
-            {
-              key: "comments",
-              label: t("task.comments.title", "Comments"),
-              icon: MessageSquare,
-              badge: task.commentsCount,
-            },
-            {
-              key: "links",
-              label: t("task.links.title", "Links"),
-              icon: Link2,
-              badge: task.linksCount,
-            },
-            {
-              key: "activity",
-              label: t("task.activity.title", "Activity"),
-              icon: History,
-            },
-          ]}
-          panelClassName="pt-4"
-        >
-          {tab === "comments" && (
-            <TaskComments
-              taskId={task.id}
-              count={task.commentsCount}
-              countAsOf={countsAsOf}
-              draft={newCommentDraft}
-              onDraftChange={setNewCommentDraft}
-              editingDrafts={editingCommentDrafts}
-              onEditingDraftsChange={updateEditingCommentDrafts}
-              posting={postingComment}
-              onPostingChange={setPostingComment}
-              pendingKey={pendingCommentKey}
-              onPendingKeyChange={setPendingCommentKey}
-              editQueueRef={commentEditQueueRef}
-              editKeysRef={commentEditKeysRef}
-              reveal={commentReveal}
-              onRevealed={onCommentRevealed}
-            />
-          )}
-          {tab === "links" && <TaskLinks taskId={task.id} />}
-          {tab === "activity" && (
-            <TaskActivityFeed taskId={task.id} taskTimezone={task.timezone} />
-          )}
-        </Tabs>
+        {/* NOTE: fazer-ai/projects#1337. One block: `<Tabs>` renders the tab list and the panel as
+            siblings, and this column's gap between sections would land between them, on top of the
+            panel's own padding. */}
+        <div>
+          <Tabs
+            aria-label={t("task.panel.sections", "Conversation and history")}
+            value={tab}
+            onChange={setTab}
+            items={[
+              {
+                key: "comments",
+                label: t("task.comments.title", "Comments"),
+                icon: MessageSquare,
+                badge: task.commentsCount,
+              },
+              {
+                key: "links",
+                label: t("task.links.title", "Links"),
+                icon: Link2,
+                badge: task.linksCount,
+              },
+              {
+                key: "activity",
+                label: t("task.activity.title", "Activity"),
+                icon: History,
+              },
+            ]}
+            panelClassName="pt-4"
+          >
+            {tab === "comments" && (
+              <TaskComments
+                taskId={task.id}
+                count={task.commentsCount}
+                countAsOf={countsAsOf}
+                draft={newCommentDraft}
+                onDraftChange={setNewCommentDraft}
+                editingDrafts={editingCommentDrafts}
+                onEditingDraftsChange={updateEditingCommentDrafts}
+                posting={postingComment}
+                onPostingChange={setPostingComment}
+                pendingKey={pendingCommentKey}
+                onPendingKeyChange={setPendingCommentKey}
+                editQueueRef={commentEditQueueRef}
+                editKeysRef={commentEditKeysRef}
+                reveal={commentReveal}
+                onRevealed={onCommentRevealed}
+              />
+            )}
+            {tab === "links" && <TaskLinks taskId={task.id} />}
+            {tab === "activity" && (
+              <TaskActivityFeed taskId={task.id} taskTimezone={task.timezone} />
+            )}
+          </Tabs>
+        </div>
 
         <MoveTaskDialog modal={move} />
         <ConfirmDialog modal={confirm} />
