@@ -1007,7 +1007,13 @@ function TaskDetail({
           <Button
             size="sm"
             variant="secondary"
-            onClick={() => mergeInto.open({ id: task.id, title: task.title })}
+            onClick={() =>
+              mergeInto.open({
+                id: task.id,
+                title: task.title,
+                projectId: task.projectId,
+              })
+            }
           >
             <GitMerge className="h-4 w-4" aria-hidden="true" />
             {t("task.panel.mergeInto", "Merge into…")}

@@ -29,6 +29,7 @@ import { useProjectTitle } from "@/client/hooks/useProjectTitle";
 import { useResource } from "@/client/hooks/useResource";
 import { CAPTURES_ESCAPE_ATTR } from "@/client/lib/keyboard";
 import {
+  isOfflineFailure,
   isQueuedResult,
   isTemporaryId,
   sameTaskId,
@@ -39,10 +40,12 @@ import {
   addLink,
   createLinkedTask,
   fetchLinks,
+  fetchRecentTasks,
   type LinkKind,
   LinkParentPendingError,
   newKey,
   removeLink,
+  type SearchTask,
   searchTasksByText,
   type Task,
   type TaskLink,
@@ -50,6 +53,8 @@ import {
 import { cn, errorMessage } from "@/client/lib/utils";
 import { FILTER_TEXT_MAX_LENGTH } from "@/shared/filter-dsl";
 import { TASK_TITLE_MAX_LENGTH } from "@/shared/text-limits";
+
+const PICKER_LIMIT = 10;
 
 // NOTE: the kinds a person picks when linking, each read from THIS task's side, both directions of
 // every pair (a new task can be the duplicate of this one, or reference it: Codex r3 on #1346); the
@@ -194,7 +199,7 @@ export interface LinkedTaskDraft {
 function parentPendingText(t: TFunction): string {
   return t(
     "task.links.parentPending",
-    "This task is still waiting to reach the server. Tasks linked to it can be created once it does.",
+    "This task is still waiting to reach the server. Links can be added to it once it does.",
   );
 }
 
@@ -499,7 +504,7 @@ export function TaskLinks({
       focusRequest: current.focusRequest + 1,
     }));
   // NOTE: a task made with no connection has no id on the server yet, and a link sent under its
-  // temporary one would never resolve when the queue replays it: creating linked tasks waits for it.
+  // temporary one would never resolve when the queue replays it: linking and creating wait for it.
   const parentPending = isTemporaryId(useRealIdOf(taskId));
   const pendingId = useId();
   // NOTE: nothing guarded a double click (or a double dispatch, the same class of bug Toast.tsx's
@@ -532,15 +537,41 @@ export function TaskLinks({
   );
 
   const load = async (query: string): Promise<PickerOption[]> => {
+    const asOption = (found: SearchTask): PickerOption => ({
+      id: found.id,
+      label: found.title,
+      hint: `#${found.id} · ${projectTitle(found.project)}`,
+    });
+    if (query === "") {
+      if (!task) return [];
+      // NOTE: the links read now, not the section's: one just made is still on its way there.
+      // Offline, the section's are the ones there are; a refusal is the picker's to say.
+      const current = await fetchLinks(taskId).catch((error: unknown) => {
+        if (!isOfflineFailure(error)) throw error;
+        return links.data ?? [];
+      });
+      const linked = new Set(current.map((link) => link.task.id));
+      const recent = await fetchRecentTasks(
+        task.projectId,
+        PICKER_LIMIT,
+        (id) => sameTaskId(id, taskId) || linked.has(id),
+      );
+      // NOTE: they all sit in this task's project, so the number alone tells two of them apart.
+      return recent.map((found) => ({
+        ...asOption(found),
+        hint: `#${found.id}`,
+      }));
+    }
     if (!/[\p{L}\p{N}]/u.test(query)) return [];
     // NOTE: the field takes a whole title, longer than the text a search accepts.
-    return (await searchTasksByText(query.slice(0, FILTER_TEXT_MAX_LENGTH), 10))
-      .filter((task) => task.id !== taskId)
-      .map((task) => ({
-        id: task.id,
-        label: task.title,
-        hint: `#${task.id} · ${projectTitle(task.project)}`,
-      }));
+    return (
+      await searchTasksByText(
+        query.slice(0, FILTER_TEXT_MAX_LENGTH),
+        PICKER_LIMIT,
+      )
+    )
+      .filter((found) => found.id !== taskId)
+      .map(asOption);
   };
 
   const fail = (err: unknown) =>
@@ -679,21 +710,26 @@ export function TaskLinks({
         />
         <PickerPopover
           title={t("task.links.search", "Find a task")}
-          trigger={<AddLinkButton label={t("task.links.add", "Add link")} />}
+          trigger={
+            <AddLinkButton
+              label={t("task.links.add", "Add link")}
+              aria-describedby={parentPending ? pendingId : undefined}
+              disabled={parentPending}
+            />
+          }
           selectedIds={new Set(linkedTo.keys())}
           load={load}
           onToggle={toggle}
           maxLength={TASK_TITLE_MAX_LENGTH}
-          {...(task &&
-            !parentPending && {
-              onCreate: (title: string) => createFromPicker(task, title),
-              createDuplicates: true,
-              createLabel: (title: string) => createOptionLabel(task, title),
-              emptyHint: t(
-                "task.links.searchHint",
-                "Type to find a task or create a new one.",
-              ),
-            })}
+          emptyHint={t(
+            "task.links.searchHint",
+            "Type to find a task or create a new one.",
+          )}
+          {...(task && {
+            onCreate: (title: string) => createFromPicker(task, title),
+            createDuplicates: true,
+            createLabel: (title: string) => createOptionLabel(task, title),
+          })}
         />
         {task && (
           <div className="sm:ml-auto">
@@ -832,10 +868,15 @@ export function TaskLinks({
           compact
           icon={Link2}
           title={t("task.links.empty", "No links yet")}
-          description={t(
-            "task.links.emptyDescription",
-            "Use Add link above to pick another task or create one.",
-          )}
+          // NOTE: a task still waiting for the server says so above, where nothing can be linked yet.
+          description={
+            parentPending
+              ? undefined
+              : t(
+                  "task.links.emptyDescription",
+                  "Use Add link above to pick another task or create one.",
+                )
+          }
         />
       )}
     </div>

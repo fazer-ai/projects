@@ -751,7 +751,7 @@ describe("the Gantt layout", () => {
     expect(screen.queryByRole("region", { name: "Gantt chart" })).toBeNull();
     // NOTE: fazer-ai/projects#1343. The No date list says it alone, with the board's whole height, and
     // scrolls in its own box.
-    expect(screen.queryByText("No task here has a date yet")).toBeNull();
+    expect(screen.queryByText(/No task here has a date yet/)).toBeNull();
     const undated = screen.getByRole("region", { name: "No date" });
     expect(undated.className).not.toContain("max-h-[40%]");
     expect(undated.className.split(" ")).toEqual(

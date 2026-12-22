@@ -114,7 +114,7 @@ function setup({
   landsBeforeAnswer?: boolean;
   // NOTE: how a read of the source answers once a merge was sent.
   readAfterMerge?: (task: Task) => Response | undefined;
-  search?: () => Promise<unknown>;
+  search?: (body: Record<string, unknown>) => unknown;
   // NOTE: the app's own panel host, whose Discard remounts the body (`discardBody`).
   host?: boolean;
 }) {
@@ -135,8 +135,8 @@ function setup({
     },
     "GET /api/v1/statuses": () => ({ data: [] }),
     "GET /api/v1/labels": () => ({ data: [] }),
-    "POST /api/v1/tasks/search": () =>
-      search?.() ?? {
+    "POST /api/v1/tasks/search": (call) =>
+      search?.(call.body as Record<string, unknown>) ?? {
         data: [source, target],
         total: 2,
       },
@@ -433,6 +433,83 @@ describe("Merge into… after the first review (Codex r1 on #1338)", () => {
       within(dialog).getByRole("list", { name: "Tasks found" }),
     ).toBeInTheDocument();
     expect(within(dialog).queryByRole("status")).toBeNull();
+  });
+
+  test("with nothing typed the dialog lists the project's latest tasks, on opening and after the search is cleared (#1347)", async () => {
+    const source = makeTask({ id: "12", title: "Login quebra no Safari" });
+    // NOTE: ten fill the list, so the source has to be left out before the cut.
+    const recent = Array.from({ length: 10 }, (_, i) =>
+      makeTask({ id: String(80 + i), title: "Atualizada agora" }),
+    );
+    // NOTE: they all sit in this task's project, so its name is left out of the row; a search's
+    // rows say theirs.
+    const expected = recent.map((task) => `#${task.id}Atualizada agora`);
+    const elsewhere = makeTask({
+      id: "70",
+      title: "De outro projeto",
+      project: { id: "44", title: "Fechamento", kind: "STANDARD" },
+    });
+    const bodies: Record<string, unknown>[] = [];
+    setup({
+      dryRun: () => preview(),
+      search: (body) => {
+        bodies.push(body);
+        const { field, value } = body.filter as {
+          field: string;
+          value: string;
+        };
+        const data =
+          field === "project"
+            ? [source, ...recent]
+            : value === "outro"
+              ? [elsewhere]
+              : [];
+        return { data, total: data.length };
+      },
+    });
+    await screen.findByDisplayValue("Login quebra no Safari");
+    fireEvent.click(screen.getByRole("button", { name: /Merge into…/ }));
+    const dialog = await screen.findByRole("dialog", {
+      name: /Merge #12 into…/,
+    });
+    const listed = async () => {
+      const list = await within(dialog).findByRole("list", {
+        name: "Tasks found",
+      });
+      return within(list)
+        .getAllByRole("button")
+        .map((row) => row.textContent);
+    };
+    expect(await listed()).toEqual(expected);
+    expect(bodies[0]).toMatchObject({
+      filter: { field: "project", op: "eq", value: source.projectId },
+      sort: [{ field: "updatedAt", dir: "desc" }],
+    });
+
+    const box = within(dialog).getByRole("searchbox");
+    fireEvent.change(box, { target: { value: "zzz" } });
+    expectEmptyState(await within(dialog).findByText("Nothing found"));
+    fireEvent.change(box, { target: { value: "outro" } });
+    expect(await listed()).toEqual(["#70De outro projetoFechamento"]);
+    fireEvent.change(box, { target: { value: "" } });
+    await waitFor(async () => expect(await listed()).toEqual(expected));
+  });
+
+  test("a project with no other task invites to type instead of saying nothing was found (#1347)", async () => {
+    const source = makeTask({ id: "12", title: "Login quebra no Safari" });
+    setup({
+      dryRun: () => preview(),
+      search: () => ({ data: [source], total: 1 }),
+    });
+    await screen.findByDisplayValue("Login quebra no Safari");
+    fireEvent.click(screen.getByRole("button", { name: /Merge into…/ }));
+    const dialog = await screen.findByRole("dialog", {
+      name: /Merge #12 into…/,
+    });
+    expect(
+      await within(dialog).findByText(/Type part of the title or the number/),
+    ).toBeVisible();
+    expect(within(dialog).queryByText("Nothing found")).toBeNull();
   });
 
   test("a merge whose answer was lost but that landed is told as merged, with its Undo", async () => {

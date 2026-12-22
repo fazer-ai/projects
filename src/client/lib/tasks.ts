@@ -658,6 +658,40 @@ export async function searchTasksByText(
   ).data;
 }
 
+const RECENT_PAGE_SIZE = 25;
+
+// NOTE: fazer-ai/projects#1347. What a task picker lists with nothing typed: the project's tasks the
+// caller can see, latest change first, without the ones `leaveOut` names nor the ones created offline
+// (no id to point at yet). The filter has no field for an id, so they are taken out here and the next
+// page is read until the list is full: a task with many links still gets its `limit`. With no
+// connection and no copy kept the list is empty, and only a server's refusal is an error.
+export async function fetchRecentTasks(
+  projectId: string,
+  limit: number,
+  leaveOut: (id: string) => boolean,
+): Promise<SearchTask[]> {
+  const found = new Map<string, SearchTask>();
+  try {
+    for (let offset = 0; ; offset += RECENT_PAGE_SIZE) {
+      const page = unwrap(
+        await api.api.v1.tasks.search.post({
+          filter: { field: "project", op: "eq", value: projectId },
+          sort: [{ field: "updatedAt", dir: "desc" }],
+          limit: RECENT_PAGE_SIZE,
+          offset,
+        }),
+      );
+      for (const task of page.data)
+        if (!isTemporaryId(task.id) && !leaveOut(task.id))
+          found.set(task.id, task);
+      if (found.size >= limit || offset + RECENT_PAGE_SIZE >= page.total) break;
+    }
+  } catch (error) {
+    if (!isOfflineFailure(error)) throw error;
+  }
+  return [...found.values()].slice(0, limit);
+}
+
 type CommentRoute = ReturnType<typeof api.api.v1.comments>;
 export type CommentsPage = DataOf<TaskRoute["comments"]["get"]>;
 // NOTE: fazer-ai/projects#458. A page lists root comments, each with its newest replies; a write answers the bare comment.

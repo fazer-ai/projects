@@ -205,7 +205,10 @@ export function PersonalExportRequest({
         variant="secondary"
         onClick={send}
         disabled={!state.canRequest || loadFailed}
+        // NOTE: the label is wider than the card on a narrow phone, which would cut it.
+        className="h-auto! min-h-8 max-w-full py-1 whitespace-normal!"
       >
+        <Send aria-hidden="true" />
         {t(
           "exports.membersRequest.button",
           "Ask members to export their Pessoal",

@@ -2812,7 +2812,7 @@
       "newHint": "In {{project}}. Enter creates it and opens the next one, Esc closes.",
       "newSubtask": "New subtask",
       "newSubtaskField": "Title of the new subtask",
-      "parentPending": "This task is still waiting to reach the server. Tasks linked to it can be created once it does.",
+      "parentPending": "This task is still waiting to reach the server. Links can be added to it once it does.",
       "remove": "Remove the link to #{{id}}",
       "search": "Find a task",
       "searchHint": "Type to find a task or create a new one.",

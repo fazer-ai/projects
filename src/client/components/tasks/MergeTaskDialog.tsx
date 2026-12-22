@@ -15,9 +15,11 @@ import { useMergeToast } from "@/client/components/tasks/useMergeToast";
 import { useTasksLive } from "@/client/contexts/TasksLiveContext";
 import { useTypeahead } from "@/client/hooks/useLoadOnOpen";
 import { useProjectTitle } from "@/client/hooks/useProjectTitle";
+import { sameTaskId } from "@/client/lib/offlineQueue";
 import { submittedBy } from "@/client/lib/taskMutations";
 import {
   ApiError,
+  fetchRecentTasks,
   isMergeRefusal,
   type MergePreview,
   mergeLanded,
@@ -29,11 +31,13 @@ import {
 import { cn, errorMessage } from "@/client/lib/utils";
 
 const SEARCH_DEBOUNCE_MS = 200;
+const SEARCH_LIMIT = 10;
 const SEARCHABLE = /[\p{L}\p{N}]/u;
 
 export interface MergeSource {
   id: string;
   title: string;
+  projectId: string;
 }
 
 interface MergeTarget {
@@ -312,32 +316,43 @@ export function MergeTaskDialog({
   });
 
   const text = query.trim();
-  const searchable = SEARCHABLE.test(text);
+  const sourceId = source?.id;
+  const sourceProjectId = source?.projectId;
+  // NOTE: fazer-ai/projects#1347. With nothing typed the list is the project's latest tasks.
+  const listable = text === "" || SEARCHABLE.test(text);
   useEffect(() => {
     const mine = ++searchSeq.current;
-    if (!modal.isOpen || !searchable) {
+    if (!modal.isOpen || !listable || !sourceId || !sourceProjectId) {
       setResults(null);
       return;
     }
-    const timer = setTimeout(() => {
-      searchTasksByText(text, 10)
-        .then((found) => {
-          if (mine === searchSeq.current)
-            setResults({ text, tasks: found, failed: false });
-        })
-        .catch(() => {
-          if (mine === searchSeq.current)
-            setResults({ text, tasks: [], failed: true });
-        });
-    }, SEARCH_DEBOUNCE_MS);
+    const timer = setTimeout(
+      () => {
+        (text === ""
+          ? fetchRecentTasks(sourceProjectId, SEARCH_LIMIT, (id) =>
+              sameTaskId(id, sourceId),
+            )
+          : searchTasksByText(text, SEARCH_LIMIT)
+        )
+          .then((found) => {
+            if (mine === searchSeq.current)
+              setResults({ text, tasks: found, failed: false });
+          })
+          .catch(() => {
+            if (mine === searchSeq.current)
+              setResults({ text, tasks: [], failed: true });
+          });
+      },
+      text === "" ? 0 : SEARCH_DEBOUNCE_MS,
+    );
     return () => clearTimeout(timer);
-  }, [text, searchable, modal.isOpen]);
+  }, [text, listable, modal.isOpen, sourceId, sourceProjectId]);
   const candidates = (results?.tasks ?? []).filter(
     (task) => task.id !== source?.id,
   );
   const typeahead = useTypeahead({
-    active: modal.isOpen && searchable,
-    pending: searchable && results?.text !== text,
+    active: modal.isOpen && listable,
+    pending: listable && results?.text !== text,
     kept: candidates.length,
     showEmpty: true,
   });
@@ -609,7 +624,8 @@ export function MergeTaskDialog({
               "min-h-[min(24rem,50dvh)]": typeahead.held,
             })}
           >
-            {!searchable ? (
+            {!listable ||
+            (text === "" && typeahead.state === "empty" && !results?.failed) ? (
               <p className="text-sm text-text-muted">
                 {t(
                   "task.mergeDialog.hint",
@@ -658,9 +674,13 @@ export function MergeTaskDialog({
                       <span className="min-w-0 flex-1 truncate">
                         {task.title}
                       </span>
-                      <span className="max-w-40 shrink-0 truncate text-xs text-text-muted">
-                        {projectTitle(task.project)}
-                      </span>
+                      {/* NOTE: the latest tasks all sit in this task's project; what a search finds
+                          may sit in any. */}
+                      {results?.text !== "" && (
+                        <span className="max-w-40 shrink-0 truncate text-xs text-text-muted">
+                          {projectTitle(task.project)}
+                        </span>
+                      )}
                     </button>
                   </li>
                 ))}

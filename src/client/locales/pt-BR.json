@@ -2872,7 +2872,7 @@
       "newHint": "Em {{project}}. Enter cria e abre a próxima, Esc fecha.",
       "newSubtask": "Nova subtarefa",
       "newSubtaskField": "Título da nova subtarefa",
-      "parentPending": "Esta tarefa ainda está esperando chegar ao servidor. As tarefas vinculadas a ela podem ser criadas quando ela chegar.",
+      "parentPending": "Esta tarefa ainda está esperando chegar ao servidor. Os vínculos dela podem ser adicionados quando ela chegar.",
       "remove": "Remover o vínculo com #{{id}}",
       "search": "Buscar uma tarefa",
       "searchHint": "Digite para buscar uma tarefa ou criar uma nova.",

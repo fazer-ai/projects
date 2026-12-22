@@ -249,11 +249,12 @@ test("an owner who never asked the members for their Pessoal sees it as an empty
       "When you send one, each recipient gets an in-app notification and an email asking them to export their own Pessoal.",
     ),
   ).toBeTruthy();
-  // NOTE: the button is the state's own action, not a loose one under it.
+  // NOTE: the button is the state's own action, not a loose one under it, with an icon as every
+  // action has (fazer-ai/projects#1354).
   expect(
-    within(state).getByRole("button", {
-      name: "Ask members to export their Pessoal",
-    }),
+    within(state)
+      .getByRole("button", { name: "Ask members to export their Pessoal" })
+      .querySelector("svg[aria-hidden=true]"),
   ).toBeTruthy();
 });
 

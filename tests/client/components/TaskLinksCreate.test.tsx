@@ -99,10 +99,15 @@ interface Server {
   setTask: (next: Task) => void;
   // NOTE: what a search answers, and the bodies of the links made to a task that exists.
   setFound: (found: Task[]) => void;
+  // NOTE: the project's tasks, latest change first, which the picker lists with nothing typed.
+  setRecent: (recent: Task[], failure?: { status: number } | "offline") => void;
+  addExistingLink: (task: Task, kind: LinkKind) => void;
   linked: () => unknown[];
   // NOTE: the texts searched, and a search that answers with an error from now on.
   searches: () => string[];
   failSearches: () => void;
+  // NOTE: how the read of the task's links fails from now on.
+  failLinks: (how: "refused" | "offline") => void;
   refuseNext: (status: number, error: string) => void;
   // NOTE: the next create answers only when the returned function is called.
   holdNext: () => () => void;
@@ -113,7 +118,10 @@ interface Server {
 async function open(first: Task): Promise<Server> {
   let task = first;
   let found: Task[] = [];
+  let recent: Task[] = [];
+  let recentFailure: { status: number } | "offline" | undefined;
   let searchFails = false;
+  let linksFail: "refused" | "offline" | null = null;
   const searches: string[] = [];
   const links: TaskLink[] = [];
   let next = 101;
@@ -137,11 +145,39 @@ async function open(first: Task): Promise<Server> {
       limit: 200,
       offset: 0,
     }),
-    "GET /api/v1/tasks/:id/links": () => ({ data: links }),
+    "GET /api/v1/tasks/:id/links": () => {
+      if (linksFail === "offline") throw new TypeError("Failed to fetch");
+      if (linksFail) return reply(500, { error: "Falhou" });
+      return { data: [...links] };
+    },
     "GET /api/v1/statuses": () => ({ data: [] }),
     "GET /api/v1/labels": () => ({ data: [] }),
     "POST /api/v1/tasks/search": (call) => {
-      searches.push((call.body as { filter: { value: string } }).filter.value);
+      const { filter, sort, limit, offset } = call.body as {
+        filter: { field: string; op: string; value: string };
+        sort: unknown;
+        limit: number;
+        offset?: number;
+      };
+      if (filter.field === "project") {
+        if (recentFailure === "offline") throw new TypeError("Failed to fetch");
+        if (recentFailure)
+          return reply(recentFailure.status, { error: "Falhou" });
+        expect(filter).toEqual({
+          field: "project",
+          op: "eq",
+          value: task.projectId,
+        });
+        expect(sort).toEqual([{ field: "updatedAt", dir: "desc" }]);
+        const from = offset ?? 0;
+        return {
+          data: recent.slice(from, from + limit),
+          total: recent.length,
+          limit,
+          offset: from,
+        };
+      }
+      searches.push(filter.value);
       if (searchFails) return reply(500, { error: "Falhou" });
       return {
         data: found,
@@ -222,9 +258,30 @@ async function open(first: Task): Promise<Server> {
     setFound: (next) => {
       found = next;
     },
+    setRecent: (next, failure) => {
+      recent = next;
+      recentFailure = failure;
+    },
+    addExistingLink: (other, kind) => {
+      links.push({
+        id: `l${other.id}`,
+        kind,
+        direction: "out",
+        task: {
+          id: other.id,
+          title: other.title,
+          projectId: other.projectId,
+          doneAt: null,
+        },
+        createdAt: "2026-12-21T12:00:00.000Z",
+      } as unknown as TaskLink);
+    },
     searches: () => searches,
     failSearches: () => {
       searchFails = true;
+    },
+    failLinks: (how) => {
+      linksFail = how;
     },
     linked: () =>
       api.calls
@@ -631,20 +688,23 @@ describe("creating a linked task from the panel", () => {
     expect(
       screen.getByRole("button", { name: /New subtask|Nova subtarefa/ }),
     ).toBeDisabled();
-    server.setFound([makeTask({ id: "7", title: "Filha mais velha" })]);
-    const picker = await openPicker();
-    fireEvent.change(picker, { target: { value: "Filha" } });
-    // NOTE: the search's answer, so the create option had its chance to show.
-    await screen.findByRole("option", { name: /Filha mais velha/ });
+    // NOTE: a link to a task that exists fails the same way, so the picker waits too.
     expect(
-      screen.queryByRole("option", { name: /Create task|Criar tarefa/ }),
-    ).toBeNull();
-    fireEvent.keyDown(picker, { key: "Escape" });
+      screen.getByRole("button", { name: /Add link|Adicionar vínculo/ }),
+    ).toBeDisabled();
     expect(
       screen.getByText(
         /still waiting to reach the server|ainda está esperando chegar ao servidor/,
       ),
     ).toBeVisible();
+    // NOTE: a screen reader hears the reason on each disabled button too.
+    for (const name of [
+      /New subtask|Nova subtarefa/,
+      /Add link|Adicionar vínculo/,
+    ])
+      expect(screen.getByRole("button", { name })).toHaveAccessibleDescription(
+        /still waiting to reach the server|ainda está esperando chegar ao servidor/,
+      );
     fireEvent.keyDown(screen.getByRole("tab", { name: /Links|Vínculos/ }), {
       key: "s",
     });
@@ -919,5 +979,165 @@ describe("creating a linked task from the panel", () => {
     expect(field).not.toHaveFocus();
     fireEvent.keyDown(tab, { key: "s" });
     await waitFor(() => expect(field).toHaveFocus());
+  });
+});
+
+function optionIds(): string[] {
+  const list = screen.queryByRole("listbox", {
+    name: /Find a task|Buscar uma tarefa/,
+  });
+  if (!list) return [];
+  return within(list)
+    .queryAllByRole("option")
+    .map((option) => option.textContent?.match(/#(\d+)/)?.[1] ?? "create");
+}
+
+// NOTE: fazer-ai/projects#1347. With nothing typed the picker listed nothing and said "Nothing found".
+describe("the link picker with nothing typed", () => {
+  const many = (from: number, count: number) =>
+    Array.from({ length: count }, (_, i) =>
+      makeTask({ id: String(from + i), title: `Tarefa ${from + i}` }),
+    );
+
+  test("lists the project's latest tasks, on opening and after a search is cleared, without this task nor a linked one of any kind", async () => {
+    const server = await open(makeTask());
+    const [blocked, ...rest] = many(20, 14) as [Task, ...Task[]];
+    server.addExistingLink(blocked, "BLOCKS");
+    server.setRecent([makeTask(), blocked, ...rest]);
+    fireEvent.click(screen.getByRole("tab", { name: /Links|Vínculos/ }));
+    const field = await openPicker();
+    const expected = rest.slice(0, 10).map((task) => task.id);
+    await waitFor(() => expect(optionIds()).toEqual(expected));
+    expect(
+      screen.getByRole("option", { name: "Tarefa 21 #21" }),
+    ).toBeInTheDocument();
+
+    fireEvent.change(field, { target: { value: "zzz" } });
+    await waitFor(() => expect(optionIds()).toEqual(["create"]));
+    fireEvent.change(field, { target: { value: "" } });
+    await waitFor(() => expect(optionIds()).toEqual(expected));
+    expect(screen.queryByText(/Nothing found|Nada encontrado/)).toBeNull();
+  });
+
+  test("leaves out a task linked since the section was read, and offline goes by the links on screen, but says a refused read of them", async () => {
+    const server = await open(makeTask());
+    const recent = many(20, 4) as [Task, Task, Task, Task];
+    const [onScreen, linkedSince] = recent;
+    server.setRecent(recent);
+    server.addExistingLink(onScreen, "RELATED");
+    fireEvent.click(screen.getByRole("tab", { name: /Links|Vínculos/ }));
+    await waitFor(() => expect(linkRows()).toHaveLength(1));
+    server.addExistingLink(linkedSince, "RELATED");
+    const field = await openPicker();
+    await waitFor(() => expect(optionIds()).toEqual(["22", "23"]));
+    fireEvent.keyDown(field, { key: "Escape" });
+    await waitFor(() => expect(field).not.toBeInTheDocument());
+
+    server.failLinks("offline");
+    const offline = await openPicker();
+    await waitFor(() => expect(optionIds()).toEqual(["21", "22", "23"]));
+    fireEvent.keyDown(offline, { key: "Escape" });
+    await waitFor(() => expect(offline).not.toBeInTheDocument());
+
+    server.failLinks("refused");
+    await openPicker();
+    expect(
+      await screen.findByText(/Could not search|Não foi possível buscar/),
+    ).toBeVisible();
+    expect(optionIds()).toEqual([]);
+  });
+
+  test("reads on past a first page that is all linked already", async () => {
+    const server = await open(makeTask());
+    const linked = many(20, 30);
+    for (const task of linked) server.addExistingLink(task, "RELATED");
+    server.setRecent([...linked, ...many(60, 3)]);
+    fireEvent.click(screen.getByRole("tab", { name: /Links|Vínculos/ }));
+    await openPicker();
+    await waitFor(() => expect(optionIds()).toEqual(["60", "61", "62"]));
+  });
+
+  test("a project with no other task invites to type, and so does a list no connection could bring", async () => {
+    const server = await open(makeTask());
+    server.setRecent([makeTask()]);
+    await linksTab();
+    const invite =
+      /Type to find a task or create|Digite para (buscar|achar|encontrar)/;
+    const field = await openPicker();
+    expect(await screen.findByText(invite)).toBeVisible();
+    expect(screen.queryByText(/Nothing found|Nada encontrado/)).toBeNull();
+    fireEvent.keyDown(field, { key: "Escape" });
+    await waitFor(() => expect(field).not.toBeInTheDocument());
+
+    server.setRecent([], "offline");
+    const again = await openPicker();
+    expect(await screen.findByText(invite)).toBeVisible();
+    expect(
+      screen.queryByText(/Could not search|Não foi possível buscar/),
+    ).toBeNull();
+    fireEvent.keyDown(again, { key: "Escape" });
+    await waitFor(() => expect(again).not.toBeInTheDocument());
+
+    // NOTE: a server that failed is said, not dressed as an empty project.
+    server.setRecent([], { status: 500 });
+    await openPicker();
+    expect(
+      await screen.findByText(/Could not search|Não foi possível buscar/),
+    ).toBeVisible();
+  });
+
+  test("what a create made is said over the list, which leaves the new task out", async () => {
+    const server = await open(makeTask());
+    server.setRecent([makeTask({ id: "101", title: "Nova" }), ...many(20, 2)]);
+    await linksTab();
+    const field = await openPicker();
+    await createInPicker(field, "Nova");
+    expect(
+      await screen.findByText(/“Nova” (was created|foi criada)/),
+    ).toBeVisible();
+    await waitFor(() => expect(optionIds()).toEqual(["20", "21"]));
+    expect(screen.getByText(/“Nova” (was created|foi criada)/)).toBeVisible();
+
+    // NOTE: with no other task to list, the notice is not repeated by the hint.
+    server.setRecent([makeTask()]);
+    await createInPicker(field, "Outra");
+    expect(
+      await screen.findByText(/“Outra” (was created|foi criada)/),
+    ).toBeVisible();
+    await waitFor(() => expect(optionIds()).toEqual([]));
+    expect(screen.queryByText(/Type to find a task or create/)).toBeNull();
+  });
+
+  test("a task created offline is not offered: it has no id to link yet", async () => {
+    const server = await open(makeTask());
+    server.setRecent([
+      makeTask({ id: "offline-k9", title: "Na fila" }),
+      ...many(20, 1),
+    ]);
+    await linksTab();
+    await openPicker();
+    await waitFor(() => expect(optionIds()).toEqual(["20"]));
+  });
+});
+
+// NOTE: fazer-ai/projects#1354.
+describe("the empty Links section", () => {
+  test("the empty section points at Add link only where it works", async () => {
+    await open(makeTask());
+    await linksTab();
+    expect(
+      screen.getByText(
+        /pick another task or create one|escolher outra tarefa ou criar/,
+      ),
+    ).toBeVisible();
+    cleanup();
+    restore?.();
+    await open(makeTask({ id: "offline-k1" }));
+    await linksTab();
+    expect(
+      screen.queryByText(
+        /pick another task or create one|escolher outra tarefa ou criar/,
+      ),
+    ).toBeNull();
   });
 });

@@ -83,7 +83,7 @@ export function PickerPopover({
   createLabel?: (text: string) => string;
   // NOTE: offers to create even when an option has that very name: two tasks can share a title.
   createDuplicates?: boolean;
-  // NOTE: what an empty list says before anything is typed, for a `load` that answers only a search.
+  // NOTE: what an empty list says before anything is typed, instead of "Nothing found".
   emptyHint?: string;
   maxLength?: number;
   // NOTE: for tests, which pin the pending window (or the loading rows) by its condition instead of
@@ -157,6 +157,8 @@ export function PickerPopover({
     loadedFor === text &&
     (createDuplicates || !exact);
   const count = (options?.length ?? 0) + (canCreate ? 1 : 0);
+  const said = text === "" && notice !== null;
+  const saidAlone = said && options !== null && count === 0 && !failed;
   // NOTE: the picker's three states (Codex r2 on #241), pending, shown and closing, are
   // useLoadOnOpen's. Only `live` acts: a row clicked as the box fades out must not toggle or create
   // anything.
@@ -307,6 +309,21 @@ export function PickerPopover({
               })}
             </p>
           )}
+          {/* NOTE: with nothing to list under it, the notice (which says to type the next one) stands
+              alone, without the hint repeating it. */}
+          {said && (
+            <p
+              role="status"
+              // NOTE: it carries a whole title, so it scrolls instead of pushing the field and the
+              // list out of a short window.
+              className={cn(
+                "max-h-20 overflow-y-auto px-3 py-1.5 text-xs wrap-break-word text-text-muted",
+                { "border-b border-border": !saidAlone },
+              )}
+            >
+              {notice}
+            </p>
+          )}
           <div
             id={listId}
             role="listbox"
@@ -316,7 +333,10 @@ export function PickerPopover({
             // NOTE: once the loading rows were shown (a slow first load), the list keeps their height
             // until the picker closes: a short or empty answer would otherwise shrink the box, and
             // above the trigger its top edge would drop by the difference (Codex r2 on #241).
-            className={cn("max-h-64 overflow-y-auto p-1", { "min-h-64": slow })}
+            className={cn("max-h-64 overflow-y-auto", {
+              "min-h-64": slow,
+              "p-1": !saidAlone,
+            })}
           >
             {options === null ? (
               // NOTE: seen only when the first load is slow (LOADING_REVEAL_MS), and as tall as the
@@ -331,14 +351,14 @@ export function PickerPopover({
               <p role="alert" className="px-2 py-1.5 text-sm text-error">
                 {t("task.picker.failed", "Could not search")}
               </p>
-            ) : count === 0 ? (
+            ) : count === 0 && !saidAlone ? (
               // NOTE: fazer-ai/projects#1343. A search that found nothing is an empty state, in the narrow
               // variant at the popover's row spacing. What the list says before anything is typed is a
               // hint, and stays a line.
               <div role="status">
-                {text === "" && (notice ?? emptyHint) ? (
+                {text === "" && emptyHint ? (
                   <p className="px-2 py-1.5 text-sm text-text-muted">
-                    {notice ?? emptyHint}
+                    {emptyHint}
                   </p>
                 ) : (
                   <EmptyState
@@ -379,10 +399,12 @@ export function PickerPopover({
                   >
                     {option.leading}
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate">
-                        {option.label}
+                      {/* NOTE: the hint keeps its place beside a title too long for the row: it is what
+                          tells two options with the same title apart. */}
+                      <span className="flex items-baseline gap-2">
+                        <span className="truncate">{option.label}</span>
                         {option.hint && (
-                          <span className="ml-2 text-xs text-text-muted">
+                          <span className="max-w-1/2 shrink-0 truncate text-xs text-text-muted">
                             <span className="sr-only"> </span>
                             {option.hint}
                           </span>
