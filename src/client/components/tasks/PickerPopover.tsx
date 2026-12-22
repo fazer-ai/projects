@@ -64,6 +64,8 @@ export function PickerPopover({
   onToggle,
   onCreate,
   createLabel,
+  createDuplicates = false,
+  emptyHint,
   maxLength,
   revealLoadingAfterMs = LOADING_REVEAL_MS,
 }: {
@@ -72,8 +74,16 @@ export function PickerPopover({
   selectedIds: ReadonlySet<string>;
   load: (query: string) => Promise<PickerOption[]>;
   onToggle: (option: PickerOption, select: boolean) => Promise<void>;
-  onCreate?: (text: string) => Promise<void>;
+  // NOTE: what the picker does once `onCreate` answers: it clears the text for the next one, and shows the
+  // `notice` when there is one (what was created, for a list the picker may cover); "keep" leaves the
+  // text (a refusal, to retry it).
+  // biome-ignore lint/suspicious/noConfusingVoidType: a caller that has nothing to say returns nothing
+  onCreate?: (text: string) => Promise<void | "keep" | { notice: string }>;
   createLabel?: (text: string) => string;
+  // NOTE: offers to create even when an option has that very name: two tasks can share a title.
+  createDuplicates?: boolean;
+  // NOTE: what an empty list says before anything is typed, for a `load` that answers only a search.
+  emptyHint?: string;
   maxLength?: number;
   // NOTE: for tests, which pin the pending window (or the loading rows) by its condition instead of
   // racing the 300ms on a loaded machine. Callers leave it alone.
@@ -90,6 +100,14 @@ export function PickerPopover({
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const [active, setActive] = useState(0);
   const [busy, setBusy] = useState(false);
+  // NOTE: the last load failed: said in the list, so an answer that never came does not read as "no
+  // such thing" beside the offer to create it.
+  const [failed, setFailed] = useState(false);
+  // NOTE: which opening a create was sent from. Its text is read-only until the answer, and an answer
+  // that comes after the picker closed leaves a later opening alone.
+  const opening = useRef(0);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [creatingIn, setCreatingIn] = useState<number | null>(null);
   const seq = useRef(0);
   const listId = useId();
   const limitId = useId();
@@ -106,12 +124,14 @@ export function PickerPopover({
           .then((next) => {
             if (mine !== seq.current) return;
             setOptions(next);
+            setFailed(false);
             setLoadedFor(query.trim());
             setActive(0);
           })
           .catch(() => {
             if (mine !== seq.current) return;
             setOptions([]);
+            setFailed(true);
             setLoadedFor(query.trim());
           });
       },
@@ -130,7 +150,11 @@ export function PickerPopover({
   const exact = options?.some(
     (o) => o.label.toLowerCase() === text.toLowerCase(),
   );
-  const canCreate = !!onCreate && text !== "" && loadedFor === text && !exact;
+  const canCreate =
+    !!onCreate &&
+    text !== "" &&
+    loadedFor === text &&
+    (createDuplicates || !exact);
   const count = (options?.length ?? 0) + (canCreate ? 1 : 0);
   // NOTE: the picker's three states (Codex r2 on #241), pending, shown and closing, are
   // useLoadOnOpen's. Only `live` acts: a row clicked as the box fades out must not toggle or create
@@ -164,8 +188,18 @@ export function PickerPopover({
       void run(() => onToggle(option, !selectedIds.has(option.id)));
     } else if (canCreate && index === (options?.length ?? 0) && onCreate) {
       void run(async () => {
-        await onCreate(text);
+        const from = opening.current;
+        setCreatingIn(from);
+        let after: Awaited<ReturnType<typeof onCreate>>;
+        try {
+          after = await onCreate(text);
+        } finally {
+          setCreatingIn(null);
+        }
+        if (from !== opening.current) return;
+        if (after === "keep") return;
         setQuery("");
+        setNotice(after?.notice ?? null);
       });
     }
   };
@@ -216,6 +250,9 @@ export function PickerPopover({
       open={open}
       onOpenChange={(next) => {
         if (next && !open) {
+          opening.current++;
+          setFailed(false);
+          setNotice(null);
           setQuery("");
           setOptions(null);
           setLoadedFor(null);
@@ -252,6 +289,7 @@ export function PickerPopover({
             placeholder={t("task.picker.search", "Search")}
             value={query}
             maxLength={maxLength}
+            readOnly={creatingIn !== null && creatingIn === opening.current}
             // NOTE: the attribute stops typing and a paste; the cut also holds for a value set by script.
             onChange={(e) => setQuery(e.target.value.slice(0, maxLength))}
             onKeyDown={onKeyDown}
@@ -288,9 +326,15 @@ export function PickerPopover({
                   <Skeleton key={row} className="h-5 w-full" />
                 ))}
               </div>
+            ) : failed ? (
+              <p role="alert" className="px-2 py-1.5 text-sm text-error">
+                {t("task.picker.failed", "Could not search")}
+              </p>
             ) : count === 0 ? (
-              <p className="px-2 py-1.5 text-sm text-text-muted">
-                {t("task.picker.empty", "Nothing found")}
+              <p role="status" className="px-2 py-1.5 text-sm text-text-muted">
+                {text === "" && (notice ?? emptyHint)
+                  ? (notice ?? emptyHint)
+                  : t("task.picker.empty", "Nothing found")}
               </p>
             ) : null}
             {runsOf(options ?? []).map((run) => {
@@ -390,7 +434,7 @@ export function PickerPopover({
           {/* NOTE: fazer-ai/projects#211. The sections are visual; a screen reader hears the total
               across all of them, once the results for what was typed have landed. */}
           <div role="status" className="sr-only">
-            {options !== null && loadedFor === text
+            {options !== null && loadedFor === text && !failed
               ? t("task.picker.count", "{{count}} results", {
                   count: options.length,
                 })

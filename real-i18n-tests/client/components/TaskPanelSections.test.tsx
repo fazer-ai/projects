@@ -1451,6 +1451,16 @@ describe("TaskComments retry", () => {
   });
 });
 
+async function pickLinkKind(kind: string) {
+  fireEvent.keyDown(
+    screen.getByRole("button", { name: /Kind of link|Tipo de vínculo/ }),
+    { key: "Enter" },
+  );
+  const menu = await screen.findByRole("menu");
+  fireEvent.click(menu.querySelector(`[data-kind=${kind}]`) as Element);
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+}
+
 describe("TaskLinks", () => {
   test("a clean panel navigates to the linked task right away", async () => {
     const controller: ModalController<void> = {
@@ -1680,12 +1690,9 @@ describe("TaskLinks", () => {
     ) as HTMLElement;
     expect(row.textContent).toMatch(/(Blocked by|Bloqueada por)#2 Relatório/);
 
-    fireEvent.change(
-      screen.getByRole("combobox", { name: /Kind of link|Tipo de vínculo/ }),
-      { target: { value: "BLOCKS" } },
-    );
+    await pickLinkKind("BLOCKS");
     fireEvent.click(
-      screen.getByRole("button", { name: /Link a task|Vincular tarefa/ }),
+      screen.getByRole("button", { name: /Add link|Adicionar vínculo/ }),
     );
     fireEvent.change(
       await screen.findByRole("combobox", {
@@ -1745,12 +1752,9 @@ describe("TaskLinks", () => {
         createdAt: "2026-09-23T20:00:00.000Z",
       }),
     });
-    fireEvent.change(
-      screen.getByRole("combobox", { name: /Kind of link|Tipo de vínculo/ }),
-      { target: { value: "BLOCKS" } },
-    );
+    await pickLinkKind("BLOCKS");
     fireEvent.click(
-      screen.getByRole("button", { name: /Link a task|Vincular tarefa/ }),
+      screen.getByRole("button", { name: /Add link|Adicionar vínculo/ }),
     );
     fireEvent.change(
       await screen.findByRole("combobox", {

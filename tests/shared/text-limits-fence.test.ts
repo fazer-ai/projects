@@ -117,6 +117,7 @@ const LIMITS: Record<string, Limit> = {
     mcp: ["task_create title", "task_update title"],
     client: {
       "src/client/components/board/InlineNewTask.tsx": 1,
+      "src/client/components/tasks/TaskLinks.tsx": 2,
       "src/client/components/tasks/TaskPanelBody.tsx": 1,
     },
   },

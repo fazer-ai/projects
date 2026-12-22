@@ -2829,7 +2829,14 @@
       "remove": "Remover {{label}}"
     },
     "links": {
-      "add": "Vincular tarefa",
+      "add": "Adicionar vínculo",
+      "create": "Criar",
+      "createdNotice": "“{{title}}” foi criada e vinculada. Digite a próxima.",
+      "createFailed": "Não foi possível criar a tarefa",
+      "createFailedFor": "“{{title}}” não foi criada: {{error}}",
+      "createNew": "Criar tarefa “{{title}}”",
+      "createNewIn": "Criar tarefa “{{title}}” em {{project}}",
+      "dropAssignee": "Não atribuir a {{name}}",
       "empty": "Nenhum vínculo ainda.",
       "failed": "Não foi possível alterar os vínculos",
       "kind": {
@@ -2850,8 +2857,14 @@
       },
       "kindLabel": "Tipo de vínculo",
       "loadFailed": "Não foi possível carregar os vínculos.",
+      "newHint": "Em {{project}}. Enter cria e abre a próxima, Esc fecha.",
+      "newSubtask": "Nova subtarefa",
+      "newSubtaskField": "Título da nova subtarefa",
+      "parentPending": "Esta tarefa ainda está esperando chegar ao servidor. As tarefas vinculadas a ela podem ser criadas quando ela chegar.",
       "remove": "Remover o vínculo com #{{id}}",
       "search": "Buscar uma tarefa",
+      "searchHint": "Digite para buscar uma tarefa ou criar uma nova.",
+      "suggestedAssignees": "Responsáveis",
       "title": "Vínculos"
     },
     "merged": {
@@ -2973,6 +2986,7 @@
       "count_many": "{{count}} resultados",
       "count_other": "{{count}} resultados",
       "empty": "Nada encontrado",
+      "failed": "Não foi possível buscar",
       "maxLength": "No máximo {{max}} caracteres.",
       "search": "Buscar"
     },

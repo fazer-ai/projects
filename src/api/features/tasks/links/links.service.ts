@@ -20,6 +20,7 @@ import {
 import { compareIds } from "@/api/features/tasks/tasks/tasks.rules";
 import {
   isTaskVisible,
+  lockCreateDestination,
   requireVisibleTask,
   type TaskActor,
   type TaskChange,
@@ -166,8 +167,40 @@ export async function createTaskLink(
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${TASK_LINK_TREE_LOCK_KEY}::bigint)`;
     if (await closesSubtaskCycle(tx, link)) throw new LinkRuleError("cycle");
   }
-  let id: bigint;
-  let created: boolean;
+  const { id, created } = await insertLink(tx, link, viewer);
+  const views = await linksOfTasks(tx, [taskId], taskVisibleWhere(viewer));
+  const view = views.get(taskId)?.find((l) => l.id === id.toString());
+  if (!view) throw new Error(`link ${id} is not readable from task ${taskId}`);
+  if (created) {
+    await recordLinkCreated(tx, id, link, actor);
+    await announce(tx, changes, [link.fromId, link.toId]);
+  }
+  return { created, link: view };
+}
+
+async function recordLinkCreated(
+  tx: TransactionClient,
+  id: bigint,
+  link: CanonicalLink,
+  actor: TaskActor,
+): Promise<void> {
+  await recordActivity(tx, {
+    orgId: actor.viewer.orgId,
+    entityType: "LINK",
+    entityId: id,
+    actorId: actor.viewer.userId,
+    actorVia: actor.via,
+    action: "link.created",
+    meta: linkMeta(link),
+  });
+}
+
+// NOTE: the canonical row, inserted or found. See the NOTE on `createTaskLink` for the loop.
+async function insertLink(
+  tx: TransactionClient,
+  link: CanonicalLink,
+  viewer: ProjectViewer,
+): Promise<{ id: bigint; created: boolean }> {
   for (;;) {
     const [inserted] = await tx.$queryRaw<Array<{ id: bigint }>>`
       INSERT INTO "entity_links" ("from_type", "from_id", "to_type", "to_id", "kind", "created_by_id", "org_id")
@@ -175,41 +208,103 @@ export async function createTaskLink(
       ON CONFLICT ("from_type", "from_id", "to_type", "to_id", "kind") DO NOTHING
       RETURNING "id"
     `;
-    if (inserted) {
-      id = inserted.id;
-      created = true;
-      break;
-    }
+    if (inserted) return { id: inserted.id, created: true };
     const [existing] = await tx.$queryRaw<Array<{ id: bigint }>>`
       SELECT "id" FROM "entity_links"
       WHERE "from_type" = 'TASK' AND "from_id" = ${link.fromId}
         AND "to_type" = 'TASK' AND "to_id" = ${link.toId} AND "kind" = ${link.kind}::"LinkKind"
       FOR UPDATE
     `;
-    if (existing) {
-      id = existing.id;
-      created = false;
-      break;
-    }
+    if (existing) return { id: existing.id, created: false };
     // The row we conflicted with is gone by the time we locked for it: a concurrent DELETE won the
     // race and committed while we waited. Loop back and insert fresh.
   }
-  const views = await linksOfTasks(tx, [taskId], taskVisibleWhere(viewer));
-  const view = views.get(taskId)?.find((l) => l.id === id.toString());
-  if (!view) throw new Error(`link ${id} is not readable from task ${taskId}`);
-  if (created) {
-    await recordActivity(tx, {
-      orgId: viewer.orgId,
-      entityType: "LINK",
-      entityId: id,
-      actorId: viewer.userId,
-      actorVia: actor.via,
-      action: "link.created",
-      meta: linkMeta(link),
+}
+
+// NOTE: fazer-ai/projects#1242. The links a task is created with (`POST /tasks`, MCP `task_create`),
+// each read from the new task's side, written in the creation's own transaction, so one refused
+// link rolls the task back with it. The caller runs the whole create inside one `activitiesLast`,
+// so the task's activities and the links' wait for every lock below (Codex r2 on #1346).
+export interface NewTaskLink {
+  kind: LinkKindInput;
+  taskId: bigint;
+}
+
+// NOTE: the locks of a linked create, taken before the create's own, in the order the other writes
+// take them (Codex r2 and r3 on #1346):
+// - a task in another project is held before the destination's order lock, as a move holds its
+//   task and then the order lock of the project it goes to;
+// - the destination project's row FOR SHARE and its order lock, as `createTask` takes them;
+// - a task in the destination after that order lock, as a reorder holds it and then every task of
+//   the project FOR UPDATE;
+// - the subtask tree's lock when a link is a SUBTASK_OF, as a merge holds its tasks, then that lock,
+//   then the subscriptions' one, which the create takes later; and a PATCH of a target holds its row
+//   and then the subscriptions' lock, so every target is held before it.
+// Each target is checked visible and held FOR SHARE in id order (the check `createTaskLink` runs).
+// `createTask` and `linkCreatedTask` take these locks again, which a transaction already holding
+// them passes straight through. A create with no project (the Inbox) resolves it later, and its
+// targets are all held first.
+export async function lockLinkTargets(
+  tx: TransactionClient,
+  viewer: ProjectViewer,
+  links: readonly NewTaskLink[],
+  projectId: bigint | null,
+): Promise<void> {
+  if (links.length === 0) return;
+  const ids = [...new Set(links.map((link) => link.taskId))].sort(compareIds);
+  const inDestination = new Set<bigint>();
+  if (projectId !== null) {
+    const rows = await tx.task.findMany({
+      where: { id: { in: ids }, projectId },
+      select: { id: true },
     });
-    await announce(tx, changes, [link.fromId, link.toId]);
+    for (const row of rows) inDestination.add(row.id);
   }
-  return { created, link: view };
+  for (const id of ids) {
+    if (!inDestination.has(id)) await requireVisibleTask(tx, viewer, id);
+  }
+  if (projectId !== null) await lockCreateDestination(tx, projectId);
+  for (const id of ids) {
+    if (inDestination.has(id)) await requireVisibleTask(tx, viewer, id);
+  }
+  if (links.some((link) => isSubtaskLink(link.kind))) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${TASK_LINK_TREE_LOCK_KEY}::bigint)`;
+  }
+}
+
+function isSubtaskLink(kind: LinkKindInput): boolean {
+  return kind === "SUBTASK_OF" || kind === "PARENT_OF";
+}
+
+// NOTE: the batch's own path, not `createTaskLink` per item: the targets are already locked and
+// checked (`lockLinkTargets`), the tree lock is taken once, nothing rereads the links already
+// written (the create's answer is reread after the commit) and the ends are announced once.
+export async function linkCreatedTask(
+  taskId: bigint,
+  links: readonly NewTaskLink[],
+  actor: TaskActor,
+  tx: TransactionClient,
+  changes?: TaskChange[],
+): Promise<void> {
+  if (links.length === 0) return;
+  const rows = links.map((link) =>
+    canonicalLink(taskId, link.taskId, link.kind),
+  );
+  if (rows.some((row) => row.kind === "SUBTASK_OF")) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${TASK_LINK_TREE_LOCK_KEY}::bigint)`;
+  }
+  const ends = new Set<bigint>([taskId]);
+  for (const row of rows) {
+    if (row.kind === "SUBTASK_OF" && (await closesSubtaskCycle(tx, row))) {
+      throw new LinkRuleError("cycle");
+    }
+    const { id, created } = await insertLink(tx, row, actor.viewer);
+    if (!created) continue;
+    await recordLinkCreated(tx, id, row, actor);
+    ends.add(row.fromId);
+    ends.add(row.toId);
+  }
+  if (ends.size > 1) await announce(tx, changes, [...ends]);
 }
 
 // NOTE: The other end of a link named by (taskId, linkId), whether or not the link still exists.

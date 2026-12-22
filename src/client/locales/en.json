@@ -2769,7 +2769,14 @@
       "remove": "Remove {{label}}"
     },
     "links": {
-      "add": "Link a task",
+      "add": "Add link",
+      "create": "Create",
+      "createdNotice": "“{{title}}” was created and linked. Type the next one.",
+      "createFailed": "Could not create the task",
+      "createFailedFor": "“{{title}}” was not created: {{error}}",
+      "createNew": "Create task “{{title}}”",
+      "createNewIn": "Create task “{{title}}” in {{project}}",
+      "dropAssignee": "Do not assign {{name}}",
       "empty": "No links yet.",
       "failed": "Could not change the links",
       "kind": {
@@ -2790,8 +2797,14 @@
       },
       "kindLabel": "Kind of link",
       "loadFailed": "Could not load the links.",
+      "newHint": "In {{project}}. Enter creates it and opens the next one, Esc closes.",
+      "newSubtask": "New subtask",
+      "newSubtaskField": "Title of the new subtask",
+      "parentPending": "This task is still waiting to reach the server. Tasks linked to it can be created once it does.",
       "remove": "Remove the link to #{{id}}",
       "search": "Find a task",
+      "searchHint": "Type to find a task or create a new one.",
+      "suggestedAssignees": "Assignees",
       "title": "Links"
     },
     "merged": {
@@ -2899,6 +2912,7 @@
       "count_one": "{{count}} result",
       "count_other": "{{count}} results",
       "empty": "Nothing found",
+      "failed": "Could not search",
       "maxLength": "Up to {{max}} characters.",
       "search": "Search"
     },

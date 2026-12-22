@@ -2016,7 +2016,10 @@
       "conflictTheItemIsNo": "Conflito. Se o item do checklist já não corresponder ao que quem chama viu, a resposta inclui `current` e a descrição permanece como está. Uma requisição com a mesma chave de idempotência ainda em andamento também pode retornar 409.",
       "conflictTheTaskChangedSince": "Conflito quando a tarefa mudou desde `ifUpdatedAt` (nesse caso, inclui `current`) ou quando a requisição com a chave de idempotência ainda está em andamento.",
       "createATask": {
-        "description": "Cria uma tarefa no projeto escolhido ou, por padrão, no projeto pessoal de quem chama. Para um agente, o padrão é o projeto pessoal de seu dono, e o agente continua como autor.",
+        "conflict": "Conflito: uma tarefa citada em `links` foi mesclada (`merged`) ou a requisição com a chave de idempotência ainda está em andamento.",
+        "description": "Cria uma tarefa no projeto escolhido ou, por padrão, no projeto pessoal de quem chama, já vinculada às tarefas de `links` quando informadas. Para um agente, o padrão é o projeto pessoal de seu dono, e o agente continua como autor.",
+        "links": "Vínculos com que a nova tarefa é criada, cada um `{ kind, taskId }` lido do lado da nova tarefa, como em `POST /tasks/{id}/links`: kind `SUBTASK_OF` com taskId `12` a torna subtarefa da tarefa 12. Uma tarefa que quem chama não vê dá 404 e um ciclo de `SUBTASK_OF` dá 422, e em qualquer dos casos nada é criado.",
+        "mergedCode": "`merged`: uma tarefa citada em `links` foi mesclada em outra, e nada novo se vincula a uma tarefa mesclada.",
         "recurrence": "Uma especificação de recorrência, como em `PUT /tasks/{id}/recurrence`: `daily`, `weekly:sex`, `monthly:10`, `monthly-last`, `every:30d` ou uma RRULE. A tarefa precisa de uma data para ancorá-la.",
         "summary": "Criar uma tarefa"
       },

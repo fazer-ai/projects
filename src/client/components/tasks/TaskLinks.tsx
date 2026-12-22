@@ -1,11 +1,24 @@
-import { CheckCircle2, Link2, Plus, X } from "lucide-react";
-import { type ComponentPropsWithRef, useId, useState } from "react";
+import type { TFunction } from "i18next";
+import { CheckCircle2, ListTree, Plus, X } from "lucide-react";
+import {
+  type ComponentPropsWithRef,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate } from "react-router";
 import { Button } from "@/client/components/Button";
-import { useRequestClose } from "@/client/components/Modal";
+import { Input } from "@/client/components/Input";
+import { useRequestClose, useUnsavedChanges } from "@/client/components/Modal";
 import { Skeleton } from "@/client/components/Skeleton";
 import { useToast } from "@/client/components/Toast";
+import {
+  LinkKindIcon,
+  LinkKindMenu,
+} from "@/client/components/tasks/LinkKindMenu";
 import {
   type PickerOption,
   PickerPopover,
@@ -13,19 +26,33 @@ import {
 import { useTasksLive } from "@/client/contexts/TasksLiveContext";
 import { useProjectTitle } from "@/client/hooks/useProjectTitle";
 import { useResource } from "@/client/hooks/useResource";
+import { CAPTURES_ESCAPE_ATTR } from "@/client/lib/keyboard";
+import {
+  isQueuedResult,
+  isTemporaryId,
+  sameTaskId,
+  useRealIdOf,
+} from "@/client/lib/offlineQueue";
 import { openTaskAt, taskPath } from "@/client/lib/taskLinks";
 import {
   addLink,
+  createLinkedTask,
   fetchLinks,
   type LinkKind,
+  LinkParentPendingError,
+  newKey,
   removeLink,
   searchTasksByText,
+  type Task,
   type TaskLink,
 } from "@/client/lib/tasks";
 import { cn, errorMessage } from "@/client/lib/utils";
+import { FILTER_TEXT_MAX_LENGTH } from "@/shared/filter-dsl";
+import { TASK_TITLE_MAX_LENGTH } from "@/shared/text-limits";
 
-// NOTE: the kinds a person picks when linking, each read from THIS task's side; the API stores one
-// canonical direction and answers every link from the side it is read on.
+// NOTE: the kinds a person picks when linking, each read from THIS task's side, both directions of
+// every pair (a new task can be the duplicate of this one, or reference it: Codex r3 on #1346); the
+// API stores one canonical direction and answers every link from the side it is read on.
 export const LINK_KINDS: LinkKind[] = [
   "RELATED",
   "BLOCKS",
@@ -35,7 +62,11 @@ export const LINK_KINDS: LinkKind[] = [
   "PRECEDES",
   "FOLLOWS",
   "DUPLICATE_OF",
+  "DUPLICATED_BY",
   "REFERENCES",
+  "REFERENCED_BY",
+  "COPIED_FROM",
+  "COPIED_TO",
 ];
 
 // NOTE: exhaustive over the kinds the API answers a link with (fazer-ai/projects#278), so a kind it
@@ -79,23 +110,373 @@ export function useLinkKindLabel(): (kind: LinkKind) => string {
 
 function AddLinkButton({
   label,
+  icon: Icon = Plus,
+  shortcut,
   ...props
-}: { label: string } & ComponentPropsWithRef<"button">) {
+}: {
+  label: string;
+  icon?: typeof Plus;
+  shortcut?: string;
+} & ComponentPropsWithRef<"button">) {
   return (
     <button
       type="button"
       {...props}
-      className="inline-flex h-8 items-center gap-1 rounded-md border border-dashed border-border px-2.5 text-xs text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary data-[state=open]:bg-bg-hover"
+      className="inline-flex h-8 items-center gap-1 rounded-md border border-dashed border-border px-2.5 text-xs text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50 data-[state=open]:bg-bg-hover"
     >
-      <Plus className="h-3 w-3" aria-hidden="true" />
+      <Icon className="h-3 w-3" aria-hidden="true" />
       {label}
+      {shortcut && (
+        <kbd className="rounded border border-border px-1 font-mono text-2xs text-text-muted">
+          {shortcut}
+        </kbd>
+      )}
     </button>
   );
 }
 
+// NOTE: fazer-ai/projects#1242. The Links section's state that must outlive it: the kind picked, the
+// open row that creates subtasks, its
+// draft, the assignees taken out of a subtask's suggestion, the last refusal, a create still in
+// flight and the key of the last attempt. `TaskLinks` unmounts on every switch to another tab, so
+// all of it lives in `TaskDetail` (like the comment composer's draft), or a switch dropped the text,
+// its unsaved-changes guard and the key a retry of a create whose answer was lost must reuse.
+export interface LinkedTaskDraftState {
+  taskId: string;
+  kind: LinkKind;
+  creating: boolean;
+  title: string;
+  dropped: string[];
+  error: string | null;
+  busy: boolean;
+  // NOTE: bumped by every explicit request for the row (a button, the `s` shortcut): the field takes
+  // the focus on each one, not only when the row mounts (Codex r3 on #1346).
+  focusRequest: number;
+  // NOTE: the last attempt's key, and what it sent: a retry of the same draft sends it again as it
+  // was, even when a reread changed the project or the assignees it inherits since, or a create
+  // whose answer was lost would get a new key and a second task (Codex r2 on #1346). While it is the
+  // one Enter would retry, the row shows that project and those assignees, never the ones a retry
+  // would not send (Codex r3 on #1346).
+  retry: LinkedTaskRetry | undefined;
+  // NOTE: the same for the task the "Add link" picker last tried to create.
+  pickerRetry:
+    | Pick<LinkedTaskRetry, "key" | "actionId" | "fields" | "project">
+    | undefined;
+}
+
+interface LinkedTaskRetry {
+  key: string;
+  actionId: string;
+  fields: LinkedTaskFields;
+  project: Task["project"];
+  assignees: Task["assignees"];
+}
+
+type LinkedTaskFields = {
+  title: string;
+  projectId: string;
+  assigneeIds?: string[];
+};
+
+export interface LinkedTaskDraft {
+  state: LinkedTaskDraftState;
+  // NOTE: applied only while the draft is still `forTask`'s: a create that answers after the panel
+  // moved to another task leaves that one's draft alone.
+  update: (
+    forTask: string,
+    patch:
+      | Partial<LinkedTaskDraftState>
+      | ((state: LinkedTaskDraftState) => Partial<LinkedTaskDraftState>),
+  ) => void;
+}
+
+function parentPendingText(t: TFunction): string {
+  return t(
+    "task.links.parentPending",
+    "This task is still waiting to reach the server. Tasks linked to it can be created once it does.",
+  );
+}
+
+function freshDraft(taskId: string): LinkedTaskDraftState {
+  return {
+    taskId,
+    kind: "RELATED",
+    creating: false,
+    title: "",
+    dropped: [],
+    error: null,
+    busy: false,
+    focusRequest: 0,
+    retry: undefined,
+    pickerRetry: undefined,
+  };
+}
+
+export function useLinkedTaskDraft(taskId: string): LinkedTaskDraft {
+  const [state, setState] = useState(() => freshDraft(taskId));
+  // NOTE: a new task starts clean, the same render-phase reset TaskDetail does for the comments. A
+  // task created offline is the same task under its server id (`sameTaskId`): the reread that swaps
+  // the id must not drop what is being typed (Codex r2 on #1346).
+  const same = sameTaskId(state.taskId, taskId);
+  if (!same) setState(freshDraft(taskId));
+  const current = same ? state : freshDraft(taskId);
+  useUnsavedChanges(current.creating && current.title.trim() !== "");
+  const update = useCallback<LinkedTaskDraft["update"]>((forTask, patch) => {
+    setState((prev) =>
+      !sameTaskId(prev.taskId, forTask)
+        ? prev
+        : { ...prev, ...(typeof patch === "function" ? patch(prev) : patch) },
+    );
+  }, []);
+  return { state: current, update };
+}
+
+// NOTE: the row that creates subtasks of this task, in sequence like Linear's "Add
+// sub-issues": Enter creates it and clears the field for the next, Escape closes the row. A refusal
+// shows the server's message and keeps the text, and a retry of the same text reuses its
+// `Idempotency-Key`, so an answer lost after the server committed does not create a second task.
+function NewSubtaskRow({
+  task,
+  draft,
+  onCreated,
+  onQueued,
+}: {
+  task: Task;
+  draft: LinkedTaskDraft;
+  onCreated: () => Promise<void>;
+  onQueued: () => void;
+}) {
+  const { t } = useTranslation();
+  const { showToast } = useToast();
+  const projectTitle = useProjectTitle();
+  const { state, update } = draft;
+  const { title, error, busy } = state;
+  const inputRef = useRef<HTMLInputElement>(null);
+  // NOTE: what the field holds when a create answers.
+  const typed = useRef(title);
+  typed.current = title;
+  // NOTE: a refusal that answers after the row closed has no row to show it in.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each request focuses the field again
+  useEffect(() => {
+    inputRef.current?.focus();
+  }, [state.focusRequest]);
+
+  // NOTE: what the person asked for: the text and the assignees taken out. The inherited fields are
+  // taken once per attempt and kept with its key.
+  const actionId = JSON.stringify({
+    title: title.trim(),
+    dropped: [...state.dropped].sort(),
+  });
+  const pending = state.retry?.actionId === actionId ? state.retry : undefined;
+  // NOTE: a subtask suggests this task's assignees; each can be taken out before creating, and the
+  // choice stays for the next one in the sequence.
+  const assignees =
+    pending?.assignees ??
+    task.assignees.filter((person) => !state.dropped.includes(person.id));
+  const project = pending?.project ?? task.project;
+  const label = t("task.links.newSubtaskField", "Title of the new subtask");
+  // NOTE: closing ends the sequence: the next one starts from the task's assignees again.
+  const close = () =>
+    update(task.id, {
+      creating: false,
+      error: null,
+      title: "",
+      dropped: [],
+    });
+  // NOTE: the focus goes back to the field only when the row still has it (or nobody does): a
+  // person who moved to another field while the create was out keeps it.
+  const rowRef = useRef<HTMLDivElement>(null);
+  const refocus = () => {
+    const active = document.activeElement;
+    if (
+      active === null ||
+      active === document.body ||
+      rowRef.current?.contains(active)
+    ) {
+      inputRef.current?.focus();
+    }
+  };
+
+  const submit = async () => {
+    const submitted = title.trim();
+    if (busy || submitted === "") return;
+    const retry: LinkedTaskRetry = pending ?? {
+      key: newKey(),
+      actionId,
+      fields: {
+        title: submitted,
+        projectId: task.projectId,
+        ...(assignees.length > 0 && {
+          assigneeIds: assignees.map((person) => person.id),
+        }),
+      },
+      project: task.project,
+      assignees,
+    };
+    const { key, fields } = retry;
+    update(task.id, { busy: true, error: null, retry });
+    let created: Task;
+    try {
+      created = await createLinkedTask(task.id, "PARENT_OF", fields, key);
+    } catch (err) {
+      const message =
+        err instanceof LinkParentPendingError
+          ? parentPendingText(t)
+          : errorMessage(
+              t,
+              err,
+              t("task.links.createFailed", "Could not create the task"),
+            );
+      // NOTE: the message under the field is about its text; with another one typed meanwhile, it is
+      // a toast with the title it refused.
+      const same = typed.current.trim() === submitted;
+      update(task.id, { busy: false, error: same ? message : null });
+      // NOTE: the row closed (or the section left the screen) while the create was out: the refusal
+      // is said here, with the title, or nobody would learn the task was not made (Codex r3 on
+      // #1346).
+      if (!mounted.current || !same) {
+        showToast(
+          t(
+            "task.links.createFailedFor",
+            "“{{title}}” was not created: {{error}}",
+            {
+              title: submitted,
+              error: message,
+            },
+          ),
+          "error",
+        );
+        if (!mounted.current) return;
+      }
+      refocus();
+      return;
+    }
+    // NOTE: the next one can be typed and sent as soon as this one is answered; the section's
+    // reread runs on its own.
+    update(task.id, (current) => ({
+      busy: false,
+      title: current.title.trim() === submitted ? "" : current.title,
+      retry: current.retry?.actionId === actionId ? undefined : current.retry,
+    }));
+    refocus();
+    if (isQueuedResult(created)) onQueued();
+    void onCreated().catch(() => undefined);
+  };
+
+  return (
+    <div
+      ref={rowRef}
+      className="flex flex-col gap-2 rounded-md border border-border p-2"
+    >
+      <Input
+        ref={inputRef}
+        value={title}
+        aria-label={label}
+        placeholder={label}
+        errorMessage={error ?? undefined}
+        maxLength={TASK_TITLE_MAX_LENGTH}
+        onChange={(event) => {
+          update(task.id, { title: event.target.value, error: null });
+        }}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === "Enter") {
+            event.preventDefault();
+            void submit();
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            close();
+          }
+        }}
+        {...{ [CAPTURES_ESCAPE_ATTR]: "true" }}
+      />
+      {assignees.length > 0 && (
+        <ul
+          aria-label={t("task.links.suggestedAssignees", "Assignees")}
+          className="flex flex-wrap items-center gap-1.5"
+        >
+          {assignees.map((person) => (
+            <li
+              key={person.id}
+              className="inline-flex items-center gap-1 rounded-full bg-bg-hover py-0.5 pr-1 pl-2 text-xs text-text-primary"
+            >
+              {person.name ?? person.handle}
+              <button
+                type="button"
+                onClick={() =>
+                  update(task.id, (current) => ({
+                    dropped: [...current.dropped, person.id],
+                  }))
+                }
+                aria-label={t(
+                  "task.links.dropAssignee",
+                  "Do not assign {{name}}",
+                  { name: person.name ?? person.handle },
+                )}
+                className="rounded-full p-0.5 text-text-muted transition-colors hover:bg-bg-tertiary hover:text-text-primary"
+              >
+                <X className="h-3 w-3" aria-hidden="true" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-text-muted">
+          {t(
+            "task.links.newHint",
+            "In {{project}}. Enter creates it and opens the next one, Esc closes.",
+            { project: projectTitle(project) },
+          )}
+        </p>
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="ghost" onClick={close}>
+            <X aria-hidden="true" />
+            {t("common.close", "Close")}
+          </Button>
+          <Button
+            size="sm"
+            loading={busy}
+            disabled={title.trim() === ""}
+            onClick={() => void submit()}
+          >
+            <Plus aria-hidden="true" />
+            {t("task.links.create", "Create")}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // The task's links: what it blocks, what it is part of, what it relates to, each written from this
-// task's side ("Bloqueada por #12"), with a search to add one.
-export function TaskLinks({ taskId }: { taskId: string }) {
+// task's side ("Bloqueada por #12"). "Add link" takes a kind and a text, and either finds the task or
+// creates it already linked; "New subtask" opens a row that creates them in sequence, whatever the
+// kind picked (fazer-ai/projects#1242). `task` is what a new one inherits (its project, and its
+// assignees for a subtask); without it nothing is created here.
+export function TaskLinks({
+  taskId,
+  task,
+  draft: liftedDraft,
+  subtaskRequested = false,
+  onSubtaskStarted,
+}: {
+  taskId: string;
+  task?: Task;
+  // NOTE: the state that outlives this section, held by TaskDetail; without it (a test that mounts
+  // the section alone) it lives here.
+  draft?: LinkedTaskDraft;
+  subtaskRequested?: boolean;
+  onSubtaskStarted?: () => void;
+}) {
   const { t } = useTranslation();
   const projectTitle = useProjectTitle();
   const { showToast } = useToast();
@@ -106,13 +487,39 @@ export function TaskLinks({ taskId }: { taskId: string }) {
   const kindLabel = useLinkKindLabel();
   const links = useResource(() => fetchLinks(taskId), [taskId]);
   useTasksLive(links.reload);
-  const [kind, setKind] = useState<LinkKind>("RELATED");
-  const kindId = useId();
+  const ownDraft = useLinkedTaskDraft(taskId);
+  const draft = liftedDraft ?? ownDraft;
+  const { kind, creating } = draft.state;
+  const setKind = (next: LinkKind) => draft.update(taskId, { kind: next });
+  const startSubtask = () =>
+    draft.update(taskId, (current) => ({
+      creating: true,
+      error: null,
+      focusRequest: current.focusRequest + 1,
+    }));
+  // NOTE: a task made with no connection has no id on the server yet, and a link sent under its
+  // temporary one would never resolve when the queue replays it: creating linked tasks waits for it.
+  const parentPending = isTemporaryId(useRealIdOf(taskId));
+  const pendingId = useId();
   // NOTE: nothing guarded a double click (or a double dispatch, the same class of bug Toast.tsx's
   // Action button had, round 13): the button had no `disabled` and `remove` no re-entry guard, so
   // two `removeLink` calls for the same link could race, and the second always failed with the link
   // already gone (self-scan, round 15).
   const [removingId, setRemovingId] = useState<string | null>(null);
+
+  // NOTE: the panel's shortcut asks for a new subtask; taken once, then handed back.
+  const update = draft.update;
+  useEffect(() => {
+    if (!subtaskRequested || !task) return;
+    if (!parentPending) {
+      update(taskId, (current) => ({
+        creating: true,
+        error: null,
+        focusRequest: current.focusRequest + 1,
+      }));
+    }
+    onSubtaskStarted?.();
+  }, [subtaskRequested, task, taskId, parentPending, update, onSubtaskStarted]);
 
   // NOTE: scoped to the chosen kind, matching the API's own uniqueness (fromId, toId, kind): a task
   // already linked as RELATED must not show as "selected" while BLOCKS is the kind about to be
@@ -125,7 +532,8 @@ export function TaskLinks({ taskId }: { taskId: string }) {
 
   const load = async (query: string): Promise<PickerOption[]> => {
     if (!/[\p{L}\p{N}]/u.test(query)) return [];
-    return (await searchTasksByText(query, 10))
+    // NOTE: the field takes a whole title, longer than the text a search accepts.
+    return (await searchTasksByText(query.slice(0, FILTER_TEXT_MAX_LENGTH), 10))
       .filter((task) => task.id !== taskId)
       .map((task) => ({
         id: task.id,
@@ -156,6 +564,94 @@ export function TaskLinks({ taskId }: { taskId: string }) {
     }
   };
 
+  const onCreated = async () => {
+    await links.reload();
+    void invalidate();
+  };
+
+  const queuedToast = () =>
+    showToast(
+      t(
+        "quickCapture.queued",
+        "Task saved on this device. It is sent when the connection returns.",
+      ),
+      "info",
+    );
+
+  const pickerActionId = (title: string) => JSON.stringify([kind, title]);
+  const pickerRetryOf = (title: string) =>
+    draft.state.pickerRetry?.actionId === pickerActionId(title)
+      ? draft.state.pickerRetry
+      : undefined;
+
+  // NOTE: a retry goes where the first attempt went; when this task moved since, the option says so.
+  const createOptionLabel = (parent: Task, title: string): string => {
+    const retry = pickerRetryOf(title);
+    return retry && retry.project.id !== parent.project.id
+      ? t("task.links.createNewIn", "Create task “{{title}}” in {{project}}", {
+          title,
+          project: projectTitle(retry.project),
+        })
+      : t("task.links.createNew", "Create task “{{title}}”", { title });
+  };
+
+  // NOTE: the refusal is a toast with the title: the picker can be closed by then, and it has no line
+  // of its own for one. The text stays in it, and trying the same one again reuses its key.
+  const createFromPicker = async (
+    parent: Task,
+    title: string,
+  ): Promise<"keep" | { notice: string }> => {
+    const actionId = pickerActionId(title);
+    const retry = pickerRetryOf(title) ?? {
+      key: newKey(),
+      actionId,
+      fields: { title, projectId: parent.projectId },
+      project: parent.project,
+    };
+    update(taskId, { pickerRetry: retry });
+    let created: Task;
+    try {
+      created = await createLinkedTask(taskId, kind, retry.fields, retry.key);
+    } catch (err) {
+      showToast(
+        t(
+          "task.links.createFailedFor",
+          "“{{title}}” was not created: {{error}}",
+          {
+            title,
+            error:
+              err instanceof LinkParentPendingError
+                ? parentPendingText(t)
+                : errorMessage(
+                    t,
+                    err,
+                    t("task.links.createFailed", "Could not create the task"),
+                  ),
+          },
+        ),
+        "error",
+      );
+      return "keep";
+    }
+    update(taskId, (current) => ({
+      pickerRetry:
+        current.pickerRetry?.actionId === actionId
+          ? undefined
+          : current.pickerRetry,
+    }));
+    if (isQueuedResult(created)) queuedToast();
+    void onCreated().catch(() => undefined);
+    // NOTE: the picker stays, ready for the next one, and says what it made: near the panel's bottom
+    // it covers the end of the list.
+    return {
+      notice: t(
+        "task.links.createdNotice",
+        "“{{title}}” was created and linked. Type the next one.",
+        { title },
+      ),
+    };
+  };
+
   const remove = async (link: TaskLink) => {
     if (removingId !== null) return;
     setRemovingId(link.id);
@@ -172,6 +668,60 @@ export function TaskLinks({ taskId }: { taskId: string }) {
 
   return (
     <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <LinkKindMenu
+          label={t("task.links.kindLabel", "Kind of link")}
+          kinds={LINK_KINDS}
+          value={kind}
+          kindLabel={kindLabel}
+          onChange={setKind}
+        />
+        <PickerPopover
+          title={t("task.links.search", "Find a task")}
+          trigger={<AddLinkButton label={t("task.links.add", "Add link")} />}
+          selectedIds={new Set(linkedTo.keys())}
+          load={load}
+          onToggle={toggle}
+          maxLength={TASK_TITLE_MAX_LENGTH}
+          {...(task &&
+            !parentPending && {
+              onCreate: (title: string) => createFromPicker(task, title),
+              createDuplicates: true,
+              createLabel: (title: string) => createOptionLabel(task, title),
+              emptyHint: t(
+                "task.links.searchHint",
+                "Type to find a task or create a new one.",
+              ),
+            })}
+        />
+        {task && (
+          <div className="sm:ml-auto">
+            <AddLinkButton
+              label={t("task.links.newSubtask", "New subtask")}
+              icon={ListTree}
+              shortcut="S"
+              aria-keyshortcuts="s"
+              aria-expanded={creating}
+              aria-describedby={parentPending ? pendingId : undefined}
+              disabled={parentPending}
+              onClick={startSubtask}
+            />
+          </div>
+        )}
+      </div>
+      {task && parentPending && (
+        <p id={pendingId} className="text-xs text-text-muted">
+          {parentPendingText(t)}
+        </p>
+      )}
+      {task && creating && !parentPending && (
+        <NewSubtaskRow
+          task={task}
+          draft={draft}
+          onCreated={onCreated}
+          onQueued={queuedToast}
+        />
+      )}
       {links.loading ? (
         <div role="status" className="flex flex-col gap-2">
           <span className="sr-only">{t("common.loading", "Loading...")}</span>
@@ -206,10 +756,7 @@ export function TaskLinks({ taskId }: { taskId: string }) {
               data-link-kind={link.kind}
               className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-bg-hover"
             >
-              <Link2
-                className="h-4 w-4 shrink-0 text-text-muted"
-                aria-hidden="true"
-              />
+              <LinkKindIcon kind={link.kind} className="text-text-muted" />
               <span className="shrink-0 text-text-secondary">
                 {kindLabel(link.kind)}
               </span>
@@ -284,30 +831,6 @@ export function TaskLinks({ taskId }: { taskId: string }) {
           {t("task.links.empty", "No links yet.")}
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        <label htmlFor={kindId} className="sr-only">
-          {t("task.links.kindLabel", "Kind of link")}
-        </label>
-        <select
-          id={kindId}
-          value={kind}
-          onChange={(e) => setKind(e.target.value as LinkKind)}
-          className="h-8 rounded-md border border-border-hover bg-bg-tertiary px-2.5 text-sm text-text-primary transition-colors focus:border-border-focus focus:ring-2 focus:ring-accent-soft focus:outline-none"
-        >
-          {LINK_KINDS.map((k) => (
-            <option key={k} value={k}>
-              {kindLabel(k)}
-            </option>
-          ))}
-        </select>
-        <PickerPopover
-          title={t("task.links.search", "Find a task")}
-          trigger={<AddLinkButton label={t("task.links.add", "Link a task")} />}
-          selectedIds={new Set(linkedTo.keys())}
-          load={load}
-          onToggle={toggle}
-        />
-      </div>
     </div>
   );
 }

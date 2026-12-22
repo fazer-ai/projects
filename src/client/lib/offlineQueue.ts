@@ -1823,11 +1823,14 @@ async function send(
     }
     // NOTE: a 409 with no task is the ledger saying this key's first request is still running (the
     // connection dropped while the server worked): it is tried again under the same key, never a
-    // refusal, or a redo under a new key could land beside it (Codex r3 on #438).
+    // refusal, or a redo under a new key could land beside it (Codex r3 on #438). A 409 that names
+    // its rule in `code` is a refusal the same request would meet again (`comment_moved`, a linked
+    // create whose task was `merged` since, fazer-ai/projects#1242): it fails, for the person to
+    // dismiss, and the writes behind it go on. The ledger's own 409 carries no `code`.
     if (
       response.status === 409 &&
       !current &&
-      !(isRecord(answer) && answer.code === "comment_moved")
+      !(isRecord(answer) && typeof answer.code === "string")
     ) {
       retryLater(response);
       return "stop";

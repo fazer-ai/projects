@@ -1085,6 +1085,35 @@ describe("the offline write queue", () => {
     );
   });
 
+  // NOTE: fazer-ai/projects#1242 (Codex r3 on #1346). A linked create whose task was merged before
+  // the replay is refused with `code: "merged"`: not the ledger's "still running", so it fails for
+  // the person to dismiss and the writes queued behind it still go.
+  test("a linked create refused because its task was merged since stays refused, and the writes behind it are sent", async () => {
+    offline.on = true;
+    await tasks.createLinkedTask("12", "PARENT_OF", { title: "Filha" }, "kl");
+    await tasks.postComment("12", "depois", "kc");
+    server = (req) =>
+      req.path === "/api/v1/tasks"
+        ? Response.json(
+            { error: "This task was merged into another", code: "merged" },
+            { status: 409 },
+          )
+        : Response.json({ id: "c1" }, { status: 201 });
+    offline.on = false;
+    await queue.replayQueue();
+    expect(sent.map((req) => [req.path, req.key])).toEqual([
+      ["/api/v1/tasks", "kl"],
+      ["/api/v1/tasks/12/comments", "kc"],
+    ]);
+    expect(sent[0]?.body.links).toEqual([{ kind: "SUBTASK_OF", taskId: "12" }]);
+    expect(queue.queuedWritesNow().map((w) => [w.key, w.state])).toEqual([
+      ["kl", "failed"],
+    ]);
+    expect(queue.queuedWritesNow()[0]?.failure?.message).toBe(
+      "This task was merged into another",
+    );
+  });
+
   test("a write that cannot go behind the waiting ones fails instead of overtaking them", async () => {
     offline.on = true;
     await tasks.completeTask("12", "kc");

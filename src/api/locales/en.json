@@ -2016,7 +2016,10 @@
       "conflictTheItemIsNo": "Conflict. If the checklist item no longer matches what the caller saw, the response includes `current` and the description stays as it is. A request with the same idempotency key still in progress can also return 409.",
       "conflictTheTaskChangedSince": "Conflict: the task changed since `ifUpdatedAt` (then with `current`), or the idempotency key is still running.",
       "createATask": {
-        "description": "Creates a task in the selected project or defaults to the caller's personal project. For an agent, the default is its owner's personal project and the agent remains the author.",
+        "conflict": "Conflict: a task named in `links` was merged (`merged`), or the idempotency key is still running.",
+        "description": "Creates a task in the selected project or defaults to the caller's personal project, already linked to the tasks in `links` when given. For an agent, the default is its owner's personal project and the agent remains the author.",
+        "links": "Links the new task is created with, each `{ kind, taskId }` read from the new task's side, as in `POST /tasks/{id}/links`: kind `SUBTASK_OF` with taskId `12` makes it a subtask of task 12. A task the caller cannot see is a 404 and a `SUBTASK_OF` cycle a 422, and either way nothing is created.",
+        "mergedCode": "`merged`: a task named in `links` was merged into another one, and nothing new is linked to a merged task.",
         "recurrence": "A recurrence spec, as in `PUT /tasks/{id}/recurrence`: `daily`, `weekly:sex`, `monthly:10`, `monthly-last`, `every:30d` or a raw RRULE. The task needs a date to anchor it.",
         "summary": "Create a task"
       },

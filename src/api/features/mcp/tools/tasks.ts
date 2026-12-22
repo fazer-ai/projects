@@ -1,5 +1,6 @@
 import { Type } from "@sinclair/typebox";
 import { listOfCheckedTask } from "@/api/features/attachments/attachments.service";
+import { activitiesLast } from "@/api/features/core/activity/activity.service";
 import { MAX_PAGINATION_OFFSET } from "@/api/features/core/principals/principals.service";
 import {
   HandleListArg,
@@ -33,6 +34,11 @@ import {
   updateLabel,
 } from "@/api/features/tasks/labels/labels.service";
 import { linksOfTasks } from "@/api/features/tasks/links/links.read";
+import { LINK_KIND_INPUTS } from "@/api/features/tasks/links/links.rules";
+import {
+  linkCreatedTask,
+  lockLinkTargets,
+} from "@/api/features/tasks/links/links.service";
 import { COLOR_PATTERN } from "@/api/features/tasks/projects/projects.rules";
 import {
   isProjectVisible,
@@ -86,6 +92,7 @@ import {
 import prisma from "@/api/lib/prisma";
 import type { TransactionClient } from "@/api/lib/tx";
 import config from "@/config";
+import { literalUnion } from "@/shared/literal-union";
 import {
   LABEL_TITLE_MAX_LENGTH,
   RECURRENCE_SPEC_MAX_LENGTH,
@@ -245,7 +252,7 @@ const TASK_GET = defineTool({
 
 const TASK_CREATE = defineTool({
   name: "task_create",
-  description: `Create a task. Without projectId the task lands in the personal project of your owner (the person this key works for), authored by you. statusId must be a status of the project's workflow (GET /api/v1/statuses?projectId=) and defaults to its default status. Assignees by id and/or handle (@ana or ana), labels by id and/or title (existing labels only; labels_list shows them). recurrence is a spec such as daily, weekly:sex, monthly-last, every:30d or a raw RRULE (it needs a date on the task). ${DATES_NOTE} Pass idempotencyKey if you might retry. Returns { task }, the task as a list row shows it (task_get reads it whole).`,
+  description: `Create a task. Without projectId the task lands in the personal project of your owner (the person this key works for), authored by you. statusId must be a status of the project's workflow (GET /api/v1/statuses?projectId=) and defaults to its default status. Assignees by id and/or handle (@ana or ana), labels by id and/or title (existing labels only; labels_list shows them). recurrence is a spec such as daily, weekly:sex, monthly-last, every:30d or a raw RRULE (it needs a date on the task). links creates it already linked, all or nothing. ${DATES_NOTE} Pass idempotencyKey if you might retry. Returns { task }, the task as a list row shows it (task_get reads it whole).`,
   mode: "write",
   scope: "write",
   input: Type.Object({
@@ -283,8 +290,22 @@ const TASK_CREATE = defineTool({
           "A recurrence spec (daily, weekly:sex, monthly:10, monthly-last, yearly, every:30d, every:2w, a trailing ! to count from the completion, or a raw RRULE).",
       }),
     ),
+    links: Type.Optional(
+      Type.Array(
+        Type.Object({
+          kind: literalUnion(LINK_KIND_INPUTS),
+          taskId: TaskIdArg,
+        }),
+        {
+          maxItems: 50,
+          description:
+            "Links the new task is born with, each read from the new task's side as in task_link: { kind: SUBTASK_OF, taskId: 12 } makes it a subtask of #12, { kind: BLOCKS, taskId: 12 } makes it block #12. A task you cannot see is not_found and a SUBTASK_OF cycle is refused, and either way no task is created.",
+        },
+      ),
+    ),
   }),
   prepare: async (args, { principal }) => {
+    const viewer = viewerOf(principal);
     const projectId =
       args.projectId == null
         ? null
@@ -294,51 +315,91 @@ const TASK_CREATE = defineTool({
             projectNotFound,
           );
     if (projectId !== null) {
-      await authorizeDestination(viewerOf(principal), projectId);
+      await authorizeDestination(viewer, projectId);
     }
-    return projectId;
+    // NOTE: fazer-ai/projects#1242. Every task a link names is reauthorized here, a replay included,
+    // as task_link does.
+    const links = await Promise.all(
+      (args.links ?? []).map(async (link) => ({
+        kind: link.kind,
+        taskId: await requireTaskToolId(
+          principal.orgId,
+          link.taskId,
+          taskNotFound,
+        ),
+      })),
+    );
+    await authorizeTasks(
+      viewer,
+      links.map((link) => link.taskId),
+    );
+    return { projectId, links };
   },
   handler: async (args, { principal, client, changes, prepared }) => {
-    const actor = actorOf(principal);
-    const task = await createTask(
-      {
-        title: args.title,
-        projectId: prepared,
-        statusId: statusOf(args.statusId),
-        description: args.description,
-        priority: args.priority,
-        ...datesOf(args),
-        timezone: args.timezone,
-        assigneeIds: await assigneesOf(
-          args.assigneeIds,
-          args.assigneeHandles,
-          client,
-        ),
-        labelIds: await labelsOf(
-          args.labelIds,
-          args.labels,
-          client,
-          principal.orgId,
-        ),
-      },
-      actor,
-      client,
-      changes,
-    );
-    if (args.recurrence === undefined) return { created: task };
-    // NOTE: In the same transaction: a spec that does not parse, or a task with no date to anchor
-    // it, rolls the task back too, so a refused call leaves nothing half made. `next` is dropped;
-    // `present` below rereads the task (and its rule) fresh, so the merge here never has to be
-    // right on its own.
-    await setRecurrence(
-      (await idOfNumber("task", principal.orgId, task.id, client)) ??
-        NO_SUCH_ID,
-      { spec: args.recurrence },
-      actor,
-      client,
-      changes,
-    );
-    return { created: task };
+    // NOTE: fazer-ai/projects#1242. One `activitiesLast` around the create, its links and its
+    // rule, and the linked tasks locked first, as on the REST route (Codex r2 on #1346).
+    const tx = writeClient({ client });
+    return activitiesLast(tx, async () => {
+      await lockLinkTargets(
+        tx,
+        viewerOf(principal),
+        prepared.links,
+        prepared.projectId,
+      );
+      const actor = actorOf(principal);
+      const task = await createTask(
+        {
+          title: args.title,
+          projectId: prepared.projectId,
+          statusId: statusOf(args.statusId),
+          description: args.description,
+          priority: args.priority,
+          ...datesOf(args),
+          timezone: args.timezone,
+          assigneeIds: await assigneesOf(
+            args.assigneeIds,
+            args.assigneeHandles,
+            client,
+          ),
+          labelIds: await labelsOf(
+            args.labelIds,
+            args.labels,
+            client,
+            principal.orgId,
+          ),
+        },
+        actor,
+        client,
+        changes,
+      );
+      if (args.recurrence === undefined && prepared.links.length === 0) {
+        return { created: task };
+      }
+      const createdId =
+        (await idOfNumber("task", principal.orgId, task.id, client)) ??
+        NO_SUCH_ID;
+      // NOTE: fazer-ai/projects#1242. In the same transaction, so a refused link rolls the task back.
+      await linkCreatedTask(
+        createdId,
+        prepared.links,
+        actor,
+        writeClient({ client }),
+        changes,
+      );
+      if (args.recurrence === undefined) return { created: task };
+      // NOTE: In the same transaction: a spec that does not parse, or a task with no date to anchor
+      // it, rolls the task back too, so a refused call leaves nothing half made. `next` is dropped;
+      // `present` below rereads the task (and its rule) fresh, so the merge here never has to be
+      // right on its own.
+      await setRecurrence(
+        createdId,
+        { spec: args.recurrence },
+        actor,
+        client,
+        changes,
+      );
+      return { created: task };
+    });
   },
   // NOTE: The REST twin's own last step (`reauthorizedTask` in tasks.controller.ts): reread the
   // created task for the CURRENT key, after the commit. Two things depend on it, fresh or replayed.

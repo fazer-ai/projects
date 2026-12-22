@@ -1411,6 +1411,17 @@ export async function authorizeDestination(
 // which touch `sortOrder`: this lock covers only the operations that actually write it. Negated, so
 // a lock keyed by a real (always positive) project id can never collide with a fixed key like
 // `PROJECT_TREE_LOCK_KEY` or `SETUP_ADVISORY_LOCK_KEY`.
+// NOTE: fazer-ai/projects#1242. The destination's locks a create takes, in its order (the project's
+// row, then its order lock), for a linked create that must take them before it locks the tasks its
+// links name (`lockLinkTargets`).
+export async function lockCreateDestination(
+  tx: TransactionClient,
+  projectId: bigint,
+): Promise<void> {
+  await lockDestination(tx, projectId);
+  await lockTaskOrder(tx, projectId);
+}
+
 async function lockTaskOrder(
   tx: TransactionClient,
   projectId: bigint,

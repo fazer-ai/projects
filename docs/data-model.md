@@ -69,7 +69,7 @@ The parser is `src/shared/markdown.ts`: a handful of regular expressions, not a 
 
 | Route | Scope | Notes |
 | --- | --- | --- |
-| `POST /tasks { title, projectId?, statusId?, description?, priority?, startAt?, dueAt?, timezone?, assigneeIds?, labelIds? }` | write | 201. Without `projectId` the task lands in the caller's personal project (an agent's, in its owner's, authored by the agent) |
+| `POST /tasks { title, projectId?, statusId?, description?, priority?, startAt?, dueAt?, timezone?, assigneeIds?, labelIds?, recurrence?, links? }` | write | 201. Without `projectId` the task lands in the caller's personal project (an agent's, in its owner's, authored by the agent). `links` creates it already linked, all or nothing (see [`collaboration.md`](collaboration.md), "Links") |
 | `GET /tasks/:id` | read | the task with `project { id, title, kind }` (`kind` is `PERSONAL` for the personal project, whose default title a client shows in the reader's language), `status`, `assignees`, `labels`, `createdBy { id, handle, kind, name, avatarUrl, owner }` (`owner` is whose agent it is, null for a person; the panel's "Created by" line under the title draws it, fazer-ai/projects#418), `createdVia`, `links`, `linksCount` and `commentsCount` (see [`collaboration.md`](collaboration.md)); `recurrence` (the rule, or `null`; see [`recurrence.md`](recurrence.md)); `review` (the open review request, or `null`; see [`reviews.md`](reviews.md)) |
 | `PATCH /tasks/:id` | write | partial, see below |
 | `POST /tasks/:id/description/checkbox { index, checked, text }` | write | ticks one box of the description's task list, see below |

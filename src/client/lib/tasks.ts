@@ -1052,6 +1052,55 @@ export async function addLink(
   );
 }
 
+// NOTE: a kind as the OTHER task of the link reads it: what `from` is to `to` seen from `to`.
+// Exhaustive, so a kind the API learns fails `tsc` here until it has its inverse.
+export const LINK_KIND_FROM_OTHER_SIDE: Record<LinkKind, LinkKind> = {
+  RELATED: "RELATED",
+  BLOCKS: "BLOCKED_BY",
+  BLOCKED_BY: "BLOCKS",
+  SUBTASK_OF: "PARENT_OF",
+  PARENT_OF: "SUBTASK_OF",
+  PRECEDES: "FOLLOWS",
+  FOLLOWS: "PRECEDES",
+  DUPLICATE_OF: "DUPLICATED_BY",
+  DUPLICATED_BY: "DUPLICATE_OF",
+  COPIED_FROM: "COPIED_TO",
+  COPIED_TO: "COPIED_FROM",
+  REFERENCES: "REFERENCED_BY",
+  REFERENCED_BY: "REFERENCES",
+};
+
+// NOTE: the task a new one would be linked to was created with no connection and has no id on the
+// server yet. The offline queue swaps a temporary id in a write's path, never inside its body, so a
+// create carrying it in `links` would be replayed with an id the API refuses, forever.
+export class LinkParentPendingError extends Error {
+  constructor() {
+    super("the task to link to has not reached the server yet");
+    this.name = "LinkParentPendingError";
+  }
+}
+
+// NOTE: fazer-ai/projects#1242. A new task born linked to `taskId`, `kind` read from `taskId`'s side
+// as the panel shows it ("Blocked by" the new one): one `POST /tasks` with `links`, so a refused
+// link leaves no task behind. A task created offline is linked by the id the server gave it, and
+// one still waiting for it is refused here, before anything is sent or queued.
+export async function createLinkedTask(
+  taskId: string,
+  kind: LinkKind,
+  fields: Omit<TaskCreate, "links">,
+  idempotencyKey?: string,
+): Promise<Task> {
+  const parentId = realIdOf(taskId);
+  if (isTemporaryId(parentId)) throw new LinkParentPendingError();
+  return createTask(
+    {
+      ...fields,
+      links: [{ kind: LINK_KIND_FROM_OTHER_SIDE[kind], taskId: parentId }],
+    },
+    idempotencyKey,
+  );
+}
+
 export async function removeLink(
   taskId: string,
   linkId: string,

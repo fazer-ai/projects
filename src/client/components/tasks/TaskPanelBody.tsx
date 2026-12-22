@@ -71,7 +71,10 @@ import { TaskAgentSessions } from "@/client/components/tasks/TaskAgentSessions";
 import { TaskAttachments } from "@/client/components/tasks/TaskAttachments";
 import { TaskComments } from "@/client/components/tasks/TaskComments";
 import { TaskDatesField } from "@/client/components/tasks/TaskDatesField";
-import { TaskLinks } from "@/client/components/tasks/TaskLinks";
+import {
+  TaskLinks,
+  useLinkedTaskDraft,
+} from "@/client/components/tasks/TaskLinks";
 import { TaskRecurrence } from "@/client/components/tasks/TaskRecurrence";
 import { TaskReminders } from "@/client/components/tasks/TaskReminders";
 import { TaskReview } from "@/client/components/tasks/TaskReview";
@@ -84,6 +87,7 @@ import { useAutoGrow } from "@/client/hooks/useAutoGrow";
 import { useLiveResource } from "@/client/hooks/useLiveResource";
 import { usePastedFiles } from "@/client/hooks/usePastedFiles";
 import { useProjectTitle } from "@/client/hooks/useProjectTitle";
+import { useShortcut } from "@/client/hooks/useShortcut";
 import { offerCommentsCount } from "@/client/lib/commentCounts";
 import {
   clearConfirmedTasks,
@@ -835,6 +839,23 @@ function TaskDetail({
   // and the review block are on screen already. What is not there opens at the top with a notice.
   const { me, meSettled = true } = useMe();
   const detailRef = useRef<HTMLDivElement>(null);
+  // NOTE: fazer-ai/projects#1242. `s` anywhere in the panel opens the Links tab on a new subtask's
+  // row. `n` is the quick capture's and `c`/`p` a row's; this one is scoped to the panel, so it
+  // never answers outside it.
+  const [subtaskRequested, setSubtaskRequested] = useState(false);
+  useShortcut(
+    "s",
+    (event) => {
+      event.preventDefault();
+      setTab("links");
+      setSubtaskRequested(true);
+    },
+    { scope: detailRef },
+  );
+  const onSubtaskStarted = useCallback(() => setSubtaskRequested(false), []);
+  // NOTE: the Links section's creation row, kept here like the comment draft: the section unmounts
+  // on every tab switch (fazer-ai/projects#1242, Codex r1).
+  const linkedTaskDraft = useLinkedTaskDraft(task.id);
   const { request: deepLink, resolve: resolveDeepLink } = useDeepLink();
   // NOTE: compared as ids, not as text: `/t/001` is task 1 (Codex r1 on #356).
   const linkPath = deepLink ? matchTaskPath(deepLink.pathname) : null;
@@ -1177,7 +1198,15 @@ function TaskDetail({
                 onRevealed={onCommentRevealed}
               />
             )}
-            {tab === "links" && <TaskLinks taskId={task.id} />}
+            {tab === "links" && (
+              <TaskLinks
+                taskId={task.id}
+                task={task}
+                draft={linkedTaskDraft}
+                subtaskRequested={subtaskRequested}
+                onSubtaskStarted={onSubtaskStarted}
+              />
+            )}
             {tab === "activity" && (
               <TaskActivityFeed taskId={task.id} taskTimezone={task.timezone} />
             )}

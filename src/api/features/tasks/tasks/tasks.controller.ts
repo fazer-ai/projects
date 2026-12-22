@@ -1,5 +1,11 @@
 import { Elysia, t } from "elysia";
+import { activitiesLast } from "@/api/features/core/activity/activity.service";
 import { MAX_PAGINATION_OFFSET } from "@/api/features/core/principals/principals.service";
+import { LINK_KIND_INPUTS } from "@/api/features/tasks/links/links.rules";
+import {
+  linkCreatedTask,
+  lockLinkTargets,
+} from "@/api/features/tasks/links/links.service";
 import { viewerOf } from "@/api/features/tasks/projects/projects.service";
 import { setRecurrence } from "@/api/features/tasks/recurrence/recurrence.service";
 import {
@@ -67,6 +73,7 @@ import {
   successResponses,
 } from "@/api/lib/openapi";
 import { ID_PATTERN, parseId } from "@/shared/ids";
+import { literalUnion } from "@/shared/literal-union";
 import {
   RECURRENCE_SPEC_MAX_LENGTH,
   TASK_DESCRIPTION_MAX_LENGTH,
@@ -100,6 +107,7 @@ const PRIORITY = t.Integer({ minimum: 0, maximum: 5 });
 // takes.
 const DATE_INPUT = t.String({ minLength: 1, maxLength: 64 });
 const TIMEZONE = t.String({ minLength: 1, maxLength: 64 });
+const LINK_KIND = literalUnion(LINK_KIND_INPUTS);
 
 function notFound() {
   return translate("errors.taskNotFound", "Task not found");
@@ -161,6 +169,31 @@ function mergeConflict() {
   );
 }
 
+// NOTE: fazer-ai/projects#1242. The 409 of a create: a task one of its `links` names was merged
+// since (`merged`), a refusal a retry meets again, or the idempotency key still running, which has no
+// `code`. The offline queue tells the two apart by `code`.
+function createConflict() {
+  return t.Object(
+    {
+      error: t.String(),
+      code: t.Optional(
+        t.Literal("merged", {
+          description: docText(
+            "openapi.tasks.createATask.mergedCode",
+            "`merged`: a task named in `links` was merged into another one, and nothing new is linked to a merged task.",
+          ),
+        }),
+      ),
+    },
+    {
+      description: docText(
+        "openapi.tasks.createATask.conflict",
+        "Conflict: a task named in `links` was merged (`merged`), or the idempotency key is still running.",
+      ),
+    },
+  );
+}
+
 // NOTE: Tasks, by screen and by agent. Visibility is the project's: a task in a project the caller
 // cannot see answers 404 on every route, exactly like the project.
 export const tasksController = new Elysia({
@@ -187,44 +220,72 @@ export const tasksController = new Elysia({
           if (projectId !== null) {
             await authorizeDestination(actor.viewer, projectId);
           }
-          return projectId;
-        },
-        async (tx, projectId, changes) => {
-          const created = await createTask(
-            {
-              title: body.title,
-              projectId,
-              statusId:
-                body.statusId === undefined
-                  ? undefined
-                  : parseRef(body.statusId, "unknown_status"),
-              description: body.description,
-              priority: body.priority,
-              startAt: body.startAt,
-              dueAt: body.dueAt,
-              timezone: body.timezone,
-              assigneeIds: parseRefs(body.assigneeIds, "unknown_assignee"),
-              labelIds: parseRefs(body.labelIds, "unknown_label"),
-            },
-            actor,
-            tx,
-            changes,
+          // NOTE: fazer-ai/projects#1242. Every task a link names is reauthorized here, a replay
+          // included, as `POST /tasks/:id/links` does: one the caller cannot see is a 404 and
+          // nothing is created.
+          const links = await Promise.all(
+            (body.links ?? []).map(async (link) => ({
+              kind: link.kind,
+              taskId: await taskPathId(principal.orgId, link.taskId),
+            })),
           );
-          if (body.recurrence === undefined) return created;
-          // NOTE: fazer-ai/projects#1075. In the same transaction, as `task_create` on MCP does: a
-          // spec that does not parse, or a task with no date to anchor it, rolls the task back too,
-          // so a refused create leaves nothing half made. The reread after the commit shows the rule.
-          await setRecurrence(
-            (await idOfNumber("task", principal.orgId, created.id, tx)) ??
-              NO_SUCH_ID,
-            { spec: body.recurrence },
-            actor,
-            tx,
-            changes,
+          await authorizeTasks(
+            actor.viewer,
+            links.map((link) => link.taskId),
           );
-          return created;
+          return { projectId, links };
         },
-        async (_projectId, created) =>
+        // NOTE: fazer-ai/projects#1242. One `activitiesLast` around the whole create, its links and
+        // its rule: the task's activities wait with the links' for every lock the links take (the
+        // tree's), so none is handed an id while the write still waits (Codex r2 on #1346). The
+        // linked tasks are locked first, before the create's own locks (`lockLinkTargets`).
+        async (tx, { projectId, links }, changes) =>
+          activitiesLast(tx, async () => {
+            await lockLinkTargets(tx, actor.viewer, links, projectId);
+            const created = await createTask(
+              {
+                title: body.title,
+                projectId,
+                statusId:
+                  body.statusId === undefined
+                    ? undefined
+                    : parseRef(body.statusId, "unknown_status"),
+                description: body.description,
+                priority: body.priority,
+                startAt: body.startAt,
+                dueAt: body.dueAt,
+                timezone: body.timezone,
+                assigneeIds: parseRefs(body.assigneeIds, "unknown_assignee"),
+                labelIds: parseRefs(body.labelIds, "unknown_label"),
+              },
+              actor,
+              tx,
+              changes,
+            );
+            if (body.recurrence === undefined && links.length === 0) {
+              return created;
+            }
+            const createdId =
+              (await idOfNumber("task", principal.orgId, created.id, tx)) ??
+              NO_SUCH_ID;
+            // NOTE: fazer-ai/projects#1242. In the same transaction, so a link to a task the caller
+            // cannot see or a SUBTASK_OF cycle rolls the task back too. The reread after the commit
+            // shows the links.
+            await linkCreatedTask(createdId, links, actor, tx, changes);
+            if (body.recurrence === undefined) return created;
+            // NOTE: fazer-ai/projects#1075. In the same transaction, as `task_create` on MCP does: a
+            // spec that does not parse, or a task with no date to anchor it, rolls the task back too,
+            // so a refused create leaves nothing half made. The reread after the commit shows the rule.
+            await setRecurrence(
+              createdId,
+              { spec: body.recurrence },
+              actor,
+              tx,
+              changes,
+            );
+            return created;
+          }),
+        async (_prepared, created) =>
           reauthorizedTask(
             actor,
             await taskPathId(principal.orgId, created.id),
@@ -258,13 +319,22 @@ export const tasksController = new Elysia({
             ),
           }),
         ),
+        links: t.Optional(
+          t.Array(t.Object({ kind: LINK_KIND, taskId: Id }), {
+            maxItems: 50,
+            description: docText(
+              "openapi.tasks.createATask.links",
+              "Links the new task is created with, each `{ kind, taskId }` read from the new task's side, as in `POST /tasks/{id}/links`: kind `SUBTASK_OF` with taskId `12` makes it a subtask of task 12. A task the caller cannot see is a 404 and a `SUBTASK_OF` cycle a 422, and either way nothing is created.",
+            ),
+          }),
+        ),
       }),
       detail: {
         ...doc(
           docText("openapi.tasks.createATask.summary", "Create a task"),
           docText(
             "openapi.tasks.createATask.description",
-            "Creates a task in the selected project or defaults to the caller's personal project. For an agent, the default is its owner's personal project and the agent remains the author.",
+            "Creates a task in the selected project or defaults to the caller's personal project, already linked to the tasks in `links` when given. For an agent, the default is its owner's personal project and the agent remains the author.",
           ),
         ),
         ...successResponses({
@@ -277,7 +347,10 @@ export const tasksController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: {
+        ...errors(401, 403, 404, 422, 503),
+        409: createConflict(),
+      },
     },
   )
   .post(

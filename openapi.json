@@ -19889,7 +19889,7 @@
           "Tasks"
         ],
         "summary": "Create a task",
-        "description": "Creates a task in the selected project or defaults to the caller's personal project. For an agent, the default is its owner's personal project and the agent remains the author.",
+        "description": "Creates a task in the selected project or defaults to the caller's personal project, already linked to the tasks in `links` when given. For an agent, the default is its owner's personal project and the agent remains the author.",
         "requestBody": {
           "required": true,
           "content": {
@@ -19990,6 +19990,42 @@
                     "maxLength": 500,
                     "description": "A recurrence spec, as in `PUT /tasks/{id}/recurrence`: `daily`, `weekly:sex`, `monthly:10`, `monthly-last`, `every:30d` or a raw RRULE. The task needs a date to anchor it.",
                     "type": "string"
+                  },
+                  "links": {
+                    "maxItems": 50,
+                    "description": "Links the new task is created with, each `{ kind, taskId }` read from the new task's side, as in `POST /tasks/{id}/links`: kind `SUBTASK_OF` with taskId `12` makes it a subtask of task 12. A task the caller cannot see is a 404 and a `SUBTASK_OF` cycle a 422, and either way nothing is created.",
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "kind",
+                        "taskId"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "RELATED",
+                            "SUBTASK_OF",
+                            "BLOCKS",
+                            "PRECEDES",
+                            "DUPLICATE_OF",
+                            "COPIED_FROM",
+                            "REFERENCES",
+                            "PARENT_OF",
+                            "BLOCKED_BY",
+                            "FOLLOWS",
+                            "DUPLICATED_BY",
+                            "COPIED_TO",
+                            "REFERENCED_BY"
+                          ]
+                        },
+                        "taskId": {
+                          "pattern": "^[0-9]{1,40}$",
+                          "type": "string"
+                        }
+                      }
+                    }
                   }
                 }
               }
@@ -20091,6 +20127,42 @@
                     "maxLength": 500,
                     "description": "A recurrence spec, as in `PUT /tasks/{id}/recurrence`: `daily`, `weekly:sex`, `monthly:10`, `monthly-last`, `every:30d` or a raw RRULE. The task needs a date to anchor it.",
                     "type": "string"
+                  },
+                  "links": {
+                    "maxItems": 50,
+                    "description": "Links the new task is created with, each `{ kind, taskId }` read from the new task's side, as in `POST /tasks/{id}/links`: kind `SUBTASK_OF` with taskId `12` makes it a subtask of task 12. A task the caller cannot see is a 404 and a `SUBTASK_OF` cycle a 422, and either way nothing is created.",
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "kind",
+                        "taskId"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "RELATED",
+                            "SUBTASK_OF",
+                            "BLOCKS",
+                            "PRECEDES",
+                            "DUPLICATE_OF",
+                            "COPIED_FROM",
+                            "REFERENCES",
+                            "PARENT_OF",
+                            "BLOCKED_BY",
+                            "FOLLOWS",
+                            "DUPLICATED_BY",
+                            "COPIED_TO",
+                            "REFERENCED_BY"
+                          ]
+                        },
+                        "taskId": {
+                          "pattern": "^[0-9]{1,40}$",
+                          "type": "string"
+                        }
+                      }
+                    }
                   }
                 }
               }
@@ -20192,6 +20264,42 @@
                     "maxLength": 500,
                     "description": "A recurrence spec, as in `PUT /tasks/{id}/recurrence`: `daily`, `weekly:sex`, `monthly:10`, `monthly-last`, `every:30d` or a raw RRULE. The task needs a date to anchor it.",
                     "type": "string"
+                  },
+                  "links": {
+                    "maxItems": 50,
+                    "description": "Links the new task is created with, each `{ kind, taskId }` read from the new task's side, as in `POST /tasks/{id}/links`: kind `SUBTASK_OF` with taskId `12` makes it a subtask of task 12. A task the caller cannot see is a 404 and a `SUBTASK_OF` cycle a 422, and either way nothing is created.",
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "kind",
+                        "taskId"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "RELATED",
+                            "SUBTASK_OF",
+                            "BLOCKS",
+                            "PRECEDES",
+                            "DUPLICATE_OF",
+                            "COPIED_FROM",
+                            "REFERENCES",
+                            "PARENT_OF",
+                            "BLOCKED_BY",
+                            "FOLLOWS",
+                            "DUPLICATED_BY",
+                            "COPIED_TO",
+                            "REFERENCED_BY"
+                          ]
+                        },
+                        "taskId": {
+                          "pattern": "^[0-9]{1,40}$",
+                          "type": "string"
+                        }
+                      }
+                    }
                   }
                 }
               }
@@ -20278,17 +20386,22 @@
             }
           },
           "409": {
-            "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+            "description": "Conflict: a task named in `links` was merged (`merged`), or the idempotency key is still running.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+                  "description": "Conflict: a task named in `links` was merged (`merged`), or the idempotency key is still running.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "`merged`: a task named in `links` was merged into another one, and nothing new is linked to a merged task.",
+                      "const": "merged",
                       "type": "string"
                     }
                   }

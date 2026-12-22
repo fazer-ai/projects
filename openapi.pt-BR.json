@@ -19889,7 +19889,7 @@
           "Tasks"
         ],
         "summary": "Criar uma tarefa",
-        "description": "Cria uma tarefa no projeto escolhido ou, por padrão, no projeto pessoal de quem chama. Para um agente, o padrão é o projeto pessoal de seu dono, e o agente continua como autor.",
+        "description": "Cria uma tarefa no projeto escolhido ou, por padrão, no projeto pessoal de quem chama, já vinculada às tarefas de `links` quando informadas. Para um agente, o padrão é o projeto pessoal de seu dono, e o agente continua como autor.",
         "requestBody": {
           "required": true,
           "content": {
@@ -19990,6 +19990,42 @@
                     "maxLength": 500,
                     "description": "Uma especificação de recorrência, como em `PUT /tasks/{id}/recurrence`: `daily`, `weekly:sex`, `monthly:10`, `monthly-last`, `every:30d` ou uma RRULE. A tarefa precisa de uma data para ancorá-la.",
                     "type": "string"
+                  },
+                  "links": {
+                    "maxItems": 50,
+                    "description": "Vínculos com que a nova tarefa é criada, cada um `{ kind, taskId }` lido do lado da nova tarefa, como em `POST /tasks/{id}/links`: kind `SUBTASK_OF` com taskId `12` a torna subtarefa da tarefa 12. Uma tarefa que quem chama não vê dá 404 e um ciclo de `SUBTASK_OF` dá 422, e em qualquer dos casos nada é criado.",
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "kind",
+                        "taskId"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "RELATED",
+                            "SUBTASK_OF",
+                            "BLOCKS",
+                            "PRECEDES",
+                            "DUPLICATE_OF",
+                            "COPIED_FROM",
+                            "REFERENCES",
+                            "PARENT_OF",
+                            "BLOCKED_BY",
+                            "FOLLOWS",
+                            "DUPLICATED_BY",
+                            "COPIED_TO",
+                            "REFERENCED_BY"
+                          ]
+                        },
+                        "taskId": {
+                          "pattern": "^[0-9]{1,40}$",
+                          "type": "string"
+                        }
+                      }
+                    }
                   }
                 }
               }
@@ -20091,6 +20127,42 @@
                     "maxLength": 500,
                     "description": "Uma especificação de recorrência, como em `PUT /tasks/{id}/recurrence`: `daily`, `weekly:sex`, `monthly:10`, `monthly-last`, `every:30d` ou uma RRULE. A tarefa precisa de uma data para ancorá-la.",
                     "type": "string"
+                  },
+                  "links": {
+                    "maxItems": 50,
+                    "description": "Vínculos com que a nova tarefa é criada, cada um `{ kind, taskId }` lido do lado da nova tarefa, como em `POST /tasks/{id}/links`: kind `SUBTASK_OF` com taskId `12` a torna subtarefa da tarefa 12. Uma tarefa que quem chama não vê dá 404 e um ciclo de `SUBTASK_OF` dá 422, e em qualquer dos casos nada é criado.",
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "kind",
+                        "taskId"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "RELATED",
+                            "SUBTASK_OF",
+                            "BLOCKS",
+                            "PRECEDES",
+                            "DUPLICATE_OF",
+                            "COPIED_FROM",
+                            "REFERENCES",
+                            "PARENT_OF",
+                            "BLOCKED_BY",
+                            "FOLLOWS",
+                            "DUPLICATED_BY",
+                            "COPIED_TO",
+                            "REFERENCED_BY"
+                          ]
+                        },
+                        "taskId": {
+                          "pattern": "^[0-9]{1,40}$",
+                          "type": "string"
+                        }
+                      }
+                    }
                   }
                 }
               }
@@ -20192,6 +20264,42 @@
                     "maxLength": 500,
                     "description": "Uma especificação de recorrência, como em `PUT /tasks/{id}/recurrence`: `daily`, `weekly:sex`, `monthly:10`, `monthly-last`, `every:30d` ou uma RRULE. A tarefa precisa de uma data para ancorá-la.",
                     "type": "string"
+                  },
+                  "links": {
+                    "maxItems": 50,
+                    "description": "Vínculos com que a nova tarefa é criada, cada um `{ kind, taskId }` lido do lado da nova tarefa, como em `POST /tasks/{id}/links`: kind `SUBTASK_OF` com taskId `12` a torna subtarefa da tarefa 12. Uma tarefa que quem chama não vê dá 404 e um ciclo de `SUBTASK_OF` dá 422, e em qualquer dos casos nada é criado.",
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "kind",
+                        "taskId"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "RELATED",
+                            "SUBTASK_OF",
+                            "BLOCKS",
+                            "PRECEDES",
+                            "DUPLICATE_OF",
+                            "COPIED_FROM",
+                            "REFERENCES",
+                            "PARENT_OF",
+                            "BLOCKED_BY",
+                            "FOLLOWS",
+                            "DUPLICATED_BY",
+                            "COPIED_TO",
+                            "REFERENCED_BY"
+                          ]
+                        },
+                        "taskId": {
+                          "pattern": "^[0-9]{1,40}$",
+                          "type": "string"
+                        }
+                      }
+                    }
                   }
                 }
               }
@@ -20278,17 +20386,22 @@
             }
           },
           "409": {
-            "description": "Conflito. Há uma duplicata ou o recurso está em um estado incompatível com a operação.",
+            "description": "Conflito: uma tarefa citada em `links` foi mesclada (`merged`) ou a requisição com a chave de idempotência ainda está em andamento.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflito. Há uma duplicata ou o recurso está em um estado incompatível com a operação.",
+                  "description": "Conflito: uma tarefa citada em `links` foi mesclada (`merged`) ou a requisição com a chave de idempotência ainda está em andamento.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "`merged`: uma tarefa citada em `links` foi mesclada em outra, e nada novo se vincula a uma tarefa mesclada.",
+                      "const": "merged",
                       "type": "string"
                     }
                   }

@@ -146,7 +146,7 @@ A key is minted by its agent's owner in the web app, Settings → Agents (`POST 
 | `tasks_search` | read | the filter DSL, `tz` defaulting to the user's | `POST /tasks/search` |
 | `task_get` | read | one task by id, with its attachments | `GET /tasks/:id` (+ `GET /tasks/:id/attachments`) |
 | `task_activity` | read | a task's history, newest first | `GET /tasks/:id/activity` |
-| `task_create` | write | `due`/`start` like REST, `assigneeHandles`, `labels` by title, `recurrence` as a spec | `POST /tasks` (+ `PUT /tasks/:id/recurrence`) |
+| `task_create` | write | `due`/`start` like REST, `assigneeHandles`, `labels` by title, `recurrence` as a spec, `links` | `POST /tasks` (+ `PUT /tasks/:id/recurrence`, `POST /tasks/:id/links`) |
 | `task_update` | write | partial, like the REST PATCH, including `addAssigneeHandles` | `PATCH /tasks/:id` |
 | `task_checklist_toggle` | write | tick or untick one box of the description, without rewriting it | `POST /tasks/:id/description/checkbox` |
 | `task_complete` | write | returns `rolled.nextDueAt` for a recurring task | `POST /tasks/:id/complete` |
