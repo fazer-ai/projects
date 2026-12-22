@@ -153,6 +153,108 @@ describe("useBoardDrag", () => {
       targetOrder: ["t1"],
     });
   });
+
+  // NOTE: fazer-ai/projects#1353. Carried over a column that takes it and on to one that does not, the
+  // card goes back to the column it came from, and the release is answered for the refusing column,
+  // even before the frame that lets the pointer be read again.
+  test("a drop on a column that refuses the task shows the card where it came from and is reported for that column", () => {
+    const onDrop = mock((): DropOutcome => ({ kind: "toasted" }));
+    const groups = [
+      group("assignee:1", ["t0", "t1"]),
+      group("assignee:2", []),
+      group("assignee:3", ["t3"]),
+    ];
+    const { result } = renderHook(() =>
+      useBoardDrag({
+        groups,
+        allowCrossGroup: true,
+        accepts: (_, key) => key !== "assignee:3",
+        titleOfTask: () => "Task",
+        titleOfGroup: (key) => key,
+        onDrop,
+      }),
+    );
+    const dragged = sortableId("assignee:1", "t1");
+    const refusing = over(sortableId("assignee:3", "t3"));
+    act(() => {
+      result.current.dndProps.onDragStart({ active: active(dragged) } as never);
+    });
+    act(() => {
+      result.current.dndProps.onDragOver({
+        active: active(dragged),
+        over: over("assignee:2"),
+      } as unknown as DragOverEvent);
+    });
+    expect(result.current.columns["assignee:2"]).toEqual([dragged]);
+    act(() => {
+      result.current.dndProps.onDragOver({
+        active: active(dragged),
+        over: refusing,
+      } as unknown as DragOverEvent);
+    });
+    expect(result.current.columns).toEqual({
+      "assignee:1": [sortableId("assignee:1", "t0"), dragged],
+      "assignee:2": [],
+      "assignee:3": [sortableId("assignee:3", "t3")],
+    });
+    // NOTE: also when the drag had already brought it back to its own column, in another place.
+    for (const target of ["assignee:2", sortableId("assignee:1", "t0")]) {
+      act(() => {
+        result.current.dndProps.onDragOver({
+          active: active(dragged),
+          over: over(target),
+        } as unknown as DragOverEvent);
+      });
+    }
+    expect(result.current.columns["assignee:1"]?.[0]).toBe(dragged);
+    act(() => {
+      result.current.dndProps.onDragOver({
+        active: active(dragged),
+        over: refusing,
+      } as unknown as DragOverEvent);
+    });
+    expect(result.current.columns["assignee:1"]).toEqual([
+      sortableId("assignee:1", "t0"),
+      dragged,
+    ]);
+    const hovering = (id: string) =>
+      result.current.dndProps.accessibility.announcements.onDragOver({
+        active: active(dragged),
+        over: over(id),
+      });
+    expect(hovering("assignee:3")).toBe("Task cannot go in assignee:3.");
+    expect(hovering("assignee:1")).toBe(
+      "Task is over assignee:1, position 2 of 2.",
+    );
+    const [pinned] = result.current.dndProps.collisionDetection({
+      active: { id: dragged },
+      droppableContainers: [],
+      droppableRects: new Map(),
+      pointerCoordinates: null,
+    } as never);
+    expect(pinned?.id).toBe("assignee:3");
+    act(() => {
+      result.current.dndProps.onDragEnd({
+        active: active(dragged),
+        over: over(String(pinned?.id)),
+      } as unknown as DragEndEvent);
+    });
+    expect(onDrop).toHaveBeenCalledTimes(1);
+    expect(onDrop).toHaveBeenCalledWith(
+      expect.objectContaining({
+        taskId: "t1",
+        fromKey: "assignee:1",
+        toKey: "assignee:3",
+      }),
+    );
+    // NOTE: the toast says it, so dnd-kit's own region does not say "put back" over it.
+    expect(
+      result.current.dndProps.accessibility.announcements.onDragEnd({
+        active: active(dragged),
+        over: refusing,
+      }),
+    ).toBeUndefined();
+  });
 });
 
 describe("useBoardDrag collisions", () => {

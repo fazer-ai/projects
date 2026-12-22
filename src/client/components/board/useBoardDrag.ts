@@ -176,6 +176,7 @@ export function landingIndex(
 export function useBoardDrag({
   groups,
   allowCrossGroup,
+  accepts = () => true,
   titleOfTask,
   titleOfGroup,
   onDrop,
@@ -183,6 +184,10 @@ export function useBoardDrag({
 }: {
   groups: readonly BoardGroup[];
   allowCrossGroup: boolean;
+  // NOTE: fazer-ai/projects#1353. Whether a task can be dropped in a group. Over one that says no the
+  // card shows back in the group it came from, and a drop there still reaches `onDrop`, which refuses
+  // it and says why.
+  accepts?: (taskId: string, groupKey: string) => boolean;
   titleOfTask: (taskId: string) => string;
   titleOfGroup: (groupKey: string) => string;
   // NOTE: resolves to how the drop's write ended (`DropOutcome`), which is what the board's region
@@ -232,12 +237,15 @@ export function useBoardDrag({
   // the move has painted, the collision stays on the dragged card itself, in the column it was just
   // moved to, the guard dnd-kit's own multi-container example uses. Pinning it to the card it was
   // dropped over instead would make a release in that instant read as "move past that card".
-  const recentlyMovedRef = useRef(false);
+  // NOTE: fazer-ai/projects#1353. A card sent back from a group that refuses it is pinned to that group
+  // instead: it is the one under the pointer, and a release in that instant is a drop there, to be
+  // refused with the reason, not a drop where the card came from.
+  const pinnedRef = useRef<UniqueIdentifier | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `dragging` is the trigger (a move just re-rendered the columns), not a value the effect reads
   useEffect(() => {
-    if (!recentlyMovedRef.current) return;
+    if (pinnedRef.current === null) return;
     const frame = requestAnimationFrame(() => {
-      recentlyMovedRef.current = false;
+      pinnedRef.current = null;
     });
     return () => cancelAnimationFrame(frame);
   }, [dragging]);
@@ -255,7 +263,7 @@ export function useBoardDrag({
   // A group reaches up to its header, which is why its box is read from the element marked
   // `data-drop-region` around its list.
   const collisionDetection: CollisionDetection = (args) => {
-    if (recentlyMovedRef.current) return [{ id: args.active.id }];
+    if (pinnedRef.current !== null) return [{ id: pinnedRef.current }];
     const pointer = args.pointerCoordinates;
     if (pointer) {
       const boxes = args.droppableContainers.flatMap((container) => {
@@ -358,10 +366,17 @@ export function useBoardDrag({
     const to = containerOf(over.id);
     if (!from || !to || from === to) return;
     const taskId = taskIdOf(active.id);
+    if (!accepts(taskId, to)) {
+      // NOTE: not only the column: carried away and back, the card can sit elsewhere in its own.
+      if (columnsRef.current === settled) return;
+      pinnedRef.current = to;
+      setDragging(settled);
+      return;
+    }
     // NOTE: a group that already holds this task (its other assignee, its other label) is no
     // place to drop another copy of it.
     if (columnsRef.current[to]?.some((id) => taskIdOf(id) === taskId)) return;
-    recentlyMovedRef.current = true;
+    pinnedRef.current = active.id;
     setDragging((previous) => {
       const current = previous ?? columnsRef.current;
       const source = (current[from] ?? []).filter((id) => id !== active.id);
@@ -387,14 +402,21 @@ export function useBoardDrag({
           suppressClickRef.current = null;
       }, CLICK_AFTER_DROP_MS);
     }
-    recentlyMovedRef.current = false;
+    pinnedRef.current = null;
     setDragging(null);
     setActiveId(null);
   };
 
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     const origin = originOf(active.id);
-    const current = containerOf(active.id);
+    const landed = over ? containerOf(over.id) : undefined;
+    const refused =
+      landed !== undefined &&
+      landed !== origin &&
+      !accepts(taskIdOf(active.id), landed);
+    // NOTE: a refused drop is `onDrop`'s to answer for the group it was released in, which is not the
+    // one the card shows in.
+    const current = refused ? landed : containerOf(active.id);
     droppedInRef.current = "";
     // NOTE: `over` in a column other than the one the card sits in means `onDragOver` refused that
     // column (it already holds this task), so the drop is put back. Committing `current` instead
@@ -403,7 +425,7 @@ export function useBoardDrag({
     if (
       !over ||
       !current ||
-      containerOf(over.id) !== current ||
+      landed !== current ||
       (!allowCrossGroup && current !== origin)
     ) {
       finish();
@@ -478,16 +500,28 @@ export function useBoardDrag({
         "Picked up {{title}} in {{column}}, position {{position}} of {{count}}.",
         { title: titleOfTask(taskIdOf(active.id)), ...place(active.id) },
       ),
-    onDragOver: ({ active, over }) =>
-      over
-        ? t(
-            "board.dnd.over",
-            "{{title}} is over {{column}}, position {{position}} of {{count}}.",
-            { title: titleOfTask(taskIdOf(active.id)), ...place(over.id) },
-          )
-        : t("board.dnd.outside", "{{title}} is not over a column.", {
-            title: titleOfTask(taskIdOf(active.id)),
-          }),
+    onDragOver: ({ active, over }) => {
+      const title = titleOfTask(taskIdOf(active.id));
+      if (!over) {
+        return t("board.dnd.outside", "{{title}} is not over a column.", {
+          title,
+        });
+      }
+      const at = place(over.id);
+      const key = containerOf(over.id);
+      // NOTE: fazer-ai/projects#1353. A group that refuses the task has no position to offer.
+      if (key !== undefined && !accepts(taskIdOf(active.id), key)) {
+        return t("board.dnd.refused", "{{title}} cannot go in {{column}}.", {
+          title,
+          column: at.column,
+        });
+      }
+      return t(
+        "board.dnd.over",
+        "{{title}} is over {{column}}, position {{position}} of {{count}}.",
+        { title, ...at },
+      );
+    },
     // NOTE: a drop that lands is announced when its write settles (`announcement`), so nothing is
     // said here for it; one put back wrote nothing and is said at once.
     onDragEnd: ({ active }) =>

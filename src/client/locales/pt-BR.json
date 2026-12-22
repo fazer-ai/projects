@@ -519,6 +519,7 @@
     "useEmailCode": "Entrar com código por e-mail"
   },
   "board": {
+    "columnNotInWorkflow": "a coluna “{{column}}” não faz parte do fluxo desta tarefa",
     "count": {
       "none": "nenhuma tarefa",
       "tasks_one": "{{count}} tarefa",
@@ -553,6 +554,7 @@
       "outside": "{{title}} não está sobre nenhuma coluna.",
       "over": "{{title}} está sobre {{column}}, posição {{position}} de {{count}}.",
       "pickedUp": "Você pegou {{title}} em {{column}}, posição {{position}} de {{count}}.",
+      "refused": "{{title}} não pode ir para {{column}}.",
       "roleDescription": "tarefa móvel",
       "saved": "A alteração em {{title}} foi salva.",
       "savedElsewhere": "A alteração em {{title}} foi salva, e a tarefa está em {{column}}."

@@ -510,6 +510,7 @@
     "useEmailCode": "Sign in with a code by email"
   },
   "board": {
+    "columnNotInWorkflow": "the “{{column}}” column is not part of this task's workflow",
     "count": {
       "none": "no tasks",
       "tasks_one": "{{count}} task",
@@ -543,6 +544,7 @@
       "outside": "{{title}} is not over a column.",
       "over": "{{title}} is over {{column}}, position {{position}} of {{count}}.",
       "pickedUp": "Picked up {{title}} in {{column}}, position {{position}} of {{count}}.",
+      "refused": "{{title}} cannot go in {{column}}.",
       "roleDescription": "movable task",
       "saved": "{{title}} was saved.",
       "savedElsewhere": "{{title}} was saved, and is in {{column}}."

@@ -463,6 +463,18 @@ function columnTitles(name: string): string[] {
     .map((link) => link.textContent ?? "");
 }
 
+// NOTE: what a screen reader can hear: live regions outside any aria-hidden subtree.
+function liveTexts(pattern: RegExp): string[] {
+  return [
+    ...document.querySelectorAll(
+      '[aria-live]:not([aria-live="off"]), [role="status"], [role="alert"]',
+    ),
+  ]
+    .filter((element) => !element.closest('[aria-hidden="true"]'))
+    .map((element) => element.textContent ?? "")
+    .filter((text) => pattern.test(text));
+}
+
 function writes(): string[] {
   return api.calls
     .filter(
@@ -1823,18 +1835,6 @@ describe("TaskBoard", () => {
   // otherwise when the write failed and the card went back. A drop that lands is now read out by the
   // board's region once its write answered; one that does not is read out once, by its toast, with
   // the reason, and never as dropped (#61, Codex r6: the toast is a plain Radix toast again).
-  // NOTE: what a screen reader can hear: live regions outside any aria-hidden subtree.
-  function liveTexts(pattern: RegExp): string[] {
-    return [
-      ...document.querySelectorAll(
-        '[aria-live]:not([aria-live="off"]), [role="status"], [role="alert"]',
-      ),
-    ]
-      .filter((element) => !element.closest('[aria-hidden="true"]'))
-      .map((element) => element.textContent ?? "")
-      .filter((text) => pattern.test(text));
-  }
-
   test.each([
     [
       "a failed move",
@@ -5144,5 +5144,99 @@ describe("dropping on a sub-project column", () => {
     expect(
       screen.getByRole("textbox", { name: "New task in Edição" }),
     ).toHaveValue("");
+  });
+});
+
+// NOTE: fazer-ai/projects#1353. A board over two workflows: "Contadores" lives in one that has only
+// "Proposta enviada" and "Concluído" of its columns.
+describe("a Kanban across workflows", () => {
+  const own = (
+    id: string,
+    name: string,
+    category: Status["category"],
+  ): Status => ({ ...status(id, name, category), workflowId: "2" });
+  const SALES = [
+    own("20", "Proposta enviada", "TODO"),
+    own("21", "Concluído", "DONE"),
+  ];
+  const isDropTarget = (name: string) =>
+    column(name).querySelector("ul")?.className.includes("border-dashed");
+
+  async function renderAcrossWorkflows() {
+    const [proposal] = SALES as [Status, Status];
+    server = [
+      task("1", "Kanban"),
+      task("2", "Contadores", { statusId: proposal.id, status: proposal }),
+    ];
+    api.restore();
+    api = installFakeApi({
+      ...routes(),
+      "GET /api/v1/statuses": () => ({ data: [...STATUSES, ...SALES] }),
+    });
+    renderBoard("/p/8?layout=kanban");
+    await waitFor(() =>
+      expect(columnTitles("Proposta enviada")).toEqual(["Contadores"]),
+    );
+  }
+
+  test("only the empty columns the held task can take show as a place to drop", async () => {
+    await renderAcrossWorkflows();
+    for (const [title, targets] of [
+      ["Contadores", { "Em progresso": false, Concluído: true }],
+      ["Kanban", { "Em progresso": true, Concluído: true }],
+    ] as const) {
+      const handle = screen.getByRole("button", { name: `Move ${title}` });
+      handle.focus();
+      fireEvent.keyDown(handle, { code: "Space", key: " " });
+      await tick();
+      for (const [name, target] of Object.entries(targets)) {
+        expect([title, name, isDropTarget(name)]).toEqual([
+          title,
+          name,
+          target,
+        ]);
+      }
+      fireEvent.keyDown(document, { code: "Escape", key: "Escape" });
+      await tick(50);
+    }
+  });
+
+  test("a task moved within the ungrouped list is read out with its new position", async () => {
+    renderBoard("/p/8?layout=list");
+    await waitFor(() => expect(columnTitles("Tasks")).toHaveLength(4));
+    const handle = screen.getByRole("button", { name: "Move Kanban" });
+    handle.focus();
+    fireEvent.keyDown(handle, { code: "Space", key: " " });
+    await tick();
+    fireEvent.keyDown(document, { code: "ArrowDown", key: "ArrowDown" });
+    await tick();
+    expect(liveTexts(/^Kanban /)).toEqual([
+      "Kanban is over Tasks, position 2 of 4.",
+    ]);
+    fireEvent.keyDown(document, { code: "Escape", key: "Escape" });
+    await tick(50);
+  });
+
+  test("a drop on a column the task cannot take writes nothing and says why in a toast, read out once", async () => {
+    await renderAcrossWorkflows();
+    const names = screen
+      .getAllByRole("region")
+      .map((region) => region.getAttribute("aria-label"));
+    const steps = names.indexOf("A fazer") - names.indexOf("Proposta enviada");
+    await keyboardMove(
+      "Contadores",
+      Array.from({ length: Math.abs(steps) }, () =>
+        steps < 0 ? "ArrowLeft" : "ArrowRight",
+      ),
+    );
+    expect(
+      await screen.findByText(
+        "Could not move “Contadores”: the “A fazer” column is not part of this task's workflow",
+      ),
+    ).toBeInTheDocument();
+    expect(writes()).toEqual([]);
+    expect(columnTitles("Proposta enviada")).toEqual(["Contadores"]);
+    expect(columnTitles("A fazer")).toEqual(["Kanban"]);
+    expect(liveTexts(/could not move|put back/i)).toHaveLength(1);
   });
 });

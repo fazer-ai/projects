@@ -910,13 +910,29 @@ function Board({
       // always a single-task `patchFields` call, which already gives `task.id` the shared busy
       // signal every other write in the app uses, and never touches any OTHER id.
       // NOTE: a status column whose workflows have nothing like the task's status takes no drop
-      // (`dropStatus`): the card goes back and the region says so, never "moved" with no write.
+      // (`dropStatus`): the card goes back and a toast says why, never "moved" with no write. Not the
+      // region alone, which only a screen reader gets (fazer-ai/projects#1353).
       if (
         to.groupBy === "status" &&
         from?.key !== to.key &&
         dropStatus(task, to) === undefined
       ) {
-        return { kind: "failed" };
+        showToast(
+          t(
+            "board.dropFailedWithReason",
+            "Could not move “{{title}}”: {{reason}}",
+            {
+              title: task.title,
+              reason: t(
+                "board.columnNotInWorkflow",
+                "the “{{column}}” column is not part of this task's workflow",
+                { column: to.status?.name ?? "" },
+              ),
+            },
+          ),
+          "error",
+        );
+        return { kind: "toasted" };
       }
       const plan = planDrop({
         task,
@@ -1180,10 +1196,24 @@ function Board({
   // NOTE: a due group, a Today bucket and a day are the task's dates and a project group is where it
   // lives: a drop changes none, so a task only moves within its own group there.
   const fixedGroups = listGroup !== null && fixedGroupBy(listGroup);
+  // NOTE: fazer-ai/projects#1353. On a board across workflows a status column takes only the tasks
+  // whose workflow has that status, so only those columns show as a place to drop. The group a task is
+  // in always takes it: the ungrouped list is a status group with no status.
+  const accepts = (taskId: string, groupKey: string) => {
+    const task = tasksById.get(taskId);
+    const to = groups.find((group) => group.key === groupKey);
+    return (
+      !task ||
+      to?.groupBy !== "status" ||
+      to.taskIds.includes(taskId) ||
+      dropStatus(task, to) !== undefined
+    );
+  };
   const kanbanScroller = useRef<HTMLDivElement>(null);
   const drag = useBoardDrag({
     groups,
     allowCrossGroup: kanban && !fixedGroups,
+    accepts,
     titleOfTask: (id) => tasksById.get(id)?.title ?? "",
     titleOfGroup: (key) => {
       const group = groups.find((item) => item.key === key);
@@ -1669,7 +1699,11 @@ function Board({
                     showProject={showProject}
                     showReason={showReason}
                     layout="card"
-                    dropTarget={!fixedGroups}
+                    dropTarget={
+                      !fixedGroups &&
+                      (drag.activeTaskId === null ||
+                        accepts(drag.activeTaskId, group.key))
+                    }
                     className="shrink-0"
                   />
                   {fieldsFor(group) !== null && (
