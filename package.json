@@ -77,7 +77,7 @@
     "@simplewebauthn/server": "^14.2.1",
     "@sinclair/typebox": "^0.34.52",
     "bun-plugin-tailwind": "^0.1.2",
-    "elysia": "^1.4.32",
+    "elysia": "^1.4.34",
     "elysia-helmet": "^3.1.0",
     "elysia-rate-limit": "^4.6.3",
     "emojibase-data": "18.0.0",
