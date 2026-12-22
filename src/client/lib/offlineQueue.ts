@@ -409,6 +409,20 @@ export function isTemporaryId(id: string): boolean {
   return id.startsWith(TEMP_PREFIX);
 }
 
+// NOTE: fazer-ai/projects#1352. How a create the queue took stands now: waiting to be sent, sent, or
+// neither (refused, or discarded).
+export function queuedCreateState(id: string): "waiting" | "sent" | null {
+  if (!isTemporaryId(realIdOf(id))) return "sent";
+  return state.writes.some(
+    (write) =>
+      write.kind === "create" &&
+      write.state === "pending" &&
+      write.taskId === id,
+  )
+    ? "waiting"
+    : null;
+}
+
 export function realIdOf(id: string): string {
   return state.ids[id] ?? id;
 }
@@ -502,6 +516,13 @@ export function useQueuedWrites(): readonly QueuedWrite[] {
     () => state.writes,
     () => state.writes,
   );
+}
+
+// NOTE: fazer-ai/projects#1361. How a task is numbered on screen: by the id the server gave it, and by
+// nothing while it waits to reach the server, since nobody can open or search the temporary id.
+export function taskNumber(id: string): string | null {
+  const real = realIdOf(id);
+  return isTemporaryId(real) ? null : `#${real}`;
 }
 
 // NOTE: fazer-ai/projects#463 (Codex r1 on #506). The id a task goes by now, kept up to date: a
@@ -3816,6 +3837,7 @@ onPageOrganizationKnown(loadAndReplay);
 // NOTE: a task created offline that the server already gave an id, without replaying a create.
 export function resolveTemporaryIdForTests(temp: string, real: string): void {
   state = { ...state, ids: { ...state.ids, [temp]: real } };
+  emit();
 }
 
 // NOTE: a comment written offline that the server already gave an id, without replaying it.

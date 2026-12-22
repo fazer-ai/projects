@@ -2273,11 +2273,11 @@
       "today": "hoje"
     },
     "approveComplete": "Aprovar e concluir",
-    "approved": "#{{id}} “{{title}}” aprovada e concluída",
+    "approved": "{{task}} aprovada e concluída",
     "approvedBy": "por",
     "approvedReturned": "Aprovada e devolvida para {{person}}",
     "approvedReturnedPlain": "Aprovada e devolvida",
-    "approvedRolled": "#{{id}} “{{title}}” aprovada. Próxima: {{date}}",
+    "approvedRolled": "{{task}} aprovada. Próxima: {{date}}",
     "approvedTitle": "Aprovada",
     "approveFailed": "Não foi possível aprovar",
     "approveReturn": "Aprovar e devolver para {{person}}",
@@ -2531,12 +2531,12 @@
   },
   "task": {
     "actions": {
-      "completed": "#{{id}} “{{title}}” concluída",
+      "completed": "{{task}} concluída",
       "completeFailed": "Não foi possível concluir a tarefa",
-      "dated": "#{{id}} “{{title}}” vence {{day}}",
+      "dated": "{{task}} vence {{day}}",
       "occurrenceChanged": "A tarefa mudou. Conclua de novo para registrar.",
-      "postponed": "#{{id}} “{{title}}” adiada para amanhã",
-      "rolled": "#{{id}} “{{title}}” concluída. Próxima: {{date}}",
+      "postponed": "{{task}} adiada para amanhã",
+      "rolled": "{{task}} concluída. Próxima: {{date}}",
       "undoFailed": "Não foi possível desfazer",
       "updateFailed": "Não foi possível atualizar a tarefa"
     },
@@ -2812,7 +2812,7 @@
     },
     "delete": {
       "confirm": "Excluir",
-      "done": "#{{id}} “{{title}}” excluída",
+      "done": "{{task}} excluída",
       "failed": "Não foi possível excluir a tarefa",
       "message": "\"{{title}}\" vai para a lixeira, com seus comentários e vínculos.",
       "restored": "Tarefa restaurada",
@@ -2845,8 +2845,8 @@
       "createdNotice": "“{{title}}” foi criada e vinculada. Digite a próxima.",
       "createFailed": "Não foi possível criar a tarefa",
       "createFailedFor": "“{{title}}” não foi criada: {{error}}",
+      "createIn": "Em {{project}}",
       "createNew": "Criar tarefa “{{title}}”",
-      "createNewIn": "Criar tarefa “{{title}}” em {{project}}",
       "dropAssignee": "Não atribuir a {{name}}",
       "empty": "Nenhum vínculo ainda",
       "emptyDescription": "Use Adicionar vínculo acima para escolher outra tarefa ou criar uma.",
@@ -2873,6 +2873,7 @@
       "newSubtask": "Nova subtarefa",
       "newSubtaskField": "Título da nova subtarefa",
       "parentPending": "Esta tarefa ainda está esperando chegar ao servidor. Os vínculos dela podem ser adicionados quando ela chegar.",
+      "queuedNotice": "“{{title}}” está esperando a conexão para ser criada e vinculada. Digite a próxima.",
       "remove": "Remover o vínculo com #{{id}}",
       "search": "Buscar uma tarefa",
       "searchHint": "Digite para buscar uma tarefa ou criar uma nova.",
@@ -2991,7 +2992,8 @@
       "notFoundDescription": "Ela pode ter sido apagada, ou o link está errado.",
       "reopen": "Reabrir",
       "sections": "Conversa e histórico",
-      "title": "Tarefa #{{id}}"
+      "title": "Tarefa #{{id}}",
+      "titleQueued": "Tarefa ainda não sincronizada"
     },
     "picker": {
       "count_one": "{{count}} resultado",

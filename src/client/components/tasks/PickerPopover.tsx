@@ -30,6 +30,9 @@ export interface PickerOption {
   section?: string;
 }
 
+export type PickerNotice = string | (() => string | null);
+type AfterCreate = "keep" | { notice: PickerNotice };
+
 interface OptionRun {
   section?: string;
   start: number;
@@ -65,6 +68,7 @@ export function PickerPopover({
   onToggle,
   onCreate,
   createLabel,
+  createDetail,
   createDuplicates = false,
   emptyHint,
   maxLength,
@@ -76,11 +80,14 @@ export function PickerPopover({
   load: (query: string) => Promise<PickerOption[]>;
   onToggle: (option: PickerOption, select: boolean) => Promise<void>;
   // NOTE: what the picker does once `onCreate` answers: it clears the text for the next one, and shows the
-  // `notice` when there is one (what was created, for a list the picker may cover); "keep" leaves the
+  // `notice` when there is one (what was created, for a list the picker may cover). A function is read
+  // at each render, for one that can stop being true while the picker is open; "keep" leaves the
   // text (a refusal, to retry it).
   // biome-ignore lint/suspicious/noConfusingVoidType: a caller that has nothing to say returns nothing
-  onCreate?: (text: string) => Promise<void | "keep" | { notice: string }>;
+  onCreate?: (text: string) => Promise<void | AfterCreate>;
   createLabel?: (text: string) => string;
+  // NOTE: a second line under the create option, whole whatever the length of the first.
+  createDetail?: (text: string) => string | undefined;
   // NOTE: offers to create even when an option has that very name: two tasks can share a title.
   createDuplicates?: boolean;
   // NOTE: what an empty list says before anything is typed, instead of "Nothing found".
@@ -107,7 +114,9 @@ export function PickerPopover({
   // NOTE: which opening a create was sent from. Its text is read-only until the answer, and an answer
   // that comes after the picker closed leaves a later opening alone.
   const opening = useRef(0);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [held, setHeld] = useState<{ notice: PickerNotice } | null>(null);
+  const notice =
+    typeof held?.notice === "function" ? held.notice() : (held?.notice ?? null);
   const [creatingIn, setCreatingIn] = useState<number | null>(null);
   const seq = useRef(0);
   const listId = useId();
@@ -202,7 +211,7 @@ export function PickerPopover({
         if (from !== opening.current) return;
         if (after === "keep") return;
         setQuery("");
-        setNotice(after?.notice ?? null);
+        setHeld(after ?? null);
       });
     }
   };
@@ -237,6 +246,7 @@ export function PickerPopover({
     }
   };
 
+  const detail = canCreate ? createDetail?.(text) : undefined;
   const optionId = (index: number) => `${listId}-${index}`;
 
   return (
@@ -255,7 +265,7 @@ export function PickerPopover({
         if (next && !open) {
           opening.current++;
           setFailed(false);
-          setNotice(null);
+          setHeld(null);
           setQuery("");
           setOptions(null);
           setLoadedFor(null);
@@ -462,7 +472,17 @@ export function PickerPopover({
                 )}
               >
                 <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span className="truncate">{createLabel?.(text) ?? text}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate">
+                    {createLabel?.(text) ?? text}
+                  </span>
+                  {detail && (
+                    <span className="block text-xs wrap-break-word text-text-muted">
+                      <span className="sr-only"> </span>
+                      {detail}
+                    </span>
+                  )}
+                </span>
               </div>
             )}
           </div>

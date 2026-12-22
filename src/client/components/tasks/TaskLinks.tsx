@@ -2,6 +2,7 @@ import type { TFunction } from "i18next";
 import { CheckCircle2, Link2, ListTree, Plus, X } from "lucide-react";
 import {
   type ComponentPropsWithRef,
+  type MouseEvent,
   useCallback,
   useEffect,
   useId,
@@ -14,6 +15,7 @@ import { Button } from "@/client/components/Button";
 import { EmptyState } from "@/client/components/EmptyState";
 import { Input } from "@/client/components/Input";
 import { useRequestClose, useUnsavedChanges } from "@/client/components/Modal";
+import { QueuedMark } from "@/client/components/offline/QueuedWrites";
 import { Skeleton } from "@/client/components/Skeleton";
 import { useToast } from "@/client/components/Toast";
 import {
@@ -21,6 +23,7 @@ import {
   LinkKindMenu,
 } from "@/client/components/tasks/LinkKindMenu";
 import {
+  type PickerNotice,
   type PickerOption,
   PickerPopover,
 } from "@/client/components/tasks/PickerPopover";
@@ -32,7 +35,10 @@ import {
   isOfflineFailure,
   isQueuedResult,
   isTemporaryId,
+  type QueuedWrite,
+  queuedCreateState,
   sameTaskId,
+  useQueuedWrites,
   useRealIdOf,
 } from "@/client/lib/offlineQueue";
 import { openTaskAt, taskPath } from "@/client/lib/taskLinks";
@@ -41,6 +47,7 @@ import {
   createLinkedTask,
   fetchLinks,
   fetchRecentTasks,
+  LINK_KIND_FROM_OTHER_SIDE,
   type LinkKind,
   LinkParentPendingError,
   newKey,
@@ -48,6 +55,7 @@ import {
   type SearchTask,
   searchTasksByText,
   type Task,
+  type TaskCreate,
   type TaskLink,
 } from "@/client/lib/tasks";
 import { cn, errorMessage } from "@/client/lib/utils";
@@ -194,6 +202,9 @@ export interface LinkedTaskDraft {
       | Partial<LinkedTaskDraftState>
       | ((state: LinkedTaskDraftState) => Partial<LinkedTaskDraftState>),
   ) => void;
+  // NOTE: what the draft holds when a create answers, which the row that sent it may not know: a
+  // switch of tab and back mounts another one (fazer-ai/projects#1352).
+  now: () => LinkedTaskDraftState;
 }
 
 function parentPendingText(t: TFunction): string {
@@ -226,6 +237,9 @@ export function useLinkedTaskDraft(taskId: string): LinkedTaskDraft {
   const same = sameTaskId(state.taskId, taskId);
   if (!same) setState(freshDraft(taskId));
   const current = same ? state : freshDraft(taskId);
+  const latest = useRef(current);
+  latest.current = current;
+  const now = useCallback(() => latest.current, []);
   useUnsavedChanges(current.creating && current.title.trim() !== "");
   const update = useCallback<LinkedTaskDraft["update"]>((forTask, patch) => {
     setState((prev) =>
@@ -234,7 +248,7 @@ export function useLinkedTaskDraft(taskId: string): LinkedTaskDraft {
         : { ...prev, ...(typeof patch === "function" ? patch(prev) : patch) },
     );
   }, []);
-  return { state: current, update };
+  return { state: current, update, now };
 }
 
 // NOTE: the row that creates subtasks of this task, in sequence like Linear's "Add
@@ -258,9 +272,6 @@ function NewSubtaskRow({
   const { state, update } = draft;
   const { title, error, busy } = state;
   const inputRef = useRef<HTMLInputElement>(null);
-  // NOTE: what the field holds when a create answers.
-  const typed = useRef(title);
-  typed.current = title;
   // NOTE: a refusal that answers after the row closed has no row to show it in.
   const mounted = useRef(true);
   useEffect(() => {
@@ -343,7 +354,7 @@ function NewSubtaskRow({
             );
       // NOTE: the message under the field is about its text; with another one typed meanwhile, it is
       // a toast with the title it refused.
-      const same = typed.current.trim() === submitted;
+      const same = draft.now().title.trim() === submitted;
       update(task.id, { busy: false, error: same ? message : null });
       // NOTE: the row closed (or the section left the screen) while the create was out: the refusal
       // is said here, with the title, or nobody would learn the task was not made (Codex r3 on
@@ -463,6 +474,36 @@ function NewSubtaskRow({
   );
 }
 
+// NOTE: fazer-ai/projects#1352. The tasks created linked to this one that the offline queue has not
+// sent yet, oldest first, each with its kind read from this task's side. The server knows none of
+// them, so neither the list nor its count has them. A refused one is the banner's to say.
+export function useQueuedLinks(
+  taskId: string,
+): { write: QueuedWrite; kind: LinkKind; title: string }[] {
+  const writes = useQueuedWrites();
+  return writes.flatMap((write) => {
+    if (write.kind !== "create" || write.state !== "pending") return [];
+    const links = (write.body as { links?: TaskCreate["links"] }).links ?? [];
+    const link = links.find((l) => sameTaskId(l.taskId, taskId));
+    if (!link) return [];
+    // NOTE: a rename made while it waits is a write of its own.
+    const renamed = writes.findLast(
+      (w) =>
+        w.kind === "patch" &&
+        w.state === "pending" &&
+        w.taskId === write.taskId &&
+        w.body.title !== undefined,
+    );
+    return [
+      {
+        write,
+        kind: LINK_KIND_FROM_OTHER_SIDE[link.kind],
+        title: String(renamed?.body.title ?? write.local.title ?? ""),
+      },
+    ];
+  });
+}
+
 // The task's links: what it blocks, what it is part of, what it relates to, each written from this
 // task's side ("Bloqueada por #12"). "Add link" takes a kind and a text, and either finds the task or
 // creates it already linked; "New subtask" opens a row that creates them in sequence, whatever the
@@ -493,6 +534,7 @@ export function TaskLinks({
   const kindLabel = useLinkKindLabel();
   const links = useResource(() => fetchLinks(taskId), [taskId]);
   useTasksLive(links.reload);
+  const queued = useQueuedLinks(taskId);
   const ownDraft = useLinkedTaskDraft(taskId);
   const draft = liftedDraft ?? ownDraft;
   const { kind, creating } = draft.state;
@@ -617,14 +659,17 @@ export function TaskLinks({
       : undefined;
 
   // NOTE: a retry goes where the first attempt went; when this task moved since, the option says so.
-  const createOptionLabel = (parent: Task, title: string): string => {
+  // The project has a line of its own, which a long title does not push out of the list.
+  const createOptionDetail = (
+    parent: Task,
+    title: string,
+  ): string | undefined => {
     const retry = pickerRetryOf(title);
     return retry && retry.project.id !== parent.project.id
-      ? t("task.links.createNewIn", "Create task “{{title}}” in {{project}}", {
-          title,
+      ? t("task.links.createIn", "In {{project}}", {
           project: projectTitle(retry.project),
         })
-      : t("task.links.createNew", "Create task “{{title}}”", { title });
+      : undefined;
   };
 
   // NOTE: the refusal is a toast with the title: the picker can be closed by then, and it has no line
@@ -632,7 +677,7 @@ export function TaskLinks({
   const createFromPicker = async (
     parent: Task,
     title: string,
-  ): Promise<"keep" | { notice: string }> => {
+  ): Promise<"keep" | { notice: PickerNotice }> => {
     const actionId = pickerActionId(title);
     const retry = pickerRetryOf(title) ?? {
       key: newKey(),
@@ -675,12 +720,24 @@ export function TaskLinks({
     void onCreated().catch(() => undefined);
     // NOTE: the picker stays, ready for the next one, and says what it made: near the panel's bottom
     // it covers the end of the list.
+    const made = t(
+      "task.links.createdNotice",
+      "“{{title}}” was created and linked. Type the next one.",
+      { title },
+    );
+    if (!isQueuedResult(created)) return { notice: made };
+    const waiting = t(
+      "task.links.queuedNotice",
+      "“{{title}}” is waiting for the connection to be created and linked. Type the next one.",
+      { title },
+    );
+    // NOTE: the queue sends it, or has it refused, with the picker still open: `useQueuedLinks` renders
+    // this section again then. A refusal is the banner's to say.
     return {
-      notice: t(
-        "task.links.createdNotice",
-        "“{{title}}” was created and linked. Type the next one.",
-        { title },
-      ),
+      notice: () => {
+        const now = queuedCreateState(created.id);
+        return now === "sent" ? made : now === "waiting" ? waiting : null;
+      },
     };
   };
 
@@ -696,6 +753,39 @@ export function TaskLinks({
     } finally {
       setRemovingId(null);
     }
+  };
+
+  // NOTE: react-router's own navigation never runs through the modal's discard
+  // guard (it has no route awareness), so an in-app click here would otherwise
+  // unmount an unsaved edit with no confirmation, even though the panel reports it
+  // dirty for every other exit (Esc, the X, Back). Route it through the same
+  // `requestClose` funnel, with the navigation itself as the action to run once
+  // confirmed (or immediately, if the panel is clean) instead of the panel's
+  // ordinary close (round 2 review).
+  const openLinked = (e: MouseEvent<HTMLAnchorElement>, id: string) => {
+    // NOTE: a modified click (new tab, new window) or anything but the plain left
+    // button must fall through to the browser's own handling, exactly like
+    // react-router's own `<Link>` and `GuardedMarkdownLink` in MarkdownView.tsx: the
+    // requested new-tab keeps the CURRENT panel open, so there is nothing here for
+    // the discard guard to protect (round 5 review).
+    if (
+      e.defaultPrevented ||
+      e.button !== 0 ||
+      e.metaKey ||
+      e.ctrlKey ||
+      e.shiftKey ||
+      e.altKey
+    ) {
+      return;
+    }
+    e.preventDefault();
+    // NOTE: stacked over the same view, so Back returns to this task and closing the
+    // panel still steps back over every task opened this way (fazer-ai/projects#530).
+    requestClose(() =>
+      openTaskAt(location, navigate, id, undefined, {
+        stack: true,
+      }),
+    );
   };
 
   return (
@@ -728,7 +818,9 @@ export function TaskLinks({
           {...(task && {
             onCreate: (title: string) => createFromPicker(task, title),
             createDuplicates: true,
-            createLabel: (title: string) => createOptionLabel(task, title),
+            createLabel: (title: string) =>
+              t("task.links.createNew", "Create task “{{title}}”", { title }),
+            createDetail: (title: string) => createOptionDetail(task, title),
           })}
         />
         {task && (
@@ -785,9 +877,10 @@ export function TaskLinks({
             {t("common.retry", "Retry")}
           </Button>
         </div>
-      ) : links.data && links.data.length > 0 ? (
+      ) : null}
+      {(links.data ?? []).length > 0 || queued.length > 0 ? (
         <ul className="flex flex-col gap-1">
-          {links.data.map((link) => (
+          {(links.data ?? []).map((link) => (
             <li
               key={link.id}
               data-link-kind={link.kind}
@@ -800,38 +893,7 @@ export function TaskLinks({
               <Link
                 to={taskPath(link.task.id)}
                 state={location.state}
-                // NOTE: react-router's own navigation never runs through the modal's discard
-                // guard (it has no route awareness), so an in-app click here would otherwise
-                // unmount an unsaved edit with no confirmation, even though the panel reports it
-                // dirty for every other exit (Esc, the X, Back). Route it through the same
-                // `requestClose` funnel, with the navigation itself as the action to run once
-                // confirmed (or immediately, if the panel is clean) instead of the panel's
-                // ordinary close (round 2 review).
-                onClick={(e) => {
-                  // NOTE: a modified click (new tab, new window) or anything but the plain left
-                  // button must fall through to the browser's own handling, exactly like
-                  // react-router's own `<Link>` and `GuardedMarkdownLink` in MarkdownView.tsx: the
-                  // requested new-tab keeps the CURRENT panel open, so there is nothing here for
-                  // the discard guard to protect (round 5 review).
-                  if (
-                    e.defaultPrevented ||
-                    e.button !== 0 ||
-                    e.metaKey ||
-                    e.ctrlKey ||
-                    e.shiftKey ||
-                    e.altKey
-                  ) {
-                    return;
-                  }
-                  e.preventDefault();
-                  // NOTE: stacked over the same view, so Back returns to this task and closing the
-                  // panel still steps back over every task opened this way (fazer-ai/projects#530).
-                  requestClose(() =>
-                    openTaskAt(location, navigate, link.task.id, undefined, {
-                      stack: true,
-                    }),
-                  );
-                }}
+                onClick={(e) => openLinked(e, link.task.id)}
                 className={cn(
                   "min-w-0 flex-1 truncate text-text-primary hover:underline",
                   { "line-through opacity-70": link.task.doneAt !== null },
@@ -862,8 +924,34 @@ export function TaskLinks({
               </button>
             </li>
           ))}
+          {queued.map(({ write, kind: queuedKind, title }) => (
+            <li
+              key={write.id}
+              data-link-kind={queuedKind}
+              // The mark goes under the title where both do not fit.
+              className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md px-2 py-1.5 text-sm hover:bg-bg-hover"
+            >
+              <div className="flex min-w-0 flex-1 basis-60 items-center gap-2">
+                <LinkKindIcon kind={queuedKind} className="text-text-muted" />
+                <span className="shrink-0 text-text-secondary">
+                  {kindLabel(queuedKind)}
+                </span>
+                <Link
+                  to={taskPath(String(write.local.id))}
+                  state={location.state}
+                  onClick={(e) => openLinked(e, String(write.local.id))}
+                  className="min-w-0 flex-1 truncate text-text-primary hover:underline"
+                >
+                  {title}
+                </Link>
+              </div>
+              <span className="shrink-0">
+                <QueuedMark taskId={String(write.local.id)} />
+              </span>
+            </li>
+          ))}
         </ul>
-      ) : (
+      ) : links.loading || (links.error && !links.data) ? null : (
         <EmptyState
           compact
           icon={Link2}

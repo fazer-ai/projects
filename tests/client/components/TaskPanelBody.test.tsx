@@ -711,6 +711,20 @@ describe("TaskPanelBody", () => {
     expect(title).toHaveValue("Renomeada em outra aba");
   });
 
+  // NOTE: fazer-ai/projects#1361. A merge goes by the tasks' numbers.
+  test("Merge into is offered on a task created offline only once it has a number", async () => {
+    const temp = "offline-k1";
+    await open(makeTask({ id: temp }), {}, temp);
+    await screen.findByRole("button", { name: /^(Delete|Excluir)$/ });
+    const merge = { name: /Merge into…|Mesclar em…/ };
+    expect(screen.queryByRole("button", merge)).toBeNull();
+    act(() => resolveTemporaryIdForTests(temp, "99"));
+    fireEvent.click(screen.getByRole("button", merge));
+    expect(
+      await screen.findByRole("dialog", { name: /#99/ }),
+    ).toBeInTheDocument();
+  });
+
   // NOTE: Codex r100 on #438.
   test("a description being written on a task created offline stays when the task gets the server's id", async () => {
     const temp = "offline-k1";

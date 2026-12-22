@@ -21,6 +21,10 @@ import { MarkdownView } from "@/client/components/MarkdownView";
 import { useRequestClose, useUnsavedChanges } from "@/client/components/Modal";
 import { TaskPanelHost } from "@/client/components/TaskPanel";
 import { ToastProvider } from "@/client/components/Toast";
+import {
+  resetOfflineQueueForTests,
+  resolveTemporaryIdForTests,
+} from "@/client/lib/offlineQueue";
 import { backgroundLocationOf, openTaskAt } from "@/client/lib/taskLinks";
 
 // NOTE: names are matched loosely where the copy interpolates: some files in this process replace
@@ -148,6 +152,19 @@ describe("TaskPanelHost", () => {
     renderAt(["/t/42"]);
     expect(screen.getByRole("dialog", PANEL)).toBeInTheDocument();
     expect(screen.getByText("today view")).toBeInTheDocument();
+  });
+
+  // NOTE: fazer-ai/projects#1361.
+  test("a task still waiting to reach the server is titled without its temporary id, and by its number once it has one", () => {
+    renderAt(["/t/offline-k1"]);
+    expect(
+      screen.getByRole("dialog", { name: "Task not synced yet" }),
+    ).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("offline-k1");
+    act(() => resolveTemporaryIdForTests("offline-k1", "99"));
+    expect(screen.getByRole("dialog", PANEL)).toBeInTheDocument();
+    expect(screen.queryByText("Task not synced yet")).toBeNull();
+    resetOfflineQueueForTests();
   });
 
   test("opened from a view, that view stays behind the panel", () => {

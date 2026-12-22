@@ -22,6 +22,10 @@ import {
   TasksLiveProvider,
   useTasksLive,
 } from "@/client/contexts/TasksLiveContext";
+import {
+  resetOfflineQueueForTests,
+  resolveTemporaryIdForTests,
+} from "@/client/lib/offlineQueue";
 import { addDays, todayIn, zonedIso } from "@/client/lib/taskDates";
 import {
   patchFields,
@@ -570,6 +574,21 @@ describe("TaskRow", () => {
     expect(
       within(li).getByRole("link", { name: "Pagar o DAS" }),
     ).toBeInTheDocument();
+  });
+
+  // NOTE: fazer-ai/projects#1361.
+  test("a task still waiting to reach the server shows no id, and its number once it has one", async () => {
+    const { api } = await setup(
+      [makeTask({ id: "offline-abc", title: "Sem rede" })],
+      {},
+    );
+    restore = api.restore;
+    const li = row("Sem rede");
+    expect(li.querySelector("[data-row-id]")).toBeNull();
+    expect(li.textContent).not.toContain("offline-abc");
+    act(() => resolveTemporaryIdForTests("offline-abc", "99"));
+    expect(within(li).getByText("#99")).toHaveAttribute("data-row-id");
+    resetOfflineQueueForTests();
   });
 
   test("a Kanban card shows its task's id in its metadata too", async () => {

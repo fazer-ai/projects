@@ -2225,11 +2225,11 @@
       "today": "today"
     },
     "approveComplete": "Approve and complete",
-    "approved": "Approved and completed #{{id}} “{{title}}”",
+    "approved": "Approved and completed {{task}}",
     "approvedBy": "by",
     "approvedReturned": "Approved and returned to {{person}}",
     "approvedReturnedPlain": "Approved and returned",
-    "approvedRolled": "Approved #{{id}} “{{title}}”. Next: {{date}}",
+    "approvedRolled": "Approved {{task}}. Next: {{date}}",
     "approvedTitle": "Approved",
     "approveFailed": "Could not approve",
     "approveReturn": "Approve and return to {{person}}",
@@ -2479,12 +2479,12 @@
   },
   "task": {
     "actions": {
-      "completed": "Completed #{{id}} “{{title}}”",
+      "completed": "Completed {{task}}",
       "completeFailed": "Could not complete the task",
-      "dated": "#{{id}} “{{title}}” due {{day}}",
+      "dated": "{{task}} due {{day}}",
       "occurrenceChanged": "The task changed. Complete it again to record it.",
-      "postponed": "Postponed #{{id}} “{{title}}” to tomorrow",
-      "rolled": "Completed #{{id}} “{{title}}”. Next: {{date}}",
+      "postponed": "Postponed {{task}} to tomorrow",
+      "rolled": "Completed {{task}}. Next: {{date}}",
       "undoFailed": "Could not undo",
       "updateFailed": "Could not update the task"
     },
@@ -2752,7 +2752,7 @@
     },
     "delete": {
       "confirm": "Delete",
-      "done": "Deleted #{{id}} “{{title}}”",
+      "done": "Deleted {{task}}",
       "failed": "Could not delete the task",
       "message": "\"{{title}}\" goes to the trash, with its comments and links.",
       "restored": "Task restored",
@@ -2785,8 +2785,8 @@
       "createdNotice": "“{{title}}” was created and linked. Type the next one.",
       "createFailed": "Could not create the task",
       "createFailedFor": "“{{title}}” was not created: {{error}}",
+      "createIn": "In {{project}}",
       "createNew": "Create task “{{title}}”",
-      "createNewIn": "Create task “{{title}}” in {{project}}",
       "dropAssignee": "Do not assign {{name}}",
       "empty": "No links yet",
       "emptyDescription": "Use Add link above to pick another task or create one.",
@@ -2813,6 +2813,7 @@
       "newSubtask": "New subtask",
       "newSubtaskField": "Title of the new subtask",
       "parentPending": "This task is still waiting to reach the server. Links can be added to it once it does.",
+      "queuedNotice": "“{{title}}” is waiting for the connection to be created and linked. Type the next one.",
       "remove": "Remove the link to #{{id}}",
       "search": "Find a task",
       "searchHint": "Type to find a task or create a new one.",
@@ -2918,7 +2919,8 @@
       "notFoundDescription": "It may have been deleted, or the link is wrong.",
       "reopen": "Reopen",
       "sections": "Conversation and history",
-      "title": "Task #{{id}}"
+      "title": "Task #{{id}}",
+      "titleQueued": "Task not synced yet"
     },
     "picker": {
       "count_one": "{{count}} result",

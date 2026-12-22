@@ -19,6 +19,10 @@ import { TaskListProvider } from "@/client/components/tasks/TaskListContext";
 import { TaskRow } from "@/client/components/tasks/TaskRow";
 import { MeContext } from "@/client/contexts/MeContext";
 import { TasksLiveProvider } from "@/client/contexts/TasksLiveContext";
+import {
+  resetOfflineQueueForTests,
+  resolveTemporaryIdForTests,
+} from "@/client/lib/offlineQueue";
 import { resetTaskMutationsForTests } from "@/client/lib/taskMutations";
 import type { Task } from "@/client/lib/tasks";
 import {
@@ -239,6 +243,35 @@ const unmergeBodies = (api: { calls: { path: string; body: unknown }[] }) =>
     .map((c) => [c.path.split("/")[4], c.body]);
 
 describe("Merge N tasks from the list's selection", () => {
+  // NOTE: fazer-ai/projects#1361. A merge goes by the tasks' numbers.
+  test("a task still waiting to reach the server cannot be selected, and is once it has a number", async () => {
+    await setup([
+      makeTask({ id: "22", title: "Com número" }),
+      makeTask({ id: "offline-k1", title: "Sem rede" }),
+    ]);
+    fireEvent.keyDown(
+      screen.getByRole("button", { name: "Actions for Sem rede" }),
+      { key: "Enter" },
+    );
+    await screen.findByRole("menuitem", { name: /Copy link/ });
+    expect(screen.queryByRole("menuitem", { name: "Select" })).toBeNull();
+    fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
+
+    await selectAll(["Com número"]);
+    expect(
+      screen.queryByRole("checkbox", { name: "Select Sem rede" }),
+    ).toBeNull();
+    act(() => resolveTemporaryIdForTests("offline-k1", "99"));
+    const box = screen.getByRole("checkbox", { name: "Select Sem rede" });
+    fireEvent.click(box);
+    expect(box).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Merge 2 tasks" }));
+    expect(
+      await within(await screen.findByRole("dialog")).findByText("#99"),
+    ).toBeInTheDocument();
+    resetOfflineQueueForTests();
+  });
+
   test("the oldest stays by default, the others go into it one at a time, and Undo undoes them all in reverse order", async () => {
     const { api, overlapped } = await setup(TASKS);
     // NOTE: no selection yet: no checkbox to pick a row with, no bar.

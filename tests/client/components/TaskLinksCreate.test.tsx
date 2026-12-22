@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import {
   act,
@@ -22,6 +22,14 @@ import {
   TasksLiveProvider,
 } from "@/client/contexts/TasksLiveContext";
 import {
+  setAnswerStoreForTests,
+  setOfflineUser,
+} from "@/client/lib/offlineCache";
+import {
+  dismissWrite,
+  queuedWritesNow,
+  redoWrite,
+  replayQueue,
   resetOfflineQueueForTests,
   resolveTemporaryIdForTests,
 } from "@/client/lib/offlineQueue";
@@ -30,6 +38,7 @@ import { resetTaskMutationsForTests } from "@/client/lib/taskMutations";
 import {
   createLinkedTask,
   type LinkKind,
+  patchTask,
   type Task,
   type TaskLink,
 } from "@/client/lib/tasks";
@@ -96,7 +105,12 @@ afterEach(() => {
 
 interface Server {
   creates: () => FakeCall[];
+  patches: () => FakeCall[];
+  // NOTE: every task reads as not found from now on.
+  removeTask: () => void;
   setTask: (next: Task) => void;
+  // NOTE: puts another task in the open panel.
+  show: (taskId: string) => void;
   // NOTE: what a search answers, and the bodies of the links made to a task that exists.
   setFound: (found: Task[]) => void;
   // NOTE: the project's tasks, latest change first, which the picker lists with nothing typed.
@@ -108,25 +122,59 @@ interface Server {
   failSearches: () => void;
   // NOTE: how the read of the task's links fails from now on.
   failLinks: (how: "refused" | "offline") => void;
-  refuseNext: (status: number, error: string) => void;
+  refuseNext: (status: number, error: string, times?: number) => void;
   // NOTE: the next create answers only when the returned function is called.
   holdNext: () => () => void;
+  // NOTE: whether nobody answers a create.
+  setOffline: (offline: boolean) => void;
+}
+
+async function mountPanel(taskId: string) {
+  const controller: ModalController<void> = {
+    isOpen: true,
+    payload: undefined,
+    open: () => {},
+    close: () => {},
+  };
+  const tree = (shown: string) => (
+    <MemoryRouter>
+      <ToastProvider>
+        <TooltipPrimitive.Provider>
+          <MeContext.Provider
+            value={{ me: undefined, timezone: TZ, refresh: async () => {} }}
+          >
+            <TasksLiveProvider enabled socket={null} pace={UNPACED}>
+              <Modal modal={controller} variant="side" title="Task">
+                <TaskPanelBody taskId={shown} />
+              </Modal>
+            </TasksLiveProvider>
+          </MeContext.Provider>
+        </TooltipPrimitive.Provider>
+      </ToastProvider>
+    </MemoryRouter>
+  );
+  const { rerender } = render(tree(taskId));
+  await act(async () => {});
+  await screen.findByRole("textbox", { name: /Title|Título/ });
+  return (next: string) => rerender(tree(next));
 }
 
 // NOTE: a server that keeps the links of task 1 and, on `POST /tasks`, creates the task and its link
 // the way the API does: the kind sent is read from the new task's side, so task 1 reads it inverted.
-async function open(first: Task): Promise<Server> {
+async function open(first: Task, linksRefused = false): Promise<Server> {
   let task = first;
   let found: Task[] = [];
   let recent: Task[] = [];
   let recentFailure: { status: number } | "offline" | undefined;
   let searchFails = false;
-  let linksFail: "refused" | "offline" | null = null;
+  let linksFail: "refused" | "offline" | null = linksRefused ? "refused" : null;
   const searches: string[] = [];
   const links: TaskLink[] = [];
   let next = 101;
-  let refusal: { status: number; error: string } | null = null;
+  let refusal: { status: number; error: string; times: number } | null = null;
   let hold: Promise<void> | null = null;
+  let offline = false;
+  let removed = false;
   const api = installFakeApi({
     "GET /api/v1/views/counts": () => ({
       overdue: 0,
@@ -134,11 +182,10 @@ async function open(first: Task): Promise<Server> {
       inProgress: 0,
       upcoming: 0,
     }),
-    "GET /api/v1/tasks/:id": () => ({
-      ...task,
-      links,
-      linksCount: links.length,
-    }),
+    "GET /api/v1/tasks/:id": () =>
+      removed
+        ? reply(404, { error: "Task not found" })
+        : { ...task, links, linksCount: links.length },
     "GET /api/v1/tasks/:id/comments": () => ({
       data: [],
       total: 0,
@@ -186,16 +233,24 @@ async function open(first: Task): Promise<Server> {
         offset: 0,
       };
     },
+    "PATCH /api/v1/tasks/:id": (call) => {
+      const id = call.path.split("/").at(-1) as string;
+      const { title } = call.body as { title: string };
+      for (const link of links)
+        if (link.task.id === id) link.task.title = title;
+      return makeTask({ id, title });
+    },
     "POST /api/v1/tasks/:id/links": () => reply(201, {}),
     "POST /api/v1/tasks": async (call) => {
+      if (offline) throw new TypeError("Failed to fetch");
       if (hold) {
         const wait = hold;
         hold = null;
         await wait;
       }
       if (refusal) {
-        const { status, error } = refusal;
-        refusal = null;
+        const { status, error, times } = refusal;
+        refusal = times > 1 ? { status, error, times: times - 1 } : null;
         return reply(status, { error });
       }
       const body = call.body as {
@@ -222,36 +277,17 @@ async function open(first: Task): Promise<Server> {
     },
   });
   restore = api.restore;
-  const controller: ModalController<void> = {
-    isOpen: true,
-    payload: undefined,
-    open: () => {},
-    close: () => {},
-  };
-  render(
-    <MemoryRouter>
-      <ToastProvider>
-        <TooltipPrimitive.Provider>
-          <MeContext.Provider
-            value={{ me: undefined, timezone: TZ, refresh: async () => {} }}
-          >
-            <TasksLiveProvider enabled socket={null} pace={UNPACED}>
-              <Modal modal={controller} variant="side" title="Task">
-                <TaskPanelBody taskId={task.id} />
-              </Modal>
-            </TasksLiveProvider>
-          </MeContext.Provider>
-        </TooltipPrimitive.Provider>
-      </ToastProvider>
-    </MemoryRouter>,
-  );
-  await act(async () => {});
-  await screen.findByRole("textbox", { name: /Title|Título/ });
+  const show = await mountPanel(task.id);
   return {
     creates: () =>
       api.calls.filter(
         (c) => c.method === "POST" && c.path === "/api/v1/tasks",
       ),
+    show,
+    patches: () => api.calls.filter((c) => c.method === "PATCH"),
+    removeTask: () => {
+      removed = true;
+    },
     setTask: (next) => {
       task = next;
     },
@@ -287,8 +323,11 @@ async function open(first: Task): Promise<Server> {
       api.calls
         .filter((c) => c.method === "POST" && c.path.endsWith("/links"))
         .map((c) => c.body),
-    refuseNext: (status, error) => {
-      refusal = { status, error };
+    refuseNext: (status, error, times = 1) => {
+      refusal = { status, error, times };
+    },
+    setOffline: (next) => {
+      offline = next;
     },
     holdNext: () => {
       let release = () => {};
@@ -562,7 +601,7 @@ describe("creating a linked task from the panel", () => {
     });
     fireEvent.click(
       await screen.findByRole("option", {
-        name: /“Fechar o caixa” (in|em) Fechamento/,
+        name: /“Fechar o caixa” (In|Em) Fechamento$/,
       }),
     );
     await waitFor(() => expect(server.creates()).toHaveLength(2));
@@ -979,6 +1018,330 @@ describe("creating a linked task from the panel", () => {
     expect(field).not.toHaveFocus();
     fireEvent.keyDown(tab, { key: "s" });
     await waitFor(() => expect(field).toHaveFocus());
+  });
+
+  test("a refusal that answers after a switch of tab and back is said with its own title, not under the new one", async () => {
+    const server = await open(makeTask());
+    await linksTab();
+    fireEvent.click(
+      screen.getByRole("button", { name: /New subtask|Nova subtarefa/ }),
+    );
+    const name = /Title of the new subtask|Título da nova subtarefa/;
+    const release = server.holdNext();
+    server.refuseNext(422, "Esta subtarefa fecharia um ciclo");
+    await typeAndEnter(
+      await screen.findByRole("textbox", { name }),
+      "Pagar o fornecedor",
+    );
+    fireEvent.click(screen.getByRole("tab", { name: /Comments|Comentários/ }));
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("tab", { name: /Links|Vínculos/ }));
+    const field = await screen.findByRole("textbox", { name });
+    fireEvent.change(field, { target: { value: "Conferir a nota" } });
+    await act(async () => {
+      release();
+    });
+    expect(
+      await screen.findByText(
+        /“Pagar o fornecedor” (was not created|não foi criada): Esta subtarefa fecharia um ciclo/,
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText("Esta subtarefa fecharia um ciclo")).toBeNull();
+    expect(field).toHaveValue("Conferir a nota");
+  });
+
+  test("a refusal that answers with another task open is said as a toast, not under that one's same title", async () => {
+    const server = await open(makeTask());
+    await linksTab();
+    const button = { name: /New subtask|Nova subtarefa/ };
+    const name = /Title of the new subtask|Título da nova subtarefa/;
+    fireEvent.click(screen.getByRole("button", button));
+    const release = server.holdNext();
+    server.refuseNext(422, "Esta subtarefa fecharia um ciclo");
+    await typeAndEnter(
+      await screen.findByRole("textbox", { name }),
+      "Pagar o fornecedor",
+    );
+    server.setTask(makeTask({ id: "2", title: "Outra tarefa" }));
+    server.show("2");
+    await screen.findByDisplayValue("Outra tarefa");
+    await linksTab();
+    if (!screen.queryByRole("textbox", { name }))
+      fireEvent.click(screen.getByRole("button", button));
+    const field = await screen.findByRole("textbox", { name });
+    fireEvent.change(field, { target: { value: "Pagar o fornecedor" } });
+    await act(async () => {
+      release();
+    });
+    expect(
+      await screen.findByText(
+        /“Pagar o fornecedor” (was not created|não foi criada): Esta subtarefa fecharia um ciclo/,
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText("Esta subtarefa fecharia um ciclo")).toBeNull();
+  });
+});
+
+// NOTE: fazer-ai/projects#1352. A task created linked with no connection waits in the offline queue,
+// where the server's list of links cannot have it.
+describe("a linked task created with no connection", () => {
+  const store = new Map<string, unknown>();
+  const keep = (body: unknown) => ({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify(body),
+    savedAt: Date.now(),
+  });
+
+  // NOTE: what the queue shows a created task with, which the fake's own answers never replace.
+  const known = new Map<string, unknown>([
+    ["GET /api/v1/me ", keep({ user: { id: "7", handle: "ana" } })],
+    [
+      "GET /api/v1/projects/tree?includeArchived=false ",
+      keep({
+        data: [{ id: "10", title: "Projeto", kind: "STANDARD", children: [] }],
+      }),
+    ],
+    [
+      "GET /api/v1/statuses?all=true ",
+      keep([{ id: "1", name: "A fazer", category: "TODO", isDefault: true }]),
+    ],
+  ]);
+
+  // NOTE: the queue sends to an absolute address, which `about:blank` has none for.
+  const goTo = (url: string) =>
+    (
+      window as unknown as { happyDOM: { setURL(url: string): void } }
+    ).happyDOM.setURL(url);
+
+  beforeEach(async () => {
+    goTo("http://localhost/");
+    store.clear();
+    setAnswerStoreForTests({
+      get: async (_user, key) => (known.get(key) ?? store.get(key)) as never,
+      put: async (_user, key, value) => {
+        store.set(key, value);
+      },
+      drop: async () => store.clear(),
+      list: async (_user, prefix) =>
+        [...store, ...known].filter(([key]) => key.startsWith(prefix)) as never,
+      remove: async (_user, key) => {
+        store.delete(key);
+      },
+    });
+    await setOfflineUser("7");
+  });
+  afterEach(async () => {
+    setAnswerStoreForTests(null);
+    await setOfflineUser(null);
+    goTo("about:blank");
+  });
+
+  test("shows in the section and in its count as waiting, is not said to be linked, and gives way to the real link once sent", async () => {
+    const server = await open(makeTask({ projectId: "10" }));
+    await linksTab();
+    await pickKind("BLOCKED_BY");
+    server.setOffline(true);
+    const field = await openPicker();
+    await createInPicker(field, "Assinar o contrato");
+
+    expect(
+      await screen.findByText(
+        /“Assinar o contrato” (is waiting for the connection|está esperando a conexão)/,
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByText(/was created and linked|foi criada e vinculada/),
+    ).toBeNull();
+    const [row] = linkRows();
+    expect(linkRows()).toHaveLength(1);
+    expect(row).toMatch(
+      /^BLOCKED_BY .*Assinar o contrato.*(Waiting to sync|Aguardando envio)/,
+    );
+    expect(row).not.toContain("offline-");
+    const waiting = queuedWritesNow()[0]?.taskId as string;
+    await act(async () => {
+      await patchTask(waiting, { title: "Assinar o contrato novo" });
+    });
+    expect(linkRows()[0]).toContain("Assinar o contrato novo");
+    expect(
+      screen.getByRole("tab", { name: /(Links|Vínculos).*1/ }),
+    ).toBeVisible();
+    expect(screen.queryByText(/No links yet|Nenhum vínculo ainda/)).toBeNull();
+
+    server.setOffline(false);
+    await act(async () => {
+      await replayQueue();
+    });
+    // NOTE: the picker is still open, and what it said no longer holds.
+    expect(
+      screen.getByText(
+        /“Assinar o contrato” (was created and linked|foi criada e vinculada)/,
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByText(
+        /is waiting for the connection|está esperando a conexão/,
+      ),
+    ).toBeNull();
+    await waitFor(() =>
+      expect(linkRows()).toEqual([
+        expect.stringMatching(/^BLOCKED_BY .*#101 Assinar o contrato novo$/),
+      ]),
+    );
+  });
+
+  test("one linked to another task, or refused once sent, is not in this section", async () => {
+    const server = await open(makeTask({ projectId: "10" }));
+    await linksTab();
+    server.setOffline(true);
+    await act(async () => {
+      await createLinkedTask("55", "RELATED", {
+        title: "De outra",
+        projectId: "10",
+      });
+    });
+    expect(linkRows()).toEqual([]);
+
+    const field = await openPicker();
+    await createInPicker(field, "Recusada");
+    await waitFor(() => expect(linkRows()).toHaveLength(1));
+    // NOTE: a rename of the other one waiting is not this one's.
+    await act(async () => {
+      await patchTask(queuedWritesNow()[0]?.taskId as string, {
+        title: "De outra, renomeada",
+      });
+    });
+    expect(linkRows()).toEqual([expect.stringContaining("Recusada")]);
+    server.setOffline(false);
+    server.refuseNext(422, "Não", 2);
+    await act(async () => {
+      await replayQueue();
+    });
+    await waitFor(() => expect(linkRows()).toEqual([]));
+    expect(
+      screen.queryByText(
+        /is waiting for the connection|está esperando a conexão|was created and linked|foi criada e vinculada/,
+      ),
+    ).toBeNull();
+  });
+
+  // NOTE: Codex r3 and r4 on #1359. The refused task reads as not found, and the panel gave way with
+  // the draft in it, at the refusal or when the create was sent again and accepted.
+  describe("with its panel open and a description being written, a refused create", () => {
+    const settled = async () => {
+      await act(async () => {
+        await new Promise((resolve) =>
+          setTimeout(resolve, LIVE_DEBOUNCE_MS + 50),
+        );
+      });
+      await waitFor(() => expect(fakeCallsInFlight()).toBe(0));
+      await act(async () => {});
+    };
+
+    async function refused() {
+      const server = await open(makeTask({ projectId: "10" }));
+      server.setOffline(true);
+      await act(async () => {
+        await createLinkedTask("1", "PARENT_OF", {
+          title: "Na fila",
+          projectId: "10",
+        });
+      });
+      const created = queuedWritesNow()[0];
+      cleanup();
+      await mountPanel(created?.taskId as string);
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: /Add a description|Adicionar uma descrição/,
+        }),
+      );
+      const draft = screen.getByRole("textbox", {
+        name: /Description|Descrição/,
+      });
+      fireEvent.change(draft, { target: { value: "ainda" } });
+
+      server.setOffline(false);
+      server.refuseNext(422, "Não");
+      await act(async () => {
+        await replayQueue();
+      });
+      await settled();
+      expect(queuedWritesNow()[0]?.state).toBe("failed");
+      expect(draft).toBeInTheDocument();
+      expect(draft).toHaveValue("ainda");
+      fireEvent.change(draft, { target: { value: "ainda escrevendo" } });
+      return { server, draft, key: created?.key as string };
+    }
+
+    test("keeps the text until the person discards the create", async () => {
+      const { draft, key } = await refused();
+      expect(draft).toBeInTheDocument();
+      await act(async () => {
+        await dismissWrite(key);
+      });
+      expect(
+        await screen.findByText(/Task not found|Tarefa não encontrada/),
+      ).toBeVisible();
+    });
+
+    test("keeps the text when sent again and accepted, and saves it on the task with its number", async () => {
+      const { server, draft, key } = await refused();
+      server.setTask(
+        makeTask({ id: "101", title: "Na fila", description: null }),
+      );
+      await act(async () => {
+        await redoWrite(key, "again");
+      });
+      expect(queuedWritesNow()).toEqual([]);
+      expect(draft).toBeInTheDocument();
+      await settled();
+      expect(draft).toBeInTheDocument();
+      expect(draft).toHaveValue("ainda escrevendo");
+
+      fireEvent.click(screen.getByRole("button", { name: /^(Save|Salvar)$/ }));
+      await waitFor(() =>
+        expect(server.patches()).toEqual([
+          expect.objectContaining({
+            path: "/api/v1/tasks/101",
+            body: expect.objectContaining({ description: "ainda escrevendo" }),
+          }),
+        ]),
+      );
+    });
+
+    test("gives way when the task it became is deleted later", async () => {
+      const { server, key } = await refused();
+      server.setTask(makeTask({ id: "101", title: "Na fila" }));
+      await act(async () => {
+        await redoWrite(key, "again");
+      });
+      await settled();
+      server.removeTask();
+      await act(async () => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      await settled();
+      expect(
+        await screen.findByText(/Task not found|Tarefa não encontrada/),
+      ).toBeVisible();
+    });
+  });
+
+  test("a list that could not be read is not said to be empty, and still shows what waits", async () => {
+    const server = await open(makeTask({ projectId: "10" }), true);
+    fireEvent.click(screen.getByRole("tab", { name: /Links|Vínculos/ }));
+    await screen.findAllByRole("button", { name: /Retry|Tentar de novo/ });
+    expect(screen.queryByText(/No links yet|Nenhum vínculo ainda/)).toBeNull();
+
+    server.setOffline(true);
+    await act(async () => {
+      await createLinkedTask("1", "RELATED", {
+        title: "Na fila",
+        projectId: "10",
+      });
+    });
+    expect(linkRows()).toEqual([expect.stringMatching(/^RELATED .*Na fila/)]);
   });
 });
 

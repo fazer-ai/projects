@@ -22,7 +22,7 @@ import {
   undoDates,
 } from "@/client/lib/taskMutations";
 import type { Task, TaskPatch, TaskReason } from "@/client/lib/tasks";
-import { toastTitle } from "@/client/lib/toastTitle";
+import { toastTask } from "@/client/lib/toastTitle";
 import { errorMessage } from "@/client/lib/utils";
 
 type Completion = Awaited<ReturnType<typeof completeOccurrence>>;
@@ -181,18 +181,12 @@ export function useTaskActions() {
         );
         completed(task, result, {
           rolled: (date) =>
-            t(
-              "task.actions.rolled",
-              "Completed #{{id}} “{{title}}”. Next: {{date}}",
-              {
-                date,
-                id: task.id,
-                title: toastTitle(task.title),
-              },
-            ),
-          done: t("task.actions.completed", "Completed #{{id}} “{{title}}”", {
-            id: task.id,
-            title: toastTitle(task.title),
+            t("task.actions.rolled", "Completed {{task}}. Next: {{date}}", {
+              date,
+              task: toastTask(task),
+            }),
+          done: t("task.actions.completed", "Completed {{task}}", {
+            task: toastTask(task),
           }),
         });
         return true;
@@ -234,23 +228,13 @@ export function useTaskActions() {
         }
         completed(task, result, {
           rolled: (date) =>
-            t(
-              "review.approvedRolled",
-              "Approved #{{id}} “{{title}}”. Next: {{date}}",
-              {
-                date,
-                id: task.id,
-                title: toastTitle(task.title),
-              },
-            ),
-          done: t(
-            "review.approved",
-            "Approved and completed #{{id}} “{{title}}”",
-            {
-              id: task.id,
-              title: toastTitle(task.title),
-            },
-          ),
+            t("review.approvedRolled", "Approved {{task}}. Next: {{date}}", {
+              date,
+              task: toastTask(task),
+            }),
+          done: t("review.approved", "Approved and completed {{task}}", {
+            task: toastTask(task),
+          }),
         });
         return true;
       } catch (err) {
@@ -285,18 +269,12 @@ export function useTaskActions() {
       onAnswered?.(result.task);
       completed(task, result, {
         rolled: (date) =>
-          t(
-            "task.actions.rolled",
-            "Completed #{{id}} “{{title}}”. Next: {{date}}",
-            {
-              date,
-              id: task.id,
-              title: toastTitle(task.title),
-            },
-          ),
-        done: t("task.actions.completed", "Completed #{{id}} “{{title}}”", {
-          id: task.id,
-          title: toastTitle(task.title),
+          t("task.actions.rolled", "Completed {{task}}. Next: {{date}}", {
+            date,
+            task: toastTask(task),
+          }),
+        done: t("task.actions.completed", "Completed {{task}}", {
+          task: toastTask(task),
         }),
       });
       return result.task;
@@ -414,14 +392,9 @@ export function useTaskActions() {
       changeDatesAction(
         task,
         postponeToTomorrow(task, timezone, undefined, reason),
-        t(
-          "task.actions.postponed",
-          "Postponed #{{id}} “{{title}}” to tomorrow",
-          {
-            id: task.id,
-            title: toastTitle(task.title),
-          },
-        ),
+        t("task.actions.postponed", "Postponed {{task}} to tomorrow", {
+          task: toastTask(task),
+        }),
       ),
     [changeDatesAction, timezone, t],
   );
@@ -431,10 +404,9 @@ export function useTaskActions() {
       changeDatesAction(
         task,
         { dueAt },
-        t("task.actions.dated", "#{{id}} “{{title}}” due {{day}}", {
+        t("task.actions.dated", "{{task}} due {{day}}", {
           day: label,
-          id: task.id,
-          title: toastTitle(task.title),
+          task: toastTask(task),
         }),
       ),
     [changeDatesAction, t],

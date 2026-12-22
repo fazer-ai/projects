@@ -700,8 +700,8 @@ export function TaskRow({
   // NOTE: fazer-ai/projects#1314. The list's selection, for the bulk merge: a delivered occurrence is
   // history, never a task to merge.
   const selection = useTaskSelection();
-  const selectionState = useRowSelection(task.id);
-  const selectable = !delivered && selection !== null;
+  const selectionState = useRowSelection(linkId);
+  const selectable = !delivered && selection !== null && !isTemporaryId(linkId);
   const {
     labelCap,
     priorityCompact,
@@ -733,7 +733,7 @@ export function TaskRow({
   // local latch of its own (round 35/38 team decision).
   const busy = useTaskBusy(task.id);
   const selectionEntry = {
-    id: task.id,
+    id: linkId,
     title: task.title,
     createdAt: task.createdAt,
   };
@@ -975,13 +975,16 @@ export function TaskRow({
             </Link>
           )}
           {/* NOTE: fazer-ai/projects#461. The id, discreet and never folded: it is how someone says
-              "look at 412", and a search finds it (#450). Text, not a control: the row opens the task. */}
-          <span
-            data-row-id
-            className="shrink-0 text-2xs text-text-muted tabular-nums"
-          >
-            {`#${task.id}`}
-          </span>
+              "look at 412", and a search finds it (#450). Text, not a control: the row opens the task.
+              A task still waiting to reach the server has none (#1361). */}
+          {!isTemporaryId(linkId) && (
+            <span
+              data-row-id
+              className="shrink-0 text-2xs text-text-muted tabular-nums"
+            >
+              {`#${linkId}`}
+            </span>
+          )}
           {extra}
           {/* NOTE: on a card the people go with the metadata, so the title has the card's width. */}
           {!line && <AssigneeAvatars assignees={task.assignees} size="xs" />}

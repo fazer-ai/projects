@@ -135,6 +135,9 @@ export function TaskPanelHost({
   // NOTE: the id stays after the URL leaves the task, so the sheet keeps its content through the
   // exit animation (the same reason ModalController retains its payload across close()).
   const [shownId, setShownId] = useState(taskId);
+  // NOTE: fazer-ai/projects#1361. The number the task goes by now: the panel stays on the temporary id
+  // after the queue sends the task.
+  const titleId = useRealIdOf(shownId ?? "");
   if (taskId !== null && taskId !== shownId) setShownId(taskId);
 
   // NOTE: a close the user asked for, pending until the navigation that performs it. Keyed by id so
@@ -248,7 +251,11 @@ export function TaskPanelHost({
       }
       onBackClose={closeByBack}
       onDiscard={discardBody}
-      title={t("task.panel.title", "Task #{{id}}", { id: shownId ?? "" })}
+      title={
+        isTemporaryId(titleId)
+          ? t("task.panel.titleQueued", "Task not synced yet")
+          : t("task.panel.title", "Task #{{id}}", { id: titleId })
+      }
     >
       {shownId !== null && (
         <>

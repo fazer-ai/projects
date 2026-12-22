@@ -74,6 +74,7 @@ import { TaskDatesField } from "@/client/components/tasks/TaskDatesField";
 import {
   TaskLinks,
   useLinkedTaskDraft,
+  useQueuedLinks,
 } from "@/client/components/tasks/TaskLinks";
 import { TaskRecurrence } from "@/client/components/tasks/TaskRecurrence";
 import { TaskReminders } from "@/client/components/tasks/TaskReminders";
@@ -105,7 +106,10 @@ import { CAPTURES_ESCAPE_ATTR } from "@/client/lib/keyboard";
 import {
   isQueuedResult,
   isTemporaryId,
+  realIdOf,
   sameTaskId,
+  useQueuedWrites,
+  useRealIdOf,
 } from "@/client/lib/offlineQueue";
 import {
   beginTick,
@@ -135,7 +139,7 @@ import {
   type Task,
   type TaskPatch,
 } from "@/client/lib/tasks";
-import { toastTitle } from "@/client/lib/toastTitle";
+import { toastTask } from "@/client/lib/toastTitle";
 import { cn, errorMessage } from "@/client/lib/utils";
 import { statusesOfWorkflow } from "@/client/lib/workflows";
 import { type ChecklistItem, toggleChecklistItem } from "@/shared/checklist";
@@ -221,8 +225,11 @@ export function TaskPanelBody({ taskId }: { taskId: string }) {
   // NOTE: per task: a save of A answered after the panel moved to B is not B's (Codex r14 on #437).
   const confirmedRef = useRef(confirmedVersions);
   const session = confirmedSession();
+  // NOTE: the id the last failed read asked for, temporary or the server's.
+  const failedAs = useRef<string | null>(null);
   const resource = useLiveResource<ShownTask>(
     async () => {
+      const askedAs = realIdOf(taskId);
       const asOf = taskReadStarted(taskId);
       try {
         const { task, fromCopy } = await fetchTaskRead(taskId);
@@ -293,6 +300,7 @@ export function TaskPanelBody({ taskId }: { taskId: string }) {
         if (!fromCopy) offerCommentsCount(taskId, task.commentsCount, asOf);
         return { task, asOf };
       } catch (error) {
+        failedAs.current = askedAs;
         // NOTE: a failure voids the zeros, and the sections then read their parts, each once a 429's
         // hold is over (`useAfterHold`, Codex r5 on #312).
         taskReadSettled(taskId, asOf, false);
@@ -330,7 +338,19 @@ export function TaskPanelBody({ taskId }: { taskId: string }) {
   if (resource.data?.task.id === taskId && !redirecting)
     shownUnmerged.current = taskId;
 
-  if (!valid || resource.error?.status === 404) return <NotFound />;
+  // NOTE: Codex r3 on #1359. A task created offline whose create the server refused reads as not found
+  // from then on. While that create is kept in the queue, to be tried again or discarded, the panel
+  // stays, and so does what was being written in it. Sent again and accepted, the create leaves the
+  // queue before the task is read under its number: until then the 404 is the temporary id's.
+  const createKept = useQueuedWrites().some(
+    (write) => write.kind === "create" && write.taskId === taskId,
+  );
+  const realId = useRealIdOf(taskId);
+  const notFoundYet = createKept || failedAs.current !== realId;
+  const missing =
+    resource.error?.status === 404 && !(notFoundYet && resource.data);
+
+  if (!valid || missing) return <NotFound />;
   if (redirecting && shownUnmerged.current !== taskId)
     return <TaskPanelSkeleton />;
   return (
@@ -527,6 +547,7 @@ function TaskDetail({
   const navigate = useNavigate();
   const move = useModalController<Task>();
   const mergeInto = useModalController<MergeSource>();
+  const realId = useRealIdOf(task.id);
   const confirm = useModalController<ConfirmPayload>();
   const priorityLabel = usePriorityLabel();
   const statuses = useStatuses();
@@ -796,9 +817,8 @@ function TaskDetail({
         // NOTE: fazer-ai/projects#387. Undo brings the task back from the trash, whole.
         const deletedId = task.id;
         showToast(
-          t("task.delete.done", "Deleted #{{id}} “{{title}}”", {
-            id: task.id,
-            title: toastTitle(task.title),
+          t("task.delete.done", "Deleted {{task}}", {
+            task: toastTask(task),
           }),
           "success",
           {
@@ -856,6 +876,7 @@ function TaskDetail({
   // NOTE: the Links section's creation row, kept here like the comment draft: the section unmounts
   // on every tab switch (fazer-ai/projects#1242, Codex r1).
   const linkedTaskDraft = useLinkedTaskDraft(task.id);
+  const queuedLinks = useQueuedLinks(task.id);
   const { request: deepLink, resolve: resolveDeepLink } = useDeepLink();
   // NOTE: compared as ids, not as text: `/t/001` is task 1 (Codex r1 on #356).
   const linkPath = deepLink ? matchTaskPath(deepLink.pathname) : null;
@@ -1004,20 +1025,24 @@ function TaskDetail({
             <ArrowRightLeft className="h-4 w-4" aria-hidden="true" />
             {t("task.row.move", "Move to…")}
           </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() =>
-              mergeInto.open({
-                id: task.id,
-                title: task.title,
-                projectId: task.projectId,
-              })
-            }
-          >
-            <GitMerge className="h-4 w-4" aria-hidden="true" />
-            {t("task.panel.mergeInto", "Merge into…")}
-          </Button>
+          {/* NOTE: fazer-ai/projects#1361. A merge goes by the tasks' numbers, and this one has none
+              until it reaches the server. */}
+          {!isTemporaryId(realId) && (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() =>
+                mergeInto.open({
+                  id: realId,
+                  title: task.title,
+                  projectId: task.projectId,
+                })
+              }
+            >
+              <GitMerge className="h-4 w-4" aria-hidden="true" />
+              {t("task.panel.mergeInto", "Merge into…")}
+            </Button>
+          )}
           <Button size="sm" variant="danger" onClick={remove}>
             <Trash2 className="h-4 w-4" aria-hidden="true" />
             {t("task.delete.confirm", "Delete")}
@@ -1175,7 +1200,7 @@ function TaskDetail({
                 key: "links",
                 label: t("task.links.title", "Links"),
                 icon: Link2,
-                badge: task.linksCount,
+                badge: task.linksCount + queuedLinks.length,
               },
               {
                 key: "activity",
