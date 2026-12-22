@@ -23,6 +23,7 @@ import { MeContext } from "@/client/contexts/MeContext";
 import { TasksLiveProvider } from "@/client/contexts/TasksLiveContext";
 import i18n from "@/client/lib/i18n";
 import type { Reminder, Task } from "@/client/lib/tasks";
+import { expectEmptyState } from "@/tests/utils/empty-state";
 import { type FakeCall, installFakeApi, reply } from "../utils/fakeApi";
 import { fakeSockets } from "../utils/fakeSockets";
 import { makeTask } from "../utils/taskFixture";
@@ -165,6 +166,13 @@ describe("TaskReminders", () => {
     expect(
       await screen.findByText("Will not fire: the task is closed"),
     ).toBeInTheDocument();
+  });
+
+  // NOTE: fazer-ai/projects#1343.
+  test("a task with no reminder says so in an empty state", async () => {
+    serve([]);
+    mount(TASK);
+    expectEmptyState(await screen.findByText("No reminders"));
   });
 
   test("adds a relative reminder from a preset, for the viewer, and the date the task lacks is off", async () => {

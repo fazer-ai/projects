@@ -14,6 +14,7 @@ import { MarkdownEditor } from "@/client/components/MarkdownEditor";
 import { Modal, useModalController } from "@/client/components/Modal";
 import { ToastProvider, useToast } from "@/client/components/Toast";
 import type { Person } from "@/client/lib/people";
+import { expectEmptyState } from "@/tests/utils/empty-state";
 
 const PEOPLE: Person[] = [
   {
@@ -611,7 +612,8 @@ describe("MarkdownEditor mention list while a search is pending", () => {
     await act(async () => {
       answers.at(-1)?.([]);
     });
-    expect(within(list).getByText("No one found")).toBeInTheDocument();
+    // NOTE: fazer-ai/projects#1343 (Codex r3 on #1344). The popover's narrow empty state.
+    expectEmptyState(within(list).getByText("No one found"), "inline");
   });
 
   test("an empty answer after the loading rows says so in the held list instead of closing it", async () => {

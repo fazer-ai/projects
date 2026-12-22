@@ -3,6 +3,7 @@ import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/client/components/Button";
 import type { ConfirmPayload } from "@/client/components/ConfirmDialog";
+import { EmptyState } from "@/client/components/EmptyState";
 import type { ModalController } from "@/client/components/Modal";
 import { useUnsavedChanges } from "@/client/components/Modal";
 import { Skeleton } from "@/client/components/Skeleton";
@@ -855,9 +856,11 @@ export function TaskReminders({
             </ul>
           ) : (
             editing !== "new" && (
-              <p className="text-sm text-text-muted">
-                {t("task.reminders.empty", "No reminders.")}
-              </p>
+              <EmptyState
+                compact
+                icon={Bell}
+                title={t("task.reminders.empty", "No reminders")}
+              />
             )
           )}
           {full && editing === null && (

@@ -11,6 +11,7 @@ import {
   within,
 } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router";
+import { expectEmptyState } from "@/tests/utils/empty-state";
 import { i18nWrapper } from "@/tests/utils/i18n";
 import { stubModule } from "@/tests/utils/stub-module";
 
@@ -823,7 +824,11 @@ test("a conversation still loading is not announced as empty, and an empty one i
       data: { report: report("6", "Slow thread"), messages: [] },
     });
   });
-  expect(await screen.findByText(/No replies yet/)).toBeTruthy();
+  // NOTE: fazer-ai/projects#1343. An empty state, saying where the team's answer will show up.
+  const state = expectEmptyState(await screen.findByText("No replies yet"));
+  expect(state.textContent).toContain(
+    "When the team answers, it shows up here and in your email.",
+  );
   expect(screen.queryByText("Loading the conversation...")).toBeNull();
 });
 

@@ -522,9 +522,23 @@ function AgentSection({
         isEmpty={keys.length === 0}
         skeleton={<Skeleton className="h-16 w-full" />}
         empty={
-          <p className="py-3 text-sm text-text-muted">
-            {t("agents.noKeys", "This agent has no keys yet.")}
-          </p>
+          <EmptyState
+            compact
+            icon={KeyRound}
+            title={t("agents.noKeysTitle", "No keys yet")}
+            // NOTE: the API refuses a deactivated agent's keys, so the hint says it needs reactivating.
+            description={
+              active
+                ? t(
+                    "agents.noKeysDescription",
+                    "Create one with New key to let this agent act through the API or MCP.",
+                  )
+                : t(
+                    "agents.noKeysInactiveDescription",
+                    "Reactivate this agent before creating a key: a deactivated agent's keys are refused.",
+                  )
+            }
+          />
         }
       >
         <ApiKeysTable keys={keys} onRevoke={onRevoke} />

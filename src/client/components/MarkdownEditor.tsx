@@ -1,4 +1,4 @@
-import { Eye, PencilLine } from "lucide-react";
+import { Eye, PencilLine, SearchX } from "lucide-react";
 import {
   type ClipboardEvent,
   type DragEvent,
@@ -14,6 +14,7 @@ import { useTranslation } from "react-i18next";
 import { PersonAvatar } from "@/client/components/Avatar";
 import { Badge } from "@/client/components/Badge";
 import { buttonClasses } from "@/client/components/Button";
+import { EmptyState } from "@/client/components/EmptyState";
 import { MarkdownView } from "@/client/components/MarkdownView";
 import { useModalController } from "@/client/components/Modal";
 import { ProjectHitName } from "@/client/components/projects/ProjectHitName";
@@ -1130,9 +1131,12 @@ export function MarkdownEditor({
                     ))}
                   </div>
                 ) : (
-                  <p className="px-3 py-1.5 text-sm text-text-muted">
-                    {noneFound}
-                  </p>
+                  <EmptyState
+                    inline
+                    icon={SearchX}
+                    title={noneFound}
+                    className="px-3 py-1.5"
+                  />
                 ))}
               {/* NOTE: people first, agents in their own section (fazer-ai/projects#211). One
                   active option runs through both, addressed by its index in the whole list. */}

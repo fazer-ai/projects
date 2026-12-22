@@ -1,8 +1,16 @@
-import { ArrowDown, ArrowUp, Copy, Plus, Trash2 } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Copy,
+  ListChecks,
+  Plus,
+  Trash2,
+} from "lucide-react";
 import { useCallback, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/client/components/Button";
 import { DataBoundary } from "@/client/components/DataBoundary";
+import { EmptyState } from "@/client/components/EmptyState";
 import { Input } from "@/client/components/Input";
 import {
   Modal,
@@ -442,28 +450,44 @@ export function ProjectWorkflowModal({
                 className="flex flex-col gap-2 rounded-md border border-border p-3"
                 role="status"
               >
-                <p className="text-sm">
-                  {preview.remap.some((entry) => entry.from.id !== entry.to.id)
-                    ? t("projects.workflow.moves", "These tasks change status:")
-                    : t("projects.workflow.noMoves", "No task changes status.")}
-                </p>
-                <ul className="flex flex-col gap-1 text-sm">
-                  {preview.remap
-                    .filter((entry) => entry.from.id !== entry.to.id)
-                    .map((entry) => (
-                      <li key={entry.from.id}>
-                        {t(
-                          "projects.workflow.moveLine",
-                          "{{from}} → {{to}} ({{count}})",
-                          {
-                            from: entry.from.name,
-                            to: entry.to.name,
-                            count: entry.tasks,
-                          },
-                        )}
-                      </li>
-                    ))}
-                </ul>
+                {/* NOTE: fazer-ai/projects#1343. Nothing that moves is an empty state, with no list. */}
+                {preview.remap.some(
+                  (entry) => entry.from.id !== entry.to.id,
+                ) ? (
+                  <p className="text-sm">
+                    {t("projects.workflow.moves", "These tasks change status:")}
+                  </p>
+                ) : (
+                  <EmptyState
+                    inline
+                    icon={ListChecks}
+                    title={t(
+                      "projects.workflow.noMoves",
+                      "No task changes status",
+                    )}
+                  />
+                )}
+                {preview.remap.some(
+                  (entry) => entry.from.id !== entry.to.id,
+                ) && (
+                  <ul className="flex flex-col gap-1 text-sm">
+                    {preview.remap
+                      .filter((entry) => entry.from.id !== entry.to.id)
+                      .map((entry) => (
+                        <li key={entry.from.id}>
+                          {t(
+                            "projects.workflow.moveLine",
+                            "{{from}} → {{to}} ({{count}})",
+                            {
+                              from: entry.from.name,
+                              to: entry.to.name,
+                              count: entry.tasks,
+                            },
+                          )}
+                        </li>
+                      ))}
+                  </ul>
+                )}
                 <div className="flex justify-end gap-2">
                   <Button
                     variant="secondary"

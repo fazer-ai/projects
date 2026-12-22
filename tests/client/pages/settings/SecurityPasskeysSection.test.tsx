@@ -11,6 +11,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { expectEmptyState } from "@/tests/utils/empty-state";
 import { i18nWrapper } from "@/tests/utils/i18n";
 import { until } from "@/tests/utils/poll";
 import { stubModule } from "@/tests/utils/stub-module";
@@ -199,7 +200,7 @@ test("lists each passkey by its name, or by provider and date when it has none, 
 test("a passkey made outside this section shows up in the list", async () => {
   stored = [];
   renderSection();
-  await screen.findByText("No passkeys yet");
+  expectEmptyState(await screen.findByText("No passkeys yet"));
   stored = [
     {
       id: "new",

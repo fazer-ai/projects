@@ -1609,6 +1609,125 @@ describeIntegration("no control is painted over on the app's pages", () => {
     };
   }
 
+  // NOTE: fazer-ai/projects#1343. The inline empty state puts its title's first line on the center of
+  // the icon's circle: with one line, with a description, and with a title that wraps, in both
+  // densities. In the sharing modal its glyph also stands under the search field's.
+  test.skipIf(!browserInstalled)(
+    "the inline empty state centers its title's first line on its icon, in both densities",
+    async () => {
+      const ana = await createHuman({
+        email: "ana@example.com",
+        handle: "ana",
+        name: "Ana",
+        role: "ADMIN",
+      });
+      if (!origin) origin = await bootServer();
+      const cookie = await sessionCookieFor(ana);
+      const { consentUrl, projectId } = await seed(cookie);
+      // NOTE: every person is born with an agent, and the consent screen's empty state is for one
+      // whose agents are all deactivated.
+      await prisma.user.updateMany({
+        where: { kind: "AGENT", ownerId: ana.id },
+        data: { deactivatedAt: new Date() },
+      });
+      const read = (page: Page, title: string) =>
+        page
+          .locator("p", { hasText: title })
+          .first()
+          .evaluate((el) => {
+            const circle = el.parentElement?.previousElementSibling;
+            const glyph = circle?.querySelector("svg");
+            if (!circle || !glyph) throw new Error("no icon beside the title");
+            const middle = (box?: DOMRect) =>
+              box ? box.top + box.height / 2 : Number.NaN;
+            const lines = () => {
+              const range = document.createRange();
+              range.selectNodeContents(el);
+              return [...range.getClientRects()];
+            };
+            const off = () =>
+              Math.abs(
+                middle(lines()[0]) - middle(circle.getBoundingClientRect()),
+              );
+            const asIs = off();
+            const text = el.textContent;
+            el.textContent = `${text} `.repeat(12);
+            const wrapped = { lines: lines().length, off: off() };
+            el.textContent = text;
+            return { asIs, wrapped, left: glyph.getBoundingClientRect().left };
+          });
+      const found: string[] = [];
+      for (const density of ["compact", "comfortable"] as const) {
+        const context = await browser.newContext({
+          viewport: { width: 1280, height: 860 },
+        });
+        await context.addCookies([
+          {
+            name: "projects_auth_token",
+            value: cookie.slice(cookie.indexOf("=") + 1),
+            url: origin,
+          },
+        ]);
+        // NOTE: before the first page, and not on one opened for it: the app reloads an address with
+        // no organization into the one that has it, and that navigation cancels the next.
+        await context.addInitScript((value) => {
+          localStorage.setItem("@app:density", value);
+        }, density);
+        const page = await context.newPage();
+        const settled = trackRequests(page);
+        try {
+          await page.goto(`${origin}${consentUrl}`);
+          await page.getByText("Create one to connect this app.").waitFor();
+          const consent = await read(page, "You have no active agent");
+
+          await page.goto(`${origin}/p/${projectId}`);
+          await page.waitForLoadState("networkidle");
+          await page
+            .getByRole("button", { name: "Actions for Layout" })
+            .first()
+            .click();
+          await page
+            .getByRole("menuitem", { name: "Privacy and members" })
+            .click();
+          await page.getByRole("switch", { name: /Private project/ }).click();
+          const field = page.getByRole("searchbox", { name: /Add someone/ });
+          await field.fill("nobody-has-this-name");
+          await page.getByText("Nobody else matches this search").waitFor();
+          const sharing = await read(page, "Nobody else matches this search");
+          const lens = await field.evaluate(
+            (el) =>
+              el.previousElementSibling?.getBoundingClientRect().left ??
+              Number.NaN,
+          );
+
+          for (const [name, at] of Object.entries({ consent, sharing })) {
+            if (!(at.asIs <= 0.5)) {
+              found.push(`${density} ${name}: ${at.asIs.toFixed(2)}px off`);
+            }
+            if (at.wrapped.lines < 2) {
+              found.push(`${density} ${name}: the long title did not wrap`);
+            }
+            if (!(at.wrapped.off <= 0.5)) {
+              found.push(
+                `${density} ${name}, wrapped: ${at.wrapped.off.toFixed(2)}px off`,
+              );
+            }
+          }
+          if (!(Math.abs(sharing.left - lens) <= 0.5)) {
+            found.push(
+              `${density} sharing: the icon starts ${(sharing.left - lens).toFixed(2)}px from the field's`,
+            );
+          }
+        } finally {
+          await settled();
+          await context.close();
+        }
+      }
+      expect(found).toEqual([]);
+    },
+    120_000,
+  );
+
   // NOTE: #423. The licence notices list every direct dependency (about forty rows), and stretched
   // Settings > About to several screens. The table scrolls inside a box bounded by the viewport, with
   // its header kept in view, so the page keeps its length and the column names stay readable at the
@@ -4431,6 +4550,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
         },
       ]);
       const page = await context.newPage();
+      const settled = trackRequests(page);
       const found: string[] = [];
       try {
         for (const width of [390, 768, 1280]) {
@@ -4477,6 +4597,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
           }
         }
       } finally {
+        await settled();
         await context.close();
       }
       expect(found).toEqual([]);
@@ -7489,7 +7610,10 @@ describeIntegration("no control is painted over on the app's pages", () => {
   // a Kanban card is (anywhere on it) did nothing, and My tasks opened its Kanban by date, where no
   // card had a handle at all. These drag real cards in Chromium, by mouse and by finger, and read the
   // result back from the API.
-  async function dragBoard(tasks: string[]) {
+  async function dragBoard(
+    tasks: string[],
+    { dueInDays }: { dueInDays?: number } = {},
+  ) {
     const ana = await createHuman({
       email: "ana@example.com",
       handle: "ana",
@@ -7506,6 +7630,12 @@ describeIntegration("no control is painted over on the app's pages", () => {
           title,
           projectId: project.id,
           assigneeIds: [ana.id.toString()],
+          ...(dueInDays !== undefined && {
+            dueAt: new Date(Date.now() + dueInDays * 86_400_000)
+              .toISOString()
+              .slice(0, 10),
+            allDay: true,
+          }),
         })
       ).id;
     }
@@ -7569,8 +7699,10 @@ describeIntegration("no control is painted over on the app's pages", () => {
         await page.goto(`${origin}/p/${board.project.id}?layout=kanban`);
         const title = page.getByRole("link", { name: "Card A" });
         await title.waitFor();
+        // NOTE: fazer-ai/projects#1343. The empty column is aimed at as a whole: its list draws no box
+        // until a card is held.
         const target = page.locator(
-          `section[aria-label="${board.other.name}"] [data-group]`,
+          `section[aria-label="${board.other.name}"]`,
         );
         const to = await centerOf(target);
         const written = page.waitForResponse(
@@ -7680,6 +7812,54 @@ describeIntegration("no control is painted over on the app's pages", () => {
     120_000,
   );
 
+  // NOTE: Codex r2 on #1351. By day a card moves only within its own column. An empty column with no box
+  // to measure sent the drop to the nearest card, in the day the drag came from, and saved that order.
+  test.skipIf(!browserInstalled)(
+    "a card let go over an empty day of the Kanban by day keeps its order",
+    async () => {
+      const board = await dragBoard(["Card A", "Card B"], { dueInDays: 1 });
+      const context = await boardContext(board.cookieValue, {
+        viewport: { width: 1440, height: 900 },
+      });
+      const page = await context.newPage();
+      const settled = trackRequests(page);
+      try {
+        await page.goto(
+          `${origin}/minhas/proximos?layout=kanban&group=day&sort=manual`,
+        );
+        const cardA = page.getByRole("link", { name: "Card A" });
+        await page.getByRole("link", { name: "Card B" }).waitFor();
+        const writes: string[] = [];
+        page.on("request", (request) => {
+          if (request.method() !== "GET") writes.push(request.url());
+        });
+        const before = await board.orderIn();
+        const columns = page.locator("section[data-column-index]");
+        // NOTE: read off the page: which day the task falls on depends on the zone of its reader.
+        const own = Number(
+          await columns
+            .filter({ has: cardA })
+            .getAttribute("data-column-index"),
+        );
+        const next = await centerOf(columns.nth(own + 1));
+        const lowest = await centerOf(
+          page.getByRole("link", { name: "Card B" }),
+        );
+        await mouseDrag(page, await centerOf(cardA), {
+          x: next.x,
+          y: lowest.y,
+        });
+        await page.waitForTimeout(500);
+        expect(writes.filter((url) => url.includes("/tasks"))).toEqual([]);
+        expect(await board.orderIn()).toEqual(before);
+      } finally {
+        await settled();
+        await context.close();
+      }
+    },
+    120_000,
+  );
+
   test.skipIf(!browserInstalled)(
     "My tasks opens its Kanban by status, where a drag moves the task, and a Kanban by date says why nothing drags",
     async () => {
@@ -7693,8 +7873,10 @@ describeIntegration("no control is painted over on the app's pages", () => {
         await page.goto(`${origin}/minhas?layout=kanban`);
         const title = page.getByRole("link", { name: "Mine A" });
         await title.waitFor();
+        // NOTE: fazer-ai/projects#1343. The empty column is aimed at as a whole: its list draws no box
+        // until a card is held.
         const target = page.locator(
-          `section[aria-label="${board.other.name}"] [data-group]`,
+          `section[aria-label="${board.other.name}"]`,
         );
         const written = page.waitForResponse(
           (response) =>

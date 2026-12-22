@@ -1,8 +1,9 @@
-import { CloudOff, TriangleAlert } from "lucide-react";
+import { CloudOff, Inbox, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@/client/components/Badge";
 import { Button } from "@/client/components/Button";
+import { EmptyState } from "@/client/components/EmptyState";
 import { Modal, useModalController } from "@/client/components/Modal";
 import { useMe } from "@/client/contexts/MeContext";
 import {
@@ -311,9 +312,13 @@ export function QueuedWritesDialog() {
       size="md"
     >
       {failed.length === 0 ? (
-        <p className="text-sm text-text-secondary">
-          {t("offline.queue.none", "Everything made offline was saved.")}
-        </p>
+        <EmptyState
+          compact
+          icon={Inbox}
+          // NOTE: Codex r3 on #1344. Neutral: the list also empties when an edit is dropped or sent
+          // again, so it does not claim a save.
+          title={t("offline.queue.noneLeft", "No failed change left to review")}
+        />
       ) : (
         <ul className="space-y-3">
           {failed.map((write) => (

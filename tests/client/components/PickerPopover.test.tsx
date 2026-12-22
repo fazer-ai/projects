@@ -14,6 +14,7 @@ import {
   type PickerOption,
   PickerPopover,
 } from "@/client/components/tasks/PickerPopover";
+import { expectEmptyState } from "@/tests/utils/empty-state";
 import { reactI18nextMock } from "@/tests/utils/fake-t";
 import { stubModule } from "@/tests/utils/stub-module";
 import { deferred } from "../utils/fakeApi";
@@ -76,6 +77,24 @@ describe("PickerPopover", () => {
     fireEvent.keyDown(input, { key: "ArrowUp" });
     await act(async () => fireEvent.keyDown(input, { key: "Enter" }));
     expect(log).toEqual(["+2", "-1"]);
+  });
+
+  // NOTE: fazer-ai/projects#1343 (Codex r3 on #1344). A search with no result and nothing to create
+  // is the popover's narrow empty state.
+  test("a search that finds nothing, with nothing to create, says so in an empty state", async () => {
+    render(
+      <PickerPopover
+        title="Labels"
+        trigger={<button type="button">Add</button>}
+        selectedIds={new Set()}
+        load={async () => []}
+        onToggle={async () => {}}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    const input = await screen.findByRole("combobox", { name: "Labels" });
+    fireEvent.change(input, { target: { value: "nada" } });
+    expectEmptyState(await screen.findByText("Nothing found"), "inline");
   });
 
   test("typing a name that does not exist offers to create it", async () => {

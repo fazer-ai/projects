@@ -15,6 +15,7 @@ import {
   ConfirmDialog,
   type ConfirmPayload,
 } from "@/client/components/ConfirmDialog";
+import { EmptyState } from "@/client/components/EmptyState";
 import { useModalController } from "@/client/components/Modal";
 import { PersonCard } from "@/client/components/people/PersonCard";
 import { Skeleton } from "@/client/components/Skeleton";
@@ -540,9 +541,11 @@ export function TaskAttachments({
         </ul>
       ) : (
         inFlight.length === 0 && (
-          <p className="text-sm text-text-muted">
-            {t("task.attachments.empty", "No files yet.")}
-          </p>
+          <EmptyState
+            compact
+            icon={Paperclip}
+            title={t("task.attachments.empty", "No files yet")}
+          />
         )
       )}
       <ConfirmDialog modal={confirmRemove} />

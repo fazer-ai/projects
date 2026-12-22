@@ -1,8 +1,9 @@
 import type { TFunction } from "i18next";
-import { ArrowLeft, GitMerge, ShieldAlert } from "lucide-react";
+import { ArrowLeft, GitMerge, SearchX, ShieldAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/client/components/Button";
+import { EmptyState } from "@/client/components/EmptyState";
 import { Input } from "@/client/components/Input";
 import {
   Modal,
@@ -633,9 +634,11 @@ export function MergeTaskDialog({
                 )}
               </p>
             ) : typeahead.state === "empty" ? (
-              <p className="py-4 text-center text-sm text-text-muted">
-                {t("task.picker.empty", "Nothing found")}
-              </p>
+              <EmptyState
+                compact
+                icon={SearchX}
+                title={t("task.picker.empty", "Nothing found")}
+              />
             ) : (
               <ul
                 aria-label={t("task.mergeDialog.results", "Tasks found")}

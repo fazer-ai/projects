@@ -242,8 +242,8 @@ function gapRow(start: number, height: number) {
 }
 
 // One group's tasks as a sortable list, which is also where a task can be dropped when the group is
-// empty. `footer` is the list's last row (the ghost "+ New task" of a list group, #81): outside the
-// sortable items, so nothing can be dragged onto or past it.
+// empty (`dropTarget`). `footer` is the list's last row (the ghost "+ New task" of a list group, #81):
+// outside the sortable items, so nothing can be dragged onto or past it.
 export function BoardGroupList({
   groupKey,
   ids,
@@ -254,6 +254,7 @@ export function BoardGroupList({
   showReason = false,
   layout = "line",
   footer,
+  dropTarget = false,
   className,
 }: {
   groupKey: string;
@@ -267,6 +268,9 @@ export function BoardGroupList({
   showReason?: boolean;
   layout?: "line" | "card";
   footer?: ReactNode;
+  // NOTE: a task of another group can be dropped here, so the list, empty, shows where while a drag
+  // is on.
+  dropTarget?: boolean;
   className?: string;
 }) {
   const { setNodeRef } = useDroppable({ id: groupKey });
@@ -340,6 +344,15 @@ export function BoardGroupList({
   }
   if (next < keys.length)
     items.push(gapRow(next, rowWindow.gap(next, keys.length)));
+  // NOTE: fazer-ai/projects#1343. An empty list draws no box at rest: the group's header and its New
+  // task row say it all. The box appears when a drag starts, as the place to drop; dnd-kit measures
+  // every droppable again once that render is on screen, so it is hit where it is drawn.
+  const empty = rows.length === 0 && !footer;
+  const target = empty && dropTarget && dragged !== null;
+  // NOTE: where nothing can be dropped, the empty list still takes its column's width while a card is
+  // held, with nothing on screen: with no rectangle of its own under the pointer, dnd-kit gave the drop
+  // to the nearest card, in the column the drag came from.
+  const measured = empty && !dropTarget && dragged !== null;
   return (
     <SortableContext
       id={groupKey}
@@ -360,10 +373,13 @@ export function BoardGroupList({
         // NOTE: `relative`: the rows' `sr-only` labels are placed and clipped
         // inside the list, not against the scroller around it (#108).
         className={cn(
-          "relative overflow-hidden rounded-xl border border-border bg-bg-secondary",
+          "relative overflow-hidden rounded-xl",
           {
-            "min-h-12 border-dashed bg-transparent":
-              rows.length === 0 && !footer,
+            "border border-border bg-bg-secondary": !empty,
+            "min-h-16 border border-dashed border-border-hover bg-bg-hover/50":
+              target,
+            "invisible -mb-1 h-0": measured,
+            hidden: empty && !target && !measured,
           },
           className,
         )}

@@ -33,6 +33,7 @@ import {
   recordingFetch,
 } from "@/client/lib/recentActivity";
 import { routePattern } from "@/client/routes";
+import { expectEmptyState } from "@/tests/utils/empty-state";
 import { i18nWrapper } from "@/tests/utils/i18n";
 
 const MAX = BUG_REPORT_LIMITS.attachmentsMax;
@@ -217,6 +218,18 @@ describe("BugReportPanel", () => {
   afterEach(() => {
     cleanup();
     clearRecentActivity();
+  });
+
+  // NOTE: fazer-ai/projects#1343. With nothing recorded, the form says so in the narrow empty state.
+  test("with no error and no failed request, the panel says so in an empty state", () => {
+    clearRecentActivity();
+    const { transport } = makeTransport();
+    renderPanel(transport);
+    fireEvent.click(screen.getByText("open-report"));
+    expectEmptyState(
+      screen.getByText("No errors or failed requests on this page so far"),
+      "inline",
+    );
   });
 
   test("shows every context item with its real value, and the server fields", () => {

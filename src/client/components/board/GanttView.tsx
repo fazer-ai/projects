@@ -575,11 +575,8 @@ export function GanttView({
       <p role="status" className="sr-only">
         {announcement}
       </p>
-      {model.rows.length === 0 ? (
-        <p className="px-1 text-sm text-text-muted">
-          {t("board.gantt.noDated", "No task here has a date yet.")}
-        </p>
-      ) : (
+      {/* NOTE: fazer-ai/projects#1343. No dated task: the No date list alone says it. */}
+      {model.rows.length > 0 && (
         <section
           ref={scrollerRef}
           aria-label={t("board.gantt.label", "Gantt chart")}
@@ -744,7 +741,11 @@ export function GanttView({
         </section>
       )}
       {model.unscheduled.length > 0 && (
-        <GanttUnscheduled tasks={model.unscheduled} showProject={showProject} />
+        <GanttUnscheduled
+          tasks={model.unscheduled}
+          showProject={showProject}
+          alone={model.rows.length === 0}
+        />
       )}
     </div>
   );
@@ -1000,9 +1001,13 @@ const GanttRow = memo(function GanttRow({
 const GanttUnscheduled = memo(function GanttUnscheduled({
   tasks,
   showProject,
+  alone,
 }: {
   tasks: readonly Task[];
   showProject: boolean;
+  // NOTE: fazer-ai/projects#1343. No chart above: the list takes the board's whole height. It scrolls
+  // on its own either way, so its rows window keeps the same scroller when the first date arrives.
+  alone: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -1011,7 +1016,10 @@ const GanttUnscheduled = memo(function GanttUnscheduled({
     <section
       aria-label={t("board.gantt.unscheduled", "No date")}
       data-gantt-unscheduled=""
-      className="flex max-h-[40%] min-h-0 flex-col gap-1.5 overflow-y-auto"
+      className={cn("flex min-h-0 flex-col gap-1.5 overflow-y-auto", {
+        "max-h-[40%]": !alone,
+        "flex-1": alone,
+      })}
     >
       <h3 className="px-1 text-sm font-medium text-text-primary">
         {t("board.gantt.unscheduledCount", "No date ({{count}})", {

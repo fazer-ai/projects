@@ -14,6 +14,7 @@ import {
 } from "@/client/components/BugReportDetails";
 import { Button } from "@/client/components/Button";
 import { DataBoundary } from "@/client/components/DataBoundary";
+import { EmptyState } from "@/client/components/EmptyState";
 import { EventTime } from "@/client/components/EventTime";
 import { FormField } from "@/client/components/FormField";
 import { useUnsavedChanges } from "@/client/components/Modal";
@@ -258,17 +259,22 @@ export function BugReportConversation({
           {null}
         </DataBoundary>
       ) : messages.length === 0 ? (
-        <p className="text-sm text-text-muted">
-          {viewer === "admin"
-            ? t(
-                "bugReports.conversation.emptyAdmin",
-                "No replies yet. What you write below reaches the reporter.",
-              )
-            : t(
-                "bugReports.conversation.emptyReporter",
-                "No replies yet. When the team answers, it shows up here and in your email.",
-              )}
-        </p>
+        <EmptyState
+          compact
+          icon={MessagesSquare}
+          title={t("bugReports.conversation.emptyTitle", "No replies yet")}
+          description={
+            viewer === "admin"
+              ? t(
+                  "bugReports.conversation.emptyAdminDescription",
+                  "What you write below reaches the reporter.",
+                )
+              : t(
+                  "bugReports.conversation.emptyReporterDescription",
+                  "When the team answers, it shows up here and in your email.",
+                )
+          }
+        />
       ) : (
         <ol className="flex flex-col gap-2">
           {messages.map((message) => {

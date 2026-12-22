@@ -1,4 +1,4 @@
-import { Copy } from "lucide-react";
+import { Copy, MailPlus } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { useModalController } from "@/client/components";
@@ -12,6 +12,7 @@ import {
   Skeleton,
   useToast,
 } from "@/client/components";
+import { EmptyState } from "@/client/components/EmptyState";
 import { api } from "@/client/lib/api";
 import { apiErrorMessage, formatDate } from "@/client/lib/utils";
 import { INVITE_TTL_DAYS } from "@/shared/invites";
@@ -313,9 +314,11 @@ export function OrganizationInvitesSection({
           </Button>
         </div>
       ) : invites && invites.length === 0 ? (
-        <p className="px-4 py-3.5 text-sm text-text-muted">
-          {t("invites.empty", "No open invites.")}
-        </p>
+        <EmptyState
+          compact
+          icon={MailPlus}
+          title={t("invites.empty", "No open invites")}
+        />
       ) : (
         invites?.map((invite) => (
           <SettingsRow

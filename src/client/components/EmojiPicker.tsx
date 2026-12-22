@@ -1,6 +1,8 @@
+import { SearchX } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DataBoundary } from "@/client/components/DataBoundary";
+import { EmptyState } from "@/client/components/EmptyState";
 import { Input } from "@/client/components/Input";
 import { Skeleton } from "@/client/components/Skeleton";
 import { useSlowReveal } from "@/client/hooks/useLoadOnOpen";
@@ -157,11 +159,15 @@ export function EmojiPicker({
                 </EmojiGroup>
               ))}
               {found.length === 0 && (
-                <p className="py-6 text-center text-sm text-text-muted">
-                  {t("projects.icon.noEmoji", "No emoji matches “{{query}}”.", {
-                    query,
-                  })}
-                </p>
+                <EmptyState
+                  compact
+                  icon={SearchX}
+                  title={t(
+                    "projects.icon.noEmoji",
+                    "No emoji matches “{{query}}”",
+                    { query },
+                  )}
+                />
               )}
             </div>
           </DataBoundary>

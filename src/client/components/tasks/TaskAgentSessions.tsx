@@ -7,6 +7,7 @@ import { Button, buttonClasses } from "@/client/components/Button";
 import type { ConfirmPayload } from "@/client/components/ConfirmDialog";
 import { CopyButton } from "@/client/components/CopyButton";
 import { DataBoundary } from "@/client/components/DataBoundary";
+import { EmptyState } from "@/client/components/EmptyState";
 import { type ModalController, useLeaveModal } from "@/client/components/Modal";
 import { useToast } from "@/client/components/Toast";
 import { SessionCopyMenu } from "@/client/components/tasks/SessionCopyMenu";
@@ -254,25 +255,31 @@ export function TaskAgentSessions({
         data-agent-sessions-empty
       >
         {heading}
-        <p className="text-sm text-text-secondary">
-          {t(
+        <EmptyState
+          compact
+          icon={Terminal}
+          title={t("task.agentSessions.emptyTitle", "No agent sessions yet")}
+          description={t(
             "task.agentSessions.emptyIntro",
             "The Claude Code and Codex conversations that work on this task show up here, with the command that reopens each one, once your agent's client records them.",
           )}
-        </p>
-        {/* NOTE: fazer-ai/projects#1034. Recording is the plugin's job now: the link goes to Settings →
-            Agents, where the connect card installs it per client (the same steps as `agent_setup`). */}
-        <Link
-          to="/settings/agents"
-          onClick={leaveToSetup}
-          className="inline-flex items-center gap-1.5 self-start text-sm font-medium text-accent hover:underline"
-        >
-          <Settings className="h-4 w-4" aria-hidden="true" />
-          {t(
-            "task.agentSessions.emptyGuide",
-            "How to set up session recording",
-          )}
-        </Link>
+          action={
+            // NOTE: fazer-ai/projects#1034. Recording is the plugin's job now: the link goes to
+            // Settings → Agents, where the connect card installs it per client (the same steps as
+            // `agent_setup`).
+            <Link
+              to="/settings/agents"
+              onClick={leaveToSetup}
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-accent hover:underline"
+            >
+              <Settings className="h-4 w-4" aria-hidden="true" />
+              {t(
+                "task.agentSessions.emptyGuide",
+                "How to set up session recording",
+              )}
+            </Link>
+          }
+        />
       </section>
     );
   }

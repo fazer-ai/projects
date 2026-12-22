@@ -32,6 +32,7 @@ import type { Status, Task } from "@/client/lib/tasks";
 import ptBR from "@/client/locales/pt-BR.json";
 import type { FilterNode } from "@/shared/filter-dsl";
 import { mineFilter } from "@/shared/view-filters";
+import { comesAfter, expectEmptyState } from "@/tests/utils/empty-state";
 import { reactI18nextMock } from "@/tests/utils/fake-t";
 import { stubModule } from "@/tests/utils/stub-module";
 import { leakedAbsolutes } from "../utils/containment";
@@ -963,6 +964,9 @@ describe("TaskBoard", () => {
   });
 
   test("the Gantt says how many tasks it draws in a header over the chart, not in the toolbar", async () => {
+    server = server.map((item) =>
+      item.id === "1" ? { ...item, dueAt: "2026-09-10T12:00:00.000Z" } : item,
+    );
     renderBoard("/p/8?layout=gantt");
     await waitFor(() => expect(listHeader()).toBeTruthy());
     const header = listHeader() as HTMLElement;
@@ -982,6 +986,17 @@ describe("TaskBoard", () => {
     await waitFor(() => expect(total()).toHaveTextContent(/^No tasks$/));
   });
 
+  // NOTE: fazer-ai/projects#1343. "Tasks 4" over "No date (4)" said the same number twice.
+  test("a Gantt with no dated task is only its No date list, with no header repeating its count", async () => {
+    renderBoard("/p/8?layout=gantt");
+    const undated = await screen.findByRole("region", { name: "No date" });
+    expect(within(undated).getByRole("heading").textContent).toBe(
+      "No date (4)",
+    );
+    expect(listHeader()).toBeFalsy();
+    expect(columnTitles("No date")).toHaveLength(4);
+  });
+
   for (const url of [
     "/p/8?layout=gantt&q=nada-casa-com-isto",
     "/p/8?layout=kanban&group=project&q=nada-casa-com-isto",
@@ -991,16 +1006,73 @@ describe("TaskBoard", () => {
       await waitFor(() =>
         expect(screen.getByText("No task matches")).toBeInTheDocument(),
       );
-      expect(screen.queryByText("No task here has a date yet.")).toBeNull();
+      expect(screen.queryByRole("region", { name: "No date" })).toBeNull();
       expect(listHeader()).toBeFalsy();
     });
   }
+
+  // NOTE: fazer-ai/projects#1343. The New task rows stay where they are with tasks on the board, and
+  // the empty state follows them.
+  for (const url of [
+    "/p/8?layout=list",
+    "/p/8?layout=list&group=status",
+    "/p/8?layout=kanban",
+  ]) {
+    for (const [why, query, title] of [
+      ["no open task", "", "No open tasks"],
+      ["a search with no match", "&q=nada-casa-com-isto", "No task matches"],
+    ] as const) {
+      test(`${url} with ${why}: the empty state comes after every New task row`, async () => {
+        if (query === "") server = [];
+        renderBoard(`${url}${query}`);
+        const state = expectEmptyState(await screen.findByText(title));
+        const rows = screen.getAllByRole("button", { name: "New task" });
+        expect(rows.length).toBe(url.includes("kanban") ? 3 : 1);
+        for (const row of rows) expect(comesAfter(state, row)).toBe(true);
+      });
+    }
+  }
+
+  test("an empty Kanban column is its header and its New task row, and shows where to drop only while a card is held", async () => {
+    server = server.filter((item) => item.id !== "4");
+    renderBoard("/p/8?layout=kanban");
+    await waitFor(() => expect(columnTitles("A fazer")).toHaveLength(3));
+    const list = () =>
+      column("Em progresso").querySelector("ul") as HTMLElement;
+    const classes = () => list().className.split(" ");
+    expect(classes()).toContain("hidden");
+    expect(classes()).not.toContain("border-dashed");
+    const handle = screen.getByRole("button", { name: "Move Contadores" });
+    handle.focus();
+    fireEvent.keyDown(handle, { code: "Space", key: " " });
+    await tick();
+    expect(classes()).not.toContain("hidden");
+    expect(classes()).toEqual(
+      expect.arrayContaining(["border-dashed", "min-h-16"]),
+    );
+    fireEvent.keyDown(document, { code: "Escape", key: "Escape" });
+    await tick(50);
+    expect(classes()).toContain("hidden");
+    await keyboardMove("Contadores", ["ArrowRight"]);
+    await waitFor(() =>
+      expect(columnTitles("Em progresso")).toEqual(["Contadores"]),
+    );
+    expect(classes()).not.toContain("hidden");
+  });
 
   test("an empty flat list says so in its empty line and draws no header with a zero", async () => {
     renderBoard("/p/8?layout=list&q=nada-casa-com-isto");
     await waitFor(() =>
       expect(screen.getByText("No task matches")).toBeInTheDocument(),
     );
+    // NOTE: fazer-ai/projects#1343. The empty state, whose way out of the filter is its action.
+    const state = expectEmptyState(screen.getByText("No task matches"));
+    // NOTE: an action button carries an icon and its label (AGENTS.md).
+    expect(
+      within(state)
+        .getByRole("button", { name: "Clear filters" })
+        .querySelector("svg"),
+    ).not.toBeNull();
     expect(listHeader()).toBeFalsy();
   });
 
@@ -2959,7 +3031,7 @@ describe("TaskBoard", () => {
     // guessing at a row the server no longer lists.
     // NOTE: the board's default query is `show: "open"` (PROJECT_BOARD_DEFAULTS), whose empty
     // title is "No open tasks", not the unfiltered "No tasks yet".
-    expect(await screen.findByText("No open tasks")).toBeInTheDocument();
+    expectEmptyState(await screen.findByText("No open tasks"));
   });
 
   test("the list offers a drag handle under the manual order only", async () => {
@@ -4975,10 +5047,50 @@ describe("dropping on a sub-project column", () => {
       expect(
         within(column("Ideias")).queryByRole("button", { name: "New task" }),
       ).toBeNull();
+      // NOTE: fazer-ai/projects#1343. Empty and with no New task row, the column is its header alone at
+      // rest, and shows where to drop while a card is held.
+      const list = column("Ideias").querySelector("ul") as HTMLElement;
+      expect(list.className.split(" ")).toContain("hidden");
+      const handle = screen.getByRole("button", { name: "Move Corte" });
+      handle.focus();
+      fireEvent.keyDown(handle, { code: "Space", key: " " });
+      await tick();
+      expect(list.className.split(" ")).not.toContain("hidden");
+      expect(list.className.split(" ")).toContain("border-dashed");
+      fireEvent.keyDown(document, { code: "Escape", key: "Escape" });
+      await tick(50);
+      expect(list.className.split(" ")).toContain("hidden");
     } finally {
       tree = full;
     }
   });
+
+  // NOTE: fazer-ai/projects#1343 (Codex r2 on #1351). Every sub-project keeps its section while empty, and
+  // there can be many.
+  for (const [why, query, title, above] of [
+    [
+      "a search with no match",
+      "&q=nada-casa-com-isto",
+      "No task matches",
+      true,
+    ],
+    ["no open task", "", "No open tasks", false],
+  ] as const) {
+    test(`a list by sub-project with ${why}: the empty state comes ${above ? "above" : "after"} the sections`, async () => {
+      renderSubtree(`/p/8?sub=1&group=subproject${query}`, null, {
+        empty: true,
+      });
+      const state = expectEmptyState(await screen.findByText(title));
+      const sections = ["YouTube", "Ideias"].map((name) =>
+        screen.getByRole("region", { name }),
+      );
+      for (const section of sections) {
+        expect(
+          above ? comesAfter(section, state) : comesAfter(state, section),
+        ).toBe(true);
+      }
+    });
+  }
 
   test("a draft typed in the parent's section of an empty subtree stays there when a child's first task arrives", async () => {
     renderSubtree("/p/8?sub=1&group=subproject", null, { empty: true });

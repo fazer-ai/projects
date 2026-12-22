@@ -1,5 +1,7 @@
+import { Inbox } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { EmptyState } from "@/client/components/EmptyState";
 import { loadErrorMessage } from "@/client/lib/utils";
 import { Button } from "./Button";
 import { Card } from "./Card";
@@ -118,9 +120,11 @@ export function DataBoundary({
 
   if (isEmpty) {
     const body = empty ?? (
-      <p className="py-10 text-center text-sm text-text-muted">
-        {t("common.nothingHere", "Nothing here yet.")}
-      </p>
+      <EmptyState
+        compact
+        icon={Inbox}
+        title={t("common.nothingHere", "Nothing here yet")}
+      />
     );
     return bare ? body : <Card className="p-0">{body}</Card>;
   }

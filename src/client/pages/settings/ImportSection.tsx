@@ -21,6 +21,7 @@ import {
   useModalController,
   useToast,
 } from "@/client/components";
+import { EmptyState } from "@/client/components/EmptyState";
 import { Modal } from "@/client/components/Modal";
 import { useAuth } from "@/client/contexts/AuthContext";
 import { useOptionalProjectTree } from "@/client/contexts/ProjectTreeContext";
@@ -481,9 +482,11 @@ export function ImportSection({ filesOff = false }: { filesOff?: boolean }) {
               ))}
             </div>
           ) : runs === null ? null : runs.length === 0 ? (
-            <p className="px-4 py-3.5 text-sm text-text-muted">
-              {t("imports.empty", "No imports yet.")}
-            </p>
+            <EmptyState
+              compact
+              icon={Upload}
+              title={t("imports.empty", "No imports yet")}
+            />
           ) : (
             (runs ?? []).map((run, index) => (
               <RunRow

@@ -1,7 +1,8 @@
-import { Search } from "lucide-react";
+import { FolderOpen, Search } from "lucide-react";
 import { type FormEvent, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/client/components/Button";
+import { EmptyState } from "@/client/components/EmptyState";
 import { Input } from "@/client/components/Input";
 import {
   Modal,
@@ -270,14 +271,18 @@ export function ProjectPickerModal({
             );
           })}
           {shown.length === 0 && (
-            <p className="px-2 py-6 text-center text-sm text-text-muted">
-              {query
-                ? t(
-                    "projects.picker.noMatch",
-                    "No project matches this filter.",
-                  )
-                : t("projects.picker.empty", "There is no other project yet.")}
-            </p>
+            <EmptyState
+              compact
+              icon={query ? Search : FolderOpen}
+              title={
+                query
+                  ? t(
+                      "projects.picker.noMatch",
+                      "No project matches this filter",
+                    )
+                  : t("projects.picker.empty", "There is no other project yet")
+              }
+            />
           )}
           {!selectable && shown.length > 0 && !isMove && (
             <p className="px-2 py-3 text-center text-sm text-text-muted">

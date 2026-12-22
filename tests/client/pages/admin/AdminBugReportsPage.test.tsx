@@ -10,6 +10,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router";
+import { expectEmptyState } from "@/tests/utils/empty-state";
 import { i18nWrapper } from "@/tests/utils/i18n";
 import { stubModule } from "@/tests/utils/stub-module";
 
@@ -1183,7 +1184,11 @@ test("choosing Resolved pre-fills the version the server runs, which an empty fi
     </ToastProvider>,
     { wrapper: i18nWrapper() },
   );
-  expect(await screen.findByText(/No replies yet/)).toBeTruthy();
+  // NOTE: fazer-ai/projects#1343. An empty state, saying who the operator's reply reaches.
+  const state = expectEmptyState(await screen.findByText("No replies yet"));
+  expect(state.textContent).toContain(
+    "What you write below reaches the reporter.",
+  );
   fireEvent.change(screen.getByLabelText("Status"), {
     target: { value: "resolved" },
   });

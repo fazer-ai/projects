@@ -31,6 +31,7 @@ import {
 } from "@/client/contexts/TasksLiveContext";
 import i18n from "@/client/lib/i18n";
 import { LIVE_PACE } from "@/client/lib/livePacer";
+import { expectEmptyState } from "@/tests/utils/empty-state";
 import { installFakeApi, reply } from "../utils/fakeApi";
 
 // NOTE: fazer-ai/projects#210, the task panel's attachments section: the limit said before anything
@@ -158,6 +159,15 @@ describe("TaskAttachments", () => {
     expect(
       api.calls.some((c) => c.path === "/api/v1/tasks/1/attachments"),
     ).toBe(false);
+  });
+
+  // NOTE: fazer-ai/projects#1343.
+  test("a task with no file says so in an empty state", async () => {
+    await mount({
+      "GET /api/v1/attachments/limits": () => LIMITS,
+      "GET /api/v1/tasks/:id/attachments": () => ({ data: [] }),
+    });
+    expectEmptyState(await screen.findByText("No files yet"));
   });
 
   test("the limit is stated up front; every file opens in the app, and every row keeps its own Download", async () => {

@@ -1,7 +1,8 @@
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, Scale } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DataBoundary, Skeleton } from "@/client/components";
+import { EmptyState } from "@/client/components/EmptyState";
 import { api } from "@/client/lib/api";
 import { TEMPLATE_NAME } from "@/client/lib/brand";
 import { SettingsRow, SettingsSection } from "./SettingsSection";
@@ -106,8 +107,11 @@ export function AboutCreditSection({
           }
         >
           {notices && notices.length === 0 && (
-            <SettingsRow
-              label={t(
+            <EmptyState
+              compact
+              icon={Scale}
+              title={t("settings.aboutNoticesEmptyTitle", "No licenses listed")}
+              description={t(
                 "settings.aboutNoticesEmpty",
                 "The list is generated when the app is built.",
               )}

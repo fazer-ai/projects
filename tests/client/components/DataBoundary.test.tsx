@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { DataBoundary } from "@/client/components/DataBoundary";
+import { expectEmptyState } from "@/tests/utils/empty-state";
 
 describe("DataBoundary", () => {
   afterEach(() => {
@@ -142,7 +143,7 @@ describe("DataBoundary", () => {
         <p>the content</p>
       </DataBoundary>,
     );
-    expect(screen.getByText("Nothing here yet.")).toBeInTheDocument();
+    expectEmptyState(screen.getByText("Nothing here yet"));
 
     rerender(
       <DataBoundary loading={false} isEmpty empty={<p>no users yet</p>}>
@@ -150,6 +151,6 @@ describe("DataBoundary", () => {
       </DataBoundary>,
     );
     expect(screen.getByText("no users yet")).toBeInTheDocument();
-    expect(screen.queryByText("Nothing here yet.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Nothing here yet")).not.toBeInTheDocument();
   });
 });

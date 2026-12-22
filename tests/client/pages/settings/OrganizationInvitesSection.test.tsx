@@ -15,6 +15,7 @@ import {
 } from "@/client/components";
 import { ToastProvider } from "@/client/components/Toast";
 import en from "@/client/locales/en.json";
+import { expectEmptyState } from "@/tests/utils/empty-state";
 import { createTestI18n, i18nWrapper } from "@/tests/utils/i18n";
 import { stubModule } from "@/tests/utils/stub-module";
 
@@ -130,7 +131,7 @@ test("with no mail on the instance the link is shown once, and a delivered invit
     link: LINK,
   };
   renderSection();
-  await screen.findByText("No open invites.");
+  expectEmptyState(await screen.findByText("No open invites"));
   await sendTo("nova@example.com", "admin");
   expect(mockPost).toHaveBeenCalledWith({
     email: "nova@example.com",
@@ -174,7 +175,7 @@ test("sending again replaces the row, and revoking removes it", async () => {
     );
   });
   expect(mockDelete).toHaveBeenCalledTimes(1);
-  expect(await screen.findByText("No open invites.")).toBeTruthy();
+  expect(await screen.findByText("No open invites")).toBeTruthy();
 });
 
 test("a revoke that never got an answer says so and keeps the dialog for a retry", async () => {

@@ -241,12 +241,14 @@ function RequestsByDay({ usage }: { usage: Usage }) {
         </div>
       </div>
       {listed.length === 0 ? (
-        <p className="px-4 py-3.5 text-sm text-text-muted">
-          {t(
+        <EmptyState
+          compact
+          icon={Gauge}
+          title={t(
             "settings.usage.noRequests",
-            "No API requests in the last 30 days.",
+            "No API requests in the last 30 days",
           )}
-        </p>
+        />
       ) : (
         // biome-ignore lint/plugin/require-paged-table: one row per day of the last 30 days, a fixed window
         <table className="w-full text-sm">
@@ -306,12 +308,14 @@ function RequestsByPerson({ people }: { people: PersonUsage[] }) {
       )}
     >
       {people.length === 0 ? (
-        <p className="px-4 py-3.5 text-sm text-text-muted">
-          {t(
+        <EmptyState
+          compact
+          icon={Gauge}
+          title={t(
             "settings.usage.noRequests",
-            "No API requests in the last 30 days.",
+            "No API requests in the last 30 days",
           )}
-        </p>
+        />
       ) : (
         // biome-ignore lint/plugin/require-paged-table: not bounded: one row per person whose agents called the API in the last 30 days, people who left included, answered whole by the usage read; paging it would change GET /api/v1/organization/usage (fazer-ai/projects#1255)
         <table className="w-full text-sm">

@@ -1,4 +1,4 @@
-import { Check, Plus } from "lucide-react";
+import { Check, Plus, SearchX } from "lucide-react";
 import {
   type KeyboardEvent,
   type ReactNode,
@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { EmptyState } from "@/client/components/EmptyState";
 import { usePortalContainer } from "@/client/components/PortalContainer";
 import * as PopoverPrimitive from "@/client/components/RadixPopover";
 import { Skeleton } from "@/client/components/Skeleton";
@@ -331,11 +332,23 @@ export function PickerPopover({
                 {t("task.picker.failed", "Could not search")}
               </p>
             ) : count === 0 ? (
-              <p role="status" className="px-2 py-1.5 text-sm text-text-muted">
-                {text === "" && (notice ?? emptyHint)
-                  ? (notice ?? emptyHint)
-                  : t("task.picker.empty", "Nothing found")}
-              </p>
+              // NOTE: fazer-ai/projects#1343. A search that found nothing is an empty state, in the narrow
+              // variant at the popover's row spacing. What the list says before anything is typed is a
+              // hint, and stays a line.
+              <div role="status">
+                {text === "" && (notice ?? emptyHint) ? (
+                  <p className="px-2 py-1.5 text-sm text-text-muted">
+                    {notice ?? emptyHint}
+                  </p>
+                ) : (
+                  <EmptyState
+                    inline
+                    icon={SearchX}
+                    title={t("task.picker.empty", "Nothing found")}
+                    className="px-2 py-1.5"
+                  />
+                )}
+              </div>
             ) : null}
             {runsOf(options ?? []).map((run) => {
               const renderOption = (option: PickerOption, offset: number) => {

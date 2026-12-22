@@ -33,6 +33,7 @@ import { taskReadSettled, taskReadStarted } from "@/client/lib/taskParts";
 import type { Me, Task } from "@/client/lib/tasks";
 import { deferred, installFakeApi } from "@/tests/client/utils/fakeApi";
 import { makeTask } from "@/tests/client/utils/taskFixture";
+import { comesAfter, expectEmptyState } from "@/tests/utils/empty-state";
 
 const TZ = "America/Sao_Paulo";
 const ME = {
@@ -2166,6 +2167,23 @@ describe("a panel tab whose read arrives unreadable (#124)", () => {
         expect(screen.queryByText(tab.empty)).toBeNull();
       });
     }
+
+    // NOTE: fazer-ai/projects#1343. A list that is really empty says so in an empty state.
+    test(`${tab.name}: a list that is really empty is an empty state`, async () => {
+      await show(tab.ui, {
+        [tab.route]: () => ({ data: [], nextCursor: null }),
+      });
+      const state = expectEmptyState(await screen.findByText(tab.empty));
+      if (tab.name === "Links")
+        expect(
+          comesAfter(
+            state,
+            screen.getByRole("button", {
+              name: /^(Add link|Adicionar vínculo)$/,
+            }),
+          ),
+        ).toBe(true);
+    });
 
     test(`${tab.name}: a request nobody answered still says to check the connection`, async () => {
       await show(tab.ui, {

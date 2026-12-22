@@ -1,6 +1,7 @@
 import {
   Archive,
   ChevronRight,
+  FolderPlus,
   FolderTree,
   Plus,
   UserRound,
@@ -9,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import { NavLink } from "react-router";
 import { Button } from "@/client/components/Button";
 import { DataBoundary } from "@/client/components/DataBoundary";
+import { EmptyState } from "@/client/components/EmptyState";
 import { Skeleton } from "@/client/components/Skeleton";
 import { Tooltip } from "@/client/components/Tooltip";
 import { useProjectTree } from "@/client/contexts/ProjectTreeContext";
@@ -328,18 +330,22 @@ export function ProjectTree({
           ))}
         </ul>
         {forest.roots.length === 0 && (
-          <div className="flex flex-col items-start gap-2 px-2.5 py-3">
-            <p className="text-sm text-text-muted">
-              {t("projects.tree.empty", "No projects yet.")}
-            </p>
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => actions.create(null)}
-            >
-              {t("projects.tree.createFirst", "Create a project")}
-            </Button>
-          </div>
+          <EmptyState
+            inline
+            icon={FolderPlus}
+            className="px-2.5 py-3"
+            title={t("projects.tree.empty", "No projects yet")}
+            action={
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => actions.create(null)}
+              >
+                <Plus aria-hidden="true" />
+                {t("projects.tree.createFirst", "Create a project")}
+              </Button>
+            }
+          />
         )}
       </DataBoundary>
     </nav>

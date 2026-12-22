@@ -31,6 +31,7 @@ import { resetOfflineQueueForTests } from "@/client/lib/offlineQueue";
 import { resetPendingTicksForTests } from "@/client/lib/pendingTicks";
 import { resetTaskMutationsForTests } from "@/client/lib/taskMutations";
 import type { Task } from "@/client/lib/tasks";
+import { expectEmptyState } from "@/tests/utils/empty-state";
 import {
   cutMidBody,
   deferred,
@@ -578,9 +579,7 @@ describe("Merge into… after the first review (Codex r1 on #1338)", () => {
     );
     await within(dialog).findByRole("status", {}, { timeout: 3000 });
     gate.resolve();
-    expect(
-      await within(dialog).findByText("Nothing found"),
-    ).toBeInTheDocument();
+    expectEmptyState(await within(dialog).findByText("Nothing found"));
     expect(dialog.querySelector("[data-typeahead-held]")).not.toBeNull();
   });
 

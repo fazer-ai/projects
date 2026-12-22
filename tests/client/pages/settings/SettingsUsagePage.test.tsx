@@ -9,6 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { expectEmptyState } from "@/tests/utils/empty-state";
 import { reactI18nextMock } from "@/tests/utils/fake-t";
 import { stubModule } from "@/tests/utils/stub-module";
 import { installFakeApi, reply } from "../../utils/fakeApi";
@@ -96,10 +97,24 @@ describe("SettingsUsagePage", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("0 B, no limit")).toBeInTheDocument();
     expect(screen.getByText("no limit")).toBeInTheDocument();
-    expect(
-      screen.getByText("No API requests in the last 30 days."),
-    ).toBeInTheDocument();
+    expectEmptyState(screen.getByText("No API requests in the last 30 days"));
     expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  // NOTE: fazer-ai/projects#1343. The owner's list of people, empty, is an empty state too.
+  test("an owner whose organization made no request reads both empty lists as empty states", async () => {
+    serve({
+      plan: null,
+      seats: { occupied: 1, reserved: 0, allowed: null },
+      storage: { usedBytes: 0, allowedBytes: null },
+      agents: { highestPerPerson: 1, allowedPerPerson: 10 },
+      requests: { perMinutePerPerson: null, days: days({}), people: [] },
+    });
+    const titles = await screen.findAllByText(
+      "No API requests in the last 30 days",
+    );
+    expect(titles).toHaveLength(2);
+    for (const title of titles) expectEmptyState(title);
   });
 
   test("an owner or admin sees each person's requests, with the refused ones marked", async () => {

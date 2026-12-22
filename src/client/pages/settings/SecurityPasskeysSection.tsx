@@ -22,6 +22,7 @@ import {
   useToast,
 } from "@/client/components";
 import { buttonClasses } from "@/client/components/Button";
+import { EmptyState } from "@/client/components/EmptyState";
 import { isFramed } from "@/client/hooks/useFramedSignIn";
 import { api } from "@/client/lib/api";
 import { appHref } from "@/client/lib/pageOrganization";
@@ -582,8 +583,10 @@ export function SecurityPasskeysSection({
           onRetry={() => void load()}
           isEmpty={passkeys.length === 0}
           empty={
-            <SettingsRow
-              label={t("settings.passkeysEmpty", "No passkeys yet")}
+            <EmptyState
+              compact
+              icon={KeyRound}
+              title={t("settings.passkeysEmpty", "No passkeys yet")}
               description={
                 supported
                   ? t(

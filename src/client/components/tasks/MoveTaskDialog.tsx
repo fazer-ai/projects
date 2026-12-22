@@ -1,6 +1,7 @@
-import { Check, FolderInput, UserRound } from "lucide-react";
+import { Check, FolderInput, Search, UserRound } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { EmptyState } from "@/client/components/EmptyState";
 import { Input } from "@/client/components/Input";
 import {
   Modal,
@@ -163,9 +164,11 @@ export function MoveTaskDialog({ modal }: { modal: ModalController<Task> }) {
             )}
           </p>
         ) : options.length === 0 ? (
-          <p className="py-6 text-center text-sm text-text-muted">
-            {t("task.move.noMatch", "No project matches")}
-          </p>
+          <EmptyState
+            compact
+            icon={Search}
+            title={t("task.move.noMatch", "No project matches")}
+          />
         ) : (
           <ul
             aria-label={t("task.move.projects", "Projects")}

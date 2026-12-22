@@ -15,6 +15,7 @@ import {
 import type { ReactNode } from "react";
 import type { App } from "@/app";
 import { ToastProvider } from "@/client/components/Toast";
+import { expectEmptyState } from "@/tests/utils/empty-state";
 import { stubModule } from "@/tests/utils/stub-module";
 
 const mockWriteText = mock(async (_: string) => {});
@@ -293,6 +294,21 @@ describe("SettingsAgentsPage: the person's own agents", () => {
     );
   });
 
+  // NOTE: fazer-ai/projects#1343. An agent with no key says so in an empty state, with how to make one.
+  test("an agent with no key shows an empty state that says how to create one", async () => {
+    mockAgentKeysGet.mockImplementation(async () => ({
+      data: { data: [] },
+      error: null,
+    }));
+    renderPage();
+    const [state] = (await screen.findAllByText("No keys yet")).map((title) =>
+      expectEmptyState(title),
+    );
+    expect(state?.textContent).toContain(
+      "Create one with New key to let this agent act through the API or MCP.",
+    );
+  });
+
   test("creating an agent posts the handle, name and timezone with an Idempotency-Key and reloads the list", async () => {
     mockAgentsPost.mockImplementationOnce(async () => ({
       data: { id: "7", handle: "ops-bot" },
@@ -512,6 +528,15 @@ describe("SettingsAgentsPage: the person's own agents", () => {
     expect(
       within(section).getByRole("button", { name: "Reactivate" }),
     ).toBeInTheDocument();
+    // NOTE: fazer-ai/projects#1343 (Codex r1 on #1344). The API refuses a deactivated agent's keys,
+    // so its empty state does not promise that a new key lets it act.
+    const state = expectEmptyState(
+      await within(section).findByText("No keys yet"),
+    );
+    expect(state.textContent).toContain(
+      "Reactivate this agent before creating a key",
+    );
+    expect(state.textContent).not.toContain("to let this agent act");
   });
 });
 

@@ -27,6 +27,7 @@ import { MY_TASKS_PATHS, MY_TASKS_REDIRECTS } from "@/client/lib/myTasks";
 import { addDays, todayIn, zonedIso } from "@/client/lib/taskDates";
 import type { Task } from "@/client/lib/tasks";
 import { MyTasksPage } from "@/client/pages/MyTasksPage";
+import { comesAfter, expectEmptyState } from "@/tests/utils/empty-state";
 import {
   deferred,
   type FakeCall,
@@ -639,6 +640,107 @@ describe("My tasks", () => {
     expect(screen.queryByText("Proposta")).toBeNull();
     // NOTE: the title counts the searched page, as the list beside it does (#255).
     await waitFor(() => expect(document.title).toMatch(/\(1\) ·/));
+  });
+
+  // NOTE: fazer-ai/projects#1343 and #1348. Between the review lists the board keeps its fixed height
+  // whatever it holds, so the No date list scrolls inside it instead of pushing the list below down.
+  test("Today's Kanban and Gantt keep their fixed height between the review lists, empty, undated or dated", async () => {
+    const inProgress = (tasks: Partial<Task>[]) => ({
+      "GET /api/v1/views/mine/today": () => ({
+        overdue: [],
+        today: [],
+        inProgress: tasks.map((over, index) => ({
+          ...makeTask({
+            id: String(index + 7),
+            title: `Revisar contrato ${index}`,
+            ...over,
+          }),
+          reason: "inProgress",
+        })),
+        counts: {
+          overdue: 0,
+          today: 0,
+          todayTotal: 0,
+          inProgress: tasks.length,
+        },
+        total: tasks.length,
+      }),
+      "GET /api/v1/views/reviews": () => ({
+        data: [],
+        total: 0,
+        limit: 200,
+        offset: 0,
+      }),
+    });
+    const wrapperOf = (el: Element) =>
+      el.closest("div.grow")?.className.split(" ") ?? [];
+    const cases = [
+      [
+        "kanban",
+        [],
+        () => screen.findByText(/^(No open tasks|Nenhuma tarefa aberta)$/),
+      ],
+      [
+        "gantt",
+        [{}],
+        () => screen.findByRole("region", { name: /^(No date|Sem data)$/ }),
+      ],
+      [
+        "gantt",
+        [{ startAt: noon(today), dueAt: noon(today) }],
+        () =>
+          screen.findByRole("region", {
+            name: /^(Gantt chart|Gráfico de Gantt)$/,
+          }),
+      ],
+    ] as const;
+    for (const [layout, tasks, find] of cases) {
+      show(`/minhas/hoje?layout=${layout}`, inProgress([...tasks]));
+      const wrapper = wrapperOf(await find());
+      expect(wrapper).toContain("h-80");
+      expect(wrapper).not.toContain("min-h-80");
+      cleanup();
+    }
+  });
+
+  // NOTE: fazer-ai/projects#1343. Grouped by project the columns come from the tasks, so with none the
+  // empty state stands alone, with no empty strip of columns over it.
+  test("a Kanban whose grouping makes no column shows the empty state alone", async () => {
+    show("/minhas/hoje?layout=kanban&group=project", {
+      "GET /api/v1/views/mine/today": () => ({
+        overdue: [],
+        today: [],
+        inProgress: [],
+        counts: { overdue: 0, today: 0, todayTotal: 0, inProgress: 0 },
+        total: 0,
+      }),
+    });
+    expectEmptyState(
+      await screen.findByText(/^(No open tasks|Nenhuma tarefa aberta)$/),
+    );
+    expect(document.querySelector("[data-board-columns]")).toBeNull();
+  });
+
+  // NOTE: fazer-ai/projects#1343. Today's section stays on an empty list, with its New task row where it
+  // always is, and the empty state comes after it.
+  test("an empty Today list keeps the Today section first and says so after it", async () => {
+    show("/minhas/hoje", {
+      "GET /api/v1/views/mine/today": () => ({
+        overdue: [],
+        today: [],
+        inProgress: [],
+        counts: { overdue: 0, today: 0, todayTotal: 0, inProgress: 0 },
+        total: 0,
+      }),
+    });
+    const state = expectEmptyState(
+      await screen.findByText(/^(No open tasks|Nenhuma tarefa aberta)$/),
+    );
+    const section = screen.getByRole("region", { name: /^(Today|Hoje)$/ });
+    const row = within(section).getByRole("button", {
+      name: /^(New task|Nova tarefa)$/,
+    });
+    expect(comesAfter(state, row)).toBe(true);
   });
 
   // NOTE: fazer-ai/projects#397. All starts with the same section as Today, narrowed by the same
@@ -1398,6 +1500,101 @@ describe("the noDate group is named for the due date it lacks", () => {
       );
     });
   }
+});
+
+describe("Next 7 days with nothing in it (fazer-ai/projects#1343)", () => {
+  const routes = {
+    "GET /api/v1/views/mine/upcoming": () => ({
+      days: Array.from({ length: 7 }, (_, i) => ({
+        date: addDays(todayIn(TZ), i + 1),
+        tasks: [],
+      })),
+      total: 0,
+    }),
+    "GET /api/v1/views/reviews": () => ({
+      data: [],
+      total: 0,
+      limit: 200,
+      offset: 0,
+    }),
+  };
+  const days = () =>
+    screen
+      .queryAllByRole("region")
+      .filter((region) => region.hasAttribute("data-drop-region"));
+  const nothingOpen = /^(A clear week ahead|Nada nos próximos 7 dias)$/;
+
+  test("the list is its seven days, each with its New task row, and no empty state", async () => {
+    show("/minhas/proximos", routes);
+    await waitFor(() => expect(days()).toHaveLength(7));
+    for (const day of days()) {
+      expect(
+        within(day).getByText(/^(no tasks|nenhuma tarefa)$/),
+      ).toBeInTheDocument();
+      expect(
+        within(day).getByRole("button", { name: /New task|Nova tarefa/ }),
+      ).toBeInTheDocument();
+    }
+    expect(screen.queryByText(nothingOpen)).toBeNull();
+  });
+
+  test("a search that matched nothing answers above the days, with its way out, and clearing it leaves only the days", async () => {
+    show("/minhas/proximos?q=zzz", routes);
+    const title = await screen.findByText(
+      /^(No task matches|Nenhuma tarefa encontrada)$/,
+    );
+    const state = expectEmptyState(title);
+    expect(days()).toHaveLength(7);
+    expect(comesAfter(days()[0] as HTMLElement, state)).toBe(true);
+    fireEvent.click(
+      within(state).getByRole("button", {
+        name: /^(Clear filters|Limpar filtros)$/,
+      }),
+    );
+    await waitFor(() => expect(state).not.toBeInTheDocument());
+    expect(days()).toHaveLength(7);
+  });
+
+  test("the Kanban by day keeps its empty state under the seven columns", async () => {
+    show("/minhas/proximos?layout=kanban&group=day", routes);
+    const title = await screen.findByText(nothingOpen);
+    const state = expectEmptyState(title);
+    expect(days()).toHaveLength(7);
+    expect(comesAfter(state, days()[6] as HTMLElement)).toBe(true);
+  });
+
+  // NOTE: by day a card moves only within its own column, so an empty one does not offer itself as a
+  // place to drop.
+  test("the Kanban by day shows no place to drop in its empty columns while a card is held", async () => {
+    show("/minhas/proximos?layout=kanban&group=day&sort=manual", {
+      ...routes,
+      "GET /api/v1/views/mine/upcoming": () => ({
+        days: Array.from({ length: 7 }, (_, i) => ({
+          date: addDays(todayIn(TZ), i + 1),
+          tasks:
+            i === 0 ? [makeTask({ id: "5", title: "Pagar o aluguel" })] : [],
+        })),
+        total: 1,
+      }),
+    });
+    const handle = await screen.findByRole("button", {
+      name: /^(Move|Mover) Pagar o aluguel$/,
+    });
+    const lists = (cls: string) =>
+      days().filter((day) =>
+        day.querySelector("ul")?.className.split(" ").includes(cls),
+      ).length;
+    expect(lists("hidden")).toBe(6);
+    handle.focus();
+    fireEvent.keyDown(handle, { code: "Space", key: " " });
+    await waitFor(() => expect(handle).toHaveAttribute("aria-pressed", "true"));
+    expect(lists("border-dashed")).toBe(0);
+    expect(lists("invisible")).toBe(6);
+    fireEvent.keyDown(document, { code: "Escape", key: "Escape" });
+    await waitFor(() =>
+      expect(handle).not.toHaveAttribute("aria-pressed", "true"),
+    );
+  });
 });
 
 describe("a tab title beside a searched list (fazer-ai/projects#255)", () => {

@@ -10,6 +10,7 @@ import {
 } from "@testing-library/react";
 import type { ModalController } from "@/client/components/Modal";
 import type { ProjectNode } from "@/client/lib/projects";
+import { expectEmptyState } from "@/tests/utils/empty-state";
 import { reactI18nextMock } from "@/tests/utils/fake-t";
 import { stubModule } from "@/tests/utils/stub-module";
 import { type FakeCall, installFakeApi, reply } from "../utils/fakeApi";
@@ -374,6 +375,11 @@ describe("a project's statuses", () => {
     const apply = await screen.findByRole("button", {
       name: /Use this workflow/,
     });
+    // NOTE: fazer-ai/projects#1343 (Codex r4 on #1344). Nothing that moves is an empty state, with no
+    // empty list under it.
+    const none = screen.getByText("No task changes status");
+    expectEmptyState(none, "inline");
+    expect(none.closest('[role="status"]')?.querySelector("ul")).toBeNull();
     fireEvent.change(screen.getByDisplayValue("Negociação"), {
       target: { value: "Proposta" },
     });

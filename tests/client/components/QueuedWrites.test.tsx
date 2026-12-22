@@ -2,6 +2,7 @@
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { expectEmptyState } from "@/tests/utils/empty-state";
 import { stubModule } from "@/tests/utils/stub-module";
 
 // NOTE: fazer-ai/projects#434. A write waiting shows on its task; one the server refused shows as
@@ -396,6 +397,11 @@ describe("the queued writes on screen", () => {
       ).click();
     });
     expect(queue.queuedWritesNow()).toEqual([]);
+    // NOTE: fazer-ai/projects#1343 (Codex r2 and r3 on #1344). The dialog left with nothing says so,
+    // without claiming a save the dropped edit never had.
+    expectEmptyState(
+      await screen.findByText("No failed change left to review"),
+    );
   });
 
   // NOTE: Codex r54 on #438. The task panel mounts a second banner, and its dialog, over the layout's.

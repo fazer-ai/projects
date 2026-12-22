@@ -23,6 +23,7 @@ import { MemoryRouter } from "react-router";
 import { resetEmojiForTests } from "@/client/lib/projectIcons";
 import type { ProjectTreeNode as ProjectNode } from "@/client/lib/projects";
 import type { ProjectIcon } from "@/shared/project-icon";
+import { expectEmptyState } from "@/tests/utils/empty-state";
 import { reactI18nextMock } from "@/tests/utils/fake-t";
 import { stubModule } from "@/tests/utils/stub-module";
 import { deferred, type FakeCall, installFakeApi } from "../utils/fakeApi";
@@ -320,9 +321,8 @@ describe("the project icon dialog", () => {
     ).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: "rocket" })).toBeNull();
     fireEvent.change(search, { target: { value: "zzz" } });
-    expect(
-      within(dialog).getByText("No emoji matches “zzz”."),
-    ).toBeInTheDocument();
+    // NOTE: fazer-ai/projects#1343 (Codex r3 on #1344).
+    expectEmptyState(within(dialog).getByText("No emoji matches “zzz”"));
   });
 
   test("the circle again keeps the color, and the color can change from the same tab", async () => {

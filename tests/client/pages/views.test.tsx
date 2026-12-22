@@ -704,7 +704,7 @@ describe("Next 7 days", () => {
     );
   });
 
-  test("a recurring task that rolls past the window leaves with the reread, its bar too, and the week is clear (fazer-ai/projects#547)", async () => {
+  test("a recurring task that rolls past the window leaves with the reread, its bar too, and the seven days are left empty (fazer-ai/projects#547)", async () => {
     const recurring = makeTask({
       id: "7",
       title: "Reunião semanal",
@@ -746,11 +746,16 @@ describe("Next 7 days", () => {
         screen.queryByRole("link", { name: "Reunião semanal" }),
       ).toBeNull(),
     );
-    expect(
-      screen.getByText(/A clear week ahead|Semana livre/),
-    ).toBeInTheDocument();
+    // NOTE: fazer-ai/projects#1343. The days say it by themselves; the Gantt, which has none to draw,
+    // says it with the empty state.
+    expect(headings()).toHaveLength(7);
+    expect(screen.getAllByText(/^(no tasks|nenhuma tarefa)$/)).toHaveLength(7);
     await act(async () => navigateTo?.("/?layout=gantt"));
-    await act(async () => {});
+    expect(
+      await screen.findByText(
+        /^(A clear week ahead|Nada nos próximos 7 dias)$/,
+      ),
+    ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /^Reunião semanal, / }),
     ).toBeNull();
@@ -808,17 +813,18 @@ describe("Next 7 days", () => {
     ).toContain("text-text-primary");
   });
 
-  test("a week with nothing says so once, and every day still offers its ghost row", async () => {
+  test("a week with nothing is its seven days at zero, each with its ghost row, and no empty state", async () => {
     await show(<UpcomingPage />, {
       "GET /api/v1/views/mine/upcoming": () => ({
         days: days.map((date) => ({ date, tasks: [] })),
         total: 0,
       }),
     });
+    await waitFor(() => expect(headings()).toHaveLength(7));
+    expect(screen.getAllByText(/^(no tasks|nenhuma tarefa)$/)).toHaveLength(7);
     expect(
-      await screen.findByText(/A clear week ahead|Semana livre/),
-    ).toBeInTheDocument();
-    expect(headings()).toHaveLength(7);
+      screen.queryByText(/^(A clear week ahead|Nada nos próximos 7 dias)$/),
+    ).toBeNull();
     expect(
       screen.getAllByRole("button", { name: /^(New task|Nova tarefa)$/ }),
     ).toHaveLength(7);

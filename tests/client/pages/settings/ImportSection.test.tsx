@@ -14,6 +14,7 @@ import {
 import { ToastProvider } from "@/client/components/Toast";
 import { ApiError } from "@/client/lib/tasks";
 import en from "@/client/locales/en.json";
+import { expectEmptyState } from "@/tests/utils/empty-state";
 import { createTestI18n, i18nWrapper } from "@/tests/utils/i18n";
 import { stubModule } from "@/tests/utils/stub-module";
 
@@ -430,7 +431,7 @@ test("a member sees only the import into their own Pessoal, with no invite", asy
 
 test("a file is sent and its run shows up as soon as it exists", async () => {
   renderSection();
-  await screen.findByText("No imports yet.");
+  expectEmptyState(await screen.findByText("No imports yet"));
   const file = new File(["zip"], "export.zip", { type: "application/zip" });
   fireEvent.change(screen.getByLabelText("Exported zip"), {
     target: { files: [file] },
@@ -677,7 +678,7 @@ test("a mapping save of unknown outcome holds Import until the run is read again
 
 test("an empty file is not sent", async () => {
   renderSection();
-  await screen.findByText("No imports yet.");
+  await screen.findByText("No imports yet");
   fireEvent.change(screen.getByLabelText("Exported zip"), {
     target: { files: [new File([], "vazio.zip", { type: "application/zip" })] },
   });
@@ -731,7 +732,7 @@ test("an owner made a member while the page is open stops seeing the organizatio
       </ToastProvider>
     </TooltipProvider>,
   );
-  expect(await screen.findByText("No imports yet.")).toBeTruthy();
+  expect(await screen.findByText("No imports yet")).toBeTruthy();
   expect(screen.queryByText("Review before importing")).toBeNull();
   expect(screen.queryByText(/Invites already sent stay open/)).toBeNull();
 });
@@ -758,9 +759,9 @@ test("a mapping answered after its owner was made a member does not bring the or
       </ToastProvider>
     </TooltipProvider>,
   );
-  expect(await screen.findByText("No imports yet.")).toBeTruthy();
+  expect(await screen.findByText("No imports yet")).toBeTruthy();
   await act(async () => release(run()));
-  expect(screen.getByText("No imports yet.")).toBeTruthy();
+  expect(screen.getByText("No imports yet")).toBeTruthy();
   expect(screen.queryByText("ana@example.com")).toBeNull();
 });
 
@@ -850,7 +851,7 @@ test("Cancel waits for a mapping being saved, and leaving the page mid-send asks
   );
   listed = [];
   renderSection();
-  await screen.findByText("No imports yet.");
+  await screen.findByText("No imports yet");
   const leave = () => {
     const event = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(event);
@@ -1041,7 +1042,7 @@ test("a file sent but refused says so where it was sent", async () => {
     run({ id: "9", status: "FAILED", error: "not_admin", plan: null }),
   );
   renderSection();
-  await screen.findByText("No imports yet.");
+  await screen.findByText("No imports yet");
   fireEvent.change(screen.getByLabelText("Exported zip"), {
     target: { files: [new File(["zip"], "export.zip")] },
   });

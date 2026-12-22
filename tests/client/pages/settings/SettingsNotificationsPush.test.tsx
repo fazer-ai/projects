@@ -13,6 +13,7 @@ import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router";
 import { ToastProvider } from "@/client/components/Toast";
 import { NOTIFICATION_EVENT_KINDS } from "@/shared/notifications";
+import { expectEmptyState } from "@/tests/utils/empty-state";
 import { stubModule } from "@/tests/utils/stub-module";
 import { installFakeApi } from "../../utils/fakeApi";
 
@@ -615,9 +616,14 @@ describe("Settings → Notifications with Web Push", () => {
     pushBrowser();
     server();
     fireEvent.click(await screen.findByRole("button", { name: /Send test/ }));
-    expect(
-      await screen.findByText(/No browser of yours has push on/),
-    ).toBeInTheDocument();
+    // NOTE: fazer-ai/projects#1343 (Codex r4 on #1344). An empty state, still the test's answer.
+    const state = expectEmptyState(
+      await screen.findByText("No browser of yours has push on"),
+    );
+    expect(state.textContent).toContain(
+      "Turn it on in a browser and try again.",
+    );
+    expect(state.closest('[role="status"]')).not.toBeNull();
     const enable = screen.getByRole("switch", {
       name: "Push notifications in this browser",
     });

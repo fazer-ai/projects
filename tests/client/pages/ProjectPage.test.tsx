@@ -15,6 +15,7 @@ import type { ReactNode } from "react";
 import { createMemoryRouter, RouterProvider, useLocation } from "react-router";
 import type { ProjectDetail } from "@/client/lib/projects";
 import { fakeSockets } from "@/tests/client/utils/fakeSockets";
+import { expectEmptyState } from "@/tests/utils/empty-state";
 import { reactI18nextMock } from "@/tests/utils/fake-t";
 import { stubModule } from "@/tests/utils/stub-module";
 import {
@@ -337,6 +338,44 @@ describe("ProjectPage", () => {
     await waitFor(() =>
       expect(document.title).toBe("Clientes (7) · fazer.ai projects"),
     );
+  });
+
+  // NOTE: fazer-ai/projects#1343 (verifier on #1344). A project that never had a task says there is
+  // none yet and invites the first, in every layout; one whose tasks are all closed says none is open.
+  for (const layout of ["list", "kanban", "gantt"]) {
+    test(`a project that never had a task invites the first one in the ${layout} layout, one with only closed tasks says none is open`, async () => {
+      renderPage([`/p/10?layout=${layout}`]);
+      const first = expectEmptyState(await screen.findByText("No tasks yet"));
+      expect(first.textContent).toContain(
+        "Create the first one with New task.",
+      );
+      expect(screen.queryByText("No open tasks")).toBeNull();
+      cleanup();
+      projects.set(
+        "10",
+        project("10", "Notas", { parentId: "99", hasClosedTasks: true }),
+      );
+      renderPage([`/p/10?layout=${layout}`]);
+      const closed = expectEmptyState(await screen.findByText("No open tasks"));
+      expect(closed.textContent).not.toContain("Create the first one");
+    });
+  }
+
+  test("a project that never had a task still invites the first one with a subproject below it, until the board reads the subtree", async () => {
+    // NOTE: Codex r5 on fazer-ai/projects#1344. The count is the project's own, so it speaks while
+    // the board reads the project alone, and the subtree's board says none is open.
+    projects.set(
+      "10",
+      project("10", "Notas", {
+        parentId: "99",
+        children: [project("11", "Rascunhos", { parentId: "10" })],
+      }),
+    );
+    renderPage(["/p/10"]);
+    expectEmptyState(await screen.findByText("No tasks yet"));
+    cleanup();
+    renderPage(["/p/10?sub=1"]);
+    expectEmptyState(await screen.findByText("No open tasks"));
   });
 
   test("an address with leading zeros opens the project the API answers for it", async () => {

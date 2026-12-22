@@ -1,3 +1,4 @@
+import { Send } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -7,10 +8,11 @@ import {
   type useModalController,
   useToast,
 } from "@/client/components";
+import { EmptyState } from "@/client/components/EmptyState";
 import { useAuth } from "@/client/contexts/AuthContext";
 import { api } from "@/client/lib/api";
 import { idempotencyHeaders, newKey } from "@/client/lib/tasks";
-import { apiErrorMessage, formatDateTime } from "@/client/lib/utils";
+import { apiErrorMessage, cn, formatDateTime } from "@/client/lib/utils";
 
 // NOTE: fazer-ai/projects#979 (docs/portability.md 3.7). Under the organization's choice of the export,
 // for an owner or admin: the button that asks every active person, themselves included, to export their own Pessoal,
@@ -191,6 +193,46 @@ export function PersonalExportRequest({
     confirm.open(payload);
   };
 
+  // NOTE: fazer-ai/projects#1343. With no request yet the button is the empty state's action; after one
+  // it goes under what the last request says.
+  const request = (
+    <div
+      className={cn("flex flex-wrap items-center gap-3", {
+        "justify-center": !last,
+      })}
+    >
+      <Button
+        variant="secondary"
+        onClick={send}
+        disabled={!state.canRequest || loadFailed}
+      >
+        {t(
+          "exports.membersRequest.button",
+          "Ask members to export their Pessoal",
+        )}
+      </Button>
+      {state.nextRequestAt && (
+        <span className="text-sm text-text-muted">
+          {t(
+            "exports.membersRequest.nextAt",
+            "You can send another request starting {{date}}.",
+            { date: formatDateTime(state.nextRequestAt, i18n.language) },
+          )}
+        </span>
+      )}
+      {/* NOTE: no wait and still no request: nobody but the viewer to ask (the count includes them,
+            team-lead's criterion on #982). */}
+      {!state.nextRequestAt && !state.canRequest && (
+        <span className="text-sm text-text-muted">
+          {t(
+            "exports.membersRequest.nobody",
+            "There’s no one else in the organization to receive the request.",
+          )}
+        </span>
+      )}
+    </div>
+  );
+
   return (
     <div
       className="flex flex-col gap-2 border-t border-border pt-3"
@@ -233,45 +275,19 @@ export function PersonalExportRequest({
           </span>
         </div>
       ) : (
-        <p className="text-sm text-text-secondary">
-          {t(
-            "exports.membersRequest.none",
-            "No requests have been sent yet. When you send a request, each recipient gets an in-app notification and an email asking them to export their own Pessoal.",
+        <EmptyState
+          compact
+          icon={Send}
+          title={t("exports.membersRequest.noneTitle", "No request sent yet")}
+          description={t(
+            "exports.membersRequest.noneDescription",
+            "When you send one, each recipient gets an in-app notification and an email asking them to export their own Pessoal.",
           )}
-        </p>
+          action={request}
+        />
       )}
       {failure}
-      <div className="flex flex-wrap items-center gap-3">
-        <Button
-          variant="secondary"
-          onClick={send}
-          disabled={!state.canRequest || loadFailed}
-        >
-          {t(
-            "exports.membersRequest.button",
-            "Ask members to export their Pessoal",
-          )}
-        </Button>
-        {state.nextRequestAt && (
-          <span className="text-sm text-text-muted">
-            {t(
-              "exports.membersRequest.nextAt",
-              "You can send another request starting {{date}}.",
-              { date: formatDateTime(state.nextRequestAt, i18n.language) },
-            )}
-          </span>
-        )}
-        {/* NOTE: no wait and still no request: nobody but the viewer to ask (the count includes them,
-            team-lead's criterion on #982). */}
-        {!state.nextRequestAt && !state.canRequest && (
-          <span className="text-sm text-text-muted">
-            {t(
-              "exports.membersRequest.nobody",
-              "There’s no one else in the organization to receive the request.",
-            )}
-          </span>
-        )}
-      </div>
+      {last && request}
     </div>
   );
 }

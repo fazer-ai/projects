@@ -851,6 +851,7 @@ export function ProjectPage() {
               workflowId={project.workflowId}
               showProject={false}
               tabTitle={projectTitle(project)}
+              neverHadTasks={project.openCount === 0 && !project.hasClosedTasks}
               subprojects={
                 hasSubprojects(project)
                   ? { rootId: project.id, switchable: true }

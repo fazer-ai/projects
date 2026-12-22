@@ -749,11 +749,25 @@ describe("the Gantt layout", () => {
       ).toBeInTheDocument(),
     );
     expect(screen.queryByRole("region", { name: "Gantt chart" })).toBeNull();
+    // NOTE: fazer-ai/projects#1343. The No date list says it alone, with the board's whole height, and
+    // scrolls in its own box.
+    expect(screen.queryByText("No task here has a date yet")).toBeNull();
+    const undated = screen.getByRole("region", { name: "No date" });
+    expect(undated.className).not.toContain("max-h-[40%]");
+    expect(undated.className.split(" ")).toEqual(
+      expect.arrayContaining(["overflow-y-auto", "min-h-0", "flex-1"]),
+    );
     server = dated;
     await act(async () => {
       await live();
     });
     await waitFor(() => expect(bar("Gravar")).toBeInTheDocument());
+    // NOTE: the same box, still the scroller, now capped under the chart: the rows window bound to it
+    // when the list mounted keeps scrolling the list that shows (Codex r5 on #1344).
+    expect(screen.getByRole("region", { name: "No date" })).toBe(undated);
+    expect(undated.className.split(" ")).toEqual(
+      expect.arrayContaining(["overflow-y-auto", "max-h-[40%]", "min-h-0"]),
+    );
     await drag(bar("Gravar"), 3 * COMFORTABLE_DAY.day + 5);
     await waitFor(() => expect(patches()).toHaveLength(1));
     expect(patches()[0]).toEqual({

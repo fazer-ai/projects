@@ -14,6 +14,7 @@ import {
 import type { ReactNode } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import type { ProjectTreeNode as ProjectNode } from "@/client/lib/projects";
+import { expectEmptyState } from "@/tests/utils/empty-state";
 import { reactI18nextMock } from "@/tests/utils/fake-t";
 import { stubModule } from "@/tests/utils/stub-module";
 import {
@@ -444,6 +445,25 @@ describe("ProjectTree", () => {
     expect(projectLink("Antigo")).toBeInTheDocument();
   });
 
+  // NOTE: fazer-ai/projects#1343. The sidebar's narrow empty state: icon beside the text, left-aligned,
+  // with the way to make the first project as its action.
+  test("with only the personal project, the tree says there are no projects yet and offers to create one", async () => {
+    server = [
+      node("1", "Pessoal", null, { kind: "PERSONAL", isPrivate: true }),
+    ];
+    renderTree();
+    const state = expectEmptyState(
+      await screen.findByText("No projects yet"),
+      "inline",
+    );
+    // NOTE: an action button carries an icon and its label (AGENTS.md).
+    expect(
+      within(state)
+        .getByRole("button", { name: "Create a project" })
+        .querySelector("svg"),
+    ).not.toBeNull();
+  });
+
   test("a failed load says so and retry loads the tree", async () => {
     failTree = true;
     renderTree();
@@ -841,6 +861,23 @@ describe("ProjectTree", () => {
         name: "Inherits private access from Sigilo",
       }),
     ).toBeInTheDocument();
+  });
+
+  // NOTE: fazer-ai/projects#1343 (Codex r2 on #1344). A filter that leaves no project is an empty state.
+  test("a filter in the move picker that matches no project says so in an empty state", async () => {
+    renderTree();
+    await waitFor(() => expect(projectLink("Duplicado")).toBeInTheDocument());
+    openMenu("Duplicado");
+    await pick("Move to…");
+    const picker = await screen.findByRole("dialog", {
+      name: "Move “Duplicado”",
+    });
+    fireEvent.change(within(picker).getByLabelText("Filter projects"), {
+      target: { value: "nada-casa-com-isto" },
+    });
+    expectEmptyState(
+      await within(picker).findByText("No project matches this filter"),
+    );
   });
 
   test("the move picker's Cancel button closes it without throwing", async () => {

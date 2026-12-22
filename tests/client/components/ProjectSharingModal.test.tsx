@@ -14,6 +14,7 @@ import {
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router";
 import type { ProjectNode } from "@/client/lib/projects";
+import { expectEmptyState } from "@/tests/utils/empty-state";
 import { reactI18nextMock } from "@/tests/utils/fake-t";
 import { stubModule } from "@/tests/utils/stub-module";
 import {
@@ -282,6 +283,18 @@ describe("ProjectSharingModal", () => {
     } finally {
       PEOPLE.pop();
     }
+  });
+
+  // NOTE: fazer-ai/projects#1343 (Codex r2 on #1344). A search that finds nobody is the narrow empty state.
+  test("a search that finds nobody to add says so in an empty state", async () => {
+    const dialog = await openSharing("Pessoal");
+    fireEvent.change(within(dialog).getByRole("searchbox"), {
+      target: { value: "nada-casa-com-isto" },
+    });
+    expectEmptyState(
+      await within(dialog).findByText("Nobody else matches this search"),
+      "inline",
+    );
   });
 
   test("the arrows walk the search box and the people to add as one list, across both sections", async () => {

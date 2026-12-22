@@ -5,6 +5,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { TEMPLATE_NAME } from "@/client/lib/brand";
 import ptBR from "@/client/locales/pt-BR.json";
 import { AboutCreditSection } from "@/client/pages/settings/AboutCreditSection";
+import { expectEmptyState } from "@/tests/utils/empty-state";
 import { createTestI18n, i18nWrapper } from "@/tests/utils/i18n";
 
 function serve(status: number, body: { dependencies: unknown[] } | null) {
@@ -29,9 +30,13 @@ describe("AboutCreditSection", () => {
       name: `Built with ${TEMPLATE_NAME}`,
     });
     expect(credit.getAttribute("href")).toBe("https://fazer.ai");
-    expect(
-      await screen.findByText("The list is generated when the app is built."),
-    ).toBeInTheDocument();
+    // NOTE: fazer-ai/projects#1343. An empty state, which says why the list is empty.
+    const state = expectEmptyState(
+      await screen.findByText("No licenses listed"),
+    );
+    expect(state.textContent).toContain(
+      "The list is generated when the app is built.",
+    );
   });
 
   test("lists each dependency the API returns with its version and licence", async () => {

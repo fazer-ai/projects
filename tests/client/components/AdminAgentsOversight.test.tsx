@@ -23,6 +23,7 @@ import {
 import type { App } from "@/app";
 import { ToastProvider } from "@/client/components/Toast";
 import { markAnswered } from "@/client/lib/answeredAt";
+import { expectEmptyState } from "@/tests/utils/empty-state";
 import { reactI18nextMock } from "@/tests/utils/fake-t";
 import { stubModule } from "@/tests/utils/stub-module";
 
@@ -273,7 +274,8 @@ describe("AdminAgentsOversight", () => {
     expect(within(plainRow).getByText("Does not expire")).toBeInTheDocument();
     // NOTE: an agent with no keys still shows up, with its owner.
     expect(table.getByText("n8n")).toBeInTheDocument();
-    expect(table.getByText("No active keys")).toBeInTheDocument();
+    // NOTE: fazer-ai/projects#1343. The narrow empty state, in the row's own cell.
+    expectEmptyState(table.getByText("No active keys"), "inline");
     expect(screen.getByText(/active admin key/)).toBeInTheDocument();
   });
 
@@ -304,7 +306,7 @@ describe("AdminAgentsOversight", () => {
     expect(
       within(adminKey).getByRole("button", { name: /revoke/i }),
     ).toBeInTheDocument();
-    expect(phone.getByText("No active keys")).toBeInTheDocument();
+    expectEmptyState(phone.getByText("No active keys"), "inline");
   });
 
   test("shows live keys only by default; the switch brings the revoked ones back", async () => {

@@ -21,6 +21,7 @@ import type { ReactNode } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { ToastProvider } from "@/client/components/Toast";
 import { deferred, installFakeApi, reply } from "@/tests/client/utils/fakeApi";
+import { expectEmptyState } from "@/tests/utils/empty-state";
 import { stubModule } from "@/tests/utils/stub-module";
 
 // NOTE: fazer-ai/projects#190. The consent screen of the MCP server's OAuth: what it shows, which
@@ -357,11 +358,12 @@ describe("OAuthConsentPage", () => {
   test("with no active agent, approving is not offered until one is created", async () => {
     fakeApi({ ...DETAILS, agents: [], preselectedAgentId: null });
     renderAt("/oauth/consent?req=r1");
-    expect(
-      await screen.findByText(
-        "You have no active agent. Create one to connect this app.",
-      ),
-    ).toBeDefined();
+    // NOTE: fazer-ai/projects#1343 (Codex r2 on #1344). The narrow empty state, in the form's list.
+    const state = expectEmptyState(
+      await screen.findByText("You have no active agent"),
+      "inline",
+    );
+    expect(state.textContent).toContain("Create one to connect this app.");
     expect(
       (screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement)
         .disabled,

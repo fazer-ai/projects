@@ -9,10 +9,12 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router";
 import { ToastProvider } from "@/client/components/Toast";
 import en from "@/client/locales/en.json";
+import { expectEmptyState } from "@/tests/utils/empty-state";
 import { createTestI18n, i18nWrapper } from "@/tests/utils/i18n";
 import { stubModule } from "@/tests/utils/stub-module";
 
@@ -236,6 +238,25 @@ test("an owner has one export section with the choice, the organization's warnin
   expect(mockPost.mock.calls[1]?.[0].scope).toBe("personal");
 });
 
+// NOTE: fazer-ai/projects#1343. No request yet is an empty state, which says what a request does.
+test("an owner who never asked the members for their Pessoal sees it as an empty state", async () => {
+  renderPage();
+  const state = expectEmptyState(
+    await screen.findByText("No request sent yet"),
+  );
+  expect(
+    within(state).getByText(
+      "When you send one, each recipient gets an in-app notification and an email asking them to export their own Pessoal.",
+    ),
+  ).toBeTruthy();
+  // NOTE: the button is the state's own action, not a loose one under it.
+  expect(
+    within(state).getByRole("button", {
+      name: "Ask members to export their Pessoal",
+    }),
+  ).toBeTruthy();
+});
+
 test("a member sees no choice and exports their own Pessoal", async () => {
   role = "member";
   // NOTE: an organization's export still in the list (read while they were an admin) is not shown.
@@ -389,7 +410,7 @@ test("a request state answered 403 after a demotion clears the counts and reads 
   ).toBeTruthy();
   // NOTE: the history's first answer reads the status again; the refusal starts after it, or that read
   // would be the 403 and hide the block before the send (seen on CI under load).
-  expect(await screen.findByText("No exports to show.")).toBeTruthy();
+  expectEmptyState(await screen.findByText("No exports to show"));
   // NOTE: the send fails for another reason and the status read that follows is the 403 (Codex r27).
   requestForbidden = true;
   sendFails = true;
@@ -425,7 +446,7 @@ test("the role turned member while the send confirmation is open closes it, with
   });
   // NOTE: the history's first answer reads the status again; the reads counted start after it.
   await screen.findByText(
-    listed.length > 0 ? "Cancel export" : "No exports to show.",
+    listed.length > 0 ? "Cancel export" : "No exports to show",
   );
   await act(async () => {
     fireEvent.click(ask);
@@ -472,7 +493,7 @@ test("a status read answered 403 after the block left leaves a newer confirmatio
   });
   // NOTE: the history's first answer reads the status again; the reads counted start after it.
   await screen.findByText(
-    listed.length > 0 ? "Cancel export" : "No exports to show.",
+    listed.length > 0 ? "Cancel export" : "No exports to show",
   );
   let letGo: () => void = () => {};
   requestGate = new Promise<void>((resolve) => {
@@ -542,7 +563,7 @@ test("a send answered 403 after the block left starts no read and leaves a newer
   });
   // NOTE: the history's first answer reads the status again; the reads counted start after it.
   await screen.findByText(
-    listed.length > 0 ? "Cancel export" : "No exports to show.",
+    listed.length > 0 ? "Cancel export" : "No exports to show",
   );
   let letGo: () => void = () => {};
   sendGate = new Promise<void>((resolve) => {
@@ -613,7 +634,7 @@ test("a send answered 403 clears the counts and its confirmation by itself, even
     await screen.findByText("12 of 30 have already exported"),
   ).toBeTruthy();
   // NOTE: the history's first answer reads the status again; the count of reads starts after it.
-  expect(await screen.findByText("No exports to show.")).toBeTruthy();
+  expect(await screen.findByText("No exports to show")).toBeTruthy();
   const ask = screen.getByRole("button", {
     name: "Ask members to export their Pessoal",
   });
@@ -651,7 +672,7 @@ test("the request waits for the first read of the history, and an empty one stil
   await act(async () => {
     release();
   });
-  expect(await screen.findByText("No exports to show.")).toBeTruthy();
+  expect(await screen.findByText("No exports to show")).toBeTruthy();
   expect(request).not.toBeDisabled();
   expect(
     screen.getByText(

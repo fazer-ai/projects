@@ -1,4 +1,4 @@
-import { CheckCircle2, Search } from "lucide-react";
+import { CheckCircle2, Search, SearchX } from "lucide-react";
 import {
   type KeyboardEvent,
   type RefObject,
@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { EmptyState } from "@/client/components/EmptyState";
 import { Skeleton } from "@/client/components/Skeleton";
 import { useTasksLive } from "@/client/contexts/TasksLiveContext";
 import { useTypeahead } from "@/client/hooks/useLoadOnOpen";
@@ -265,11 +266,22 @@ export function TaskSearchField({
           </div>
         )}
         {showList && results?.length === 0 && (
-          <p className="px-2 py-1.5 text-sm text-text-muted">
-            {failed
-              ? t("search.failed", "Search is not available right now")
-              : t("search.empty", "No task matches")}
-          </p>
+          // NOTE: fazer-ai/projects#1343. An empty answer is the narrow empty state; a failed search
+          // stays a line, since it is an error and not an empty list.
+          <>
+            {failed ? (
+              <p className="px-2 py-1.5 text-sm text-text-muted">
+                {t("search.failed", "Search is not available right now")}
+              </p>
+            ) : (
+              <EmptyState
+                inline
+                icon={SearchX}
+                title={t("search.empty", "No task matches")}
+                className="px-2 py-1.5"
+              />
+            )}
+          </>
         )}
         {showList &&
           results?.map((task, index) => (

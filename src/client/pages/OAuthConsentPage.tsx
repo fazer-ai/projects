@@ -14,6 +14,7 @@ import {
 } from "@/client/components";
 import { CreateAgentModal } from "@/client/components/agents/CreateAgentModal";
 import { BrandLockup } from "@/client/components/BrandLockup";
+import { EmptyState } from "@/client/components/EmptyState";
 import { useAuth } from "@/client/contexts/AuthContext";
 import { api } from "@/client/lib/api";
 import { apiErrorMessage, cn } from "@/client/lib/utils";
@@ -386,12 +387,18 @@ export function OAuthConsentPage() {
                     {t("mcp.consent.agentTitle", "Act as")}
                   </legend>
                   {details.agents.length === 0 && (
-                    <p className="text-sm text-text-muted">
-                      {t(
-                        "mcp.consent.noAgents",
-                        "You have no active agent. Create one to connect this app.",
+                    <EmptyState
+                      inline
+                      icon={Bot}
+                      title={t(
+                        "mcp.consent.noAgentsTitle",
+                        "You have no active agent",
                       )}
-                    </p>
+                      description={t(
+                        "mcp.consent.noAgentsDescription",
+                        "Create one to connect this app.",
+                      )}
+                    />
                   )}
                   {details.agents.map((agent) => (
                     <label

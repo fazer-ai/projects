@@ -2,6 +2,7 @@ import type { TFunction } from "i18next";
 import { History } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { PersonAvatar } from "@/client/components/Avatar";
+import { EmptyState } from "@/client/components/EmptyState";
 import { EventTime } from "@/client/components/EventTime";
 import { Skeleton } from "@/client/components/Skeleton";
 import { useMe } from "@/client/contexts/MeContext";
@@ -358,9 +359,15 @@ export function TaskActivityFeed({
   const rows = activity.data?.data ?? [];
   if (rows.length === 0) {
     return (
-      <p className="text-sm text-text-muted">
-        {t("task.activity.empty", "Nothing recorded yet.")}
-      </p>
+      <EmptyState
+        compact
+        icon={History}
+        title={t("task.activity.empty", "Nothing recorded yet")}
+        description={t(
+          "task.activity.emptyDescription",
+          "What changes on this task shows up here.",
+        )}
+      />
     );
   }
   return (

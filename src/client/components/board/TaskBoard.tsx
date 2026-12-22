@@ -7,9 +7,12 @@ import {
   CalendarRange,
   ChartGantt,
   Columns3,
+  FilterX,
   Flag,
   Folder,
   List,
+  ListChecks,
+  SearchX,
   Timer,
   UserRound,
 } from "lucide-react";
@@ -26,6 +29,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { PersonAvatar } from "@/client/components/Avatar";
+import { Button } from "@/client/components/Button";
 import {
   BoardGroupList,
   DragLockedContext,
@@ -48,6 +52,7 @@ import {
   useBoardDrag,
 } from "@/client/components/board/useBoardDrag";
 import { DataBoundary } from "@/client/components/DataBoundary";
+import { EmptyState } from "@/client/components/EmptyState";
 import {
   useModalController,
   useUnsavedChanges,
@@ -69,7 +74,7 @@ import { useLiveResource } from "@/client/hooks/useLiveResource";
 import { useProjectTitle } from "@/client/hooks/useProjectTitle";
 import { useToday } from "@/client/hooks/useToday";
 import { RowsReadAt } from "@/client/lib/commentCounts";
-import { type GanttEdit, ganttChange } from "@/client/lib/gantt";
+import { type GanttEdit, ganttChange, taskSpan } from "@/client/lib/gantt";
 import {
   isRetryableIdempotentWriteStatus,
   SubmissionKeys,
@@ -445,6 +450,9 @@ export interface TaskBoardProps {
   // NOTE: what the page says when nothing is open and nothing is searched for (Next 7 days' "A
   // clear week ahead"), in place of the board's own words.
   emptyTitle?: string;
+  // NOTE: fazer-ai/projects#1343. The board of a project that never had a task: its empty state says
+  // there is none yet and invites the first, where one with only closed tasks says none is open.
+  neverHadTasks?: boolean;
   // NOTE: fazer-ai/projects#1057. A page whose tab the board titles (a project, a saved view): its
   // name and the board's total, "Lançamento (12)", as My tasks' tabs read. Left out where the page
   // titles its own tab from a counter (My tasks, Today, Next 7 days).
@@ -508,6 +516,7 @@ function Board({
   beforeGroups,
   showReason = false,
   emptyTitle,
+  neverHadTasks = false,
   tabTitle,
   flatSections,
   subprojects,
@@ -531,6 +540,9 @@ function Board({
       ? subtreeFilter(subprojects.rootId)
       : ownBaseFilter;
   const showProject = ownShowProject || subprojectsOn;
+  // NOTE: fazer-ai/projects#1343. `neverHadTasks` describes the project alone, so it speaks only while
+  // the board reads that project alone, not its subtree (Codex r5 on #1344).
+  const firstTask = neverHadTasks && !subprojectsOn;
   const projectTree = useOptionalProjectTree();
   const treeNodes = projectTree?.nodes;
   const subprojectContext = useMemo(
@@ -1525,31 +1537,50 @@ function Board({
     ) : null;
   };
 
+  // NOTE: fazer-ai/projects#1343. The board's empty answer is an empty state, like every other one;
+  // a filter that matched nothing keeps its way out as the state's action.
   const emptyLine = shown === 0 && (
-    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-sm text-text-muted">
-      <span>
-        {filtered
+    <EmptyState
+      compact
+      icon={filtered ? SearchX : ListChecks}
+      title={
+        filtered
           ? t("board.empty.filteredTitle", "No task matches")
           : emptyTitle
             ? emptyTitle
-            : query.show === "open"
+            : query.show === "open" && !firstTask
               ? t("board.empty.openTitle", "No open tasks")
-              : t("board.empty.title", "No tasks yet")}
-      </span>
-      {filtered && (
-        <button
-          type="button"
-          onClick={() => {
-            setDraft("");
-            update({ mine: false, text: "" });
-          }}
-          className="rounded text-accent hover:underline"
-        >
-          {t("board.empty.clear", "Clear filters")}
-        </button>
-      )}
-    </p>
+              : t("board.empty.title", "No tasks yet")
+      }
+      description={
+        !filtered && !emptyTitle && firstTask
+          ? t("board.empty.firstTask", "Create the first one with New task.")
+          : undefined
+      }
+      action={
+        filtered ? (
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              setDraft("");
+              update({ mine: false, text: "" });
+            }}
+          >
+            <FilterX aria-hidden="true" />
+            {t("board.empty.clear", "Clear filters")}
+          </Button>
+        ) : undefined
+      }
+    />
   );
+
+  // NOTE: fazer-ai/projects#1343. A list by day draws all its days with no task in them, a screenful
+  // of zeros and New task rows: that already says there is nothing, and an empty state after them
+  // starts below the fold. So it draws none. And where a list keeps several empty sections (the days,
+  // the sub-projects, as many as the project has), a filter that matched nothing answers above them.
+  const daysDrawn = keptGroups.some((group) => group.groupBy === "day");
+  const answersAbove = filtered && keptGroups.length > 1;
 
   // NOTE: the board fills the page's height and each column scrolls on its own (#81), so a column's
   // header stays in view while its cards scroll. A page-level sticky header cannot do it: the
@@ -1573,15 +1604,20 @@ function Board({
         <CountBadge count={total} />
       </header>
     );
+  // NOTE: fazer-ai/projects#1343. A Gantt with no dated task is only its No date list, whose own
+  // heading counts the same tasks.
+  const undated =
+    gantt && tasks.every((task) => taskSpan(task, timezone) === null);
   // NOTE: fazer-ai/projects#1057. With the toolbar's count gone, an empty answer says so in every
-  // layout: the Gantt's "no dates yet" is for a set of tasks none of which has a date, not for no
-  // tasks at all, and a Kanban grouped by project or date draws its columns from the tasks.
+  // layout, a Kanban grouped by project or date included, which draws its columns from the tasks.
+  // NOTE: fazer-ai/projects#1343. It comes last, under the groups and the New task rows, which stay
+  // where they are when the board has tasks.
   const columns = gantt ? (
     shown === 0 ? (
       emptyLine
     ) : (
       <div className="flex min-h-0 flex-1 flex-col">
-        {listHeader("shrink-0")}
+        {!undated && listHeader("shrink-0")}
         <GanttView
           tasks={tasks}
           scale={query.scale}
@@ -1594,67 +1630,75 @@ function Board({
     )
   ) : kanban ? (
     <>
-      {emptyLine}
-      <div
-        ref={kanbanScroller}
-        data-board-columns
-        className="relative flex min-h-0 flex-1 gap-3 overflow-x-auto pb-2"
-      >
-        {groups.map((group, index) => {
-          const title = groupTitle(group);
-          const ids = drag.columns[group.key] ?? [];
-          return (
-            <section
-              key={group.key}
-              aria-label={title}
-              data-column-index={index}
-              data-drop-region
-              className="flex max-h-full min-h-0 w-72 shrink-0 flex-col gap-1.5"
-            >
-              <header className="flex h-7 shrink-0 items-center gap-2 px-1">
-                <GroupMark group={group} />
-                <h3 className="min-w-0 flex-1 truncate text-sm font-medium text-text-primary">
-                  {title}
-                </h3>
-                <CountBadge count={countOf(group, ids)} />
-              </header>
-              <div className="flex min-h-0 flex-col gap-1 overflow-y-auto">
-                <BoardGroupList
-                  groupKey={group.key}
-                  ids={ids}
-                  tasksById={tasksById}
-                  label={title}
-                  draggable={!fixedGroups || manual}
-                  showProject={showProject}
-                  showReason={showReason}
-                  layout="card"
-                  className="min-h-16 shrink-0"
-                />
-                {fieldsFor(group) !== null && (
-                  <InlineNewTask
-                    variant="row"
-                    className="shrink-0 rounded-lg"
-                    {...draftProps(
-                      group.key,
-                      fieldsFor(group) as Omit<TaskCreate, "title">,
-                    )}
-                    label={t("board.newTask.label", "New task")}
-                    inputLabel={t(
-                      "board.newTask.inColumn",
-                      "New task in {{column}}",
-                      { column: title },
-                    )}
+      {groups.length > 0 && (
+        <div
+          ref={kanbanScroller}
+          data-board-columns
+          // NOTE: fazer-ai/projects#1343. With no task the columns are as tall as their headers and New
+          // task rows, and the empty state follows them.
+          className={cn("relative flex gap-3 overflow-x-auto pb-2", {
+            "min-h-0 flex-1": shown > 0,
+            "shrink-0": shown === 0,
+          })}
+        >
+          {groups.map((group, index) => {
+            const title = groupTitle(group);
+            const ids = drag.columns[group.key] ?? [];
+            return (
+              <section
+                key={group.key}
+                aria-label={title}
+                data-column-index={index}
+                data-drop-region
+                className="flex max-h-full min-h-0 w-72 shrink-0 flex-col gap-1.5"
+              >
+                <header className="flex h-7 shrink-0 items-center gap-2 px-1">
+                  <GroupMark group={group} />
+                  <h3 className="min-w-0 flex-1 truncate text-sm font-medium text-text-primary">
+                    {title}
+                  </h3>
+                  <CountBadge count={countOf(group, ids)} />
+                </header>
+                <div className="flex min-h-0 flex-col gap-1 overflow-y-auto">
+                  <BoardGroupList
+                    groupKey={group.key}
+                    ids={ids}
+                    tasksById={tasksById}
+                    label={title}
+                    draggable={!fixedGroups || manual}
+                    showProject={showProject}
+                    showReason={showReason}
+                    layout="card"
+                    dropTarget={!fixedGroups}
+                    className="shrink-0"
                   />
-                )}
-              </div>
-            </section>
-          );
-        })}
-      </div>
+                  {fieldsFor(group) !== null && (
+                    <InlineNewTask
+                      variant="row"
+                      className="shrink-0 rounded-lg"
+                      {...draftProps(
+                        group.key,
+                        fieldsFor(group) as Omit<TaskCreate, "title">,
+                      )}
+                      label={t("board.newTask.label", "New task")}
+                      inputLabel={t(
+                        "board.newTask.inColumn",
+                        "New task in {{column}}",
+                        { column: title },
+                      )}
+                    />
+                  )}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      )}
+      {emptyLine}
     </>
   ) : (
     <div className={stickySectionStackCls}>
-      {emptyLine}
+      {answersAbove && emptyLine}
       {/* NOTE: the flat list and the groups are two fixed slots, not one or the other: a ghost row
           being typed in stays mounted while the list changes shape under it (a live update
           filling an empty grouped list, or taking a group's last task away). */}
@@ -1719,6 +1763,7 @@ function Board({
             </section>
           );
         })}
+      {!daysDrawn && !answersAbove && emptyLine}
     </div>
   );
 

@@ -1,5 +1,3 @@
-import type { LucideIcon } from "lucide-react";
-
 // NOTE: the slim header every board group shares (#81): one line with its count, sticky on the
 // page's scroller and opaque, so the rows scroll under it rather than through it. The inset is
 // `top-0`, never negative: where an engine measures it from the scroller's padding box a negative
@@ -14,24 +12,3 @@ export const stickyHeadingCls =
 // headers has to keep at least the strip's height between them or the strip hides the bottom of
 // the list above (#97). Both read `--sticky-inset` (public/index.css), so they cannot drift apart.
 export const stickySectionStackCls = "flex flex-col gap-(--sticky-inset)";
-
-// NOTE: an empty bucket is one quiet line, not a panel (#81).
-export function EmptyLine({
-  icon: Icon,
-  title,
-  description,
-}: {
-  icon?: LucideIcon;
-  title: string;
-  description?: string;
-}) {
-  return (
-    <p className="flex min-w-0 items-center gap-2 rounded-lg border border-dashed border-border px-3 py-1.5 text-sm text-text-muted">
-      {Icon && <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />}
-      <span className="min-w-0 truncate">
-        <span className="text-text-secondary">{title}</span>
-        {description && <span>{` · ${description}`}</span>}
-      </span>
-    </p>
-  );
-}

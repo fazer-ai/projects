@@ -1,4 +1,11 @@
-import { Lock, Search, ShieldCheck, UserPlus, X } from "lucide-react";
+import {
+  Lock,
+  Search,
+  ShieldCheck,
+  UserCheck,
+  UserPlus,
+  X,
+} from "lucide-react";
 import {
   type FormEvent,
   type KeyboardEvent,
@@ -13,6 +20,7 @@ import { PersonAvatar } from "@/client/components/Avatar";
 import { Badge } from "@/client/components/Badge";
 import { Button } from "@/client/components/Button";
 import { DataBoundary } from "@/client/components/DataBoundary";
+import { EmptyState } from "@/client/components/EmptyState";
 import {
   Modal,
   type ModalController,
@@ -766,17 +774,23 @@ export function ProjectSharingModal({
                       </div>
                     ))}
                     {candidates.length === 0 && (
-                      <p className="px-2 py-2 text-sm text-text-muted">
-                        {query.trim()
-                          ? t(
-                              "projects.sharing.noMatch",
-                              "Nobody else matches this search.",
-                            )
-                          : t(
-                              "projects.sharing.everyone",
-                              "Everyone is already a member.",
-                            )}
-                      </p>
+                      <EmptyState
+                        inline
+                        icon={query.trim() ? Search : UserCheck}
+                        title={
+                          query.trim()
+                            ? t(
+                                "projects.sharing.noMatch",
+                                "Nobody else matches this search",
+                              )
+                            : t(
+                                "projects.sharing.everyone",
+                                "Everyone is already a member",
+                              )
+                        }
+                        // NOTE: 6px plus the circle's own 6px puts the glyph under the search field's.
+                        className="px-1.5 py-2"
+                      />
                     )}
                   </div>
                 </div>

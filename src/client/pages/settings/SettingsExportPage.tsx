@@ -20,6 +20,7 @@ import {
   useModalController,
   useToast,
 } from "@/client/components";
+import { EmptyState } from "@/client/components/EmptyState";
 import {
   FillerDash,
   PagedListBar,
@@ -526,9 +527,11 @@ function ExportSection({
         </div>
       ) : items.length === 0 ? (
         <>
-          <p className="px-4 py-3.5 text-sm text-text-muted">
-            {t("exports.empty", "No exports to show.")}
-          </p>
+          <EmptyState
+            compact
+            icon={Download}
+            title={t("exports.empty", "No exports to show")}
+          />
           {/* NOTE: also here, so someone following the ready e-mail of an export that expired learns why
               it is gone (Codex r28 on #971). */}
           <RetentionNotice />
