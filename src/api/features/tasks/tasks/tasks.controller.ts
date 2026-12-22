@@ -22,6 +22,7 @@ import {
   parseRefs,
   projectRef,
   taskPathId,
+  taskPathIds,
   taskRef,
   tasksRefusal,
   taskWrite,
@@ -223,16 +224,16 @@ export const tasksController = new Elysia({
           // NOTE: fazer-ai/projects#1242. Every task a link names is reauthorized here, a replay
           // included, as `POST /tasks/:id/links` does: one the caller cannot see is a 404 and
           // nothing is created.
-          const links = await Promise.all(
-            (body.links ?? []).map(async (link) => ({
-              kind: link.kind,
-              taskId: await taskPathId(principal.orgId, link.taskId),
-            })),
+          const named = body.links ?? [];
+          const taskIds = await taskPathIds(
+            principal.orgId,
+            named.map((link) => link.taskId),
           );
-          await authorizeTasks(
-            actor.viewer,
-            links.map((link) => link.taskId),
-          );
+          await authorizeTasks(actor.viewer, taskIds);
+          const links = named.map((link, index) => ({
+            kind: link.kind,
+            taskId: taskIds[index] ?? NO_SUCH_ID,
+          }));
           return { projectId, links };
         },
         // NOTE: fazer-ai/projects#1242. One `activitiesLast` around the whole create, its links and

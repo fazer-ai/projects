@@ -70,7 +70,7 @@ import {
 } from "@/api/features/tasks/workflows/workflows.service";
 import { presentCommitted } from "@/api/lib/after-commit";
 import type { Principal } from "@/api/lib/auth";
-import { idOfNumber } from "@/api/lib/entity-numbers";
+import { idOfNumber, idsOfNumbers } from "@/api/lib/entity-numbers";
 import { requestLocale, translate } from "@/api/lib/i18n";
 import {
   IDEMPOTENCY_KEY_MAX_LENGTH,
@@ -913,6 +913,19 @@ export async function taskPathId(orgId: bigint, raw: string): Promise<bigint> {
   const id = await idOfNumber("task", orgId, raw);
   if (id === null) throw new TaskNotFoundError("task");
   return id;
+}
+
+// NOTE: the same for a list, in its order and in one query (fazer-ai/projects#1356).
+export async function taskPathIds(
+  orgId: bigint,
+  raws: readonly string[],
+): Promise<bigint[]> {
+  const numbers = raws.map((raw) => {
+    const number = parseId(raw);
+    if (number === null) throw new TaskNotFoundError("task");
+    return number;
+  });
+  return idsOfNumbers("task", orgId, numbers);
 }
 
 // NOTE: the same for a project, and for a field that names one: `null` only for a value that is

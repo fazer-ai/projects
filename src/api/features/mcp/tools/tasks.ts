@@ -13,6 +13,7 @@ import {
   oneOf,
   requireProjectToolId,
   requireTaskToolId,
+  requireTaskToolIds,
   requireToolId,
   TitleListArg,
   toolId,
@@ -319,20 +320,17 @@ const TASK_CREATE = defineTool({
     }
     // NOTE: fazer-ai/projects#1242. Every task a link names is reauthorized here, a replay included,
     // as task_link does.
-    const links = await Promise.all(
-      (args.links ?? []).map(async (link) => ({
-        kind: link.kind,
-        taskId: await requireTaskToolId(
-          principal.orgId,
-          link.taskId,
-          taskNotFound,
-        ),
-      })),
+    const named = args.links ?? [];
+    const taskIds = await requireTaskToolIds(
+      principal.orgId,
+      named.map((link) => link.taskId),
+      taskNotFound,
     );
-    await authorizeTasks(
-      viewer,
-      links.map((link) => link.taskId),
-    );
+    await authorizeTasks(viewer, taskIds);
+    const links = named.map((link, index) => ({
+      kind: link.kind,
+      taskId: taskIds[index] ?? NO_SUCH_ID,
+    }));
     return { projectId, links };
   },
   handler: async (args, { principal, client, changes, prepared }) => {

@@ -4,7 +4,7 @@ import {
   MCP_TOOL_MAX_LIST,
   McpToolError,
 } from "@/api/features/mcp/tools/define";
-import { idOfNumber, NO_SUCH_ID } from "@/api/lib/entity-numbers";
+import { idOfNumber, idsOfNumbers, NO_SUCH_ID } from "@/api/lib/entity-numbers";
 import { translate } from "@/api/lib/i18n";
 import prisma from "@/api/lib/prisma";
 import type { TransactionClient } from "@/api/lib/tx";
@@ -82,6 +82,16 @@ export async function requireTaskToolId(
 ): Promise<bigint> {
   const id = await idOfNumber("task", orgId, requireToolId(value, refuse));
   return id ?? NO_SUCH_ID;
+}
+
+// NOTE: the same for a list, in its order and in one query (fazer-ai/projects#1356).
+export async function requireTaskToolIds(
+  orgId: bigint,
+  values: ReadonlyArray<string | number>,
+  refuse: () => Error,
+): Promise<bigint[]> {
+  const numbers = values.map((value) => requireToolId(value, refuse));
+  return idsOfNumbers("task", orgId, numbers);
 }
 
 export async function requireProjectToolId(

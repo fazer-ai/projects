@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
+import * as entityNumbers from "@/api/lib/entity-numbers";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import {
   holdTransaction,
@@ -171,6 +172,14 @@ describeIntegration("a task created already linked", () => {
     });
     expect(missing.status).toBe(404);
 
+    // NOTE: past the ceiling of an id, so it is a number no task can have.
+    const pastCeiling = await postTask(asGabriel, {
+      title: "nova",
+      projectId: open.id,
+      links: [{ kind: "RELATED", taskId: "9".repeat(30) }],
+    });
+    expect(pastCeiling.status).toBe(404);
+
     expect(await counts()).toEqual(before);
     expect(await prisma.task.count({ where: { title: "nova" } })).toBe(0);
   });
@@ -182,6 +191,10 @@ describeIntegration("a task created already linked", () => {
       title: "atual",
       projectId: project.id,
     });
+    const next = await createTask(asGabriel, {
+      title: "seguinte",
+      projectId: project.id,
+    });
 
     const { task } = await toolData<{ task: { id: string } }>(
       token,
@@ -190,24 +203,24 @@ describeIntegration("a task created already linked", () => {
         title: "subtarefa",
         projectId: project.id,
         links: [
+          { kind: "PRECEDES", taskId: Number(next.id) },
           { kind: "SUBTASK_OF", taskId: `#${current.id}` },
-          { kind: "PRECEDES", taskId: Number(current.id) },
         ],
       },
     );
 
     expect(kinds(await linkList(asGabriel, task.id))).toEqual(
       [
-        ["PRECEDES", current.id],
+        ["PRECEDES", next.id],
         ["SUBTASK_OF", current.id],
       ].sort(),
     );
-    expect(kinds(await linkList(asGabriel, current.id))).toEqual(
-      [
-        ["FOLLOWS", task.id],
-        ["PARENT_OF", task.id],
-      ].sort(),
-    );
+    expect(kinds(await linkList(asGabriel, current.id))).toEqual([
+      ["PARENT_OF", task.id],
+    ]);
+    expect(kinds(await linkList(asGabriel, next.id))).toEqual([
+      ["FOLLOWS", task.id],
+    ]);
   });
 
   test("task_create with a link to a task the caller cannot see, a SUBTASK_OF cycle or an unknown kind creates nothing", async () => {
@@ -362,82 +375,119 @@ describeIntegration("a task created already linked", () => {
     expect(await refused.json()).toMatchObject({ code: "merged" });
     expect(await counts()).toEqual(before);
   });
-  // NOTE: Codex r3 on #1346. A linked create takes its locks in the order the other writes take them:
-  // a reorder holds the project's order lock and then the project's tasks, a move holds its task and
-  // then the order lock of the project it goes to, and a merge holds the subtask tree's lock and then
-  // the subscriptions'. A writer holding the first lock of each pair and
+  // NOTE: Codex r3 on #1346 and fazer-ai/projects#1356. The other writes take the same locks in
+  // orders that contradict each other: a reorder holds the project's order lock and then the project's tasks, a move holds its task and
+  // then the order lock of the project it goes to, a merge holds its two tasks in id order wherever
+  // they are, and then the subtask tree's lock and the subscriptions'. A writer holding the first lock of each pair and
   // then asking for the second must not meet the create holding that second one, or Postgres aborts
   // one of the two as a deadlock.
-  test("a linked create waits behind a reorder's, a move's and a merge's first lock instead of deadlocking with them", async () => {
-    const { TASK_LINK_TREE_LOCK_KEY } = await import(
-      "@/api/features/tasks/links/links.service"
-    );
-    const { SUBSCRIPTION_LOCK_KEY } = await import(
-      "@/api/features/tasks/subscriptions/subscriptions.store"
-    );
-    const { asGabriel } = await team();
-    const project = await createProject(asGabriel, { title: "P" });
-    const parent = await createTask(asGabriel, {
-      title: "pai",
-      projectId: project.id,
-    });
-    const projectRow = await prisma.project.findFirstOrThrow({
-      where: { title: "P" },
-      select: { id: true },
-    });
-    const parentRow = await prisma.task.findFirstOrThrow({
-      where: { title: "pai" },
-      select: { id: true },
-    });
-    const elsewhere = await createProject(asGabriel, { title: "Q" });
-    const other = await createTask(asGabriel, {
-      title: "outra",
-      projectId: elsewhere.id,
-    });
-    const otherRow = await prisma.task.findFirstOrThrow({
-      where: { title: "outra" },
-      select: { id: true },
-    });
+  type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
+  const holdTask = (tx: Tx, id: bigint) =>
+    tx.$queryRaw`SELECT "id" FROM "tasks" WHERE "id" = ${id} FOR UPDATE`;
+  const holdKey = (tx: Tx, key: bigint | number) =>
+    tx.$executeRaw`SELECT pg_advisory_xact_lock(${key}::bigint)`;
+  // NOTE: "here" is a task in the project the create names, older than "elsewhere", one in another
+  // project, and "captured" is one in the Inbox.
+  interface Held {
+    here: { id: bigint; projectId: bigint };
+    elsewhere: { id: bigint };
+    captured: { id: bigint; projectId: bigint };
+    tree: bigint | number;
+    subscriptions: bigint | number;
+  }
 
-    for (const [name, first, second] of [
-      [
-        "reorder",
-        (tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0]) =>
-          tx.$executeRaw`SELECT pg_advisory_xact_lock(${-projectRow.id}::bigint)`,
-        (tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0]) =>
-          tx.$queryRaw`SELECT "id" FROM "tasks" WHERE "id" = ${parentRow.id} FOR UPDATE`,
-      ],
-      [
-        "move",
-        (tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0]) =>
-          tx.$queryRaw`SELECT "id" FROM "tasks" WHERE "id" = ${otherRow.id} FOR UPDATE`,
-        (tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0]) =>
-          tx.$executeRaw`SELECT pg_advisory_xact_lock(${-projectRow.id}::bigint)`,
-      ],
-      [
-        "merge",
-        (tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0]) =>
-          tx.$executeRaw`SELECT pg_advisory_xact_lock(${TASK_LINK_TREE_LOCK_KEY}::bigint)`,
-        (tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0]) =>
-          tx.$executeRaw`SELECT pg_advisory_xact_lock(${SUBSCRIPTION_LOCK_KEY}::bigint)`,
-      ],
-    ] as const) {
+  const writers: Array<
+    [
+      name: string,
+      inbox: boolean,
+      first: (tx: Tx, held: Held) => PromiseLike<unknown>,
+      second: (tx: Tx, held: Held) => PromiseLike<unknown>,
+    ]
+  > = [
+    [
+      "a reorder of the project",
+      false,
+      (tx, { here }) => holdKey(tx, -here.projectId),
+      (tx, { here }) => holdTask(tx, here.id),
+    ],
+    [
+      "a reorder of the Inbox a create with no project goes to",
+      true,
+      (tx, { captured }) => holdKey(tx, -captured.projectId),
+      (tx, { captured }) => holdTask(tx, captured.id),
+    ],
+    [
+      "a move into the project",
+      false,
+      (tx, { elsewhere }) => holdTask(tx, elsewhere.id),
+      (tx, { here }) => holdKey(tx, -here.projectId),
+    ],
+    [
+      "a merge of a task of the project with one of another",
+      false,
+      (tx, { here }) => holdTask(tx, here.id),
+      (tx, { elsewhere }) => holdTask(tx, elsewhere.id),
+    ],
+    [
+      "a merge that already holds the subtask tree",
+      false,
+      (tx, { tree }) => holdKey(tx, tree),
+      (tx, { subscriptions }) => holdKey(tx, subscriptions),
+    ],
+  ];
+
+  test.each(writers)(
+    "a linked create and %s both go through",
+    async (_name, inbox, first, second) => {
+      const { TASK_LINK_TREE_LOCK_KEY } = await import(
+        "@/api/features/tasks/links/links.service"
+      );
+      const { SUBSCRIPTION_LOCK_KEY } = await import(
+        "@/api/features/tasks/subscriptions/subscriptions.store"
+      );
+      const { asGabriel } = await team();
+      const project = await createProject(asGabriel, { title: "P" });
+      const here = await createTask(asGabriel, {
+        title: "aqui",
+        projectId: project.id,
+      });
+      const other = await createProject(asGabriel, { title: "Q" });
+      const elsewhere = await createTask(asGabriel, {
+        title: "fora",
+        projectId: other.id,
+      });
+      const captured = await createTask(asGabriel, { title: "capturada" });
+      const row = (title: string) =>
+        prisma.task.findFirstOrThrow({
+          where: { title },
+          select: { id: true, projectId: true },
+        });
+      const held: Held = {
+        here: await row("aqui"),
+        elsewhere: await row("fora"),
+        captured: await row("capturada"),
+        tree: TASK_LINK_TREE_LOCK_KEY,
+        subscriptions: SUBSCRIPTION_LOCK_KEY,
+      };
+      const body = inbox
+        ? { links: [{ kind: "RELATED", taskId: captured.id }] }
+        : {
+            projectId: project.id,
+            links: [
+              { kind: "SUBTASK_OF", taskId: here.id },
+              { kind: "RELATED", taskId: elsewhere.id },
+            ],
+          };
+
       let pending: Promise<Response> | null = null;
       const writer = prisma.$transaction(
         async (tx) => {
-          await first(tx);
-          pending = postTask(asGabriel, {
-            title: `filha ${name}`,
-            projectId: project.id,
-            links: [
-              { kind: "SUBTASK_OF", taskId: parent.id },
-              { kind: "RELATED", taskId: other.id },
-            ],
-          });
+          await first(tx, held);
+          pending = postTask(asGabriel, { title: "nova", ...body });
           await waitForLockWaiters(1);
           // NOTE: what the create holds by now is what this second lock meets.
           await Bun.sleep(300);
-          await second(tx);
+          await second(tx, held);
         },
         { timeout: 20_000 },
       );
@@ -446,9 +496,171 @@ describeIntegration("a task created already linked", () => {
         (error: Error) => error.message,
       );
       const created = await (pending as unknown as Promise<Response>);
-      expect(`${name}: ${outcome} ${created.status}`).toBe(
-        `${name}: committed 201`,
+      expect({ outcome, created: created.status }).toEqual({
+        outcome: "committed",
+        created: 201,
+      });
+      const { id } = (await created.json()) as Task;
+      expect(await linkList(asGabriel, id)).toHaveLength(body.links.length);
+    },
+  );
+
+  // NOTE: Codex r1 on #1358. Each create queued behind one order lock keeps it once it is its turn: one
+  // that let go of it to try again would hand it to the next in the queue and never get there.
+  test("several linked creates queued behind one order lock all go through", async () => {
+    const { asGabriel } = await team();
+    const project = await createProject(asGabriel, { title: "P" });
+    const target = await createTask(asGabriel, {
+      title: "alvo",
+      projectId: project.id,
+    });
+    const { projectId } = await prisma.task.findFirstOrThrow({
+      where: { title: "alvo" },
+      select: { projectId: true },
+    });
+    const order = holdTransaction((tx) => holdKey(tx, -projectId));
+    await order.held;
+    const pending = Array.from({ length: 5 }, (_, i) =>
+      postTask(asGabriel, {
+        title: `nova ${i}`,
+        projectId: project.id,
+        links: [{ kind: "RELATED", taskId: target.id }],
+      }),
+    );
+    await waitForLockWaiters(4);
+    order.release();
+    await order.done;
+
+    const statuses = (await Promise.all(pending)).map((r) => r.status);
+    expect(statuses).toEqual([201, 201, 201, 201, 201]);
+    expect(await linkList(asGabriel, target.id)).toHaveLength(5);
+  });
+
+  // NOTE: a reorder that comes in while the create waits for a task holds the order lock the create
+  // asks for next, and wants that same task.
+  test("a linked create lets go of the task it waited for before it asks for the project again", async () => {
+    const { asGabriel } = await team();
+    const project = await createProject(asGabriel, { title: "P" });
+    const target = await createTask(asGabriel, {
+      title: "alvo",
+      projectId: project.id,
+    });
+    const row = await prisma.task.findFirstOrThrow({
+      where: { title: "alvo" },
+      select: { id: true, projectId: true },
+    });
+    const edit = holdTransaction((tx) => holdTask(tx, row.id));
+    await edit.held;
+    const pending = postTask(asGabriel, {
+      title: "nova",
+      projectId: project.id,
+      links: [{ kind: "RELATED", taskId: target.id }],
+    });
+    await waitForLockWaiters(1);
+    const reorder = prisma
+      .$transaction(
+        async (tx) => {
+          await holdKey(tx, -row.projectId);
+          await holdTask(tx, row.id);
+        },
+        { timeout: 20_000 },
+      )
+      .then(
+        () => "committed",
+        (error: Error) => error.message,
+      );
+    await waitForLockWaiters(2);
+    edit.release();
+    await edit.done;
+
+    expect({
+      reorder: await reorder,
+      created: (await pending).status,
+    }).toEqual({ reorder: "committed", created: 201 });
+  });
+
+  // NOTE: fazer-ai/projects#1356. The create waits for a held task and tries again, and a task that is
+  // gone by then would never be free.
+  test("a linked task purged while the create waits for it is a 404, and creates nothing", async () => {
+    const { asGabriel } = await team();
+    const project = await createProject(asGabriel, { title: "P" });
+    const target = await createTask(asGabriel, {
+      title: "alvo",
+      projectId: project.id,
+    });
+    const { id } = await prisma.task.findFirstOrThrow({
+      where: { title: "alvo" },
+      select: { id: true },
+    });
+    const purge = holdTransaction((tx) => tx.task.delete({ where: { id } }));
+    await purge.held;
+    const pending = postTask(asGabriel, {
+      title: "nova",
+      projectId: project.id,
+      links: [{ kind: "RELATED", taskId: target.id }],
+    });
+    await waitForLockWaiters(1);
+    purge.release();
+    await purge.done;
+
+    expect((await pending).status).toBe(404);
+    expect(await prisma.task.count()).toBe(0);
+  });
+
+  test("the numbers in links are resolved in one query, however many there are, on REST and MCP", async () => {
+    const { asGabriel, token } = await team();
+    const project = await createProject(asGabriel, { title: "P" });
+    const targets: Task[] = [];
+    for (const title of ["a", "b", "c", "d"]) {
+      targets.push(
+        await createTask(asGabriel, { title, projectId: project.id }),
       );
     }
+    const linksTo = (tasks: Task[]) =>
+      tasks.map((task) => ({ kind: "RELATED", taskId: task.id }));
+    // NOTE: each call is a query of its own.
+    const lookups = async (create: () => Promise<unknown>) => {
+      const spies = [
+        spyOn(entityNumbers, "idOfNumber"),
+        spyOn(entityNumbers, "idsOfNumbers"),
+      ];
+      try {
+        await create();
+        return spies.reduce(
+          (sum, spy) =>
+            sum + spy.mock.calls.filter(([kind]) => kind === "task").length,
+          0,
+        );
+      } finally {
+        for (const spy of spies) spy.mockRestore();
+      }
+    };
+    const rest = (tasks: Task[]) =>
+      lookups(async () =>
+        okJson(
+          await postTask(asGabriel, {
+            title: "nova",
+            projectId: project.id,
+            links: linksTo(tasks),
+          }),
+          201,
+        ),
+      );
+    const mcp = (tasks: Task[]) =>
+      lookups(() =>
+        toolData(token, "task_create", {
+          title: "nova",
+          projectId: project.id,
+          links: linksTo(tasks),
+        }),
+      );
+
+    const one = {
+      rest: await rest(targets.slice(0, 1)),
+      mcp: await mcp(targets.slice(0, 1)),
+    };
+    expect(one.rest).toBeGreaterThan(0);
+    expect(one.mcp).toBeGreaterThan(0);
+    expect({ rest: await rest(targets), mcp: await mcp(targets) }).toEqual(one);
   });
 });
