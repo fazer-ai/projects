@@ -127,6 +127,11 @@ interface FilledWith {
   };
   startAt?: string;
   dueAt?: string;
+  // NOTE: fazer-ai/projects#1318. The target's kind of day and zone when the merge filled a single date,
+  // since a whole day is noon in the zone: a turn to whole days on the same instant is an edit. A
+  // manifest written before has none, and its undo reads them from the source, which agreed on `allDay`
+  // (and on the zone, for a whole day) and takes no write since.
+  days?: { allDay: boolean; timezone: string };
 }
 
 export interface MergeManifest {
@@ -1232,6 +1237,9 @@ export async function mergeTask(
         ...(plan.filled.dueAt !== undefined && source.dueAt
           ? { dueAt: source.dueAt.toISOString() }
           : {}),
+        ...(plan.filled.startAt !== undefined || plan.filled.dueAt !== undefined
+          ? { days: { allDay: target.allDay, timezone: target.timezone } }
+          : {}),
       },
       description:
         plan.description == null
@@ -1342,30 +1350,40 @@ async function forgetOlderManifests(
   `;
 }
 
-// NOTE: The manifest of the source's last merge, which its undo returns. This release keeps it in
-// `task_merges` alone. One before it (v1.38.0) keeps it only in the source's `task.merged` activity
-// (`meta.mergeManifest`), and during a rolling update that release still makes merges, so the source's
-// last own `task.merged` (`meta.intoId`, which a redirect sent on by a later merge does not carry)
-// says where its manifest is: in the activity when it carries one, in `task_merges` otherwise
-// (fazer-ai/projects#1317). The migration copied the older ones to `task_merges` too.
-async function lastManifest(
+// NOTE: The source's last merge, which its undo returns: the target its last own `task.merged` names
+// (`meta.intoId`, which a redirect sent on by a later merge does not carry) and that merge's manifest.
+// This release keeps the manifest in `task_merges` alone. One before it (v1.38.0) keeps it only in the
+// source's `task.merged` activity (`meta.mergeManifest`), and during a rolling update that release
+// still makes merges, so the activity carries it when it has one (fazer-ai/projects#1317). Otherwise it
+// is the last `task_merges` row of the same pair, and none when that row went with a purged target:
+// never an older merge's, already undone (fazer-ai/projects#1318). The migration copied the older ones
+// to `task_merges` too.
+async function lastMerge(
   tx: TransactionClient,
   id: bigint,
-): Promise<MergeManifest | null> {
-  const [last] = await tx.$queryRaw<Array<{ manifest: MergeManifest | null }>>`
-    SELECT "meta" -> 'mergeManifest' AS "manifest" FROM "activities"
+): Promise<{ intoId: bigint; manifest: MergeManifest | null } | null> {
+  const [last] = await tx.$queryRaw<
+    Array<{ intoId: string; manifest: MergeManifest | null }>
+  >`
+    SELECT "meta" ->> 'intoId' AS "intoId", "meta" -> 'mergeManifest' AS "manifest"
+    FROM "activities"
     WHERE "entity_type" = 'TASK' AND "entity_id" = ${id} AND "action" = 'task.merged'
       AND "meta" ? 'intoId'
     ORDER BY "id" DESC
     LIMIT 1
   `;
-  if (last?.manifest) return last.manifest;
+  if (!last) return null;
+  const intoId = BigInt(last.intoId);
+  if (last.manifest) return { intoId, manifest: last.manifest };
   const row = await tx.taskMerge.findFirst({
-    where: { sourceId: id },
+    where: { sourceId: id, targetId: intoId },
     orderBy: { id: "desc" },
     select: { manifest: true },
   });
-  return (row?.manifest as unknown as MergeManifest | undefined) ?? null;
+  return {
+    intoId,
+    manifest: (row?.manifest as unknown as MergeManifest | undefined) ?? null,
+  };
 }
 
 // NOTE: fazer-ai/projects#1317. Whether one of the two tasks was ever merged into the other, by any
@@ -1653,9 +1671,9 @@ export async function unmergeTask(
     });
     if (!head) throw new TaskNotFoundError("task");
     if (head.mergedIntoId === null) throw new TaskMergeError("not_merged");
-    const manifest = await lastManifest(tx, id);
-    if (!manifest) throw new TaskMergeError("not_merged");
-    const intoId = BigInt(manifest.intoId);
+    const last = await lastMerge(tx, id);
+    if (!last) throw new TaskMergeError("not_merged");
+    const { intoId } = last;
     if (expected?.intoNumber !== undefined) {
       const into = await tx.task.findUnique({
         where: { id: intoId },
@@ -1664,6 +1682,9 @@ export async function unmergeTask(
       if (into?.number.toString() !== expected.intoNumber)
         throw new TaskMergeError("undo_stale");
     }
+    // NOTE: the last merge's manifest went with its target, purged since (fazer-ai/projects#1318).
+    const manifest = last.manifest;
+    if (!manifest) throw new TaskMergeError("undo_conflict");
     if (head.mergedIntoId !== intoId) throw new TaskMergeError("target_merged");
     const { source, target } = await lockPair(tx, viewer, id, intoId);
     if (target.mergedIntoId !== null) throw new TaskMergeError("target_merged");
@@ -1915,23 +1936,52 @@ export async function unmergeTask(
         after.dueAt = null;
       } else kept.push("dates");
     }
-    // NOTE: a date the merge filled alone goes back to empty while it is still the one it wrote.
+    // NOTE: a date the merge filled alone goes back to empty while it is still the one it wrote, on the
+    // same kind of day and zone (fazer-ai/projects#1318).
+    const days = wrote.days ?? {
+      allDay: source.allDay,
+      timezone: source.allDay ? source.timezone : target.timezone,
+    };
+    const sameDays =
+      target.allDay === days.allDay && target.timezone === days.timezone;
     let datesKept = false;
     if (manifest.filled.startAt !== undefined) {
-      if (iso(target.startAt) === (wrote.startAt ?? null) && target.startAt) {
+      if (
+        sameDays &&
+        iso(target.startAt) === (wrote.startAt ?? null) &&
+        target.startAt
+      ) {
         data.startAt = null;
         before.startAt = formatInstant(target.startAt, target.timezone);
         after.startAt = null;
       } else datesKept = true;
     }
     if (manifest.filled.dueAt !== undefined) {
-      if (iso(target.dueAt) === (wrote.dueAt ?? null) && target.dueAt) {
+      if (
+        sameDays &&
+        iso(target.dueAt) === (wrote.dueAt ?? null) &&
+        target.dueAt
+      ) {
         data.dueAt = null;
         before.dueAt = formatInstant(target.dueAt, target.timezone);
         after.dueAt = null;
       } else datesKept = true;
     }
     if (datesKept && !kept.includes("dates")) kept.push("dates");
+    // NOTE: with no date left the task is one with no dates, which is never a whole day (docs/data-model.md).
+    const startAfter =
+      data.startAt === undefined ? target.startAt : data.startAt;
+    const dueAfter = data.dueAt === undefined ? target.dueAt : data.dueAt;
+    if (
+      target.allDay &&
+      data.allDay === undefined &&
+      startAfter === null &&
+      dueAfter === null
+    ) {
+      data.allDay = false;
+      before.allDay = true;
+      after.allDay = false;
+    }
     if (manifest.description) {
       if (target.description === manifest.description.after) {
         const previous = manifest.description.before;

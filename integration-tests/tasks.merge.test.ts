@@ -1748,6 +1748,196 @@ describeIntegration("task merge (#1241)", () => {
     expect(((await readTask(s.asGabriel, a.id)) as Merged).merged).toBe(false);
   });
 
+  test("the undo reads the manifest of the task's last merge and is refused when it is gone, over REST and MCP, never an older merge's (bug: an undo answering success with a merge already undone, leaving a later comment on the other task)", async () => {
+    const s = await scene();
+    const token = (
+      await createKeyByCookie(await sessionCookieFor(s.gabriel), {
+        name: "mcp",
+        scopes: ["read", "write"],
+      })
+    ).token;
+    const elsewhere = await createProject(s.asGabriel, { title: "Outro" });
+    const a = await s.task("A");
+    const b = await createTask(s.asGabriel, {
+      title: "B",
+      projectId: elsewhere.id,
+    });
+    const c = await s.task("C");
+    await mergeOk(s.asGabriel, a.id, c.id);
+    await okJson(await unmerge(s.asGabriel, a.id));
+    const later = await okJson<{ id: string }>(
+      await postTaskComment(s.asGabriel, a.id, { body: "depois" }),
+      201,
+    );
+    await mergeOk(s.asGabriel, a.id, b.id);
+    await mergeOk(s.asGabriel, b.id, c.id);
+    expect(
+      (
+        await json(
+          `/api/v1/projects/${elsewhere.id}`,
+          "DELETE",
+          undefined,
+          s.asGabriel,
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (await json(`${TASKS}/${b.id}/purge`, "POST", {}, s.asGabriel)).status,
+    ).toBe(200);
+    const before = await rowCounts();
+
+    expect((await refusal(await unmerge(s.asGabriel, a.id), 409)).code).toBe(
+      "undo_conflict",
+    );
+    expect(
+      (await toolError(token, "task_unmerge", { taskId: a.id })).code,
+    ).toBe("conflict");
+    expect(await rowCounts()).toEqual(before);
+    expect(((await readTask(s.asGabriel, a.id)) as Merged).mergedInto?.id).toBe(
+      c.id,
+    );
+    const where = await prisma.comment.findUniqueOrThrow({
+      where: { id: BigInt(later.id) },
+      select: { entityId: true },
+    });
+    expect(where.entityId).toBe(await dbId(c.id));
+  });
+
+  test("a date the merge filled alone is kept by the undo once the task turned to whole days on the same instant, and an undo that takes the last date leaves the task as one with no dates (bugs: a deliberate whole-day edit erased, a dateless task left all-day)", async () => {
+    const s = await scene();
+    const target = await s.task("Alvo", {
+      dueAt: "2099-02-03T12:00:00-03:00",
+      timezone: "America/Sao_Paulo",
+    });
+    const source = await s.task("Fonte", {
+      startAt: "2099-02-01T12:00:00-03:00",
+      timezone: "America/Sao_Paulo",
+    });
+    expect(
+      (await mergeOk(s.asGabriel, source.id, target.id)).moved.fieldsFilled,
+    ).toEqual(["startAt"]);
+    // NOTE: a whole day is stored as noon in the task's zone, so the instants stay the same.
+    expect(
+      (
+        await patchTask(s.asGabriel, target.id, {
+          startAt: "2099-02-01",
+          dueAt: "2099-02-03",
+        })
+      ).status,
+    ).toBe(200);
+    const whole = await readTask(s.asGabriel, target.id);
+    expect([whole.startAt, whole.dueAt, whole.allDay]).toEqual([
+      "2099-02-01T12:00:00-03:00",
+      "2099-02-03T12:00:00-03:00",
+      true,
+    ]);
+    const undone = await okJson<{ task: Merged; kept: string[] }>(
+      await unmerge(s.asGabriel, source.id),
+    );
+    expect(undone.kept).toEqual(["dates"]);
+    const after = await readTask(s.asGabriel, target.id);
+    expect([after.startAt, after.dueAt, after.allDay]).toEqual([
+      "2099-02-01T12:00:00-03:00",
+      "2099-02-03T12:00:00-03:00",
+      true,
+    ]);
+
+    // NOTE: the same over MCP, whose undo is the same service.
+    const token = (
+      await createKeyByCookie(await sessionCookieFor(s.gabriel), {
+        name: "mcp",
+        scopes: ["read", "write"],
+      })
+    ).token;
+    const days = await s.task("Dias", {
+      dueAt: "2099-03-03T12:00:00-03:00",
+      timezone: "America/Sao_Paulo",
+    });
+    const from = await s.task("De", {
+      startAt: "2099-03-01T12:00:00-03:00",
+      timezone: "America/Sao_Paulo",
+    });
+    await mergeOk(s.asGabriel, from.id, days.id);
+    expect(
+      (
+        await patchTask(s.asGabriel, days.id, {
+          startAt: "2099-03-01",
+          dueAt: "2099-03-03",
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await toolData<{ kept: string[] }>(token, "task_unmerge", {
+          taskId: from.id,
+        })
+      ).kept,
+    ).toEqual(["dates"]);
+    expect((await readTask(s.asGabriel, days.id)).startAt).toBe(
+      "2099-03-01T12:00:00-03:00",
+    );
+
+    // NOTE: the target's own date cleared since, the undo takes the one the merge wrote, the last.
+    const only = await s.task("Só vencimento", { dueAt: "2099-05-03" });
+    const start = await s.task("Só início", { startAt: "2099-05-01" });
+    expect(
+      (await mergeOk(s.asGabriel, start.id, only.id)).moved.fieldsFilled,
+    ).toEqual(["startAt"]);
+    expect(
+      (await patchTask(s.asGabriel, only.id, { dueAt: null })).status,
+    ).toBe(200);
+    expect((await readTask(s.asGabriel, only.id)).allDay).toBe(true);
+    const cleared = await okJson<{ task: Merged; kept: string[] }>(
+      await unmerge(s.asGabriel, start.id),
+    );
+    expect(cleared.kept).toEqual([]);
+    const empty = await readTask(s.asGabriel, only.id);
+    expect([empty.startAt, empty.dueAt, empty.allDay]).toEqual([
+      null,
+      null,
+      false,
+    ]);
+  });
+
+  test("a whole-day date the merge filled alone is kept by the undo once the target moved to another zone with the same noon instant (bug: a deliberate change of zone erased)", async () => {
+    const s = await scene();
+    const target = await s.task("Alvo", {
+      dueAt: "2099-02-03",
+      timezone: "America/Sao_Paulo",
+    });
+    const source = await s.task("Fonte", {
+      startAt: "2099-02-01",
+      timezone: "America/Sao_Paulo",
+    });
+    expect(
+      (await mergeOk(s.asGabriel, source.id, target.id)).moved.fieldsFilled,
+    ).toEqual(["startAt"]);
+    // NOTE: Bahia and São Paulo are both -03:00 in 2099, so noon of each day is the same instant and
+    // only the zone tells the edit apart.
+    expect(
+      (await patchTask(s.asGabriel, target.id, { timezone: "America/Bahia" }))
+        .status,
+    ).toBe(200);
+    const moved = await readTask(s.asGabriel, target.id);
+    expect([moved.startAt, moved.dueAt, moved.allDay, moved.timezone]).toEqual([
+      "2099-02-01T12:00:00-03:00",
+      "2099-02-03T12:00:00-03:00",
+      true,
+      "America/Bahia",
+    ]);
+    const undone = await okJson<{ task: Merged; kept: string[] }>(
+      await unmerge(s.asGabriel, source.id),
+    );
+    expect(undone.kept).toEqual(["dates"]);
+    const after = await readTask(s.asGabriel, target.id);
+    expect([after.startAt, after.dueAt, after.allDay, after.timezone]).toEqual([
+      "2099-02-01T12:00:00-03:00",
+      "2099-02-03T12:00:00-03:00",
+      true,
+      "America/Bahia",
+    ]);
+  });
+
   test("the undo keeps what someone changed on the target since, field by field, and names it in kept (bug: an undo overwriting later edits, or a second merge's text)", async () => {
     const s = await scene();
     const source = await s.task("Fonte", {

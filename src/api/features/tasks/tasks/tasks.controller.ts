@@ -146,7 +146,7 @@ function mergeConflict() {
           {
             description: docText(
               "openapi.tasks.merge.conflictCode",
-              "`merged`: one of the two tasks is already merged. `cycle`: the merge would make the target its own ancestor. `not_merged`: there is no merge to undo. `target_merged`: the target was merged into another task since. `undo_conflict`: a task or link the merge moved was merged, purged or unlinked since, so the undo writes nothing. `undo_stale`: the target named in `intoId` is not the task's last merge's. `uploads_pending`: a file is still uploading to the task that would lose it. `audience_unconfirmed`: the merge would show the task to more people and `confirmAudience` is missing or no longer matches them.",
+              "`merged`: one of the two tasks is already merged. `cycle`: the merge would make the target its own ancestor. `not_merged`: there is no merge to undo. `target_merged`: the target was merged into another task since. `undo_conflict`: a task or link the merge moved was merged, purged or unlinked since, or the task it went into was purged, so the undo writes nothing. `undo_stale`: the target named in `intoId` is not the task's last merge's. `uploads_pending`: a file is still uploading to the task that would lose it. `audience_unconfirmed`: the merge would show the task to more people and `confirmAudience` is missing or no longer matches them.",
             ),
           },
         ),
