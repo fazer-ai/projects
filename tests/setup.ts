@@ -11,6 +11,8 @@ import { afterEach, beforeEach, setDefaultTimeout } from "bun:test";
 import { cleanup } from "@testing-library/react";
 import { resetConnectivityForTests } from "@/client/lib/connectivity";
 import { clearNudgeHolds } from "@/client/lib/nudgeHolds";
+import { setAnswerStoreForTests } from "@/client/lib/offlineCache";
+import { resetOfflineQueueForTests } from "@/client/lib/offlineQueue";
 import { clearPostedComments } from "@/client/lib/postedComments";
 import { resetPwaUpdatesForTests } from "@/client/lib/pwa";
 import { resetTaskMutationsForTests } from "@/client/lib/taskMutations";
@@ -38,6 +40,14 @@ guardDomPrototypes();
 // last file's components were unmounted after each of its tests).
 onTestFileLoad(() => {
   window.history.replaceState(null, "");
+});
+// NOTE: fazer-ai/projects#1364. And each file starts with no offline store and nothing in the offline queue. Both live in their
+// modules for the whole process, and QueuedWrites.test.tsx left its store in place, one that answers
+// every person alike, with a title waiting for task 12: MergeTaskDialog.test.tsx, signing someone in
+// later, read that title. Per file, not per test: a file installs its store once, at its top level.
+onTestFileLoad(() => {
+  setAnswerStoreForTests(null);
+  resetOfflineQueueForTests();
 });
 // NOTE: fazer-ai/projects#1278. And each test starts on an entry at the address it runs at. A test
 // that moves the address with `happyDOM.setURL` moves no entry, so TaskPanel.test.tsx's markdown case,
