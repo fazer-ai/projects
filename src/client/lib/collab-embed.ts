@@ -17,6 +17,11 @@ import { hasUnsavedWork, onUnsavedWorkChange } from "@/client/lib/unsavedGuard";
 //                   document never leaves the page with an old state, and on every change after
 //                   that (fazer-ai/projects#1212). The collab asks before leaving the space while
 //                   it is true (fazer-ai/collab#2379).
+//   frame -> page:  { type: "fazer-ai:frame-route", path }, the path this document is on
+//                   (pathname, search and hash, with the organization's slug), so the collab's
+//                   "Open in a new tab" opens the screen the panel shows: on every announcement and
+//                   on every change of address after that (fazer-ai/projects#1368,
+//                   fazer-ai/collab#2672). Nothing but `type` and `path`, and never to `*`.
 //
 // Only the window around this one may announce, and only to its own origin do the keys go. Which
 // pages may frame the app at all is the CSP's frame-ancestors, so a page that can announce is one
@@ -27,6 +32,15 @@ export const HOST_SHORTCUTS_MESSAGE = "fazer-ai:host-shortcuts";
 export const FRAME_READY_MESSAGE = "fazer-ai:frame-ready";
 export const FRAME_KEYDOWN_MESSAGE = "fazer-ai:keydown";
 export const FRAME_DIRTY_MESSAGE = "fazer-ai:frame-dirty";
+export const FRAME_ROUTE_MESSAGE = "fazer-ai:frame-route";
+
+const routeListeners = new Set<() => void>();
+
+// NOTE: the router calls this after each change of address (CollabRouteReporter); the path is read
+// from the document when it is sent, so a repeat says the same thing and is harmless.
+export function tellFrameRoute(): void {
+  for (const listener of [...routeListeners]) listener();
+}
 
 // NOTE: the collab's rule for which modifier is ⌘ (its `isMacPlatform` in shortcuts.ts): Command on
 // the Mac, Ctrl elsewhere, never the other one. Both run in the same browser, so they agree; a key
@@ -79,6 +93,14 @@ export function installCollabEmbed(win: Window, parent: Window): () => void {
   const tellDirty = (dirty: boolean) => {
     if (host) parent.postMessage({ type: FRAME_DIRTY_MESSAGE, dirty }, host);
   };
+  const tellRoute = () => {
+    if (!host) return;
+    const { pathname, search, hash } = win.location;
+    parent.postMessage(
+      { type: FRAME_ROUTE_MESSAGE, path: pathname + search + hash },
+      host,
+    );
+  };
   const onMessage = (e: MessageEvent) => {
     if (e.source !== parent) return;
     const announced = hostKeys(e.data);
@@ -86,8 +108,10 @@ export function installCollabEmbed(win: Window, parent: Window): () => void {
     keys = announced;
     host = e.origin;
     tellDirty(hasUnsavedWork());
+    tellRoute();
   };
   const stopDirty = onUnsavedWorkChange(tellDirty);
+  routeListeners.add(tellRoute);
   const onKeyDown = (e: KeyboardEvent) => {
     if (!host || e.defaultPrevented || e.isComposing) return;
     const mod = mac ? e.metaKey : e.ctrlKey;
@@ -114,9 +138,13 @@ export function installCollabEmbed(win: Window, parent: Window): () => void {
   };
   win.addEventListener("message", onMessage);
   win.addEventListener("keydown", onKeyDown);
+  // NOTE: a link to a fragment of the same page moves the address without the router.
+  win.addEventListener("hashchange", tellRoute);
   parent.postMessage({ type: FRAME_READY_MESSAGE }, "*");
   return () => {
     stopDirty();
+    routeListeners.delete(tellRoute);
+    win.removeEventListener("hashchange", tellRoute);
     win.removeEventListener("message", onMessage);
     win.removeEventListener("keydown", onKeyDown);
   };

@@ -1,7 +1,11 @@
 /// <reference lib="dom" />
 
-import { afterEach, describe, expect, test } from "bun:test";
-import { installCollabEmbed, isMacPlatform } from "@/client/lib/collab-embed";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import {
+  installCollabEmbed,
+  isMacPlatform,
+  tellFrameRoute,
+} from "@/client/lib/collab-embed";
 import { acquireBeforeUnload } from "@/client/lib/unsavedGuard";
 
 const HOST = "https://collab.example";
@@ -250,6 +254,99 @@ describe("the frame's unsaved work", () => {
     try {
       const release = acquireBeforeUnload();
       release();
+    } finally {
+      window.postMessage = own;
+    }
+    expect(posted).toBe(0);
+  });
+});
+
+// NOTE: fazer-ai/projects#1368, the frame tells the page around it which screen is open, so the
+// collab's "Open in a new tab" opens it (fazer-ai/collab#2672).
+describe("the frame's route", () => {
+  type HappyDomWindow = Window & { happyDOM: { setURL(url: string): void } };
+  const setURL = (url: string) =>
+    (window as unknown as HappyDomWindow).happyDOM.setURL(url);
+  afterAll(() => setURL("about:blank"));
+  const routesOf = (
+    sent: { data: Record<string, unknown>; origin: string }[],
+  ) => sent.filter((m) => m.data.type === "fazer-ai:frame-route");
+
+  test("nothing is told before the page announces itself, then the path with slug, search and hash goes to its origin", () => {
+    setURL("https://projects.example/acme/t/12?view=3#c-34");
+    const { win, sent } = install();
+    tellFrameRoute();
+    expect(routesOf(sent)).toEqual([]);
+    announce(win);
+    expect(routesOf(sent)).toEqual([
+      {
+        data: { type: "fazer-ai:frame-route", path: "/acme/t/12?view=3#c-34" },
+        origin: HOST,
+      },
+    ]);
+  });
+
+  test("each change of address after that is told, read when it is sent, and a change of fragment too", () => {
+    setURL("https://projects.example/acme/");
+    const { win, sent } = install();
+    announce(win);
+    window.history.pushState(null, "", "/acme/t/7");
+    tellFrameRoute();
+    window.history.pushState(null, "", "/login?next=%2Facme");
+    tellFrameRoute();
+    window.location.hash = "c-1";
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    expect(routesOf(sent).map((m) => m.data.path)).toEqual([
+      "/acme/",
+      "/acme/t/7",
+      "/login?next=%2Facme",
+      "/login?next=%2Facme#c-1",
+    ]);
+    expect(routesOf(sent).every((m) => m.origin === HOST)).toBe(true);
+  });
+
+  test("a later announcement tells the path again, to the origin that announced", () => {
+    setURL("https://projects.example/beta/");
+    const { win, sent } = install();
+    announce(win);
+    announce(win, undefined, "https://other-collab.example");
+    expect(routesOf(sent).map((m) => m.origin)).toEqual([
+      HOST,
+      "https://other-collab.example",
+    ]);
+  });
+
+  test("an announcement from another window, or nothing announced, sends nothing", () => {
+    setURL("https://projects.example/acme/");
+    const { sent } = install();
+    announce(fakeParent().win);
+    tellFrameRoute();
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    expect(routesOf(sent)).toEqual([]);
+  });
+
+  test("after the frame's protocol is removed, a change is not told", () => {
+    setURL("https://projects.example/acme/");
+    const parent = fakeParent();
+    const remove = installCollabEmbed(window, parent.win);
+    announce(parent.win);
+    remove();
+    tellFrameRoute();
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    expect(routesOf(parent.sent)).toHaveLength(1);
+  });
+
+  test("out of a frame it tells nothing", () => {
+    const remove = installCollabEmbed(window, window);
+    cleanups.push(remove);
+    const own = window.postMessage;
+    let posted = 0;
+    window.postMessage = (() => {
+      posted++;
+    }) as Window["postMessage"];
+    try {
+      tellFrameRoute();
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
     } finally {
       window.postMessage = own;
     }

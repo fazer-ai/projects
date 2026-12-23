@@ -3,6 +3,7 @@ import "@/client/lib/i18n";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import { BrowserRouter } from "react-router";
 import { GlobalApiToasts, ToastProvider } from "@/client/components";
+import { CollabRouteReporter } from "@/client/components/CollabRouteReporter";
 import { NavGuardProvider } from "@/client/components/NavGuard";
 import { OrganizationGate } from "@/client/components/OrganizationGate";
 import { ServiceWorkerUpdater } from "@/client/components/ServiceWorkerUpdater";
@@ -37,6 +38,7 @@ export function App() {
                     (`/<slug>/...`), so every path of the app stays what it was; an address with no
                     slug gets only the root routes. */}
                 <BrowserRouter useTransitions={false} basename={pageBasename()}>
+                  <CollabRouteReporter />
                   {/* NOTE: inside the router (it navigates) and outside the routes, so the
                       discard dialog outlives the page it guards. */}
                   <NavGuardProvider>
