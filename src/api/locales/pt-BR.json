@@ -364,7 +364,7 @@
     "notAMember": "Todas as pessoas citadas precisam ser membros da organização, ou agentes de um membro",
     "notificationCursorUnreadFirst": "before e through seguem a ordem das mais recentes primeiro, então não se combinam com unreadFirst",
     "notificationIdsInvalid": "ids deve ser uma lista separada por vírgulas de no máximo {{max}} ids",
-    "notificationKindUnknown": "kind deve ser uma lista separada por vírgulas de mention, assignment, agent_created, comment, reminder, review, export_request, bug_report",
+    "notificationKindUnknown": "kind deve ser uma lista separada por vírgulas de mention, assignment, agent_created, comment, reminder, review, merged, export_request, bug_report, bug_report_update",
     "notificationReadTarget": "Envie ids ou all: true, um dos dois",
     "onlyAgentHasOwner": "Só a chave de um agente tem um dono a alterar",
     "organizationAdminOnly": "Só um dono ou administrador da organização pode fazer isso",
@@ -844,8 +844,8 @@
         "summary": "Responder à equipe em um dos meus relatos"
       },
       "answerTheReporterAdmin": {
-        "description": "Publica uma resposta na conversa do relato e a marca como nova para quem o enviou. A resposta é salva mesmo se o envio por e-mail falhar ou estiver desativado. Quando há imagens, o e-mail direciona a pessoa ao relato para vê-las.",
-        "response": "Retorna a `message` salva e o resultado do envio do e-mail em `notice`: `sent`, `skipped` ou `failed`.",
+        "description": "Publica uma resposta na conversa do relato, a marca como nova para quem o enviou e avisa essa pessoa no app. A resposta é salva mesmo se o envio por e-mail falhar ou estiver desativado. Quando há imagens, o e-mail direciona a pessoa ao relato para vê-las.",
+        "response": "Retorna a `message` salva e o resultado do envio do e-mail em `notice`: `sent`, `skipped` (o e-mail está desligado aqui, ou a pessoa saiu da organização), `opted_out` (quem relatou desligou esses e-mails) ou `failed`.",
         "summary": "Responder a quem relatou (operador)"
       },
       "aPageOfReports": "Uma página de relatos. Quando a página solicitada ultrapassa a última, a resposta traz a última página. Dentro do filtro de organização, `counts` informa os totais por status e `newReplies` conta os relatos com nova resposta. Cada relato inclui sua organização em `server.organization` e o número de mensagens, a última atividade e o indicador de nova resposta em `activity`.",
@@ -931,9 +931,9 @@
       "theImageBase64AData": "A imagem, em base64 (um prefixo de data: URL é aceito).",
       "theReplyMayBeEmpty": "A resposta. Pode vir vazia quando traz imagens.",
       "triageAReportAdmin": {
-        "description": "Atualiza os dados de triagem de um relato. Mover o relato para `resolved` envia um e-mail a quem o enviou. Mover para `awaiting_release` adia a resolução e o e-mail até que uma versão posterior entre em execução.",
+        "description": "Atualiza os dados de triagem de um relato, e mudar o estado avisa quem o enviou no app. Mover o relato para `resolved` envia um e-mail a quem o enviou. Mover para `awaiting_release` adia a resolução e o e-mail até que uma versão posterior entre em execução.",
         "releaseNote": "Use apenas ao mover o relato para `awaiting_release`. Quem enviou o relato vê a resposta imediatamente, e o e-mail de resolução a cita.",
-        "response": "Retorna o relato atualizado. Quando o relato passa para `resolved`, `notice` indica se o e-mail de resolução foi enviado (`sent`), ignorado (`skipped`) ou falhou (`failed`). A atualização é salva nos três casos.",
+        "response": "Retorna o relato atualizado. Quando o relato passa para `resolved`, `notice` indica se o e-mail de resolução foi enviado (`sent`), não se aplica porque o e-mail está desligado aqui ou a pessoa saiu da organização (`skipped`), foi desligado por quem relatou (`opted_out`) ou falhou (`failed`). A atualização é salva em todos os casos.",
         "summary": "Fazer a triagem de um relato (operador)"
       },
       "whetherAnyOfMyReportsHas": {
@@ -1459,7 +1459,7 @@
       }
     },
     "notifications": {
-      "aPageOfNotifications": "Retorna `{ data, total, unread, kindUnread, limit, offset, nextCursor }`. `total` conta todos os resultados do filtro antes da paginação, `unread` conta todas as notificações não lidas na caixa de entrada, e `kindUnread` conta as notificações não lidas dos tipos solicitados ou de todos os tipos se nenhum for informado. `nextCursor` é nulo no fim da lista ou com `unreadFirst=true`. O campo `path` de cada notificação abre o destino no app, e `task`, `project`, `excerpt` e `dueAt` refletem os valores do momento da criação. `actor` identifica quem gerou a notificação e inclui `owner` se for um agente. Uma notificação `export_request` abre `/settings/export-import?scope=personal` e inclui `exportRequest: { reason, deletionDueAt, organization }`, com o motivo `manual` ou `deletion`. Um `bug_report` (um operador da instância é avisado de um novo relato de problema) traz `bugReport: { id, excerpt }`. O `path` (`/admin/bug-reports?report=<id>`) e o `excerpt` (o começo do relato) vêm só para a sessão de um operador da instância, e são null para os demais. As notificações de revisão incluem `review.event`, o ID e as pessoas envolvidas na solicitação quando registrados e o estado atual do lembrete para uma solicitação parada. Se `review.nudge` for `told_today`, aguarde até `review.nudgeAvailableAt` para enviar outro lembrete.",
+      "aPageOfNotifications": "Retorna `{ data, total, unread, kindUnread, limit, offset, nextCursor }`. `total` conta todos os resultados do filtro antes da paginação, `unread` conta todas as notificações não lidas na caixa de entrada, e `kindUnread` conta as notificações não lidas dos tipos solicitados ou de todos os tipos se nenhum for informado. `nextCursor` é nulo no fim da lista ou com `unreadFirst=true`. O campo `path` de cada notificação abre o destino no app, e `task`, `project`, `excerpt` e `dueAt` refletem os valores do momento da criação. `actor` identifica quem gerou a notificação e inclui `owner` se for um agente. Uma notificação `export_request` abre `/settings/export-import?scope=personal` e inclui `exportRequest: { reason, deletionDueAt, organization }`, com o motivo `manual` ou `deletion`. Um `bug_report` (um operador da instância é avisado de um novo relato de problema) traz `bugReport: { id, excerpt }`. O `path` (`/admin/bug-reports?report=<id>`) e o `excerpt` (o começo do relato) vêm só para a sessão de um operador da instância, e são null para os demais. Um `bug_report_update` (novidade em um relato da própria pessoa) traz `bugReportUpdate: { id, status, version, reply, excerpt }`: o novo estado, se mudou, a versão que corrigiu, se veio uma resposta, e o começo dela ou do relato. As notificações de revisão incluem `review.event`, o ID e as pessoas envolvidas na solicitação quando registrados e o estado atual do lembrete para uma solicitação parada. Se `review.nudge` for `told_today`, aguarde até `review.nudgeAvailableAt` para enviar outro lembrete.",
       "archiveNotifications": {
         "description": "Arquiva as notificações e as marca como lidas. Use `archived=true` ao listar notificações para ver os itens arquivados.",
         "summary": "Arquivar notificações"
@@ -1494,7 +1494,7 @@
         "description": "Consulta as preferências de notificação de cada evento. Por padrão, todos os eventos geram notificações web. O Web Push fica desativado por padrão e exige configuração no servidor e ativação no navegador que recebe as notificações (`GET /me/push`).",
         "summary": "Consultar minhas preferências de notificação"
       },
-      "thePreferences": "Retorna `{ channels: { <kind>: { web, push } } }`, com um indicador para cada canal de entrega de cada tipo de evento.",
+      "thePreferences": "Retorna `{ channels: { <kind>: { web, push } }, available: { email } }`, com um indicador para cada canal de entrega de cada tipo de evento. Só `bug_report_update` tem também `email`, e `available.email` diz se este servidor envia e-mail.",
       "thePreferencesAfterTheChange": "As preferências após a alteração.",
       "theUnreadCount": "A contagem de notificações não lidas."
     },
@@ -2291,6 +2291,10 @@
       "bug_report": {
         "body": "Abra no Admin para ler.",
         "title": "Novo relato de problema"
+      },
+      "bug_report_update": {
+        "body": "Abra para ler.",
+        "title": "Novidade em um problema que você relatou"
       },
       "comment": "comentou",
       "export_request": "pediu que você exporte seu Pessoal",

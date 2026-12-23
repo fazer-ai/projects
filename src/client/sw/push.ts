@@ -2,7 +2,7 @@
 
 // NOTE: Web Push in the service worker (fazer-ai/projects#705, docs/notifications.md, "Web Push").
 // The server writes the payload (`PushPayload` in src/api/features/notifications/push/push.service.ts)
-// and this only shows it: the title, the body, the `tag` (the web notification's id, so a second
+// and this only shows it: the title, the body, the `tag` (the web notification's id, or the report's for news of a bug report, so a second
 // delivery of the same event, or the tab notification of fazer-ai/projects#186, takes the place of
 // the first) and, on a click, the app: an open tab of this origin is focused and told which
 // notification to open, which marks it read; a tab that does not acknowledge within `ackMs` (on the
@@ -49,19 +49,48 @@ export function installPushHandlers(
     }
     const tag = typeof data.tag === "string" && data.tag ? data.tag : undefined;
     const url = sameOrigin(data.url);
+    const id = typeof data.event === "string" ? data.event : null;
     event.waitUntil(
-      scope.registration.showNotification(text(data.title, "projects"), {
-        body: text(data.body, ""),
-        tag,
-        icon: ICON,
-        data: {
-          url: url.pathname + url.search + url.hash,
-          notificationId:
-            typeof data.notificationId === "string"
-              ? data.notificationId
-              : null,
-        },
-      }),
+      (async () => {
+        // NOTE: a browser replaces a notification of the same tag in silence, right for one event
+        // delivered twice and wrong for a later one (the news of one bug report share a tag). So a push
+        // that takes the place of another asks for the alert again, unless its event was already shown
+        // there: the notification carries the ones it stands for, since an older one may be retried
+        // after a newer one. One with no events was shown by a worker from before them (fazer-ai/projects#1374).
+        let news = false;
+        let events: string[] = id ? [id] : [];
+        if (tag && id) {
+          try {
+            const shown = await scope.registration.getNotifications({ tag });
+            const before = shown.flatMap((each) => {
+              const list = (each.data as { events?: unknown } | null)?.events;
+              return Array.isArray(list) ? (list as string[]) : [];
+            });
+            news = shown.length > 0 && !before.includes(id);
+            events = [...before.filter((each) => each !== id), id].slice(-20);
+          } catch {
+            news = false;
+          }
+        }
+        await scope.registration.showNotification(
+          text(data.title, "projects"),
+          {
+            body: text(data.body, ""),
+            tag,
+            // NOTE: not in TypeScript's NotificationOptions.
+            ...(news ? { renotify: true } : {}),
+            icon: ICON,
+            data: {
+              url: url.pathname + url.search + url.hash,
+              notificationId:
+                typeof data.notificationId === "string"
+                  ? data.notificationId
+                  : null,
+              ...(id ? { events } : {}),
+            },
+          },
+        );
+      })(),
     );
   });
 

@@ -20,7 +20,17 @@ import {
   type BugReportImageType,
   type BugReportStatusName,
 } from "@/api/features/bug-reports/bug-reports.limits";
-import { scheduleReportNotices } from "@/api/features/bug-reports/bug-reports.notices";
+import {
+  isActiveReporter,
+  notifyReporter,
+  readReportNotices,
+  scheduleReportNotices,
+} from "@/api/features/bug-reports/bug-reports.notices";
+import { announceTo } from "@/api/features/notifications/notifications.service";
+import {
+  preferencesFor,
+  preferencesOf,
+} from "@/api/features/notifications/preferences.service";
 import { instanceTransaction } from "@/api/lib/cross-org";
 import { getLocaleFromHeader, inLocale } from "@/api/lib/i18n";
 import logger from "@/api/lib/logger";
@@ -1025,7 +1035,13 @@ function issueUrlValue(value: string | undefined) {
   return url;
 }
 
-export type ResolvedNotice = "sent" | "skipped" | "failed" | null;
+export type ResolvedNotice =
+  | "sent"
+  | "skipped"
+  // NOTE: fazer-ai/projects#1374, the reporter turned these emails off in Settings → Notifications.
+  | "opted_out"
+  | "failed"
+  | null;
 
 export interface BugReportActor {
   id: bigint;
@@ -1066,42 +1082,44 @@ export function bugReportMailKey(
 // NOTE: fazer-ai/projects#654 (Codex r7 on #1015). Read at the mail handoff: a reporter who left the
 // report's organization, or whose account was deactivated, since filing it gets no email with the
 // reply or the report's excerpt. The operator's update stands, and the notice says skipped.
+// NOTE: fazer-ai/projects#1374. Nor does one who turned these emails off in their preferences, read at
+// the same moment (`opted_out`).
 // NOTE: Codex r8 on #1015. A lookup that fails is an email that did not go (`failed`), never an error
 // of the request: the reply or the resolution is already committed, and a retry would store it again.
-export async function reporterStillMember(
+// Null when the email may go.
+export async function reporterMailRefusal(
   reportId: bigint,
-): Promise<boolean | "unknown"> {
+): Promise<"skipped" | "opted_out" | "failed" | null> {
   try {
-    return await reporterMembership(reportId);
+    return await readMailRefusal(reportId);
   } catch (error) {
     logger.warn(
       { error, reportId: reportId.toString() },
-      "Bug report reporter membership could not be read",
+      "Whether the reporter gets this email could not be read",
     );
-    return "unknown";
+    return "failed";
   }
 }
 
-async function reporterMembership(reportId: bigint): Promise<boolean> {
+async function readMailRefusal(
+  reportId: bigint,
+): Promise<"skipped" | "opted_out" | null> {
   return instanceTransaction(async (tx) => {
     const report = await tx.bugReport.findUnique({
       where: { id: reportId },
       select: { orgId: true, reporterId: true },
     });
-    if (!report) return false;
     // NOTE: Codex r9 on #1015. An organization hidden for deletion keeps its memberships until its
     // purge, and nothing of it goes out meanwhile (docs/deletion.md).
-    const member = await tx.organizationMember.findFirst({
-      where: {
-        orgId: report.orgId,
-        userId: report.reporterId,
-        user: { deactivatedAt: null },
-        organization: { deletedAt: null },
-      },
-      select: { userId: true },
-    });
-    return member !== null;
+    if (!report || !(await isActiveReporter(tx, report))) return "skipped";
+    return (await wantsReportEmail(tx, report.reporterId)) ? null : "opted_out";
   });
+}
+
+async function wantsReportEmail(tx: Db, reporterId: bigint): Promise<boolean> {
+  return (await preferencesFor(reporterId, tx)).emailKinds.includes(
+    "bug_report_update",
+  );
 }
 
 async function sendResolvedEmail(row: {
@@ -1120,9 +1138,8 @@ async function sendResolvedEmail(row: {
 }> {
   const to = row.reporter.email;
   if (!isMailEnabled() || !to) return { notice: "skipped" };
-  const member = await reporterStillMember(row.id);
-  if (member === "unknown") return { notice: "failed" };
-  if (!member) return { notice: "skipped" };
+  const refusal = await reporterMailRefusal(row.id);
+  if (refusal) return { notice: refusal };
   try {
     const mail = inLocale(reporterLocale(row.context), () =>
       bugReportResolvedEmail({
@@ -1192,6 +1209,7 @@ export async function updateReportForAdmin(
 ): Promise<{ report: AdminBugReport; notice: ResolvedNotice } | null> {
   const stored = await storeReportUpdateForAdmin(id, patch, actor);
   if (!stored) return null;
+  stored.announce();
   if (!stored.email) {
     return {
       report: stored.report,
@@ -1224,6 +1242,11 @@ export async function storeReportUpdateForAdmin(
 ): Promise<{
   report: AdminBugReport;
   resolved: boolean;
+  // NOTE: fazer-ai/projects#1374. Whether the reporter had these emails off when it was saved, for a
+  // caller that answers before the email goes.
+  optedOut: boolean;
+  // NOTE: the reporter's open tabs read their Inbox again: to run once the save is committed.
+  announce: () => void;
   email:
     | (() => Promise<{
         notice: Exclude<ResolvedNotice, null>;
@@ -1332,10 +1355,11 @@ export async function storeReportUpdateForAdmin(
       data.markedVersion = null;
       data.releaseNote = null;
     }
+    let messageId: bigint | undefined;
     if (becomesAwaiting && releaseNote) {
       // NOTE: the database clock under the row lock, like every message (lockReportForMessage).
       const now = await eventClock(tx, reportId);
-      await tx.bugReportMessage.create({
+      const message = await tx.bugReportMessage.create({
         data: {
           orgId: current.org_id,
           reportId,
@@ -1344,7 +1368,9 @@ export async function storeReportUpdateForAdmin(
           body: releaseNote,
           createdAt: now,
         },
+        select: { id: true },
       });
+      messageId = message.id;
       data.lastAdminMessageAt = now;
     }
     const row = await tx.bugReport.update({
@@ -1352,16 +1378,35 @@ export async function storeReportUpdateForAdmin(
       data,
       include: reportInclude,
     });
-    return { row, becomesResolved };
+    // NOTE: fazer-ai/projects#1374. Only a move the reporter sees: a saved note, link or version tells
+    // them nothing. The note of a move into awaiting_release is the reply that came with it.
+    const announce = movedAt
+      ? await notifyReporter(
+          tx,
+          row,
+          {
+            status: statusFromDb(nextStatus),
+            version: becomesResolved ? row.resolvedVersion : null,
+            messageId,
+            at: messageId ? (row.lastAdminMessageAt ?? movedAt) : movedAt,
+          },
+          actor?.id ?? null,
+        )
+      : () => {};
+    const optedOut =
+      becomesResolved && !(await wantsReportEmail(tx, row.reporterId));
+    return { row, becomesResolved, announce, optedOut };
   };
   const updated = db ? await run(db) : await instanceTransaction(run);
   if (!updated) return null;
-  const { row, becomesResolved } = updated;
+  const { row, becomesResolved, announce, optedOut } = updated;
   const mails =
     becomesResolved && isMailEnabled() && Boolean(row.reporter.email);
   return {
     report: toAdmin(row),
     resolved: becomesResolved,
+    optedOut,
+    announce,
     email: mails ? () => sendResolvedEmail(row) : null,
   };
 }
@@ -1405,18 +1450,24 @@ export async function resolveAwaitingRelease(
   // marked under a newer version between the two statements is left for that version.
   const ids = eligible.map((row) => row.id);
   const marks = eligible.map((row) => row.marked_version);
-  const taken = await instanceTransaction(
-    (tx) => tx.$queryRaw<
-      {
-        id: bigint;
-        description: string;
-        context: unknown;
-        release_note: string | null;
-        resolved_at: Date;
-        email: string;
-        slug: string;
-      }[]
-    >`
+  // NOTE: fazer-ai/projects#1374. The reporters' notices commit with the resolution, so a stop in between
+  // never leaves a report resolved in silence; a refusal undoes both, and the sweep is tried again.
+  const { taken, optedOut, announce } = await instanceTransaction(
+    async (tx) => {
+      const taken = await tx.$queryRaw<
+        {
+          id: bigint;
+          org_id: bigint;
+          reporter_id: bigint;
+          status_changed_at: Date;
+          description: string;
+          context: unknown;
+          release_note: string | null;
+          resolved_at: Date;
+          email: string;
+          slug: string;
+        }[]
+      >`
     UPDATE bug_reports b
     SET status = 'RESOLVED', resolved_version = ${current},
       resolved_at = clock_timestamp(),
@@ -1437,12 +1488,52 @@ export async function resolveAwaitingRelease(
     WHERE u.id = b.reporter_id AND o.id = b.org_id
       AND b.id = judged.id AND b.marked_version IS NOT DISTINCT FROM judged.marked_version
       AND b.status = 'AWAITING_RELEASE' AND b.marked_version IS DISTINCT FROM ${current}
-    RETURNING b.id, b.description, b.context, b.release_note, b.resolved_at, u.email, o.slug`,
+    RETURNING b.id, b.org_id, b.reporter_id, b.status_changed_at, b.description, b.context, b.release_note, b.resolved_at, u.email, o.slug`;
+      const announce: (() => void)[] = [];
+      for (const row of taken) {
+        announce.push(
+          await notifyReporter(
+            tx,
+            { id: row.id, orgId: row.org_id, reporterId: row.reporter_id },
+            { status: "resolved", version: current, at: row.status_changed_at },
+            null,
+          ),
+        );
+      }
+      // NOTE: fazer-ai/projects#1374. A resolution whose reporter had the emails off is settled here, with
+      // the email's claim taken: turning them on later never sends an old one, whatever stops this sweep.
+      const preferences = await preferencesOf(
+        taken.map((row) => row.reporter_id),
+        tx,
+      );
+      const optedOut = new Set(
+        taken
+          .filter(
+            (row) =>
+              !preferences
+                .get(row.reporter_id)
+                ?.emailKinds.includes("bug_report_update"),
+          )
+          .map((row) => row.id),
+      );
+      if (optedOut.size > 0) {
+        await tx.$executeRaw`
+        UPDATE bug_reports SET release_email_claimed_at = clock_timestamp()
+        WHERE id = ANY(${[...optedOut]}::bigint[])`;
+      }
+      return { taken, optedOut, announce };
+    },
+    REPLY_TX,
   );
+  for (const tell of announce) tell();
   const out: { id: string; notice: Exclude<ResolvedNotice, null> }[] = [];
   for (const row of taken) {
     if (!isMailEnabled()) {
       out.push({ id: row.id.toString(), notice: "skipped" });
+      continue;
+    }
+    if (optedOut.has(row.id)) {
+      out.push({ id: row.id.toString(), notice: "opted_out" });
       continue;
     }
     const notice = await sendClaimedReleaseEmail(row, current);
@@ -1557,7 +1648,9 @@ async function sendClaimedReleaseEmail(
     reporter: { email: row.email },
     org: { slug: row.slug },
   });
-  if (notice !== "sent" && !mayHaveDelivered) {
+  // NOTE: fazer-ai/projects#1374. A reporter who turned the emails off settles it: turning them on later
+  // never sends an old one.
+  if (notice !== "sent" && notice !== "opted_out" && !mayHaveDelivered) {
     await instanceTransaction((tx) =>
       tx.bugReport.updateMany({
         where: { id: row.id, releaseEmailClaimedAt: claim },
@@ -1908,6 +2001,7 @@ export async function postAdminMessage(
 } | null> {
   const stored = await storeAdminMessage(actor, reportId, input);
   if (!stored) return null;
+  stored.announce();
   return {
     message: stored.message,
     notice: stored.email ? await stored.email() : "skipped",
@@ -1924,7 +2018,10 @@ export async function storeAdminMessage(
   db?: Prisma.TransactionClient,
 ): Promise<{
   message: BugReportMessageView;
-  email: (() => Promise<"sent" | "failed" | "skipped">) | null;
+  // NOTE: fazer-ai/projects#1374, both as in `storeReportUpdateForAdmin`.
+  optedOut: boolean;
+  announce: () => void;
+  email: (() => Promise<Exclude<ResolvedNotice, null>>) | null;
 } | null> {
   const id = parseId(reportId);
   if (id === null) return null;
@@ -1937,6 +2034,8 @@ export async function storeAdminMessage(
       where: { id },
       select: {
         id: true,
+        orgId: true,
+        reporterId: true,
         description: true,
         context: true,
         reporter: { select: { email: true } },
@@ -1957,17 +2056,25 @@ export async function storeAdminMessage(
       where: { id },
       data: { lastAdminMessageAt: now },
     });
-    return { report, row };
+    const announce = await notifyReporter(
+      tx,
+      report,
+      { messageId: row.id, at: now },
+      actor.id,
+    );
+    const optedOut = !(await wantsReportEmail(tx, report.reporterId));
+    return { report, row, announce, optedOut };
   };
   const stored = db ? await run(db) : await instanceTransaction(run, REPLY_TX);
   if (!stored) return null;
   const message = toMessage(stored.row);
+  const { announce, optedOut } = stored;
   const to = stored.report.reporter.email;
-  if (!isMailEnabled() || !to) return { message, email: null };
-  const email = async (): Promise<"sent" | "failed" | "skipped"> => {
-    const member = await reporterStillMember(id);
-    if (member === "unknown") return "failed";
-    if (!member) return "skipped";
+  if (!isMailEnabled() || !to)
+    return { message, optedOut, announce, email: null };
+  const email = async (): Promise<Exclude<ResolvedNotice, null>> => {
+    const refusal = await reporterMailRefusal(id);
+    if (refusal) return refusal;
     try {
       await sendMail({
         to,
@@ -1991,7 +2098,7 @@ export async function storeAdminMessage(
       return "failed";
     }
   };
-  return { message, email };
+  return { message, optedOut, announce, email };
 }
 
 // NOTE: the "new reply" markers go away when the side opens the report. Separate from the reads on
@@ -2021,12 +2128,17 @@ export async function markReadByReporter(
     where: { id, reporterId, orgId },
   });
   if (exists === 0) return false;
-  await prisma.$executeRaw`
+  // NOTE: fazer-ai/projects#1374. Its notices are read with it, up to the same mark.
+  const noticesRead = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`
     UPDATE bug_reports
     SET reporter_read_at = LEAST(COALESCE(${at}::timestamptz, clock_timestamp()), clock_timestamp())
     WHERE id = ${id} AND reporter_id = ${reporterId} AND org_id = ${orgId}
       AND (reporter_read_at IS NULL
         OR reporter_read_at < LEAST(COALESCE(${at}::timestamptz, clock_timestamp()), clock_timestamp()))`;
+    return readReportNotices(tx, { id, orgId, reporterId });
+  });
+  if (noticesRead > 0) announceTo(orgId, reporterId);
   return true;
 }
 

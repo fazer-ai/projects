@@ -1796,3 +1796,43 @@ test("the New replies chip shows no count of another filter while the organizati
   const all = (await screen.findByText("All")).closest("button") as HTMLElement;
   expect(all.textContent).not.toMatch(/\d/);
 });
+
+// NOTE: fazer-ai/projects#1374. Whoever answers learns that the reporter turned the emails off, so they
+// do not take silence for an email read.
+test("the operator is told when the reporter turned off the emails about their reports", async () => {
+  active = true;
+  answersById.set("42", async () => ({
+    data: { report: REPORT, deliveries: [], messages: [] },
+    error: null,
+  }));
+  replyAnswer = async () => ({
+    data: {
+      message: {
+        id: "m3",
+        role: "admin",
+        author: { name: "Ana" },
+        body: "Which browser?",
+        createdAt: "2026-11-06T13:30:00.000Z",
+      },
+      notice: "opted_out",
+    },
+    error: null,
+  });
+  render(
+    <ToastProvider>
+      <MemoryRouter initialEntries={["/admin/bug-reports?report=42"]}>
+        <AdminBugReportsPage />
+      </MemoryRouter>
+    </ToastProvider>,
+    { wrapper: i18nWrapper() },
+  );
+  fireEvent.change(await screen.findByLabelText("Reply to the reporter"), {
+    target: { value: "Which browser?" },
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByText("Send to the reporter"));
+  });
+  expect(
+    await screen.findByText(/^Sent\. The reporter turned off the emails/),
+  ).toBeInTheDocument();
+});

@@ -271,7 +271,7 @@ export function BugReportConversation({
                 )
               : t(
                   "bugReports.conversation.emptyReporterDescription",
-                  "When the team answers, it shows up here and in your email.",
+                  "When the team answers, it shows up here and you are told.",
                 )
           }
         />

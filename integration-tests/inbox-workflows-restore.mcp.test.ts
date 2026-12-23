@@ -100,13 +100,16 @@ describeIntegration("the Inbox and workflows over MCP", () => {
     );
 
     const after = await toolData<{
+      available: { email: boolean };
       channels: Record<string, { web: boolean; push: boolean }>;
     }>(ana.token, "notification_preferences_update", {
       channels: { comment: { web: false }, reminder: { push: true } },
     });
     // NOTE: fazer-ai/projects#622 left the web as the only channel with nothing else to set;
     // fazer-ai/projects#705 adds push, off by default for every event.
+    // NOTE: fazer-ai/projects#1374: the answer also says whether this server sends email.
     expect(after).toEqual({
+      available: { email: true },
       channels: {
         mention: { web: true, push: false },
         assignment: { web: true, push: false },

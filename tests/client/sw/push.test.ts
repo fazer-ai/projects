@@ -64,6 +64,13 @@ function fakeScope(windows: FakeWindow[] = []) {
       async showNotification(title: string, options: Shown["options"]) {
         shown.push({ title, options });
       },
+      // NOTE: as in a browser, a tag holds one notification: the last shown under it.
+      async getNotifications({ tag }: { tag: string }) {
+        return shown
+          .filter((each) => each.options.tag === tag)
+          .slice(-1)
+          .map((each) => each.options);
+      },
     },
     clients: {
       async matchAll() {
@@ -147,6 +154,33 @@ describe.each(installers)("Web Push in %s", (_name, install) => {
         data: { url: "/t/7#c-12", notificationId: "41" },
       }),
     );
+  });
+
+  test("a later event under the tag still on screen alerts again, and the same one delivered twice does not", async () => {
+    const sw = fakeScope();
+    install(sw.scope);
+    const news = { ...PAYLOAD, tag: "bug-report-update-1" };
+    await sw.push({ ...news, event: "50" });
+    await sw.push({ ...news, event: "50" });
+    await sw.push({ ...news, event: "51" });
+    await sw.push({ ...news, event: "50" });
+    await sw.push({ ...news, tag: "bug-report-update-2", event: "52" });
+    expect(sw.shown.map((each) => "renotify" in each.options)).toEqual([
+      false,
+      false,
+      true,
+      false,
+      false,
+    ]);
+  });
+
+  test("an event alerts over a notification shown before the events were kept", async () => {
+    const sw = fakeScope();
+    install(sw.scope);
+    const tag = "bug-report-update-1";
+    sw.shown.push({ title: "x", options: { tag, data: { url: "/" } } });
+    await sw.push({ ...PAYLOAD, tag, event: "51" });
+    expect("renotify" in (sw.shown[1]?.options ?? {})).toBe(true);
   });
 
   test("a push that is not the server's shape is still shown, and an address of another origin leads to the Inbox", async () => {

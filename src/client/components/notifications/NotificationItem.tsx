@@ -9,6 +9,7 @@ import { useNudgeReview } from "@/client/components/reviews/useNudgeReview";
 import { useNotifications } from "@/client/contexts/NotificationsContext";
 import {
   bugReportTarget,
+  bugReportUpdateTarget,
   exportRequestTarget,
   type Notification,
   notificationVerb,
@@ -46,6 +47,7 @@ export function NotificationItem({
     : (notification.project?.title ??
       exportRequestTarget(notification, t, i18n.language) ??
       bugReportTarget(notification, t) ??
+      bugReportUpdateTarget(notification, t) ??
       "");
   const headId = useId();
   const excerptId = useId();
@@ -124,7 +126,12 @@ export function NotificationItem({
               },
             )}
           >
-            {notification.kind === "bug_report" ? <Bug /> : <AlarmClock />}
+            {notification.kind === "bug_report" ||
+            notification.kind === "bug_report_update" ? (
+              <Bug />
+            ) : (
+              <AlarmClock />
+            )}
           </span>
         )}
       </span>

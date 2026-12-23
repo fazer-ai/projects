@@ -61,6 +61,8 @@ function kindFilterLabel(kind: NotificationEventKind, t: TFunction): string {
       return t("inbox.filter.review", "Reviews");
     case "bug_report":
       return t("inbox.filter.bug_report", "Bug reports");
+    case "bug_report_update":
+      return t("inbox.filter.bug_report_update", "Updates on my reports");
     case "merged":
       return t("inbox.filter.merged", "Merged tasks");
     default:

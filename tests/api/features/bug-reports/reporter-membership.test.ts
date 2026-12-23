@@ -16,16 +16,16 @@ await stubModule("@/api/lib/cross-org", {
     });
   },
 });
-const { reporterStillMember } = await import(
+const { reporterMailRefusal } = await import(
   "@/api/features/bug-reports/bug-reports.service"
 );
 
-test("a membership lookup that fails answers unknown instead of throwing", async () => {
+test("a membership lookup that fails answers failed instead of throwing", async () => {
   fail = true;
-  expect(await reporterStillMember(12n)).toBe("unknown");
+  expect(await reporterMailRefusal(12n)).toBe("failed");
 });
 
-test("a reporter no longer in the organization is not a member", async () => {
+test("a reporter no longer in the organization gets no email", async () => {
   fail = false;
-  expect(await reporterStillMember(12n)).toBe(false);
+  expect(await reporterMailRefusal(12n)).toBe("skipped");
 });

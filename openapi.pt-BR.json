@@ -46012,7 +46012,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Retorna `{ data, total, unread, kindUnread, limit, offset, nextCursor }`. `total` conta todos os resultados do filtro antes da paginação, `unread` conta todas as notificações não lidas na caixa de entrada, e `kindUnread` conta as notificações não lidas dos tipos solicitados ou de todos os tipos se nenhum for informado. `nextCursor` é nulo no fim da lista ou com `unreadFirst=true`. O campo `path` de cada notificação abre o destino no app, e `task`, `project`, `excerpt` e `dueAt` refletem os valores do momento da criação. `actor` identifica quem gerou a notificação e inclui `owner` se for um agente. Uma notificação `export_request` abre `/settings/export-import?scope=personal` e inclui `exportRequest: { reason, deletionDueAt, organization }`, com o motivo `manual` ou `deletion`. Um `bug_report` (um operador da instância é avisado de um novo relato de problema) traz `bugReport: { id, excerpt }`. O `path` (`/admin/bug-reports?report=<id>`) e o `excerpt` (o começo do relato) vêm só para a sessão de um operador da instância, e são null para os demais. As notificações de revisão incluem `review.event`, o ID e as pessoas envolvidas na solicitação quando registrados e o estado atual do lembrete para uma solicitação parada. Se `review.nudge` for `told_today`, aguarde até `review.nudgeAvailableAt` para enviar outro lembrete."
+            "description": "Retorna `{ data, total, unread, kindUnread, limit, offset, nextCursor }`. `total` conta todos os resultados do filtro antes da paginação, `unread` conta todas as notificações não lidas na caixa de entrada, e `kindUnread` conta as notificações não lidas dos tipos solicitados ou de todos os tipos se nenhum for informado. `nextCursor` é nulo no fim da lista ou com `unreadFirst=true`. O campo `path` de cada notificação abre o destino no app, e `task`, `project`, `excerpt` e `dueAt` refletem os valores do momento da criação. `actor` identifica quem gerou a notificação e inclui `owner` se for um agente. Uma notificação `export_request` abre `/settings/export-import?scope=personal` e inclui `exportRequest: { reason, deletionDueAt, organization }`, com o motivo `manual` ou `deletion`. Um `bug_report` (um operador da instância é avisado de um novo relato de problema) traz `bugReport: { id, excerpt }`. O `path` (`/admin/bug-reports?report=<id>`) e o `excerpt` (o começo do relato) vêm só para a sessão de um operador da instância, e são null para os demais. Um `bug_report_update` (novidade em um relato da própria pessoa) traz `bugReportUpdate: { id, status, version, reply, excerpt }`: o novo estado, se mudou, a versão que corrigiu, se veio uma resposta, e o começo dela ou do relato. As notificações de revisão incluem `review.event`, o ID e as pessoas envolvidas na solicitação quando registrados e o estado atual do lembrete para uma solicitação parada. Se `review.nudge` for `told_today`, aguarde até `review.nudgeAvailableAt` para enviar outro lembrete."
           },
           "401": {
             "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
@@ -46231,7 +46231,7 @@
                   },
                   "kinds": {
                     "minItems": 1,
-                    "maxItems": 9,
+                    "maxItems": 10,
                     "description": "Com `{ all: true }`, marca apenas as notificações não lidas dos tipos informados. Este campo é ignorado quando `ids` é informado.",
                     "type": "array",
                     "items": {
@@ -46245,6 +46245,7 @@
                         "review",
                         "merged",
                         "bug_report",
+                        "bug_report_update",
                         "export_request"
                       ]
                     }
@@ -46271,7 +46272,7 @@
                   },
                   "kinds": {
                     "minItems": 1,
-                    "maxItems": 9,
+                    "maxItems": 10,
                     "description": "Com `{ all: true }`, marca apenas as notificações não lidas dos tipos informados. Este campo é ignorado quando `ids` é informado.",
                     "type": "array",
                     "items": {
@@ -46285,6 +46286,7 @@
                         "review",
                         "merged",
                         "bug_report",
+                        "bug_report_update",
                         "export_request"
                       ]
                     }
@@ -46311,7 +46313,7 @@
                   },
                   "kinds": {
                     "minItems": 1,
-                    "maxItems": 9,
+                    "maxItems": 10,
                     "description": "Com `{ all: true }`, marca apenas as notificações não lidas dos tipos informados. Este campo é ignorado quando `ids` é informado.",
                     "type": "array",
                     "items": {
@@ -46325,6 +46327,7 @@
                         "review",
                         "merged",
                         "bug_report",
+                        "bug_report_update",
                         "export_request"
                       ]
                     }
@@ -46719,7 +46722,7 @@
         "description": "Consulta as preferências de notificação de cada evento. Por padrão, todos os eventos geram notificações web. O Web Push fica desativado por padrão e exige configuração no servidor e ativação no navegador que recebe as notificações (`GET /me/push`).",
         "responses": {
           "200": {
-            "description": "Retorna `{ channels: { <kind>: { web, push } } }`, com um indicador para cada canal de entrega de cada tipo de evento."
+            "description": "Retorna `{ channels: { <kind>: { web, push } }, available: { email } }`, com um indicador para cada canal de entrega de cada tipo de evento. Só `bug_report_update` tem também `email`, e `available.email` diz se este servidor envia e-mail."
           },
           "401": {
             "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
@@ -46912,6 +46915,21 @@
                             "type": "boolean"
                           }
                         }
+                      },
+                      "bug_report_update": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "properties": {
+                          "web": {
+                            "type": "boolean"
+                          },
+                          "push": {
+                            "type": "boolean"
+                          },
+                          "email": {
+                            "type": "boolean"
+                          }
+                        }
                       }
                     }
                   }
@@ -47022,6 +47040,21 @@
                             "type": "boolean"
                           }
                         }
+                      },
+                      "bug_report_update": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "properties": {
+                          "web": {
+                            "type": "boolean"
+                          },
+                          "push": {
+                            "type": "boolean"
+                          },
+                          "email": {
+                            "type": "boolean"
+                          }
+                        }
                       }
                     }
                   }
@@ -47129,6 +47162,21 @@
                             "type": "boolean"
                           },
                           "push": {
+                            "type": "boolean"
+                          }
+                        }
+                      },
+                      "bug_report_update": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "properties": {
+                          "web": {
+                            "type": "boolean"
+                          },
+                          "push": {
+                            "type": "boolean"
+                          },
+                          "email": {
                             "type": "boolean"
                           }
                         }
@@ -56642,7 +56690,7 @@
           "Bug reports"
         ],
         "summary": "Fazer a triagem de um relato (operador)",
-        "description": "Atualiza os dados de triagem de um relato. Mover o relato para `resolved` envia um e-mail a quem o enviou. Mover para `awaiting_release` adia a resolução e o e-mail até que uma versão posterior entre em execução.",
+        "description": "Atualiza os dados de triagem de um relato, e mudar o estado avisa quem o enviou no app. Mover o relato para `resolved` envia um e-mail a quem o enviou. Mover para `awaiting_release` adia a resolução e o e-mail até que uma versão posterior entre em execução.",
         "security": [
           {
             "sessionCookie": []
@@ -56776,7 +56824,7 @@
         },
         "responses": {
           "200": {
-            "description": "Retorna o relato atualizado. Quando o relato passa para `resolved`, `notice` indica se o e-mail de resolução foi enviado (`sent`), ignorado (`skipped`) ou falhou (`failed`). A atualização é salva nos três casos."
+            "description": "Retorna o relato atualizado. Quando o relato passa para `resolved`, `notice` indica se o e-mail de resolução foi enviado (`sent`), não se aplica porque o e-mail está desligado aqui ou a pessoa saiu da organização (`skipped`), foi desligado por quem relatou (`opted_out`) ou falhou (`failed`). A atualização é salva em todos os casos."
           },
           "400": {
             "description": "Requisição inválida. A validação falhou ou a entrada está malformada.",
@@ -57086,7 +57134,7 @@
           "Bug reports"
         ],
         "summary": "Responder a quem relatou (operador)",
-        "description": "Publica uma resposta na conversa do relato e a marca como nova para quem o enviou. A resposta é salva mesmo se o envio por e-mail falhar ou estiver desativado. Quando há imagens, o e-mail direciona a pessoa ao relato para vê-las.",
+        "description": "Publica uma resposta na conversa do relato, a marca como nova para quem o enviou e avisa essa pessoa no app. A resposta é salva mesmo se o envio por e-mail falhar ou estiver desativado. Quando há imagens, o e-mail direciona a pessoa ao relato para vê-las.",
         "security": [
           {
             "sessionCookie": []
@@ -57238,7 +57286,7 @@
         },
         "responses": {
           "201": {
-            "description": "Retorna a `message` salva e o resultado do envio do e-mail em `notice`: `sent`, `skipped` ou `failed`."
+            "description": "Retorna a `message` salva e o resultado do envio do e-mail em `notice`: `sent`, `skipped` (o e-mail está desligado aqui, ou a pessoa saiu da organização), `opted_out` (quem relatou desligou esses e-mails) ou `failed`."
           },
           "400": {
             "description": "Requisição inválida. A validação falhou ou a entrada está malformada.",

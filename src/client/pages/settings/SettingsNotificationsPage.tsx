@@ -30,6 +30,7 @@ import { SettingsSection } from "./SettingsSection";
 // t('notificationSettings.kinds.reminder', 'Reminders')
 // t('notificationSettings.kinds.review', 'Review requests')
 // t('notificationSettings.kinds.bug_report', 'New bug reports')
+// t('notificationSettings.kinds.bug_report_update', 'Updates on my reports')
 // t('notificationSettings.kinds.merged', 'A task I follow merged into another')
 // NOTE: the English default rides along with each key, so the label is right even where no catalog
 // is loaded (a test that stubs react-i18next).
@@ -44,6 +45,10 @@ const KIND_LABELS: Record<NotificationEventKind, [string, string]> = {
   reminder: ["notificationSettings.kinds.reminder", "Reminders"],
   review: ["notificationSettings.kinds.review", "Review requests"],
   bug_report: ["notificationSettings.kinds.bug_report", "New bug reports"],
+  bug_report_update: [
+    "notificationSettings.kinds.bug_report_update",
+    "Updates on my reports",
+  ],
   merged: [
     "notificationSettings.kinds.merged",
     "A task I follow merged into another",
@@ -174,24 +179,34 @@ function PreferencesForm({
   // notifications of fazer-ai/projects#186 where it cannot (and, while they are on, to turn them off).
   const pushColumn = push?.enabled === true;
   const pushHere = pushColumn && push?.support !== "unsupported";
+  // NOTE: fazer-ai/projects#1374. The email column the same: there when this server sends email and some
+  // event this person is offered has one.
+  const emailColumn =
+    prefs.available?.email === true &&
+    Object.values(prefs.channels).some((each) => each?.email !== undefined);
+  const columns = COLUMNS[(pushColumn ? 1 : 0) + (emailColumn ? 1 : 0)];
   const tabSection = push !== null && (!pushHere || tabPrefs.enabled);
   const toggleChannel = (
     kind: NotificationEventKind,
-    channel: NotificationChannelName,
+    channel: SwitchName,
     on: boolean,
   ) =>
-    save({ channels: { [kind]: { [channel]: on } } }, (current) => ({
-      ...current,
-      channels: {
-        ...current.channels,
-        [kind]: {
-          web: false,
-          push: false,
-          ...current.channels[kind],
-          [channel]: on,
+    // NOTE: the body's type names `email` on its one kind; a computed key widens past it.
+    save(
+      { channels: { [kind]: { [channel]: on } } } as PreferencesPatch,
+      (current) => ({
+        ...current,
+        channels: {
+          ...current.channels,
+          [kind]: {
+            web: false,
+            push: false,
+            ...current.channels[kind],
+            [channel]: on,
+          },
         },
-      },
-    }));
+      }),
+    );
 
   const kindLabel = (kind: NotificationEventKind) => {
     const [key, fallback] = KIND_LABELS[kind];
@@ -210,11 +225,8 @@ function PreferencesForm({
       >
         <div
           className={cn(
-            "grid items-center gap-x-6 px-4 py-2 text-xs text-text-muted",
-            {
-              "grid-cols-[1fr_auto]": !pushColumn,
-              "grid-cols-[1fr_auto_auto]": pushColumn,
-            },
+            "grid items-center px-4 py-2 text-xs text-text-muted",
+            columns,
           )}
         >
           <span>{t("notificationSettings.event", "Event")}</span>
@@ -224,6 +236,11 @@ function PreferencesForm({
           {pushColumn && (
             <span className="w-12 text-center">
               {t("notificationSettings.push", "Push")}
+            </span>
+          )}
+          {emailColumn && (
+            <span className="w-12 text-center">
+              {t("notificationSettings.email", "Email")}
             </span>
           )}
         </div>
@@ -238,6 +255,8 @@ function PreferencesForm({
               kind={kind}
               web={channels.web}
               push={pushColumn ? channels.push : null}
+              email={emailColumn ? (channels.email ?? "none") : null}
+              columns={columns}
               onToggle={toggleChannel}
             />
           );
@@ -256,19 +275,34 @@ function PreferencesForm({
   );
 }
 
+type SwitchName = NotificationChannelName | "email";
+
+// NOTE: by how many columns besides the web's there are. The third narrows the gaps on a phone, where
+// the event's name would be left with a word per line.
+const COLUMNS = [
+  "grid-cols-[1fr_auto] gap-x-6",
+  "grid-cols-[1fr_auto_auto] gap-x-6",
+  "grid-cols-[1fr_auto_auto_auto] gap-x-2 sm:gap-x-6",
+] as const;
+
 function ChannelRow({
   kind,
   web,
   push,
+  email,
+  columns,
   onToggle,
 }: {
   kind: NotificationEventKind;
   web: boolean;
   // NOTE: null when the server has no Web Push: no column.
   push: boolean | null;
+  // NOTE: fazer-ai/projects#1374. null with no email column, "none" for an event with no email.
+  email: boolean | "none" | null;
+  columns: string | undefined;
   onToggle: (
     kind: NotificationEventKind,
-    channel: NotificationChannelName,
+    channel: SwitchName,
     on: boolean,
   ) => void;
 }) {
@@ -278,12 +312,7 @@ function ChannelRow({
   // biome-ignore lint/plugin/no-dynamic-i18n-key: extracted via magic comments above KIND_LABELS
   const label = t(labelKey, labelDefault);
   return (
-    <div
-      className={cn("grid items-center gap-x-6 px-4 py-3", {
-        "grid-cols-[1fr_auto]": push === null,
-        "grid-cols-[1fr_auto_auto]": push !== null,
-      })}
-    >
+    <div className={cn("grid items-center px-4 py-3", columns)}>
       <span
         id={labelId}
         className="min-w-0 text-sm font-medium text-text-primary"
@@ -308,6 +337,21 @@ function ChannelRow({
             checked={push}
             onCheckedChange={(on) => onToggle(kind, "push", on)}
           />
+        </span>
+      )}
+      {email !== null && (
+        <span className="flex w-12 justify-center">
+          {email !== "none" && (
+            <Switch
+              aria-label={t(
+                "notificationSettings.byEmail",
+                "{{event}} by email",
+                { event: label },
+              )}
+              checked={email}
+              onCheckedChange={(on) => onToggle(kind, "email", on)}
+            />
+          )}
         </span>
       )}
     </div>

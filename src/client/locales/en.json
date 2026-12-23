@@ -242,7 +242,7 @@
     "issueUrlHelp": "The issue created for this report, if any.",
     "linkFailed": "Could not open report #{{id}}.",
     "linkGone": "That report no longer exists.",
-    "markedFixed": "Marked fixed. The reporter is emailed when the next version starts.",
+    "markedFixed": "Marked fixed. The reporter is told when the next version starts.",
     "markFixed": "Fixed in the next version",
     "markFixedConfirm": "Mark fixed",
     "newReplies": "New replies",
@@ -252,13 +252,14 @@
     "noun_other": "reports",
     "organizationFilter": "Organization:",
     "pages": "Pages of reports",
-    "releaseNoteHelp": "The reporter sees it now in their reports, and the email “fixed in version X” quotes it when the next version starts.",
+    "releaseNoteHelp": "The reporter sees it now in their reports. If they get emails about them, the “fixed in version X” one quotes it.",
     "releaseNoteLabel": "Reply to the reporter (optional)",
     "replyFailed": "Could not send the reply.",
-    "replyHelp": "The reporter sees this: it is emailed to them and shows in their reports.",
+    "replyHelp": "The reporter sees this in their reports and is told of it on the channels they keep on.",
     "replyLabel": "Reply to the reporter",
     "replyMailFailed": "Sent, but the email failed: the reporter sees it in their reports only.",
     "replyMailOff": "Sent. Mail is off on this instance: the reporter sees it in their reports only.",
+    "replyMailOptedOut": "Sent. The reporter turned off the emails about their reports, so they see it in the app only.",
     "replySent": "Sent. The reporter got it by email and sees it in their reports.",
     "resolveNow": "Resolve now",
     "row": {
@@ -270,7 +271,8 @@
     },
     "saved": "Saved.",
     "savedMailFailed": "Saved, but the email to the reporter failed.",
-    "savedMailOff": "Saved. Mail is off on this instance, so the reporter was not emailed.",
+    "savedMailOff": "Saved. Mail is off on this instance, so no email was sent.",
+    "savedMailOptedOut": "Saved. The reporter turned off the emails about their reports, so none was sent.",
     "savedNotified": "Saved. The reporter was emailed that it is fixed.",
     "saveFailed": "Could not save.",
     "saveNote": "Save note",
@@ -279,7 +281,7 @@
     "trackersFailed": "Could not load the trackers.",
     "triage": "Triage",
     "version": "Fixed in version",
-    "versionHelp": "Named in the email to the reporter. Empty uses the running version."
+    "versionHelp": "Named in the notice to the reporter. Empty uses the running version."
   },
   "agentInstructions": {
     "addServer": "Add the server to {{client}} ({{where}}):",
@@ -734,7 +736,7 @@
       "anAdmin": "The team",
       "attach": "Attach image",
       "emptyAdminDescription": "What you write below reaches the reporter.",
-      "emptyReporterDescription": "When the team answers, it shows up here and in your email.",
+      "emptyReporterDescription": "When the team answers, it shows up here and you are told.",
       "emptyTitle": "No replies yet",
       "imagesHelp": "Paste, drop or attach up to {{max}} images.",
       "loading": "Loading the conversation...",
@@ -1193,6 +1195,10 @@
     "bugReport": {
       "target": "Bug report #{{id}}"
     },
+    "bugReportUpdate": {
+      "imageReply": "Reply with an image",
+      "reply": "Reply: {{text}}"
+    },
     "emptyDescription": "Mentions, assignments, comments on what you follow and reminders show up here.",
     "emptyTitle": "Nothing here",
     "emptyUnreadTitle": "All caught up",
@@ -1204,6 +1210,7 @@
       "agent_created": "Created by agents",
       "assignment": "Assignments",
       "bug_report": "Bug reports",
+      "bug_report_update": "Updates on my reports",
       "comment": "Comments",
       "mention": "Mentions",
       "merged": "Merged tasks",
@@ -1216,6 +1223,12 @@
       "agent_created": "created a task for you",
       "assignment": "assigned you a task",
       "bug_report": "New bug report",
+      "bug_report_update": {
+        "other": "News on a problem you reported",
+        "reply": "Report #{{id}}: new reply",
+        "resolved": "Report #{{id}}: fixed in version {{version}}",
+        "status": "Report #{{id}}: {{status}}"
+      },
       "comment": "commented",
       "export_request": "asked you to export your Pessoal",
       "mention": "mentioned you",
@@ -1507,7 +1520,7 @@
     }
   },
   "myBugReports": {
-    "awaitingRelease": "Fixed. It reaches you with the next version, and you get an email then.",
+    "awaitingRelease": "Fixed. It reaches you with the next version, and you are told then.",
     "conversationFailed": "Could not load the conversation.",
     "delete": "Delete report",
     "deleted": "Report deleted.",
@@ -1585,15 +1598,18 @@
     "browserNotStored": "This browser is not keeping site data, so the choice will not last after this page.",
     "browserTitle": "This browser",
     "browserUnsupported": "This browser does not support notifications.",
+    "byEmail": "{{event}} by email",
     "byPush": "{{event}} by push",
     "channelsDescription": "Where each event reaches you. You are never notified of what you did yourself, or of what your default agent did for you.",
     "channelsTitle": "Channels",
+    "email": "Email",
     "event": "Event",
     "inBrowser": "{{event}} in this browser",
     "kinds": {
       "agent_created": "Created for me by an agent",
       "assignment": "Assigned to me",
       "bug_report": "New bug reports",
+      "bug_report_update": "Updates on my reports",
       "comment": "Comments on tasks I follow",
       "mention": "Mentions",
       "merged": "A task I follow merged into another",

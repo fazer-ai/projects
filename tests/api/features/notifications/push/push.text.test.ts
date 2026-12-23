@@ -103,4 +103,21 @@ describe("pushText", () => {
       body: "Abra no Admin para ler.",
     });
   });
+
+  // NOTE: fazer-ai/projects#1374. The same for the answer to one's own report: no reply, no status.
+  test("news on one's own report says only that there is some", () => {
+    const row = {
+      kind: "bug_report_update" as const,
+      payload: { reportId: "12", status: "accepted", excerpt: "secret text" },
+      actor: null,
+    };
+    expect(inLocale("en", () => pushText(row))).toEqual({
+      title: "News on a problem you reported",
+      body: "Open it to read.",
+    });
+    expect(inLocale("pt-BR", () => pushText(row))).toEqual({
+      title: "Novidade em um problema que você relatou",
+      body: "Abra para ler.",
+    });
+  });
 });

@@ -5,6 +5,7 @@ import { PUSH_SENDING } from "@/api/features/notifications/comment-retraction";
 import {
   bugReportPath,
   bugReportReason,
+  myBugReportPath,
   notificationPath,
   recipientViewer,
 } from "@/api/features/notifications/notifications.service";
@@ -245,8 +246,9 @@ async function reasonNotToSend(row: DeliveryRow): Promise<string | null> {
   // NOTE: fazer-ai/projects#1251. A bug report's push goes only while reports are on, to someone still
   // an instance operator, and while the report is there to be read (not deleted, its organization
   // not hidden for deletion).
-  if (row.kind === "bug_report") {
-    const reason = await bugReportReason(row.userId, row.payload);
+  // NOTE: fazer-ai/projects#1374. The one about the person's own report the same, operator or not.
+  if (row.kind === "bug_report" || row.kind === "bug_report_update") {
+    const reason = await bugReportReason(row.kind, row.userId, row.payload);
     if (reason) return reason;
   }
   const viewer = recipientViewer(row.userId, role, row.orgId);
@@ -397,6 +399,9 @@ export interface PushPayload {
   // worker's own origin: a path with no slug leads into organization 1 (docs/organizations.md, 4.3).
   url: string;
   tag: string;
+  // NOTE: the event, where the tag repeats across different ones: the worker alerts again when a push
+  // takes the place of another event still on screen, and stays quiet when it is the same one again.
+  event?: string;
   // NOTE: the web notification a click marks read, null when the person has none.
   notificationId: string | null;
 }
@@ -417,6 +422,9 @@ export function pushPayloadOf(
       : row.entityId;
   const path =
     (row.kind === "bug_report" ? bugReportPath(payload.reportId) : null) ??
+    (row.kind === "bug_report_update"
+      ? myBugReportPath(payload.reportId)
+      : null) ??
     notificationPath(
       row.entityType,
       entity,
@@ -428,7 +436,13 @@ export function pushPayloadOf(
     title: clip(text.title, TITLE_MAX),
     body: clip(text.body, BODY_MAX),
     url,
-    tag: (webId ?? row.id).toString(),
+    // NOTE: fazer-ai/projects#1374. One report's updates replace each other on the device, as they do in
+    // the Inbox.
+    tag:
+      row.kind === "bug_report_update" && typeof payload.reportId === "string"
+        ? `bug-report-update-${payload.reportId}`
+        : (webId ?? row.id).toString(),
+    ...(row.kind === "bug_report_update" ? { event: row.id.toString() } : {}),
     notificationId: webId?.toString() ?? null,
   };
 }

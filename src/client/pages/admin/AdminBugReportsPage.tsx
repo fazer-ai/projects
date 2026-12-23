@@ -886,14 +886,19 @@ function AdminReportBody({
           : notice === "skipped"
             ? t(
                 "adminBugReports.savedMailOff",
-                "Saved. Mail is off on this instance, so the reporter was not emailed.",
+                "Saved. Mail is off on this instance, so no email was sent.",
               )
-            : notice === "failed"
+            : notice === "opted_out"
               ? t(
-                  "adminBugReports.savedMailFailed",
-                  "Saved, but the email to the reporter failed.",
+                  "adminBugReports.savedMailOptedOut",
+                  "Saved. The reporter turned off the emails about their reports, so none was sent.",
                 )
-              : t("adminBugReports.saved", "Saved."),
+              : notice === "failed"
+                ? t(
+                    "adminBugReports.savedMailFailed",
+                    "Saved, but the email to the reporter failed.",
+                  )
+                : t("adminBugReports.saved", "Saved."),
         notice === "failed" ? "warning" : "success",
         "admin-bug-report-saved",
       );
@@ -950,10 +955,15 @@ function AdminReportBody({
               "adminBugReports.replyMailOff",
               "Sent. Mail is off on this instance: the reporter sees it in their reports only.",
             )
-          : t(
-              "adminBugReports.replyMailFailed",
-              "Sent, but the email failed: the reporter sees it in their reports only.",
-            ),
+          : data.notice === "opted_out"
+            ? t(
+                "adminBugReports.replyMailOptedOut",
+                "Sent. The reporter turned off the emails about their reports, so they see it in the app only.",
+              )
+            : t(
+                "adminBugReports.replyMailFailed",
+                "Sent, but the email failed: the reporter sees it in their reports only.",
+              ),
       data.notice === "failed" ? "warning" : "success",
       "admin-bug-report-reply",
     );
@@ -1053,7 +1063,7 @@ function AdminReportBody({
             )}
             composerHelp={t(
               "adminBugReports.replyHelp",
-              "The reporter sees this: it is emailed to them and shows in their reports.",
+              "The reporter sees this in their reports and is told of it on the channels they keep on.",
             )}
             onSend={reply}
             disabled={!detail.data}
@@ -1177,7 +1187,7 @@ function AdminReportBody({
                 label={t("adminBugReports.version", "Fixed in version")}
                 helperText={t(
                   "adminBugReports.versionHelp",
-                  "Named in the email to the reporter. Empty uses the running version.",
+                  "Named in the notice to the reporter. Empty uses the running version.",
                 )}
               >
                 <Input
@@ -1307,7 +1317,7 @@ function ReleaseActions({
       showToast(
         t(
           "adminBugReports.markedFixed",
-          "Marked fixed. The reporter is emailed when the next version starts.",
+          "Marked fixed. The reporter is told when the next version starts.",
         ),
         "success",
         "admin-bug-report-saved",
@@ -1346,7 +1356,7 @@ function ReleaseActions({
           )}
           helperText={t(
             "adminBugReports.releaseNoteHelp",
-            "The reporter sees it now in their reports, and the email “fixed in version X” quotes it when the next version starts.",
+            "The reporter sees it now in their reports. If they get emails about them, the “fixed in version X” one quotes it.",
           )}
         >
           <Textarea

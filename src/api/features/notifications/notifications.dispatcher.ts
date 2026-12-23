@@ -86,6 +86,8 @@ const PRECEDENCE: Record<NotificationKind, number> = {
   export_request: 0,
   // NOTE: fazer-ai/projects#1251: written by its own job (bug-reports.notices.ts), never from an activity.
   bug_report: 0,
+  // NOTE: fazer-ai/projects#1374: written with the operator's reply or status change, never from an activity.
+  bug_report_update: 0,
   // NOTE: fazer-ai/projects#1241: the only kind `task.merged_here` gives.
   merged: 0,
 };

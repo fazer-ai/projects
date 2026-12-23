@@ -27,6 +27,7 @@ import {
   previewReport,
   readMyReportWithMessages,
   readReportForAdminWithMessages,
+  reporterMailRefusal,
   storeAdminMessage,
   storeReportUpdateForAdmin,
 } from "@/api/features/bug-reports/bug-reports.service";
@@ -446,9 +447,19 @@ const BUG_REPORT_ADMIN_GET = defineTool({
   },
 });
 
+// NOTE: the answer goes out before the email does. fazer-ai/projects#1374: a reporter who turned these
+// emails off is said so, unless this instance sends none to anyone.
+function mcpNotice(stored: {
+  email: unknown;
+  optedOut: boolean;
+}): "queued" | "skipped" | "opted_out" {
+  if (!stored.email) return "skipped";
+  return stored.optedOut ? "opted_out" : "queued";
+}
+
 const BUG_REPORT_ADMIN_REPLY = defineTool({
   name: "bug_report_admin_reply",
-  description: `Instance operator only. Answer the reporter of a report. The reply is stored in the report's conversation, shown to the reporter in the app marked as new, and emailed to them. It is never the internal note (that is bug_report_admin_update). Without \`confirm: true\` nothing is stored or sent: the result is the reply exactly as it would go (\`preview: true\`) and the address it would be emailed to. With it, the reply is stored and \`notice\` is queued (the email goes out right after the reply is stored) or skipped (mail off). The email says when the reply has images and links to the report. It never carries them. ${imagesNote}`,
+  description: `Instance operator only. Answer the reporter of a report. The reply is stored in the report's conversation, shown to the reporter in the app marked as new, put in their notifications, and emailed to them. It is never the internal note (that is bug_report_admin_update). Without \`confirm: true\` nothing is stored or sent: the result is the reply exactly as it would go (\`preview: true\`) and the address it would be emailed to (null when the reporter gets no email). With it, the reply is stored and \`notice\` is queued (the email goes out right after the reply is stored), skipped (mail off) or opted_out (the reporter turned these emails off). The email says when the reply has images and links to the report. It never carries them. ${imagesNote}`,
   mode: "write",
   scope: "admin",
   operatorOnly: true,
@@ -475,7 +486,10 @@ const BUG_REPORT_ADMIN_REPLY = defineTool({
         preview: true,
         stored: false,
         message: { role: "admin", ...previewMessage(input) },
-        emailTo: report.server.reporter.email,
+        // NOTE: #1374. Null when the email would not go: the reporter turned these off, or left.
+        emailTo: (await reporterMailRefusal(BigInt(report.id)))
+          ? null
+          : report.server.reporter.email,
       };
     }
     // NOTE: Codex r1 on #1015. The reply commits with the ledger's record, and the email goes once
@@ -487,22 +501,23 @@ const BUG_REPORT_ADMIN_REPLY = defineTool({
       writeClient(context),
     );
     if (!stored) reportNotFound();
-    const { email } = stored;
-    if (email) {
+    const { email, optedOut } = stored;
+    context.afterCommit.push(stored.announce);
+    if (email && !optedOut) {
       context.afterCommit.push(() =>
         inBackground(async () => {
           await email();
         }),
       );
     }
-    return { message: stored.message, notice: email ? "queued" : "skipped" };
+    return { message: stored.message, notice: mcpNotice(stored) };
   },
 });
 
 const BUG_REPORT_ADMIN_UPDATE = defineTool({
   name: "bug_report_admin_update",
   description:
-    'Instance operator only. Triage a report: status (new, triaged, accepted, duplicate, not_a_bug, awaiting_release, resolved), internal note (never shown to the reporter), issue link, fixed-in version. An empty string clears a text field. Moving a report into resolved emails the reporter "fixed in version X" (the running version unless resolvedVersion names one). `notice` is queued (the email goes out right after the save) or skipped (mail off). Moving it into awaiting_release ("fixed, awaiting the next version") records the running version. The first boot of a later version resolves it and sends that email. releaseNote, only with that move, is a reply the reporter sees now and that email quotes.',
+    'Instance operator only. Triage a report: status (new, triaged, accepted, duplicate, not_a_bug, awaiting_release, resolved), internal note (never shown to the reporter), issue link, fixed-in version. An empty string clears a text field. Moving a report into resolved emails the reporter "fixed in version X" (the running version unless resolvedVersion names one). `notice` is queued (the email goes out right after the save), skipped (mail off) or opted_out (the reporter turned these emails off). Moving it into awaiting_release ("fixed, awaiting the next version") records the running version. The first boot of a later version resolves it and sends that email. releaseNote, only with that move, is a reply the reporter sees now and that email quotes. Every status change also goes to the notifications of the reporter.',
   mode: "write",
   scope: "admin",
   operatorOnly: true,
@@ -527,8 +542,9 @@ const BUG_REPORT_ADMIN_UPDATE = defineTool({
       writeClient(context),
     );
     if (!stored) reportNotFound();
-    const { email } = stored;
-    if (email) {
+    const { email, optedOut } = stored;
+    context.afterCommit.push(stored.announce);
+    if (email && !optedOut) {
       context.afterCommit.push(() =>
         inBackground(async () => {
           await email();
@@ -537,7 +553,7 @@ const BUG_REPORT_ADMIN_UPDATE = defineTool({
     }
     return {
       report: stored.report,
-      notice: email ? "queued" : stored.resolved ? "skipped" : null,
+      notice: stored.resolved ? mcpNotice(stored) : null,
     };
   },
 });

@@ -364,7 +364,7 @@
     "notAMember": "Everyone named must be a member of the organization, or an agent of one",
     "notificationCursorUnreadFirst": "before and through follow the newest-first order, so they do not combine with unreadFirst",
     "notificationIdsInvalid": "ids must be a comma-separated list of at most {{max}} ids",
-    "notificationKindUnknown": "kind must be a comma-separated list of mention, assignment, agent_created, comment, reminder, review, export_request, bug_report",
+    "notificationKindUnknown": "kind must be a comma-separated list of mention, assignment, agent_created, comment, reminder, review, merged, export_request, bug_report, bug_report_update",
     "notificationReadTarget": "Send either ids or all: true",
     "onlyAgentHasOwner": "Only an agent's key has an owner to change",
     "organizationAdminOnly": "Only an owner or admin of the organization can do this",
@@ -844,8 +844,8 @@
         "summary": "Answer the team on one of my reports"
       },
       "answerTheReporterAdmin": {
-        "description": "Posts a reply to the report's conversation and marks it as new for the reporter. The reply is saved even if email delivery fails or is disabled. For replies with images, the email directs the reporter to the report to view them.",
-        "response": "Returns the saved `message` and the email delivery result in `notice`: `sent`, `skipped` or `failed`.",
+        "description": "Posts a reply to the report's conversation, marks it as new for the reporter and notifies them in the app. The reply is saved even if email delivery fails or is disabled. For replies with images, the email directs the reporter to the report to view them.",
+        "response": "Returns the saved `message` and the email delivery result in `notice`: `sent`, `skipped` (mail is off here, or they left the organization), `opted_out` (the reporter turned these emails off) or `failed`.",
         "summary": "Answer the reporter (operator)"
       },
       "aPageOfReports": "A page of reports. When the requested page exceeds the last page, the response returns the last page. Within the organization filter, `counts` gives totals by status and `newReplies` counts reports with a new reply. Each report includes its organization in `server.organization` and its message count, last activity and new-reply flag in `activity`.",
@@ -931,9 +931,9 @@
       "theImageBase64AData": "The image, base64 (a data: URL prefix is accepted).",
       "theReplyMayBeEmpty": "The reply. May be empty when it carries images.",
       "triageAReportAdmin": {
-        "description": "Updates a report's triage details. Moving it to `resolved` emails the reporter. Moving it to `awaiting_release` defers resolution and email until a later version starts.",
+        "description": "Updates a report's triage details, and a status change notifies the reporter in the app. Moving it to `resolved` emails the reporter. Moving it to `awaiting_release` defers resolution and email until a later version starts.",
         "releaseNote": "Use only when moving the report to `awaiting_release`. The reporter sees this reply immediately, and the resolution email quotes it.",
-        "response": "Returns the updated report. When the report moves to `resolved`, `notice` indicates whether the resolution email was `sent`, `skipped` or `failed`. The update is saved in all three cases.",
+        "response": "Returns the updated report. When the report moves to `resolved`, `notice` indicates whether the resolution email was `sent`, `skipped` (mail is off here, or they left the organization), `opted_out` (the reporter turned these emails off) or `failed`. The update is saved in every case.",
         "summary": "Triage a report (operator)"
       },
       "whetherAnyOfMyReportsHas": {
@@ -1459,7 +1459,7 @@
       }
     },
     "notifications": {
-      "aPageOfNotifications": "Returns `{ data, total, unread, kindUnread, limit, offset, nextCursor }`. `total` counts all matches before pagination, `unread` counts all unread inbox notifications, and `kindUnread` counts unread notifications for the requested kinds or all kinds if none are specified. `nextCursor` is null at the end of the list or with `unreadFirst=true`. Each notification’s `path` opens its destination in the app, and `task`, `project`, `excerpt` and `dueAt` reflect the values at creation time. `actor` identifies who triggered the notification and includes `owner` for an agent. An `export_request` opens `/settings/export-import?scope=personal` and carries `exportRequest: { reason, deletionDueAt, organization }`, with reason `manual` or `deletion`. A `bug_report` (an instance operator is told of a new bug report) carries `bugReport: { id, excerpt }`. Its `path` (`/admin/bug-reports?report=<id>`) and `excerpt` (the start of the report) come only to an instance operator's session, and are null otherwise. Review notifications carry `review.event`, the request ID and parties if recorded, and the current nudge state for a stalled request. If `review.nudge` is `told_today`, wait until `review.nudgeAvailableAt` to nudge again.",
+      "aPageOfNotifications": "Returns `{ data, total, unread, kindUnread, limit, offset, nextCursor }`. `total` counts all matches before pagination, `unread` counts all unread inbox notifications, and `kindUnread` counts unread notifications for the requested kinds or all kinds if none are specified. `nextCursor` is null at the end of the list or with `unreadFirst=true`. Each notification’s `path` opens its destination in the app, and `task`, `project`, `excerpt` and `dueAt` reflect the values at creation time. `actor` identifies who triggered the notification and includes `owner` for an agent. An `export_request` opens `/settings/export-import?scope=personal` and carries `exportRequest: { reason, deletionDueAt, organization }`, with reason `manual` or `deletion`. A `bug_report` (an instance operator is told of a new bug report) carries `bugReport: { id, excerpt }`. Its `path` (`/admin/bug-reports?report=<id>`) and `excerpt` (the start of the report) come only to an instance operator's session, and are null otherwise. A `bug_report_update` (news on a report of the caller's own) carries `bugReportUpdate: { id, status, version, reply, excerpt }`: the new status if it changed, the version that fixed it, whether a reply came, and the start of that reply or of the report. Review notifications carry `review.event`, the request ID and parties if recorded, and the current nudge state for a stalled request. If `review.nudge` is `told_today`, wait until `review.nudgeAvailableAt` to nudge again.",
       "archiveNotifications": {
         "description": "Archives notifications and marks them as read. Use `archived=true` when listing notifications to see archived items.",
         "summary": "Archive notifications"
@@ -1494,7 +1494,7 @@
         "description": "Reads notification preferences for each event. By default, all events generate web notifications. Web Push is off by default and requires both server configuration and activation in the receiving browser (`GET /me/push`).",
         "summary": "Read my notification preferences"
       },
-      "thePreferences": "Returns `{ channels: { <kind>: { web, push } } }`, with a flag for each delivery channel for each event kind.",
+      "thePreferences": "Returns `{ channels: { <kind>: { web, push } }, available: { email } }`, with a flag for each delivery channel of each event kind. Only `bug_report_update` also has `email`, and `available.email` tells whether this server sends email.",
       "thePreferencesAfterTheChange": "The preferences after the change.",
       "theUnreadCount": "The unread count."
     },
@@ -2291,6 +2291,10 @@
       "bug_report": {
         "body": "Open it in the Admin to read it.",
         "title": "New bug report"
+      },
+      "bug_report_update": {
+        "body": "Open it to read.",
+        "title": "News on a problem you reported"
       },
       "comment": "commented",
       "export_request": "asked you to export your Pessoal",

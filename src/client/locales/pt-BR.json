@@ -217,7 +217,7 @@
   "adminBugReports": {
     "all": "Todos",
     "allOrganizations": "Todas as organizações",
-    "awaitingHelp": "Corrigido, aguardando a próxima versão (marcado na {{version}}). Quando outra versão subir, o relato é resolvido e quem relatou recebe o e-mail “corrigido na versão X”.",
+    "awaitingHelp": "Corrigido, aguardando a próxima versão (marcado na {{version}}). Quando outra versão subir, o relato é resolvido e quem relatou recebe o aviso “corrigido na versão X”.",
     "conversationFailed": "Não foi possível carregar a conversa.",
     "deliveries": "Enviado para",
     "deliveriesFailed": "Não deu para carregar para onde este relato foi enviado.",
@@ -250,7 +250,7 @@
     "issueUrlHelp": "A issue criada para este relato, se houver.",
     "linkFailed": "Não deu para abrir o relato #{{id}}.",
     "linkGone": "Esse relato não existe mais.",
-    "markedFixed": "Marcado como corrigido. Quem relatou recebe o e-mail quando a próxima versão subir.",
+    "markedFixed": "Marcado como corrigido. Quem relatou é avisado quando a próxima versão subir.",
     "markFixed": "Corrigido na próxima versão",
     "markFixedConfirm": "Marcar como corrigido",
     "newReplies": "Respostas novas",
@@ -261,13 +261,14 @@
     "noun_other": "relatos",
     "organizationFilter": "Organização:",
     "pages": "Páginas de relatos",
-    "releaseNoteHelp": "Quem relatou vê agora nos relatos dele, e o e-mail “corrigido na versão X” cita esta resposta quando a próxima versão subir.",
+    "releaseNoteHelp": "Quem relatou vê agora nos relatos dele. Se os e-mails sobre relatos estiverem ligados para essa pessoa, o de “corrigido na versão X” cita esta resposta.",
     "releaseNoteLabel": "Resposta para quem relatou (opcional)",
     "replyFailed": "Não foi possível enviar a resposta.",
-    "replyHelp": "Quem relatou vê: recebe por e-mail e aparece nos relatos dele.",
+    "replyHelp": "Quem relatou vê nos relatos dele e é avisado pelos canais que deixou ligados.",
     "replyLabel": "Responder a quem relatou",
     "replyMailFailed": "Enviado, mas o e-mail falhou: quem relatou só vê nos relatos dele.",
     "replyMailOff": "Enviado. O e-mail está desligado nesta instância: quem relatou só vê nos relatos dele.",
+    "replyMailOptedOut": "Enviado. Quem relatou desligou os e-mails sobre relatos e só vê a resposta no app.",
     "replySent": "Enviado. Quem relatou recebeu por e-mail e vê nos relatos dele.",
     "resolveNow": "Resolver agora",
     "row": {
@@ -279,7 +280,8 @@
     },
     "saved": "Salvo.",
     "savedMailFailed": "Salvo, mas o e-mail para quem relatou falhou.",
-    "savedMailOff": "Salvo. O e-mail está desligado nesta instância, então quem relatou não foi avisado.",
+    "savedMailOff": "Salvo. O e-mail está desligado nesta instância, então nenhum foi enviado.",
+    "savedMailOptedOut": "Salvo. Quem relatou desligou os e-mails sobre relatos, então nenhum foi enviado.",
     "savedNotified": "Salvo. Quem relatou recebeu um e-mail avisando da correção.",
     "saveFailed": "Não foi possível salvar.",
     "saveNote": "Salvar nota",
@@ -288,7 +290,7 @@
     "trackersFailed": "Não deu para carregar os trackers.",
     "triage": "Triagem",
     "version": "Corrigido na versão",
-    "versionHelp": "Vai no e-mail para quem relatou. Vazio usa a versão em execução."
+    "versionHelp": "Vai no aviso para quem relatou. Vazio usa a versão em execução."
   },
   "agentInstructions": {
     "addServer": "Adicione o servidor ao {{client}} ({{where}}):",
@@ -747,7 +749,7 @@
       "anAdmin": "A equipe",
       "attach": "Anexar imagem",
       "emptyAdminDescription": "O que você escrever abaixo chega a quem relatou.",
-      "emptyReporterDescription": "Quando a equipe responder, aparece aqui e no seu e-mail.",
+      "emptyReporterDescription": "Quando a equipe responder, aparece aqui e você recebe um aviso.",
       "emptyTitle": "Nenhuma resposta ainda",
       "imagesHelp": "Cole, arraste ou anexe até {{max}} imagens.",
       "loading": "Carregando a conversa...",
@@ -1220,6 +1222,10 @@
     "bugReport": {
       "target": "Relato de problema #{{id}}"
     },
+    "bugReportUpdate": {
+      "imageReply": "Resposta com imagem",
+      "reply": "Resposta: {{text}}"
+    },
     "emptyDescription": "Menções, atribuições, comentários no que você acompanha e lembretes aparecem aqui.",
     "emptyTitle": "Nada por aqui",
     "emptyUnreadTitle": "Tudo lido",
@@ -1231,6 +1237,7 @@
       "agent_created": "Criadas por agentes",
       "assignment": "Atribuições",
       "bug_report": "Relatos de problema",
+      "bug_report_update": "Novidades nos meus relatos",
       "comment": "Comentários",
       "mention": "Menções",
       "merged": "Tarefas mescladas",
@@ -1243,6 +1250,12 @@
       "agent_created": "criou uma tarefa para você",
       "assignment": "atribuiu uma tarefa a você",
       "bug_report": "Novo relato de problema",
+      "bug_report_update": {
+        "other": "Novidade em um problema que você relatou",
+        "reply": "Relato #{{id}}: nova resposta",
+        "resolved": "Relato #{{id}}: corrigido na versão {{version}}",
+        "status": "Relato #{{id}}: {{status}}"
+      },
       "comment": "comentou",
       "export_request": "pediu que você exporte seu Pessoal",
       "mention": "mencionou você",
@@ -1541,7 +1554,7 @@
     }
   },
   "myBugReports": {
-    "awaitingRelease": "Corrigido. A correção chega na próxima versão, e você recebe um e-mail quando ela sair.",
+    "awaitingRelease": "Corrigido. A correção chega na próxima versão, e você recebe um aviso quando ela sair.",
     "conversationFailed": "Não foi possível carregar a conversa.",
     "delete": "Apagar relato",
     "deleted": "Relato apagado.",
@@ -1619,15 +1632,18 @@
     "browserNotStored": "Este navegador não está guardando dados do site, então a escolha não vai durar além desta página.",
     "browserTitle": "Este navegador",
     "browserUnsupported": "Este navegador não tem suporte a notificações.",
+    "byEmail": "{{event}} por e-mail",
     "byPush": "{{event}} por push",
     "channelsDescription": "Por onde cada evento chega até você. Você nunca é notificado do que você mesmo fez, nem do que seu agente padrão fez por você.",
     "channelsTitle": "Canais",
+    "email": "E-mail",
     "event": "Evento",
     "inBrowser": "{{event}} neste navegador",
     "kinds": {
       "agent_created": "Criadas para mim por um agente",
       "assignment": "Atribuídas a mim",
       "bug_report": "Novos relatos de problema",
+      "bug_report_update": "Novidades nos meus relatos",
       "comment": "Comentários em tarefas que acompanho",
       "mention": "Menções",
       "merged": "Tarefa que sigo mesclada em outra",

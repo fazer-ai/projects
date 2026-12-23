@@ -2,6 +2,8 @@ import type { NotificationKind } from "@/../generated/prisma/client";
 import prisma from "@/api/lib/prisma";
 import type { TransactionClient } from "@/api/lib/tx";
 import {
+  type EmailKind,
+  hasEmail,
   NOTIFICATION_EVENT_KINDS,
   type NotificationEventKind,
 } from "@/shared/notifications";
@@ -14,17 +16,21 @@ type Db = TransactionClient | typeof prisma;
 export interface Preferences {
   webKinds: NotificationEventKind[];
   pushKinds: NotificationEventKind[];
+  // NOTE: fazer-ai/projects#1374. Of the kinds with an email (`EMAIL_KINDS`), the ones left on.
+  emailKinds: EmailKind[];
 }
 
 const DEFAULTS: Preferences = {
   webKinds: [...NOTIFICATION_EVENT_KINDS],
   pushKinds: [],
+  emailKinds: ["bug_report_update"],
 };
 
 function defaults(): Preferences {
   return {
     webKinds: [...DEFAULTS.webKinds],
     pushKinds: [...DEFAULTS.pushKinds],
+    emailKinds: [...DEFAULTS.emailKinds],
   };
 }
 
@@ -36,8 +42,13 @@ function eventKinds(
 
 // NOTE: fazer-ai/projects#1251. `bug_report` is never written to the lists of kinds: its channels are
 // the row's `bugReportWeb` and `bugReportPush` (prisma/schema.prisma says why). `merged`
-// (fazer-ai/projects#1241) the same, in `mergedWeb` and `mergedPush`.
-const COLUMN_KINDS: readonly NotificationEventKind[] = ["bug_report", "merged"];
+// (fazer-ai/projects#1241) the same, in `mergedWeb` and `mergedPush`, and `bug_report_update`
+// (fazer-ai/projects#1374) in `bugReportUpdateWeb`, `bugReportUpdatePush` and `bugReportUpdateEmail`.
+const COLUMN_KINDS: readonly NotificationEventKind[] = [
+  "bug_report",
+  "merged",
+  "bug_report_update",
+];
 
 function listKinds(
   kinds: readonly NotificationEventKind[],
@@ -58,10 +69,12 @@ function withColumnKinds(
 function columnKinds(flags: {
   bugReport: boolean;
   merged: boolean;
+  bugReportUpdate: boolean;
 }): Set<NotificationEventKind> {
   const on = new Set<NotificationEventKind>();
   if (flags.bugReport) on.add("bug_report");
   if (flags.merged) on.add("merged");
+  if (flags.bugReportUpdate) on.add("bug_report_update");
   return on;
 }
 
@@ -89,6 +102,7 @@ export async function preferencesOf(
                 columnKinds({
                   bugReport: row.bugReportWeb,
                   merged: row.mergedWeb,
+                  bugReportUpdate: row.bugReportUpdateWeb,
                 }),
               ),
               pushKinds: withColumnKinds(
@@ -96,8 +110,12 @@ export async function preferencesOf(
                 columnKinds({
                   bugReport: row.bugReportPush,
                   merged: row.mergedPush,
+                  bugReportUpdate: row.bugReportUpdatePush,
                 }),
               ),
+              emailKinds: row.bugReportUpdateEmail
+                ? ["bug_report_update" as const]
+                : [],
             }
           : defaults(),
       ];
@@ -117,9 +135,13 @@ export async function preferencesFor(
 // (GET /me/push says whether it has): a choice made while it was off is kept for when it is on.
 // NOTE: fazer-ai/projects#1251. Only the kinds offered to the person (`offeredKinds`): an operator-only
 // kind is left out for everyone else, so the screen, REST and MCP list only what the server answers.
+// NOTE: fazer-ai/projects#1374. `email` only on the kinds that have one (`EMAIL_KINDS`).
 export interface PreferencesView {
   channels: Partial<
-    Record<NotificationEventKind, { web: boolean; push: boolean }>
+    Record<
+      NotificationEventKind,
+      { web: boolean; push: boolean; email?: boolean }
+    >
   >;
 }
 
@@ -134,6 +156,9 @@ export function viewOf(
         {
           web: preferences.webKinds.includes(kind),
           push: preferences.pushKinds.includes(kind),
+          ...(hasEmail(kind)
+            ? { email: preferences.emailKinds.includes(kind) }
+            : {}),
         },
       ]),
     ) as PreferencesView["channels"],
@@ -143,6 +168,8 @@ export function viewOf(
 export interface ChannelsPatch {
   web?: boolean;
   push?: boolean;
+  // NOTE: the routes take it only for a kind of `EMAIL_KINDS`, and it is ignored for any other.
+  email?: boolean;
 }
 
 export interface PreferencesPatch {
@@ -171,6 +198,7 @@ export async function updatePreferences(
   const before = await preferencesFor(userId, tx);
   const webKinds = new Set(before.webKinds);
   const pushKinds = new Set(before.pushKinds);
+  const emailKinds = new Set(before.emailKinds);
   if (pushKinds.size === 0) {
     for (const kind of patch.pushDefaultsIfEmpty ?? []) pushKinds.add(kind);
   }
@@ -181,10 +209,13 @@ export async function updatePreferences(
     if (channels.web === false) webKinds.delete(kind);
     if (channels.push === true) pushKinds.add(kind);
     if (channels.push === false) pushKinds.delete(kind);
+    if (hasEmail(kind) && channels.email === true) emailKinds.add(kind);
+    if (hasEmail(kind) && channels.email === false) emailKinds.delete(kind);
   }
   const after: Preferences = {
     webKinds: eventKinds([...webKinds]),
     pushKinds: eventKinds([...pushKinds]),
+    emailKinds: [...emailKinds],
   };
   await tx.notificationPreference.update({
     where: { userId },
@@ -195,6 +226,9 @@ export async function updatePreferences(
       bugReportPush: after.pushKinds.includes("bug_report"),
       mergedWeb: after.webKinds.includes("merged"),
       mergedPush: after.pushKinds.includes("merged"),
+      bugReportUpdateWeb: after.webKinds.includes("bug_report_update"),
+      bugReportUpdatePush: after.pushKinds.includes("bug_report_update"),
+      bugReportUpdateEmail: after.emailKinds.includes("bug_report_update"),
     },
   });
   return { before, after };

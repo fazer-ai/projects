@@ -17,6 +17,9 @@ export const NOTIFICATION_EVENT_KINDS = [
   // the screen or over MCP). Only an instance operator (`users.role` ADMIN) is told, and only while
   // bug reports are on (`offeredKinds`), so nobody else is offered the preference or the filter.
   "bug_report",
+  // NOTE: fazer-ai/projects#1374 (template #982): the team answered a bug report of the person's own, or
+  // moved its status. Offered to everyone, only while bug reports are on.
+  "bug_report_update",
 ] as const;
 
 export type NotificationEventKind = (typeof NOTIFICATION_EVENT_KINDS)[number];
@@ -28,14 +31,31 @@ export const OPERATOR_ONLY_KINDS: readonly NotificationEventKind[] = [
   "bug_report",
 ];
 
+const BUG_REPORT_KINDS: readonly NotificationEventKind[] = [
+  "bug_report",
+  "bug_report_update",
+];
+
 export function offeredKinds(
   role: string | null | undefined,
   features: { bugReports: boolean },
 ): NotificationEventKind[] {
   return NOTIFICATION_EVENT_KINDS.filter((kind) => {
-    if (!OPERATOR_ONLY_KINDS.includes(kind)) return true;
-    return role === "ADMIN" && (kind !== "bug_report" || features.bugReports);
+    if (BUG_REPORT_KINDS.includes(kind) && !features.bugReports) return false;
+    return role === "ADMIN" || !OPERATOR_ONLY_KINDS.includes(kind);
   });
+}
+
+// NOTE: fazer-ai/projects#1374. The kinds with an email switch in the preferences. These are the emails
+// their feature sends by itself: no notification row is ever an email.
+export const EMAIL_KINDS = [
+  "bug_report_update",
+] as const satisfies readonly NotificationEventKind[];
+
+export type EmailKind = (typeof EMAIL_KINDS)[number];
+
+export function hasEmail(kind: NotificationEventKind): kind is EmailKind {
+  return (EMAIL_KINDS as readonly string[]).includes(kind);
 }
 
 // NOTE: fazer-ai/projects#979: every kind the Inbox can list. `export_request` (an owner or admin asks

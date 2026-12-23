@@ -6,14 +6,18 @@ import { NOTIFICATION_EVENT_KINDS, offeredKinds } from "@/shared/notifications";
 // notice shows.
 
 describe("offeredKinds", () => {
-  test("only an instance operator is offered new bug reports, and nobody while the reports are off", () => {
+  test("only an instance operator is offered new bug reports, and nobody any bug report kind while the reports are off", () => {
     const others = NOTIFICATION_EVENT_KINDS.filter(
       (kind) => kind !== "bug_report",
     );
     expect(offeredKinds("ADMIN", { bugReports: true })).toEqual([
       ...NOTIFICATION_EVENT_KINDS,
     ]);
-    expect(offeredKinds("ADMIN", { bugReports: false })).toEqual(others);
+    // NOTE: fazer-ai/projects#1374. The news on one's own report is everyone's, while the reports are on.
+    expect(others).toContain("bug_report_update");
+    const off = others.filter((kind) => kind !== "bug_report_update");
+    expect(offeredKinds("ADMIN", { bugReports: false })).toEqual(off);
+    expect(offeredKinds("USER", { bugReports: false })).toEqual(off);
     expect(offeredKinds("USER", { bugReports: true })).toEqual(others);
     expect(offeredKinds(null, { bugReports: true })).toEqual(others);
   });

@@ -127,6 +127,12 @@ function verb(
     // NOTE: fazer-ai/projects#1251. Its push is written whole by `pushText`, never from a verb.
     case "bug_report":
       return translate("push.kinds.bug_report.title", "New bug report");
+    // NOTE: fazer-ai/projects#1374. Written whole by `pushText` too.
+    case "bug_report_update":
+      return translate(
+        "push.kinds.bug_report_update.title",
+        "News on a problem you reported",
+      );
     // NOTE: fazer-ai/projects#979. Never pushed (it is not a preference), but named all the same.
     case "export_request":
       return translate(
@@ -153,6 +159,17 @@ export function pushText(row: {
         "push.kinds.bug_report.body",
         "Open it in the Admin to read it.",
       ),
+    };
+  }
+  // NOTE: fazer-ai/projects#1374. The same for the answer to one's own report: neither the reply nor
+  // the status, which may have moved again by the time it is read.
+  if (row.kind === "bug_report_update") {
+    return {
+      title: translate(
+        "push.kinds.bug_report_update.title",
+        "News on a problem you reported",
+      ),
+      body: translate("push.kinds.bug_report_update.body", "Open it to read."),
     };
   }
   const task = record(row.payload.task);

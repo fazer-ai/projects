@@ -31,6 +31,7 @@ export function notificationVerb(
   notification: {
     kind: Notification["kind"];
     review: Parameters<typeof reviewVerb>[0];
+    bugReportUpdate?: Notification["bugReportUpdate"];
   },
   t: TFunction,
 ): string {
@@ -55,6 +56,8 @@ export function notificationVerb(
       );
     case "bug_report":
       return t("inbox.kinds.bug_report", "New bug report");
+    case "bug_report_update":
+      return bugReportUpdateVerb(notification.bugReportUpdate, t);
     case "merged":
       return t("inbox.kinds.merged", "merged a task you follow into this one");
     default:
@@ -93,6 +96,62 @@ export function bugReportTarget(
     report.excerpt ??
     t("inbox.bugReport.target", "Bug report #{{id}}", { id: report.id })
   );
+}
+
+// NOTE: fazer-ai/projects#1374. What the team did with a report of the person's own, as the line's first
+// words. The status leads when it moved; a reply that came with it is the line under it.
+function bugReportUpdateVerb(
+  update: Notification["bugReportUpdate"] | undefined,
+  t: TFunction,
+): string {
+  if (!update)
+    return t(
+      "inbox.kinds.bug_report_update.other",
+      "News on a problem you reported",
+    );
+  const { id, status, version } = update;
+  if (!status)
+    return t("inbox.kinds.bug_report_update.reply", {
+      id,
+      defaultValue: "Report #{{id}}: new reply",
+    });
+  if (status === "resolved" && version)
+    return t("inbox.kinds.bug_report_update.resolved", {
+      id,
+      version,
+      defaultValue: "Report #{{id}}: fixed in version {{version}}",
+    });
+  // biome-ignore lint/plugin/no-dynamic-i18n-key: extracted via magic comments in BugReportDetails.tsx
+  const label = t(`bugReports.status.${status}`);
+  return t("inbox.kinds.bug_report_update.status", {
+    id,
+    // NOTE: a status is named with a capital on its badge; after "Report #4:" it is not a first word.
+    status: label.charAt(0).toLocaleLowerCase() + label.slice(1),
+    defaultValue: "Report #{{id}}: {{status}}",
+  });
+}
+
+// NOTE: and what its line names: how the reply starts, said to be one when the status leads, or the
+// start of the report when only the status moved. A reply may be images alone, with no text to quote.
+export function bugReportUpdateTarget(
+  notification: Pick<Notification, "bugReportUpdate">,
+  t: TFunction,
+): string | null {
+  const update = notification.bugReportUpdate;
+  if (!update) return null;
+  if (!update.reply)
+    return (
+      update.excerpt ??
+      t("inbox.bugReport.target", "Bug report #{{id}}", { id: update.id })
+    );
+  if (!update.excerpt)
+    return t("inbox.bugReportUpdate.imageReply", "Reply with an image");
+  return update.status
+    ? t("inbox.bugReportUpdate.reply", {
+        text: update.excerpt,
+        defaultValue: "Reply: {{text}}",
+      })
+    : update.excerpt;
 }
 
 export interface NotificationQuery {

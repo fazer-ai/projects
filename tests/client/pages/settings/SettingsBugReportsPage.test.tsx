@@ -10,7 +10,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { MemoryRouter, useLocation } from "react-router";
+import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import { expectEmptyState } from "@/tests/utils/empty-state";
 import { i18nWrapper } from "@/tests/utils/i18n";
 import { stubModule } from "@/tests/utils/stub-module";
@@ -664,6 +664,56 @@ test("a linked report that answers after another was opened from the list does n
   expect(screen.queryByText("Report #9")).toBeNull();
 });
 
+// NOTE: #1374. A notice clicked while a report is open leads to the same page, whose modal is open.
+test("a notice clicked over an open report brings what it announced, and another report's starts over", async () => {
+  active = true;
+  const said = (id: string, body: string) => ({
+    id,
+    role: "admin",
+    author: { id: "2", email: "op@example.com", name: "Op" },
+    body,
+    attachments: [],
+    createdAt: `2026-11-06T13:0${id.at(-1)}:00.000Z`,
+  });
+  const threads: Record<string, unknown[]> = {
+    "31": [said("101", "First answer")],
+    "32": [said("202", "About the other one")],
+  };
+  detailAnswer = async (id) => ({
+    data: { report: report(id, `Text ${id}`), messages: threads[id] },
+  });
+  let go: (to: string) => void = () => {};
+  function Notice() {
+    const navigate = useNavigate();
+    go = (id) => navigate(`/settings/bug-reports?report=${id}`);
+    return null;
+  }
+  render(
+    <ToastProvider>
+      <MemoryRouter initialEntries={["/settings/bug-reports?report=31"]}>
+        <SettingsBugReportsPage />
+        <Notice />
+      </MemoryRouter>
+    </ToastProvider>,
+    { wrapper: i18nWrapper() },
+  );
+  expect(await screen.findByText("First answer")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Answer the team"), {
+    target: { value: "half written" },
+  });
+
+  threads["31"] = [said("101", "First answer"), said("103", "News")];
+  await act(async () => go("31"));
+  expect(await screen.findByText("News")).toBeTruthy();
+  expect(
+    (screen.getByLabelText("Answer the team") as HTMLTextAreaElement).value,
+  ).toBe("half written");
+
+  await act(async () => go("32"));
+  expect(await screen.findByText("About the other one")).toBeTruthy();
+  expect(screen.queryByText("First answer")).toBeNull();
+});
+
 test("opening a report acknowledges the reply the detail loaded, even when the row did not show it yet", async () => {
   active = true;
   detailAnswer = async (id) => ({
@@ -827,7 +877,7 @@ test("a conversation still loading is not announced as empty, and an empty one i
   // NOTE: fazer-ai/projects#1343. An empty state, saying where the team's answer will show up.
   const state = expectEmptyState(await screen.findByText("No replies yet"));
   expect(state.textContent).toContain(
-    "When the team answers, it shows up here and in your email.",
+    "When the team answers, it shows up here and you are told.",
   );
   expect(screen.queryByText("Loading the conversation...")).toBeNull();
 });

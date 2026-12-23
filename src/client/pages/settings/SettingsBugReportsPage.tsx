@@ -635,6 +635,7 @@ function MyReportBody({ onChange }: { onChange: (update: RowUpdate) => void }) {
   // NOTE: state, not only the ref, so reopening the same report runs the read again.
   const [openings, setOpenings] = useState(0);
   const ackFailures = useRef(0);
+  const openedWith = useRef<BugReportView | null>(null);
   useOnModalOpen(modal, () => {
     opening.current += 1;
     ackFailures.current = 0;
@@ -642,6 +643,7 @@ function MyReportBody({ onChange }: { onChange: (update: RowUpdate) => void }) {
     setMessages(null);
     setFailed(null);
     setShown(modal.payload ?? null);
+    openedWith.current = modal.payload ?? null;
     // NOTE: closing ends the opening too, so a conversation that answers during the exit animation is
     // never acknowledged as read: nobody saw it.
     return () => {
@@ -656,6 +658,24 @@ function MyReportBody({ onChange }: { onChange: (update: RowUpdate) => void }) {
   latestShown.current = shown;
   const latestMessages = useRef<BugReportMessage[] | null>(null);
   latestMessages.current = messages;
+  // NOTE: #1374. A notice clicked with a report on screen opens its link over the open modal, which is
+  // no new opening for `useOnModalOpen`. The same report is read again, under a reply being written;
+  // another one starts over.
+  useEffect(() => {
+    const before = openedWith.current;
+    if (!payload || !before || before === payload) return;
+    openedWith.current = payload;
+    ackFailures.current = 0;
+    if (before.id === payload.id) {
+      setAttempt((n) => n + 1);
+      return;
+    }
+    opening.current += 1;
+    setMessages(null);
+    setFailed(null);
+    setShown(payload);
+    setOpenings((n) => n + 1);
+  }, [payload]);
   useEffect(() => {
     // NOTE: once the opening registered, so each opening reads it exactly once.
     if (!reportId || openings === 0) return;
@@ -817,7 +837,7 @@ function MyReportBody({ onChange }: { onChange: (update: RowUpdate) => void }) {
             : report.server.status === "awaiting_release"
               ? t(
                   "myBugReports.awaitingRelease",
-                  "Fixed. It reaches you with the next version, and you get an email then.",
+                  "Fixed. It reaches you with the next version, and you are told then.",
                 )
               : null}
         </span>

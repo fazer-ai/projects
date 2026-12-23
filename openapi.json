@@ -46012,7 +46012,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Returns `{ data, total, unread, kindUnread, limit, offset, nextCursor }`. `total` counts all matches before pagination, `unread` counts all unread inbox notifications, and `kindUnread` counts unread notifications for the requested kinds or all kinds if none are specified. `nextCursor` is null at the end of the list or with `unreadFirst=true`. Each notification’s `path` opens its destination in the app, and `task`, `project`, `excerpt` and `dueAt` reflect the values at creation time. `actor` identifies who triggered the notification and includes `owner` for an agent. An `export_request` opens `/settings/export-import?scope=personal` and carries `exportRequest: { reason, deletionDueAt, organization }`, with reason `manual` or `deletion`. A `bug_report` (an instance operator is told of a new bug report) carries `bugReport: { id, excerpt }`. Its `path` (`/admin/bug-reports?report=<id>`) and `excerpt` (the start of the report) come only to an instance operator's session, and are null otherwise. Review notifications carry `review.event`, the request ID and parties if recorded, and the current nudge state for a stalled request. If `review.nudge` is `told_today`, wait until `review.nudgeAvailableAt` to nudge again."
+            "description": "Returns `{ data, total, unread, kindUnread, limit, offset, nextCursor }`. `total` counts all matches before pagination, `unread` counts all unread inbox notifications, and `kindUnread` counts unread notifications for the requested kinds or all kinds if none are specified. `nextCursor` is null at the end of the list or with `unreadFirst=true`. Each notification’s `path` opens its destination in the app, and `task`, `project`, `excerpt` and `dueAt` reflect the values at creation time. `actor` identifies who triggered the notification and includes `owner` for an agent. An `export_request` opens `/settings/export-import?scope=personal` and carries `exportRequest: { reason, deletionDueAt, organization }`, with reason `manual` or `deletion`. A `bug_report` (an instance operator is told of a new bug report) carries `bugReport: { id, excerpt }`. Its `path` (`/admin/bug-reports?report=<id>`) and `excerpt` (the start of the report) come only to an instance operator's session, and are null otherwise. A `bug_report_update` (news on a report of the caller's own) carries `bugReportUpdate: { id, status, version, reply, excerpt }`: the new status if it changed, the version that fixed it, whether a reply came, and the start of that reply or of the report. Review notifications carry `review.event`, the request ID and parties if recorded, and the current nudge state for a stalled request. If `review.nudge` is `told_today`, wait until `review.nudgeAvailableAt` to nudge again."
           },
           "401": {
             "description": "Unauthorized: missing or invalid credentials.",
@@ -46231,7 +46231,7 @@
                   },
                   "kinds": {
                     "minItems": 1,
-                    "maxItems": 9,
+                    "maxItems": 10,
                     "description": "With `{ all: true }`, mark only unread notifications of these kinds. Ignored when `ids` is supplied.",
                     "type": "array",
                     "items": {
@@ -46245,6 +46245,7 @@
                         "review",
                         "merged",
                         "bug_report",
+                        "bug_report_update",
                         "export_request"
                       ]
                     }
@@ -46271,7 +46272,7 @@
                   },
                   "kinds": {
                     "minItems": 1,
-                    "maxItems": 9,
+                    "maxItems": 10,
                     "description": "With `{ all: true }`, mark only unread notifications of these kinds. Ignored when `ids` is supplied.",
                     "type": "array",
                     "items": {
@@ -46285,6 +46286,7 @@
                         "review",
                         "merged",
                         "bug_report",
+                        "bug_report_update",
                         "export_request"
                       ]
                     }
@@ -46311,7 +46313,7 @@
                   },
                   "kinds": {
                     "minItems": 1,
-                    "maxItems": 9,
+                    "maxItems": 10,
                     "description": "With `{ all: true }`, mark only unread notifications of these kinds. Ignored when `ids` is supplied.",
                     "type": "array",
                     "items": {
@@ -46325,6 +46327,7 @@
                         "review",
                         "merged",
                         "bug_report",
+                        "bug_report_update",
                         "export_request"
                       ]
                     }
@@ -46719,7 +46722,7 @@
         "description": "Reads notification preferences for each event. By default, all events generate web notifications. Web Push is off by default and requires both server configuration and activation in the receiving browser (`GET /me/push`).",
         "responses": {
           "200": {
-            "description": "Returns `{ channels: { <kind>: { web, push } } }`, with a flag for each delivery channel for each event kind."
+            "description": "Returns `{ channels: { <kind>: { web, push } }, available: { email } }`, with a flag for each delivery channel of each event kind. Only `bug_report_update` also has `email`, and `available.email` tells whether this server sends email."
           },
           "401": {
             "description": "Unauthorized: missing or invalid credentials.",
@@ -46912,6 +46915,21 @@
                             "type": "boolean"
                           }
                         }
+                      },
+                      "bug_report_update": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "properties": {
+                          "web": {
+                            "type": "boolean"
+                          },
+                          "push": {
+                            "type": "boolean"
+                          },
+                          "email": {
+                            "type": "boolean"
+                          }
+                        }
                       }
                     }
                   }
@@ -47022,6 +47040,21 @@
                             "type": "boolean"
                           }
                         }
+                      },
+                      "bug_report_update": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "properties": {
+                          "web": {
+                            "type": "boolean"
+                          },
+                          "push": {
+                            "type": "boolean"
+                          },
+                          "email": {
+                            "type": "boolean"
+                          }
+                        }
                       }
                     }
                   }
@@ -47129,6 +47162,21 @@
                             "type": "boolean"
                           },
                           "push": {
+                            "type": "boolean"
+                          }
+                        }
+                      },
+                      "bug_report_update": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "properties": {
+                          "web": {
+                            "type": "boolean"
+                          },
+                          "push": {
+                            "type": "boolean"
+                          },
+                          "email": {
                             "type": "boolean"
                           }
                         }
@@ -56642,7 +56690,7 @@
           "Bug reports"
         ],
         "summary": "Triage a report (operator)",
-        "description": "Updates a report's triage details. Moving it to `resolved` emails the reporter. Moving it to `awaiting_release` defers resolution and email until a later version starts.",
+        "description": "Updates a report's triage details, and a status change notifies the reporter in the app. Moving it to `resolved` emails the reporter. Moving it to `awaiting_release` defers resolution and email until a later version starts.",
         "security": [
           {
             "sessionCookie": []
@@ -56776,7 +56824,7 @@
         },
         "responses": {
           "200": {
-            "description": "Returns the updated report. When the report moves to `resolved`, `notice` indicates whether the resolution email was `sent`, `skipped` or `failed`. The update is saved in all three cases."
+            "description": "Returns the updated report. When the report moves to `resolved`, `notice` indicates whether the resolution email was `sent`, `skipped` (mail is off here, or they left the organization), `opted_out` (the reporter turned these emails off) or `failed`. The update is saved in every case."
           },
           "400": {
             "description": "Bad request: validation failed or the input was malformed.",
@@ -57086,7 +57134,7 @@
           "Bug reports"
         ],
         "summary": "Answer the reporter (operator)",
-        "description": "Posts a reply to the report's conversation and marks it as new for the reporter. The reply is saved even if email delivery fails or is disabled. For replies with images, the email directs the reporter to the report to view them.",
+        "description": "Posts a reply to the report's conversation, marks it as new for the reporter and notifies them in the app. The reply is saved even if email delivery fails or is disabled. For replies with images, the email directs the reporter to the report to view them.",
         "security": [
           {
             "sessionCookie": []
@@ -57238,7 +57286,7 @@
         },
         "responses": {
           "201": {
-            "description": "Returns the saved `message` and the email delivery result in `notice`: `sent`, `skipped` or `failed`."
+            "description": "Returns the saved `message` and the email delivery result in `notice`: `sent`, `skipped` (mail is off here, or they left the organization), `opted_out` (the reporter turned these emails off) or `failed`."
           },
           "400": {
             "description": "Bad request: validation failed or the input was malformed.",

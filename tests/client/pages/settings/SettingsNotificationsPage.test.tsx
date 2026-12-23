@@ -37,17 +37,26 @@ afterEach(() => {
   restore?.();
   restore = null;
   operator = false;
+  mail = false;
 });
 
 // NOTE: the server answers only the kinds this person is offered: a member's, unless `operator`
 // (fazer-ai/projects#1251: new bug reports, for an instance operator while the reports are on).
 let operator = false;
+// NOTE: fazer-ai/projects#1374: whether the server sends email, which is when the screen offers it.
+let mail = false;
 function prefs() {
   return {
+    available: { email: mail },
     channels: Object.fromEntries(
       NOTIFICATION_EVENT_KINDS.filter(
         (kind) => operator || kind !== "bug_report",
-      ).map((kind) => [kind, { web: true }]),
+      ).map((kind) => [
+        kind,
+        kind === "bug_report_update"
+          ? { web: true, email: true }
+          : { web: true },
+      ]),
     ),
   };
 }
@@ -132,6 +141,7 @@ describe("SettingsNotificationsPage", () => {
       "Reminders on the web",
       "Review requests on the web",
       "A task I follow merged into another on the web",
+      "Updates on my reports on the web",
     ]);
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(document.querySelector('input[type="time"]')).toBeNull();
@@ -150,6 +160,27 @@ describe("SettingsNotificationsPage", () => {
     await waitFor(() =>
       expect(api.writes().map((c) => c.body)).toEqual([
         { channels: { bug_report: { web: false } } },
+      ]),
+    );
+  });
+
+  // NOTE: fazer-ai/projects#1374. The one event with an email has a switch of it, a real one, and the
+  // others none.
+  test("the emails about one's own reports have a switch, on that event alone, where the server sends email", async () => {
+    mail = true;
+    const api = setup();
+    const toggle = await screen.findByRole("switch", {
+      name: "Updates on my reports by email",
+    });
+    expect(screen.getAllByRole("switch", { name: / by email$/ })).toEqual([
+      toggle,
+    ]);
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    await waitFor(() =>
+      expect(api.writes().map((c) => c.body)).toEqual([
+        { channels: { bug_report_update: { email: false } } },
       ]),
     );
   });

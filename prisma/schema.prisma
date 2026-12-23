@@ -1585,6 +1585,9 @@ enum NotificationKind {
   // NOTE: fazer-ai/projects#1241: a task you follow was merged into another, told once to its
   // followers who did not already follow the task that absorbed it.
   merged
+  // NOTE: fazer-ai/projects#1374: the team answered a bug report or moved its status, told to whoever
+  // sent it (docs/bug-reports.md, "The reporter is told in the app").
+  bug_report_update
 }
 
 // NOTE: One row per recipient, channel and event. `dedupeKey` names that triple (the activity or the
@@ -1629,23 +1632,28 @@ model Notification {
 // NOTE: One row per person, created on the first change: a person without one has the defaults
 // (every kind on the web, nothing by push).
 model NotificationPreference {
-  userId        BigInt             @id @map("user_id")
-  webKinds      NotificationKind[] @default([mention, assignment, agent_created, comment, reminder, review]) @map("web_kinds")
+  userId               BigInt             @id @map("user_id")
+  webKinds             NotificationKind[] @default([mention, assignment, agent_created, comment, reminder, review]) @map("web_kinds")
   // NOTE: fazer-ai/projects#705: off by default; the browser that turns push on offers reminders and
   // mentions first.
-  pushKinds     NotificationKind[] @default([]) @map("push_kinds")
+  pushKinds            NotificationKind[] @default([]) @map("push_kinds")
   // NOTE: fazer-ai/projects#1251. The channels of `bug_report` live in columns of their own and never in
   // the two lists: a version from before the kind reads every list as its enum, and a row carrying
   // the new value would fail its reads for the length of a rolling update, or for good after an
   // image rollback (docs/self-hosting.md, "Migrations during a rolling update").
-  bugReportWeb  Boolean            @default(true) @map("bug_report_web")
-  bugReportPush Boolean            @default(false) @map("bug_report_push")
+  bugReportWeb         Boolean            @default(true) @map("bug_report_web")
+  bugReportPush        Boolean            @default(false) @map("bug_report_push")
   // NOTE: fazer-ai/projects#1241. The channels of `merged` (a task you follow was merged into another),
   // in columns of their own for the reason `bugReportWeb` is.
-  mergedWeb     Boolean            @default(true) @map("merged_web")
-  mergedPush    Boolean            @default(false) @map("merged_push")
-  createdAt     DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt     DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  mergedWeb            Boolean            @default(true) @map("merged_web")
+  mergedPush           Boolean            @default(false) @map("merged_push")
+  // NOTE: fazer-ai/projects#1374. The channels of `bug_report_update`, in columns of their own for the
+  // reason `bugReportWeb` is. The only kind with an email of its own: the one the reports send.
+  bugReportUpdateWeb   Boolean            @default(true) @map("bug_report_update_web")
+  bugReportUpdatePush  Boolean            @default(false) @map("bug_report_update_push")
+  bugReportUpdateEmail Boolean            @default(true) @map("bug_report_update_email")
+  createdAt            DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 

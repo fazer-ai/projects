@@ -27,6 +27,7 @@ import { authPlugin, type Principal } from "@/api/lib/auth";
 import { clock } from "@/api/lib/clock";
 import { translate } from "@/api/lib/i18n";
 import { withRequestIdempotency } from "@/api/lib/idempotency";
+import { isMailEnabled } from "@/api/lib/mail";
 import {
   doc,
   docText,
@@ -42,6 +43,7 @@ import config from "@/config";
 import { ID_PATTERN, parseId } from "@/shared/ids";
 import { literalUnion } from "@/shared/literal-union";
 import {
+  hasEmail,
   NOTIFICATION_EVENT_KINDS,
   NOTIFICATION_KINDS,
   offeredKinds,
@@ -138,6 +140,8 @@ const PreferencesBody = t.Object(
                 {
                   web: t.Optional(t.Boolean()),
                   push: t.Optional(t.Boolean()),
+                  // NOTE: fazer-ai/projects#1374. Only on a kind that has an email.
+                  ...(hasEmail(kind) ? { email: t.Optional(t.Boolean()) } : {}),
                 },
                 { additionalProperties: false },
               ),
@@ -162,17 +166,22 @@ export async function preferencesBody(
     where: { id: owner },
     select: { role: true },
   });
-  return viewOf(
-    await preferencesFor(owner, client),
-    offeredKinds(person?.role, { bugReports: config.bugReports.enabled }),
-  );
+  return {
+    ...viewOf(
+      await preferencesFor(owner, client),
+      offeredKinds(person?.role, { bugReports: config.bugReports.enabled }),
+    ),
+    // NOTE: fazer-ai/projects#1374. Whether this server sends email at all: the screen offers the email
+    // switch only then. A choice made while it was off is kept, as push's is.
+    available: { email: isMailEnabled() },
+  };
 }
 
 export interface PreferencesChange {
   channels?: Partial<
     Record<
       (typeof NOTIFICATION_EVENT_KINDS)[number],
-      { web?: boolean; push?: boolean }
+      { web?: boolean; push?: boolean; email?: boolean }
     >
   >;
 }
@@ -205,7 +214,7 @@ export const notificationsController = new Elysia({
         return {
           error: translate(
             "errors.notificationKindUnknown",
-            "kind must be a comma-separated list of mention, assignment, agent_created, comment, reminder, review, export_request, bug_report",
+            "kind must be a comma-separated list of mention, assignment, agent_created, comment, reminder, review, merged, export_request, bug_report, bug_report_update",
           ),
         };
       }
@@ -334,7 +343,7 @@ export const notificationsController = new Elysia({
           200: jsonResponse(
             docText(
               "openapi.notifications.aPageOfNotifications",
-              "Returns `{ data, total, unread, kindUnread, limit, offset, nextCursor }`. `total` counts all matches before pagination, `unread` counts all unread inbox notifications, and `kindUnread` counts unread notifications for the requested kinds or all kinds if none are specified. `nextCursor` is null at the end of the list or with `unreadFirst=true`. Each notification’s `path` opens its destination in the app, and `task`, `project`, `excerpt` and `dueAt` reflect the values at creation time. `actor` identifies who triggered the notification and includes `owner` for an agent. An `export_request` opens `/settings/export-import?scope=personal` and carries `exportRequest: { reason, deletionDueAt, organization }`, with reason `manual` or `deletion`. A `bug_report` (an instance operator is told of a new bug report) carries `bugReport: { id, excerpt }`. Its `path` (`/admin/bug-reports?report=<id>`) and `excerpt` (the start of the report) come only to an instance operator's session, and are null otherwise. Review notifications carry `review.event`, the request ID and parties if recorded, and the current nudge state for a stalled request. If `review.nudge` is `told_today`, wait until `review.nudgeAvailableAt` to nudge again.",
+              "Returns `{ data, total, unread, kindUnread, limit, offset, nextCursor }`. `total` counts all matches before pagination, `unread` counts all unread inbox notifications, and `kindUnread` counts unread notifications for the requested kinds or all kinds if none are specified. `nextCursor` is null at the end of the list or with `unreadFirst=true`. Each notification’s `path` opens its destination in the app, and `task`, `project`, `excerpt` and `dueAt` reflect the values at creation time. `actor` identifies who triggered the notification and includes `owner` for an agent. An `export_request` opens `/settings/export-import?scope=personal` and carries `exportRequest: { reason, deletionDueAt, organization }`, with reason `manual` or `deletion`. A `bug_report` (an instance operator is told of a new bug report) carries `bugReport: { id, excerpt }`. Its `path` (`/admin/bug-reports?report=<id>`) and `excerpt` (the start of the report) come only to an instance operator's session, and are null otherwise. A `bug_report_update` (news on a report of the caller's own) carries `bugReportUpdate: { id, status, version, reply, excerpt }`: the new status if it changed, the version that fixed it, whether a reply came, and the start of that reply or of the report. Review notifications carry `review.event`, the request ID and parties if recorded, and the current nudge state for a stalled request. If `review.nudge` is `told_today`, wait until `review.nudgeAvailableAt` to nudge again.",
             ),
           ),
         }),
@@ -507,7 +516,7 @@ export const notificationsController = new Elysia({
           200: jsonResponse(
             docText(
               "openapi.notifications.thePreferences",
-              "Returns `{ channels: { <kind>: { web, push } } }`, with a flag for each delivery channel for each event kind.",
+              "Returns `{ channels: { <kind>: { web, push } }, available: { email } }`, with a flag for each delivery channel of each event kind. Only `bug_report_update` also has `email`, and `available.email` tells whether this server sends email.",
             ),
           ),
         }),
