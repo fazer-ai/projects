@@ -11,6 +11,7 @@ import {
 import config from "@/config";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import { rpc, toolData, toolError } from "./helpers/mcp";
+import { dropOtherOrganizations } from "./helpers/organizations";
 import {
   api,
   createAgentFor,
@@ -106,6 +107,7 @@ interface ConsentDetails {
   }[];
   preselectedAgentId: string | null;
   optInScopes: string[];
+  operatorOption: boolean;
   csrfToken: string;
 }
 
@@ -129,6 +131,7 @@ async function decide(
     csrfToken?: string;
     agentId?: string | null;
     optInScopes?: string[];
+    instanceOperator?: boolean;
   } = {},
 ) {
   const details =
@@ -148,6 +151,7 @@ async function decide(
       csrfToken,
       ...(agentId ? { agentId } : {}),
       ...(options.optInScopes ? { optInScopes: options.optInScopes } : {}),
+      ...(options.instanceOperator ? { instanceOperator: true } : {}),
     },
     withCookie(cookie),
   );
@@ -164,6 +168,7 @@ async function approvedCode(
     agentId?: bigint;
     prompt?: string;
     optIn?: string[];
+    operator?: boolean;
     resource?: string;
   } = {},
 ): Promise<string> {
@@ -178,6 +183,7 @@ async function approvedCode(
     const decided = await decide(cookie, requestIdFrom(res), "approve", {
       ...(options.agentId ? { agentId: options.agentId.toString() } : {}),
       ...(options.optIn ? { optInScopes: options.optIn } : {}),
+      ...(options.operator ? { instanceOperator: true } : {}),
     });
     expect(decided.status).toBe(200);
     callback = ((await decided.json()) as { redirect: string }).redirect;
@@ -213,6 +219,7 @@ async function connect(
     agentId?: bigint;
     prompt?: string;
     optIn?: string[];
+    operator?: boolean;
     resource?: string;
   } = {},
 ) {
@@ -1687,5 +1694,251 @@ describeIntegration("MCP OAuth against a real database", () => {
     );
     expect(whoami.user.id).toBe(ana.agent.id.toString());
     expect(whoami.via).toBe("MCP");
+  });
+
+  // NOTE: fazer-ai/projects#1372. The instance operator's tools through an OAuth grant: a switch of its
+  // own on the consent screen, on top of `admin`, for the instance operator only.
+  const isOperatorTool = (name: string) =>
+    name.startsWith("operator_") || name.startsWith("bug_report_admin_");
+  const operatorTools = async (accessToken: string) =>
+    (await toolNames(accessToken)).filter(isOperatorTool);
+  const OPERATOR = { optIn: ["admin"], operator: true };
+
+  test("the operator who turns the switch on reaches the operator's tools, and a refresh keeps them inside the seven days", async () => {
+    const ana = await person("ana", "ADMIN");
+    const clientId = await register();
+    const { challenge } = pkce();
+    const req = requestIdFrom(await authorize(ana.cookie, clientId, challenge));
+    expect((await consentDetails(ana.cookie, req)).operatorOption).toBe(true);
+
+    const tokens = await connect(ana.cookie, clientId, OPERATOR);
+    expect(tokens.scope).toBe("read write admin");
+    const names = await operatorTools(tokens.access_token);
+    expect(names).toContain("operator_organization_suspend");
+    expect(names).toContain("operator_pending_accounts_list");
+    await toolData(tokens.access_token, "operator_organizations_list");
+
+    const first = await prisma.mcpOAuthRefreshToken.findFirstOrThrow();
+    const rotated = await refresh(clientId, tokens.refresh_token);
+    expect(rotated.status).toBe(200);
+    expect(await operatorTools(rotated.body.access_token)).toEqual(names);
+    const second = await prisma.mcpOAuthRefreshToken.findFirstOrThrow({
+      where: { parentId: first.id },
+    });
+    expect(second.expiresAt).toEqual(first.expiresAt);
+    // NOTE: the lost-answer path mints another access token from the unused successor.
+    const reissued = await refresh(clientId, tokens.refresh_token);
+    expect(reissued.status).toBe(200);
+    expect(await operatorTools(reissued.body.access_token)).toEqual(names);
+  });
+
+  test("the operator's switch is granted only with admin, on the MCP, by the operator, whatever the body says", async () => {
+    const ana = await person("ana", "ADMIN");
+    const clientId = await register();
+
+    const adminOnly = await connect(ana.cookie, clientId, { optIn: ["admin"] });
+    expect(await operatorTools(adminOnly.access_token)).toEqual([]);
+    const refused = await toolError(
+      adminOnly.access_token,
+      "operator_organizations_list",
+    );
+    expect(refused.code).toBe("forbidden");
+    expect(refused.message).toContain("OAuth");
+
+    const noAdmin = await connect(ana.cookie, clientId, { operator: true });
+    expect(noAdmin.scope).toBe("read write");
+    expect(await operatorTools(noAdmin.access_token)).toEqual([]);
+    // NOTE: the default approval learns both ways in, not only that `admin` is missing.
+    const untouched = await toolError(
+      noAdmin.access_token,
+      "operator_organizations_list",
+    );
+    expect(untouched.code).toBe("forbidden");
+    expect(untouched.message).toBe(refused.message);
+    // NOTE: nor is it recorded, on the tokens or on the approval, for `admin` to wake later.
+    const recorded = { where: { instanceOperator: true } };
+    expect(await prisma.mcpOAuthAccessToken.count(recorded)).toBe(0);
+    expect(await prisma.mcpOAuthClientApproval.count(recorded)).toBe(0);
+
+    // NOTE: an owner of the organization who is not the instance operator may grant admin, not this.
+    const bia = await person("bia");
+    await prisma.organizationMember.updateMany({
+      where: { userId: bia.human.id },
+      data: { role: "owner" },
+    });
+    const { challenge } = pkce();
+    const req = requestIdFrom(await authorize(bia.cookie, clientId, challenge));
+    const details = await consentDetails(bia.cookie, req);
+    expect(details.optInScopes).toEqual(["admin"]);
+    expect(details.operatorOption).toBe(false);
+    const owner = await connect(bia.cookie, clientId, OPERATOR);
+    expect(owner.scope).toBe("read write admin");
+    expect(await operatorTools(owner.access_token)).toEqual([]);
+    // NOTE: nothing was recorded either, so a later promotion does not turn that approval into one.
+    await prisma.user.update({
+      where: { id: bia.human.id },
+      data: { role: "ADMIN" },
+    });
+    expect(await operatorTools(owner.access_token)).toEqual([]);
+
+    const resource = `${ISSUER}/api/v1`;
+    const rest = requestIdFrom(
+      await authorize(ana.cookie, clientId, challenge, { resource }),
+    );
+    expect((await consentDetails(ana.cookie, rest)).operatorOption).toBe(false);
+    await connect(ana.cookie, clientId, { ...OPERATOR, resource });
+    expect(
+      await prisma.mcpOAuthAccessToken.count({
+        where: { resource: "REST", instanceOperator: true },
+      }),
+    ).toBe(0);
+  });
+
+  test("the operator's tools leave on the next call once the person stops being the operator or an admin of the organization", async () => {
+    const ana = await person("ana", "ADMIN");
+    const clientId = await register();
+    const tokens = await connect(ana.cookie, clientId, OPERATOR);
+    expect(await operatorTools(tokens.access_token)).not.toEqual([]);
+
+    await prisma.user.update({
+      where: { id: ana.human.id },
+      data: { role: "USER" },
+    });
+    expect(await operatorTools(tokens.access_token)).toEqual([]);
+    expect(
+      (await toolError(tokens.access_token, "operator_organizations_list"))
+        .code,
+    ).toBe("forbidden");
+    // NOTE: and a refresh made meanwhile drops the permission for good, as it does `admin`.
+    const narrowed = await refresh(clientId, tokens.refresh_token);
+    await prisma.user.update({
+      where: { id: ana.human.id },
+      data: { role: "ADMIN" },
+    });
+    expect(await operatorTools(narrowed.body.access_token)).toEqual([]);
+
+    const again = await connect(ana.cookie, clientId, OPERATOR);
+    expect(await operatorTools(again.access_token)).not.toEqual([]);
+    await prisma.organizationMember.updateMany({
+      where: { userId: ana.human.id },
+      data: { role: "member" },
+    });
+    expect(await operatorTools(again.access_token)).toEqual([]);
+  });
+
+  test("a person demoted between the consent and the exchange gets no operator's tools", async () => {
+    const ana = await person("ana", "ADMIN");
+    const clientId = await register();
+    const { verifier, challenge } = pkce();
+    const code = await approvedCode(ana.cookie, clientId, challenge, OPERATOR);
+    await prisma.user.update({
+      where: { id: ana.human.id },
+      data: { role: "USER" },
+    });
+    const exchanged = await token({
+      grant_type: "authorization_code",
+      client_id: clientId,
+      code,
+      redirect_uri: REDIRECT,
+      code_verifier: verifier,
+    });
+    expect(exchanged.status).toBe(200);
+    await prisma.user.update({
+      where: { id: ana.human.id },
+      data: { role: "ADMIN" },
+    });
+    expect(await operatorTools(exchanged.body.access_token)).toEqual([]);
+  });
+
+  test("a trusted client skips the screen with the operator's tools only for the agent they were approved for", async () => {
+    const ana = await person("ana", "ADMIN");
+    const clientId = await register();
+    await prisma.mcpOAuthClient.update({
+      where: { clientId },
+      data: { firstParty: true },
+    });
+    await connect(ana.cookie, clientId, { optIn: ["admin"] });
+    const silentAdmin = await connect(ana.cookie, clientId);
+    expect(silentAdmin.scope).toBe("read write admin");
+    expect(await operatorTools(silentAdmin.access_token)).toEqual([]);
+
+    await connect(ana.cookie, clientId, { ...OPERATOR, prompt: "consent" });
+    const silent = await connect(ana.cookie, clientId);
+    expect(await operatorTools(silent.access_token)).not.toEqual([]);
+    // NOTE: a request that names its scopes and leaves admin out carries none of it.
+    const narrow = await connect(ana.cookie, clientId, { scope: "read" });
+    expect(await operatorTools(narrow.access_token)).toEqual([]);
+    // NOTE: a screen that did not offer the switch leaves the answer, and a "no" takes it back.
+    await connect(ana.cookie, clientId, { scope: "read", prompt: "consent" });
+    const kept = await connect(ana.cookie, clientId);
+    expect(await operatorTools(kept.access_token)).not.toEqual([]);
+    await connect(ana.cookie, clientId, {
+      optIn: ["admin"],
+      prompt: "consent",
+    });
+    const taken = await connect(ana.cookie, clientId);
+    expect(taken.scope).toBe("read write admin");
+    expect(await operatorTools(taken.access_token)).toEqual([]);
+    // NOTE: the approval is that agent's: another one, connected without the switch, has none.
+    const ops = await createAgentFor(ana.human.id, { handle: "ana-ops" });
+    const other = await connect(ana.cookie, clientId, {
+      optIn: ["admin"],
+      agentId: ops.id,
+      prompt: "consent",
+    });
+    expect(await operatorTools(other.access_token)).toEqual([]);
+  });
+
+  test("Settings says which connected app reaches the operator's tools", async () => {
+    const ana = await person("ana", "ADMIN");
+    const plain = await register();
+    await connect(ana.cookie, plain, { optIn: ["admin"] });
+    const operator = await register();
+    await connect(ana.cookie, operator, OPERATOR);
+    const res = await api("/api/mcp/me/connections", {
+      headers: withCookie(ana.cookie),
+    });
+    expect(res.status).toBe(200);
+    const listed = (await res.json()) as {
+      connections: { clientId: string; instanceOperator: boolean }[];
+    };
+    expect(
+      Object.fromEntries(
+        listed.connections.map((c) => [c.clientId, c.instanceOperator]),
+      ),
+    ).toEqual({ [plain]: false, [operator]: true });
+  });
+
+  test("a suspension through an OAuth grant records the client it came through", async () => {
+    await dropOtherOrganizations();
+    const ana = await person("ana", "ADMIN");
+    const clientId = await register();
+    const tokens = await connect(ana.cookie, clientId, OPERATOR);
+    const target = await prisma.organization.create({
+      data: { name: "Outra", slug: "outra-1372" },
+    });
+    await toolData(tokens.access_token, "operator_organization_suspend", {
+      organizationId: target.id.toString(),
+      reason: "abuso",
+      confirm: true,
+    });
+    await toolData(tokens.access_token, "operator_organization_reactivate", {
+      organizationId: target.id.toString(),
+    });
+    const client = await prisma.mcpOAuthClient.findUniqueOrThrow({
+      where: { clientId },
+    });
+    const audit = await prisma.operatorAudit.findMany({
+      where: { orgId: target.id },
+      orderBy: { id: "asc" },
+    });
+    const payload = {
+      via: "MCP",
+      agentId: ana.agent.id.toString(),
+      keyId: null,
+      oauthClientId: client.id.toString(),
+    };
+    expect(audit.map((row) => row.payload)).toEqual([payload, payload]);
+    await dropOtherOrganizations();
   });
 });

@@ -156,8 +156,9 @@ export interface Principal {
   // OAuth access token instead of a key (`keyId` is then null). Stamped on every activity the
   // request records (`actor_oauth_client_id`), the same way `keyId` is.
   oauthClientId?: bigint | null;
-  // NOTE: fazer-ai/projects#887. An API key minted for the instance operator's MCP tools whose agent's
-  // owner is the instance operator (`apiKeyPrincipal`). Never set for a session or an OAuth token.
+  // NOTE: fazer-ai/projects#887, #1372. An API key minted for the instance operator's MCP tools
+  // (`apiKeyPrincipal`), or an MCP OAuth token granted them on the consent screen
+  // (`verifyAccessToken`), whose agent's owner is the instance operator now. Never set for a session.
   instanceOperator?: boolean;
   // NOTE: The organization the request acts in (docs/organizations.md, section 2.4). Every write
   // stamps it on the row's `org_id`, never a value from the body. A session's is the one the page

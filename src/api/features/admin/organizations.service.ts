@@ -72,7 +72,13 @@ export class OrganizationSuspensionError extends Error {
 // NOTE: what acted for the operator, kept in the record's `payload` (Codex r3 on #895): the web session,
 // or an agent's key through MCP, so two keys of the operator and the browser stay told apart.
 export type SuspensionActor =
-  { via: "WEB" } | { via: "MCP"; agentId: bigint; keyId: bigint | null };
+  | { via: "WEB" }
+  | {
+      via: "MCP";
+      agentId: bigint;
+      keyId: bigint | null;
+      oauthClientId: bigint | null;
+    };
 
 function payloadOf(actor: SuspensionActor) {
   return actor.via === "WEB"
@@ -81,6 +87,10 @@ function payloadOf(actor: SuspensionActor) {
         via: "MCP",
         agentId: actor.agentId.toString(),
         keyId: actor.keyId?.toString() ?? null,
+        // NOTE: fazer-ai/projects#1372. Only on a record made through an OAuth grant.
+        ...(actor.oauthClientId === null
+          ? {}
+          : { oauthClientId: actor.oauthClientId.toString() }),
       };
 }
 

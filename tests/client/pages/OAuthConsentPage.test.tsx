@@ -86,6 +86,7 @@ const DETAILS = {
   ],
   preselectedAgentId: "5",
   optInScopes: [] as string[],
+  operatorOption: false,
   csrfToken: "csrf-1",
 };
 
@@ -310,6 +311,41 @@ describe("OAuthConsentPage", () => {
       csrfToken: "csrf-1",
       agentId: "5",
       optInScopes: ["admin"],
+    });
+  });
+
+  // NOTE: fazer-ai/projects#1372. The operator's tools never go without admin, whichever switch moved last.
+  test("the operator's switch turns admin on with it, and turning admin off turns it off", async () => {
+    const api = fakeApi({
+      ...DETAILS,
+      scopes: ["read", "write", "admin"],
+      optInScopes: ["admin"],
+      operatorOption: true,
+    });
+    renderAt("/oauth/consent?req=r1");
+    const operator = await screen.findByRole("switch", {
+      name: "Instance operator tools (turns admin on too)",
+    });
+    const admin = screen.getByRole("switch", { name: /^Administer/ });
+    const checked = () =>
+      [admin, operator].map((s) => s.getAttribute("aria-checked"));
+    expect(checked()).toEqual(["false", "false"]);
+    // NOTE: "this organization only" would be false with these tools on.
+    expect(screen.queryByText(/which reach them all/)).toBeNull();
+    fireEvent.click(operator);
+    expect(checked()).toEqual(["true", "true"]);
+    expect(screen.getByText(/which reach them all/)).toBeDefined();
+    fireEvent.click(admin);
+    expect(checked()).toEqual(["false", "false"]);
+    fireEvent.click(operator);
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(CALLBACK));
+    expect(api.writes()[0]?.body).toEqual({
+      decision: "approve",
+      csrfToken: "csrf-1",
+      agentId: "5",
+      optInScopes: ["admin"],
+      instanceOperator: true,
     });
   });
 

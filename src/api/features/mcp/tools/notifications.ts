@@ -1,7 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import type { NotificationKind } from "@/../generated/prisma/client";
 import { visibilityUserIdOf } from "@/api/features/core/principals/principals.service";
-import { isInstanceOperatorKey } from "@/api/features/mcp/mcp.server";
+import { reachesOperatorTools } from "@/api/features/mcp/mcp.server";
 import {
   IdArg,
   IdListArg,
@@ -118,13 +118,12 @@ const NOTIFICATIONS_LIST = defineTool({
         limit: args.limit ?? NOTIFICATIONS_DEFAULT_LIMIT,
         offset: args.offset ?? 0,
       },
-      // NOTE: fazer-ai/projects#1251. The start of a bug report and its link only for a key that may
-      // read the reports: the instance operator's with the `admin` scope in effect (`operatorOnly` and
+      // NOTE: fazer-ai/projects#1251. The start of a bug report and its link only for a credential that may
+      // read the reports: the instance operator's, with the `admin` scope in effect (`operatorOnly` and
       // `scope: "admin"`, as bug_report_admin_get).
       {
         readsBugReports:
-          isInstanceOperatorKey(principal) &&
-          principal.scopes.includes("admin"),
+          reachesOperatorTools(principal) && principal.scopes.includes("admin"),
       },
     );
   },

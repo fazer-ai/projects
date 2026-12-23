@@ -351,7 +351,7 @@
     "mcpInvalidRedirectUri": "URI de redirecionamento inválida ({{reason}})",
     "mcpMethodNotAllowed": "Método não permitido: este endpoint MCP só aceita POST",
     "mcpNoScope": "Esta chave de API não tem nenhum escopo que possa usar, então não liga sessões",
-    "mcpOperatorKeyRequired": "Só uma chave admin criada com a opção de ferramentas do operador da instância, pelo operador para o próprio agente, usa esta ferramenta",
+    "mcpOperatorKeyRequired": "Só o operador da instância usa esta ferramenta. Conecte de novo por OAuth e ligue as ferramentas do operador da instância na tela de autorização (se ela não aparecer, desconecte o app em Configurações, Agentes antes), ou use uma chave de API admin do seu agente, criada com a opção de ferramentas do operador da instância.",
     "mcpPreviewTaskAndRule": "taskId pré-visualiza a regra da própria tarefa; envie taskId ou uma regra, não os dois",
     "mcpReviewApprover": "Informe o aprovador com approverId ou approverHandle, um dos dois",
     "mcpScopeRequired": "Esta chave de API não tem o escopo que esta ferramenta exige",
@@ -1387,6 +1387,7 @@
       },
       "consentAlwaysShowsTheConsent": "\"consent\" sempre exibe a tela de consentimento, mesmo para um cliente confiável já aprovado.",
       "consentCsrfToken": "Envie o token CSRF retornado na leitura do pedido de autorização pendente. O token permanece o mesmo a cada leitura desse pedido.",
+      "consentInstanceOperator": "`true` também concede as ferramentas MCP do operador da instância. Só vale quando o GET respondeu `operatorOption: true` e `admin` está em `optInScopes`. Nos outros casos, é ignorado.",
       "deleteAnMcpClient": {
         "description": "Remove o cliente junto com todas as aprovações e todos os tokens emitidos para ele, de todos os agentes. Um cliente que se registrou por conta própria pode se registrar novamente. Nesse caso, as pessoas precisam aprová-lo de novo.",
         "summary": "Excluir um cliente MCP"
@@ -1422,7 +1423,7 @@
       "mustBeCode": "Deve ser \"code\".",
       "mustBeS256": "Deve ser \"S256\".",
       "mustExactlyMatchOneOf": "Deve corresponder exatamente a uma das URIs de redirecionamento do cliente.",
-      "pendingAuthorizationDetails": "Retorna o cliente, o host de redirecionamento, o e-mail da conta e o recurso de destino em `resource` (`MCP` ou `REST`). `optInScopes` lista os escopos desmarcados por padrão. `organization` identifica onde a autorização se aplica, `organizations` lista as opções da conta e `agents` lista seus agentes ativos. `preselectedAgentId` prioriza um agente já conectado e depois o agente padrão, e `csrfToken` permanece o mesmo a cada leitura do pedido.",
+      "pendingAuthorizationDetails": "Retorna o cliente, o host de redirecionamento, o e-mail da conta e o recurso de destino em `resource` (`MCP` ou `REST`). `optInScopes` lista os escopos desmarcados por padrão. `operatorOption` diz se as ferramentas do operador da instância também podem ser concedidas. `organization` identifica onde a autorização se aplica, `organizations` lista as opções da conta e `agents` lista seus agentes ativos. `preselectedAgentId` prioriza um agente já conectado e depois o agente padrão, e `csrfToken` permanece o mesmo a cada leitura do pedido.",
       "pkceChallengeRequired": "Desafio PKCE (obrigatório).",
       "readAPendingAuthorization": {
         "description": "Carrega os dados necessários para exibir um pedido de autorização pendente e permitir que a pessoa escolha uma organização e um agente.",

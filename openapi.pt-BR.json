@@ -50863,7 +50863,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Retorna o cliente, o host de redirecionamento, o e-mail da conta e o recurso de destino em `resource` (`MCP` ou `REST`). `optInScopes` lista os escopos desmarcados por padrão. `organization` identifica onde a autorização se aplica, `organizations` lista as opções da conta e `agents` lista seus agentes ativos. `preselectedAgentId` prioriza um agente já conectado e depois o agente padrão, e `csrfToken` permanece o mesmo a cada leitura do pedido."
+            "description": "Retorna o cliente, o host de redirecionamento, o e-mail da conta e o recurso de destino em `resource` (`MCP` ou `REST`). `optInScopes` lista os escopos desmarcados por padrão. `operatorOption` diz se as ferramentas do operador da instância também podem ser concedidas. `organization` identifica onde a autorização se aplica, `organizations` lista as opções da conta e `agents` lista seus agentes ativos. `preselectedAgentId` prioriza um agente já conectado e depois o agente padrão, e `csrfToken` permanece o mesmo a cada leitura do pedido."
           },
           "401": {
             "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
@@ -51051,6 +51051,10 @@
                       "maxLength": 40,
                       "type": "string"
                     }
+                  },
+                  "instanceOperator": {
+                    "description": "`true` também concede as ferramentas MCP do operador da instância. Só vale quando o GET respondeu `operatorOption: true` e `admin` está em `optInScopes`. Nos outros casos, é ignorado.",
+                    "type": "boolean"
                   }
                 }
               }
@@ -51089,6 +51093,10 @@
                       "maxLength": 40,
                       "type": "string"
                     }
+                  },
+                  "instanceOperator": {
+                    "description": "`true` também concede as ferramentas MCP do operador da instância. Só vale quando o GET respondeu `operatorOption: true` e `admin` está em `optInScopes`. Nos outros casos, é ignorado.",
+                    "type": "boolean"
                   }
                 }
               }
@@ -51127,6 +51135,10 @@
                       "maxLength": 40,
                       "type": "string"
                     }
+                  },
+                  "instanceOperator": {
+                    "description": "`true` também concede as ferramentas MCP do operador da instância. Só vale quando o GET respondeu `operatorOption: true` e `admin` está em `optInScopes`. Nos outros casos, é ignorado.",
+                    "type": "boolean"
                   }
                 }
               }

@@ -97,8 +97,8 @@ export interface McpToolDefinition<
   // service (the exports, fazer-ai/projects#677); a fixed scope is always checked here.
   scope: Scope | ((args: Static<S>) => Scope | null);
   // NOTE: fazer-ai/projects#887. A tool of the instance operator: listed and run only when the
-  // agent's owner is the instance operator (`users.role = ADMIN`) and the credential is an API key,
-  // never an OAuth grant, on top of `scope`.
+  // agent's owner is the instance operator (`users.role = ADMIN`) and the credential, an API key or an
+  // OAuth grant, was given these tools on purpose, on top of `scope` (`reachesOperatorTools`).
   operatorOnly?: true;
   // NOTE: fazer-ai/projects#887. A write of the instance, not of the credential's organization: its
   // handler and the idempotency ledger share one transaction of the system client

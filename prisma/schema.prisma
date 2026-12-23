@@ -1162,24 +1162,24 @@ model SavedView {
   // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3). The
   // the default is the transaction's organization (section 3.3), so a row that names none in a
   // transaction with none is refused (fazer-ai/projects#725).
-  orgId          BigInt            @default(dbgenerated("app_org_id()")) @map("org_id")
-  id             BigInt            @id @default(autoincrement())
-  ownerId        BigInt?           @map("owner_id")
-  name           String
-  slug           String
-  filter         Json
-  sort           Json              @default("[]")
-  groupBy        SavedViewGroupBy? @map("group_by")
+  orgId             BigInt            @default(dbgenerated("app_org_id()")) @map("org_id")
+  id                BigInt            @id @default(autoincrement())
+  ownerId           BigInt?           @map("owner_id")
+  name              String
+  slug              String
+  filter            Json
+  sort              Json              @default("[]")
+  groupBy           SavedViewGroupBy? @map("group_by")
   // NOTE: fazer-ai/projects#1236: grouped by subproject, with `groupBy` null. A column rather than
   // an enum value so an older version reads the row (as ungrouped) instead of failing on it.
-  groupBySubproject Boolean        @default(false) @map("group_by_subproject")
-  layout         SavedViewLayout   @default(list)
+  groupBySubproject Boolean           @default(false) @map("group_by_subproject")
+  layout            SavedViewLayout   @default(list)
   // NOTE: fazer-ai/projects#947, as on `TaskStatus`: the API's key has no source.
-  externalSource String?           @map("external_source")
-  externalId     String?           @map("external_id")
-  deletedAt      DateTime?         @map("deleted_at") @db.Timestamptz(3)
-  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  externalSource    String?           @map("external_source")
+  externalId        String?           @map("external_id")
+  deletedAt         DateTime?         @map("deleted_at") @db.Timestamptz(3)
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   owner User? @relation("SavedViewOwner", fields: [ownerId], references: [id], onDelete: Cascade)
 
@@ -1202,35 +1202,35 @@ model Comment {
   // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3). The
   // the default is the transaction's organization (section 3.3), so a row that names none in a
   // transaction with none is refused (fazer-ai/projects#725).
-  orgId          BigInt     @default(dbgenerated("app_org_id()")) @map("org_id")
-  id             BigInt     @id @default(autoincrement())
-  entityType     EntityType @map("entity_type")
-  entityId       BigInt     @map("entity_id")
-  authorId       BigInt     @map("author_id")
-  authorVia      ActorVia   @map("author_via")
+  orgId            BigInt     @default(dbgenerated("app_org_id()")) @map("org_id")
+  id               BigInt     @id @default(autoincrement())
+  entityType       EntityType @map("entity_type")
+  entityId         BigInt     @map("entity_id")
+  authorId         BigInt     @map("author_id")
+  authorVia        ActorVia   @map("author_via")
   // NOTE: Markdown, stored as written. The CHECK in the migration refuses a body with no text.
-  body           String
-  mentionUserIds BigInt[]   @default([]) @map("mention_user_ids")
-  editedAt       DateTime?  @map("edited_at") @db.Timestamptz(3)
+  body             String
+  mentionUserIds   BigInt[]   @default([]) @map("mention_user_ids")
+  editedAt         DateTime?  @map("edited_at") @db.Timestamptz(3)
   // NOTE: who made the last edit, set with `editedAt` (fazer-ai/projects#265): the author, or since
   // a person and their agents may change each other's comments, someone else. Null before any
   // edit, and for edits made before the column existed.
-  editedById     BigInt?    @map("edited_by_id")
-  deletedAt      DateTime?  @map("deleted_at") @db.Timestamptz(3)
+  editedById       BigInt?    @map("edited_by_id")
+  deletedAt        DateTime?  @map("deleted_at") @db.Timestamptz(3)
   // NOTE: fazer-ai/projects#458. The root comment this one answers, null for a root: replies are one
   // level deep, on the same entity, which the trigger `comments_parent_is_root` holds.
-  parentId       BigInt?    @map("parent_id")
+  parentId         BigInt?    @map("parent_id")
   // NOTE: fazer-ai/projects#947, as on `TaskStatus`.
-  externalSource String?    @map("external_source")
-  externalId     String?    @map("external_id")
+  externalSource   String?    @map("external_source")
+  externalId       String?    @map("external_id")
   // NOTE: fazer-ai/projects#947 (docs/portability.md 4.5), as on `Task`.
-  importedAuthor Json?      @map("imported_author")
+  importedAuthor   Json?      @map("imported_author")
   // NOTE: fazer-ai/projects#1241. The task a merge moved this comment from, null for a comment written
   // where it is. No foreign key, like `attachments.task_id`: the mark is history, and a task purged
   // later leaves it naming nothing.
-  mergedFromTaskId BigInt?  @map("merged_from_task_id")
-  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  mergedFromTaskId BigInt?    @map("merged_from_task_id")
+  createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   author    User              @relation("CommentAuthor", fields: [authorId], references: [id], onDelete: Restrict)
   editedBy  User?             @relation("CommentEditor", fields: [editedById], references: [id], onDelete: SetNull)
@@ -1629,23 +1629,23 @@ model Notification {
 // NOTE: One row per person, created on the first change: a person without one has the defaults
 // (every kind on the web, nothing by push).
 model NotificationPreference {
-  userId    BigInt             @id @map("user_id")
-  webKinds  NotificationKind[] @default([mention, assignment, agent_created, comment, reminder, review]) @map("web_kinds")
+  userId        BigInt             @id @map("user_id")
+  webKinds      NotificationKind[] @default([mention, assignment, agent_created, comment, reminder, review]) @map("web_kinds")
   // NOTE: fazer-ai/projects#705: off by default; the browser that turns push on offers reminders and
   // mentions first.
-  pushKinds NotificationKind[] @default([]) @map("push_kinds")
+  pushKinds     NotificationKind[] @default([]) @map("push_kinds")
   // NOTE: fazer-ai/projects#1251. The channels of `bug_report` live in columns of their own and never in
   // the two lists: a version from before the kind reads every list as its enum, and a row carrying
   // the new value would fail its reads for the length of a rolling update, or for good after an
   // image rollback (docs/self-hosting.md, "Migrations during a rolling update").
-  bugReportWeb  Boolean @default(true) @map("bug_report_web")
-  bugReportPush Boolean @default(false) @map("bug_report_push")
+  bugReportWeb  Boolean            @default(true) @map("bug_report_web")
+  bugReportPush Boolean            @default(false) @map("bug_report_push")
   // NOTE: fazer-ai/projects#1241. The channels of `merged` (a task you follow was merged into another),
   // in columns of their own for the reason `bugReportWeb` is.
-  mergedWeb     Boolean @default(true) @map("merged_web")
-  mergedPush    Boolean @default(false) @map("merged_push")
-  createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  mergedWeb     Boolean            @default(true) @map("merged_web")
+  mergedPush    Boolean            @default(false) @map("merged_push")
+  createdAt     DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -1729,12 +1729,12 @@ model Reminder {
 // (`MergeManifest` in tasks.merge.ts): the rows it moved, added and removed, whole, the target's fields
 // and description as they were. Kept out of `activities`, which a reader of either task can see.
 model TaskMerge {
-  orgId      BigInt   @default(dbgenerated("app_org_id()")) @map("org_id")
-  id         BigInt   @id @default(autoincrement())
-  sourceId   BigInt   @map("source_id")
-  targetId   BigInt   @map("target_id")
-  manifest   Json
-  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  orgId     BigInt   @default(dbgenerated("app_org_id()")) @map("org_id")
+  id        BigInt   @id @default(autoincrement())
+  sourceId  BigInt   @map("source_id")
+  targetId  BigInt   @map("target_id")
+  manifest  Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   source Task         @relation("TaskMergeSource", fields: [orgId, sourceId], references: [orgId, id], onDelete: Cascade)
   target Task         @relation("TaskMergeTarget", fields: [orgId, targetId], references: [orgId, id], onDelete: Cascade)
@@ -1838,18 +1838,21 @@ model McpOAuthAuthorizationCode {
   // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3). The
   // the default is the transaction's organization (section 3.3), so a row that names none in a
   // transaction with none is refused (fazer-ai/projects#725).
-  orgId         BigInt        @default(dbgenerated("app_org_id()")) @map("org_id")
-  id            BigInt        @id @default(autoincrement())
-  codeHash      String        @unique @map("code_hash")
-  clientId      String        @map("client_id")
-  agentId       BigInt        @map("agent_id")
-  redirectUri   String        @map("redirect_uri")
-  scopes        ApiKeyScope[]
-  codeChallenge String        @map("code_challenge")
-  resource      String?
-  consumedAt    DateTime?     @map("consumed_at") @db.Timestamptz(3)
-  expiresAt     DateTime      @map("expires_at") @db.Timestamptz(3)
-  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  orgId            BigInt        @default(dbgenerated("app_org_id()")) @map("org_id")
+  id               BigInt        @id @default(autoincrement())
+  codeHash         String        @unique @map("code_hash")
+  clientId         String        @map("client_id")
+  agentId          BigInt        @map("agent_id")
+  redirectUri      String        @map("redirect_uri")
+  scopes           ApiKeyScope[]
+  // NOTE: fazer-ai/projects#1372. The person turned on the instance operator's tools for this grant,
+  // on top of `admin`. Counts only while they are still the operator, read on every use.
+  instanceOperator Boolean       @default(false) @map("instance_operator")
+  codeChallenge    String        @map("code_challenge")
+  resource         String?
+  consumedAt       DateTime?     @map("consumed_at") @db.Timestamptz(3)
+  expiresAt        DateTime      @map("expires_at") @db.Timestamptz(3)
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
 
   agent  User           @relation(fields: [agentId], references: [id], onDelete: Cascade)
   client McpOAuthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
@@ -1908,18 +1911,19 @@ model McpOAuthAccessToken {
   // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3). The
   // the default is the transaction's organization (section 3.3), so a row that names none in a
   // transaction with none is refused (fazer-ai/projects#725).
-  orgId     BigInt        @default(dbgenerated("app_org_id()")) @map("org_id")
-  id        BigInt        @id @default(autoincrement())
-  tokenHash String        @unique @map("token_hash")
-  clientId  String        @map("client_id")
-  agentId   BigInt        @map("agent_id")
-  scopes    ApiKeyScope[]
+  orgId            BigInt        @default(dbgenerated("app_org_id()")) @map("org_id")
+  id               BigInt        @id @default(autoincrement())
+  tokenHash        String        @unique @map("token_hash")
+  clientId         String        @map("client_id")
+  agentId          BigInt        @map("agent_id")
+  scopes           ApiKeyScope[]
+  instanceOperator Boolean       @default(false) @map("instance_operator")
   // NOTE: The protected resource the token was minted for, and the only one it opens
   // (fazer-ai/projects#455). Every token minted before the REST resource existed is MCP.
-  resource  OAuthResource @default(MCP)
-  revokedAt DateTime?     @map("revoked_at") @db.Timestamptz(3)
-  expiresAt DateTime      @map("expires_at") @db.Timestamptz(3)
-  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  resource         OAuthResource @default(MCP)
+  revokedAt        DateTime?     @map("revoked_at") @db.Timestamptz(3)
+  expiresAt        DateTime      @map("expires_at") @db.Timestamptz(3)
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
 
   agent  User           @relation(fields: [agentId], references: [id], onDelete: Cascade)
   client McpOAuthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
@@ -1935,24 +1939,25 @@ model McpOAuthRefreshToken {
   // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3). The
   // the default is the transaction's organization (section 3.3), so a row that names none in a
   // transaction with none is refused (fazer-ai/projects#725).
-  orgId     BigInt        @default(dbgenerated("app_org_id()")) @map("org_id")
-  id        BigInt        @id @default(autoincrement())
-  tokenHash String        @unique @map("token_hash")
-  clientId  String        @map("client_id")
-  agentId   BigInt        @map("agent_id")
-  scopes    ApiKeyScope[]
+  orgId            BigInt        @default(dbgenerated("app_org_id()")) @map("org_id")
+  id               BigInt        @id @default(autoincrement())
+  tokenHash        String        @unique @map("token_hash")
+  clientId         String        @map("client_id")
+  agentId          BigInt        @map("agent_id")
+  scopes           ApiKeyScope[]
+  instanceOperator Boolean       @default(false) @map("instance_operator")
   // NOTE: Carried to every token a rotation mints, so a refresh never moves a grant to the other
   // resource.
-  resource  OAuthResource @default(MCP)
-  rotatedAt DateTime?     @map("rotated_at") @db.Timestamptz(3)
-  revokedAt DateTime?     @map("revoked_at") @db.Timestamptz(3)
-  expiresAt DateTime      @map("expires_at") @db.Timestamptz(3)
-  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  resource         OAuthResource @default(MCP)
+  rotatedAt        DateTime?     @map("rotated_at") @db.Timestamptz(3)
+  revokedAt        DateTime?     @map("revoked_at") @db.Timestamptz(3)
+  expiresAt        DateTime      @map("expires_at") @db.Timestamptz(3)
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   // NOTE: fazer-ai/projects#1214. The token this one replaced at its rotation. A rotated token whose
   // successor was never used answers again with that same successor (grant.ts), so the link is what
   // tells a client that lost the response, or a sibling session, from a replay. Unique: a token is
   // rotated once. Null for the first token of a grant, and once the parent is pruned.
-  parentId  BigInt?       @unique @map("parent_id")
+  parentId         BigInt?       @unique @map("parent_id")
 
   agent  User                  @relation(fields: [agentId], references: [id], onDelete: Cascade)
   client McpOAuthClient        @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
@@ -1973,18 +1978,19 @@ model McpOAuthClientApproval {
   // NOTE: fazer-ai/projects#645 (docs/organizations.md, section 3). The
   // the default is the transaction's organization (section 3.3), so a row that names none in a
   // transaction with none is refused (fazer-ai/projects#725).
-  orgId     BigInt        @default(dbgenerated("app_org_id()")) @map("org_id")
-  id        BigInt        @id @default(autoincrement())
-  agentId   BigInt        @map("agent_id")
-  clientId  String        @map("client_id")
-  scopes    ApiKeyScope[]
+  orgId            BigInt        @default(dbgenerated("app_org_id()")) @map("org_id")
+  id               BigInt        @id @default(autoincrement())
+  agentId          BigInt        @map("agent_id")
+  clientId         String        @map("client_id")
+  scopes           ApiKeyScope[]
+  instanceOperator Boolean       @default(false) @map("instance_operator")
   // NOTE: One approval per resource (fazer-ai/projects#455), each with the scopes approved FOR it:
   // a remembered approval skips the consent screen only for its own resource and scopes, so what
   // the person approved for the MCP never hands out REST credentials, or REST scopes, unasked.
   // Every approval given before the REST resource existed was for the MCP.
-  resource  OAuthResource @default(MCP)
-  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  resource         OAuthResource @default(MCP)
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   agent  User           @relation(fields: [agentId], references: [id], onDelete: Cascade)
   client McpOAuthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)

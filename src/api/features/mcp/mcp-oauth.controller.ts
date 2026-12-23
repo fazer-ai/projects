@@ -1,7 +1,8 @@
 import { Elysia, t } from "elysia";
+import type { OrgRole } from "@/../generated/prisma/client";
 import { accessAddress } from "@/api/features/core/access-records/access-records";
 import { getOwnedAgent } from "@/api/features/core/principals/principals.service";
-import { authPlugin } from "@/api/lib/auth";
+import { authPlugin, type Scope } from "@/api/lib/auth";
 import { translate } from "@/api/lib/i18n";
 import {
   doc,
@@ -28,7 +29,10 @@ import { background } from "@/api/lib/shutdown";
 import config from "@/config";
 import { parseId } from "@/shared/ids";
 import { normalizeOrganizationSlug } from "@/shared/organization-slugs";
-import { DEFAULT_ORGANIZATION_ID } from "@/shared/organizations";
+import {
+  DEFAULT_ORGANIZATION_ID,
+  isOrganizationAdmin,
+} from "@/shared/organizations";
 import { createClient, McpServiceError } from "./mcp.service";
 import { isUnverified } from "./oauth/clients";
 import {
@@ -59,7 +63,12 @@ import {
   isOptInScope,
   parseScopeParam,
 } from "./oauth/scopes";
-import { liveAgent, lockGrant, pruneExpiredGrants } from "./oauth/tokens";
+import {
+  effectiveOperator,
+  liveAgent,
+  lockGrant,
+  pruneExpiredGrants,
+} from "./oauth/tokens";
 
 // NOTE: The OAuth 2.1 authorization server behind the MCP transport (fazer-ai/projects#190, ported
 // from fazer-ai/bunfire 2f191ae). /register and /token are public (a public PKCE client has no
@@ -125,6 +134,22 @@ async function activeAgentsOf(ownerId: bigint) {
 
 // The approval transaction's answer when the chosen agent was deactivated under it.
 const AGENT_GONE = Symbol("agent-gone");
+
+// NOTE: fazer-ai/projects#1372. Whether a parked request can also grant the instance operator's tools:
+// the MCP's (no REST route takes them from a token), asking for `admin`, by the instance operator, in an
+// organization where their role still allows `admin`.
+function offersOperator(
+  pending: { resource: string | null; scopes: readonly Scope[] },
+  orgRole: OrgRole | null,
+  isInstanceOperator: boolean,
+): boolean {
+  return (
+    isInstanceOperator &&
+    resourceNamed(pending.resource) === "MCP" &&
+    pending.scopes.includes("admin") &&
+    isOrganizationAdmin(orgRole)
+  );
+}
 
 // NOTE: fazer-ai/projects#651, slice S8 (docs/organizations.md, section 9). The organization a
 // connection started from the browser opens, before the person picks one on the consent screen: the
@@ -377,7 +402,8 @@ export const mcpOAuthController = new Elysia({
           }
           // NOTE: fazer-ai/projects#887. Under the organization's row too (Codex r6 on #895).
           await refuseSuspendedOrganizationLocked(tx, orgId);
-          if (!(await liveAgent(remembered.agentId, orgId, tx))) return null;
+          const live = await liveAgent(remembered.agentId, orgId, tx);
+          if (!live) return null;
           const current = await tx.mcpOAuthClient.findUnique({
             where: { clientId: client.clientId },
             select: { firstParty: true },
@@ -402,6 +428,13 @@ export const mcpOAuthController = new Elysia({
             orgId,
             redirectUri: query.redirect_uri,
             scopes: granted,
+            instanceOperator:
+              resource === "MCP" &&
+              effectiveOperator(
+                still?.instanceOperator === true,
+                granted,
+                live,
+              ),
             codeChallenge,
             resource: query.resource ?? null,
           });
@@ -561,6 +594,13 @@ export const mcpOAuthController = new Elysia({
         redirectHost: new URL(pending.redirectUri).host,
         scopes: pending.scopes.filter(isOAuthScope),
         optInScopes: pending.scopes.filter(isOptInScope),
+        // NOTE: fazer-ai/projects#1372. The switch of the instance operator's tools: on the MCP, for the
+        // instance operator, in an organization where they may grant `admin`. Decided again on approval.
+        operatorOption: offersOperator(
+          pending,
+          organization.role,
+          user.role === "ADMIN",
+        ),
         accountEmail: user.email,
         // NOTE: fazer-ai/projects#651. The organization the grant opens and the others the person is
         // in, which the screen's picker offers.
@@ -605,7 +645,7 @@ export const mcpOAuthController = new Elysia({
           200: jsonResponse(
             docText(
               "openapi.mcp.pendingAuthorizationDetails",
-              "Returns the client, the redirect host, the account email and the target `resource` (`MCP` or `REST`). `optInScopes` lists scopes left unchecked by default. `organization` identifies where the grant applies, `organizations` lists the account's choices, and `agents` lists its active agents. `preselectedAgentId` prefers an already connected agent, then the default agent, and `csrfToken` stays the same across reads of the request.",
+              "Returns the client, the redirect host, the account email and the target `resource` (`MCP` or `REST`). `optInScopes` lists scopes left unchecked by default. `operatorOption` says whether the instance operator's tools can be granted too. `organization` identifies where the grant applies, `organizations` lists the account's choices, and `agents` lists its active agents. `preselectedAgentId` prefers an already connected agent, then the default agent, and `csrfToken` stays the same across reads of the request.",
             ),
           ),
         }),
@@ -668,7 +708,8 @@ export const mcpOAuthController = new Elysia({
         // NOTE: The agent again, under its row lock: deactivated between the check above and this
         // transaction, a code and an approval minted for it would come back on reactivation with
         // nobody having approved them. Not consumed, so the person can pick another agent.
-        if (!(await liveAgent(agent.id, parked.orgId, tx))) return AGENT_GONE;
+        const live = await liveAgent(agent.id, parked.orgId, tx);
+        if (!live) return AGENT_GONE;
         const pending = await consumePendingAuthorization(
           tx,
           params.req,
@@ -677,12 +718,21 @@ export const mcpOAuthController = new Elysia({
         );
         if (!pending) return null;
         const scopes = consentedScopes(pending.scopes, body.optInScopes ?? []);
+        const offered = offersOperator(
+          pending,
+          live.ownerOrgRole,
+          live.ownerIsInstanceOperator,
+        );
+        const instanceOperator =
+          offered &&
+          effectiveOperator(body.instanceOperator === true, scopes, live);
         const code = await createAuthorizationCode(tx, {
           clientId: pending.clientId,
           agentId: agent.id,
           orgId: pending.orgId,
           redirectUri: pending.redirectUri,
           scopes,
+          instanceOperator,
           codeChallenge: pending.codeChallenge,
           resource: pending.resource,
         });
@@ -693,6 +743,7 @@ export const mcpOAuthController = new Elysia({
           scopes,
           resourceNamed(pending.resource) ?? "MCP",
           pending.orgId,
+          offered ? instanceOperator : null,
         );
         return authorizeRedirect(pending.redirectUri, {
           code,
@@ -740,6 +791,14 @@ export const mcpOAuthController = new Elysia({
             description: docText(
               "openapi.mcp.theOptInScopesOptinscopes",
               "The opt-in scopes (`optInScopes` from the GET) the person ticked. Absent or empty grants none of them; anything the request did not include is ignored.",
+            ),
+          }),
+        ),
+        instanceOperator: t.Optional(
+          t.Boolean({
+            description: docText(
+              "openapi.mcp.consentInstanceOperator",
+              "`true` also grants the instance operator's MCP tools. Counts only when the GET answered `operatorOption: true` and `admin` is among `optInScopes`; ignored otherwise.",
             ),
           }),
         ),

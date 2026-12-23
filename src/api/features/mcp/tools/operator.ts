@@ -36,9 +36,9 @@ import { ORGANIZATION_SEARCH_MAX_LENGTH } from "@/shared/text-limits";
 // operator's suspension of an organization through MCP: the same service as the Admin page's routes
 // (`/api/admin/organizations`). The operator is otherwise a browser session only (`requireOperator`);
 // these three tools are the one exception, and they are narrow on purpose: listed and run only for an
-// API key with the `admin` scope (which always expires within 7 days) whose agent's owner is the
-// instance operator, re-read on every call. An OAuth grant never sees them (its consent covers one
-// organization), nor a leaked key of anyone else's agent. The two writes run in the idempotency
+// API key or an OAuth grant given them on purpose, with the `admin` scope (which always expires within
+// 7 days), whose agent's owner is the instance operator, re-read on every call
+// (`reachesOperatorTools`). The two writes run in the idempotency
 // ledger's own transaction of the system client (`instanceWide`), and close the sockets after it
 // commits.
 
@@ -71,12 +71,14 @@ function operatorIdOf(principal: Principal): bigint {
   return principal.user.ownerId ?? principal.user.id;
 }
 
-// NOTE: Codex r3 on #895. And what acted for them, for the record: the channel, the agent and the key.
+// NOTE: Codex r3 on #895. And what acted for them, for the record: the channel, the agent and the
+// key or the OAuth client.
 function actorOf(principal: Principal): SuspensionActor {
   return {
     via: "MCP",
     agentId: principal.user.id,
     keyId: principal.keyId,
+    oauthClientId: principal.oauthClientId ?? null,
   };
 }
 

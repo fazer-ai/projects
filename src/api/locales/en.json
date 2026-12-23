@@ -351,7 +351,7 @@
     "mcpInvalidRedirectUri": "Invalid redirect URI ({{reason}})",
     "mcpMethodNotAllowed": "Method not allowed: this MCP endpoint only accepts POST",
     "mcpNoScope": "This API key holds no scope it can use, so it cannot link a session",
-    "mcpOperatorKeyRequired": "Only an admin API key minted with the instance operator tools switch, by the instance operator for their own agent, can use this tool",
+    "mcpOperatorKeyRequired": "Only the instance operator can use this tool. Connect again through OAuth and turn on the instance operator tools on the consent screen (if it does not appear, disconnect the app in Settings, Agents first), or use an admin API key of your agent created with the instance operator tools option.",
     "mcpPreviewTaskAndRule": "taskId previews the task's own rule; send either taskId or a rule, not both",
     "mcpReviewApprover": "Name the approver with approverId or approverHandle, one of them",
     "mcpScopeRequired": "This API key does not hold the scope this tool needs",
@@ -1387,6 +1387,7 @@
       },
       "consentAlwaysShowsTheConsent": "\"consent\" always shows the consent screen, even for a trusted client already approved.",
       "consentCsrfToken": "Echo the CSRF token returned when reading the pending authorization request. The token stays the same across reads of that request.",
+      "consentInstanceOperator": "`true` also grants the instance operator's MCP tools. Counts only when the GET answered `operatorOption: true` and `admin` is among `optInScopes`; ignored otherwise.",
       "deleteAnMcpClient": {
         "description": "Removes the client with every approval and token issued under it, for every agent. A self-registered client can register again; its people then approve it again.",
         "summary": "Delete an MCP client"
@@ -1422,7 +1423,7 @@
       "mustBeCode": "Must be \"code\".",
       "mustBeS256": "Must be \"S256\".",
       "mustExactlyMatchOneOf": "Must exactly match one of the client's redirect URIs.",
-      "pendingAuthorizationDetails": "Returns the client, the redirect host, the account email and the target `resource` (`MCP` or `REST`). `optInScopes` lists scopes left unchecked by default. `organization` identifies where the grant applies, `organizations` lists the account's choices, and `agents` lists its active agents. `preselectedAgentId` prefers an already connected agent, then the default agent, and `csrfToken` stays the same across reads of the request.",
+      "pendingAuthorizationDetails": "Returns the client, the redirect host, the account email and the target `resource` (`MCP` or `REST`). `optInScopes` lists scopes left unchecked by default. `operatorOption` says whether the instance operator's tools can be granted too. `organization` identifies where the grant applies, `organizations` lists the account's choices, and `agents` lists its active agents. `preselectedAgentId` prefers an already connected agent, then the default agent, and `csrfToken` stays the same across reads of the request.",
       "pkceChallengeRequired": "PKCE challenge (required).",
       "readAPendingAuthorization": {
         "description": "Loads the information needed to show a pending authorization request and let the user choose an organization and an agent.",

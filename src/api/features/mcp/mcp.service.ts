@@ -56,7 +56,13 @@ async function listConnectionsIn(
   const [approvals, liveRefresh, liveAccess] = await Promise.all([
     db.mcpOAuthClientApproval.findMany({
       where: { agent: agentFence },
-      select: { agentId: true, clientId: true, scopes: true, updatedAt: true },
+      select: {
+        agentId: true,
+        clientId: true,
+        scopes: true,
+        instanceOperator: true,
+        updatedAt: true,
+      },
     }),
     db.mcpOAuthRefreshToken.findMany({
       where: {
@@ -65,7 +71,13 @@ async function listConnectionsIn(
         rotatedAt: null,
         expiresAt: { gt: now },
       },
-      select: { agentId: true, clientId: true, scopes: true, createdAt: true },
+      select: {
+        agentId: true,
+        clientId: true,
+        scopes: true,
+        instanceOperator: true,
+        createdAt: true,
+      },
     }),
     db.mcpOAuthAccessToken.groupBy({
       by: ["agentId", "clientId"],
@@ -77,7 +89,13 @@ async function listConnectionsIn(
     `${agentId}:${clientId}`;
   const pairs = new Map<
     string,
-    { agentId: bigint; clientId: string; scopes: Set<string>; since: Date }
+    {
+      agentId: bigint;
+      clientId: string;
+      scopes: Set<string>;
+      instanceOperator: boolean;
+      since: Date;
+    }
   >();
   for (const row of [
     ...approvals.map((a) => ({ ...a, at: a.updatedAt })),
@@ -90,11 +108,13 @@ async function listConnectionsIn(
         agentId: row.agentId,
         clientId: row.clientId,
         scopes: new Set(row.scopes),
+        instanceOperator: row.instanceOperator,
         since: row.at,
       });
       continue;
     }
     for (const scope of row.scopes) pair.scopes.add(scope);
+    if (row.instanceOperator) pair.instanceOperator = true;
     if (row.at > pair.since) pair.since = row.at;
   }
   if (pairs.size === 0) return [];
@@ -141,6 +161,7 @@ async function listConnectionsIn(
             name: agent.name,
           },
           scopes: [...pair.scopes].sort(),
+          instanceOperator: pair.instanceOperator,
           activeTokenCount:
             liveByPair.get(pairKey(pair.agentId, pair.clientId)) ?? 0,
           lastApprovedAt: pair.since.toISOString(),

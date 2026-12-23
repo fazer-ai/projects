@@ -99,8 +99,8 @@ function argumentsSchemaOf(tool: McpTool): TObject {
 // (fazer-ai/projects#80): a model that is shown an admin tool will try it. Calling one anyway still
 // answers `forbidden`. Tools of the other scopes stay listed, so a read-only key learns from the
 // refusal what it would need.
-// NOTE: fazer-ai/projects#887. An operator's tool is listed only when the agent's owner is the
-// instance operator's key (`operator`, `isInstanceOperatorKey`).
+// NOTE: fazer-ai/projects#887. An operator's tool is listed only for a credential that reaches them
+// (`operator`, `reachesOperatorTools`).
 export function visibleTools(
   tools: readonly McpTool[],
   principal: Pick<Principal, "scopes">,
@@ -114,20 +114,16 @@ export function visibleTools(
   );
 }
 
-// NOTE: fazer-ai/projects#887. Whether the credential is an API key minted for the instance operator's
-// tools (`instanceOperator`, asked for on purpose at mint time, by the operator for their own agent,
-// with `admin`) whose agent's owner is still the instance operator, which the key's verification re-reads
-// on every call. Every other key keeps its organization's reach alone, the operator's other keys
-// included, and an OAuth grant never is one (Codex r1 and r2 on #895). Nothing is read here, so neither
-// `tools/list` nor `callTool` gains a database failure of its own.
-export function isInstanceOperatorKey(
-  principal: Pick<Principal, "keyId" | "oauthClientId" | "instanceOperator">,
+// NOTE: fazer-ai/projects#887, #1372. Whether the credential reaches the instance operator's tools: an API
+// key minted for them, or an OAuth grant whose person turned them on in the consent screen, both with
+// `admin` and only while the agent's owner is still the instance operator, which resolving the
+// credential re-reads on every call. Every other credential keeps its organization's reach alone, the
+// operator's own included. Nothing is read here, so neither `tools/list` nor `callTool` gains a
+// database failure of its own.
+export function reachesOperatorTools(
+  principal: Pick<Principal, "instanceOperator">,
 ): boolean {
-  return (
-    principal.keyId !== null &&
-    principal.oauthClientId == null &&
-    principal.instanceOperator === true
-  );
+  return principal.instanceOperator === true;
 }
 
 export function listTools(tools: readonly McpTool[]): Tool[] {
@@ -248,6 +244,19 @@ export async function callTool(
       `${translate("errors.mcpUnknownTool", "Unknown tool")}: ${name}`,
     );
   }
+  // NOTE: fazer-ai/projects#887. An operator's tool, for anyone else, is refused before the arguments
+  // are read. Before the scope, which every one of these tools has too (`admin`): naming only that one
+  // would send the person to connect again with admin alone and be refused a second time.
+  if (tool.operatorOnly && !reachesOperatorTools(principal)) {
+    // NOTE: Codex r19 on #895. Says which credential it takes, since no scope grants it.
+    return errorResult(
+      "forbidden",
+      translate(
+        "errors.mcpOperatorKeyRequired",
+        "Only the instance operator can use this tool. Connect again through OAuth and turn on the instance operator tools on the consent screen (if it does not appear, disconnect the app in Settings, Agents first), or use an admin API key of your agent created with the instance operator tools option.",
+      ),
+    );
+  }
   // NOTE: A fixed scope is checked before the arguments, so a read-only key learns it cannot use a
   // write tool on its first attempt rather than after fixing arguments it could never send.
   if (
@@ -255,18 +264,6 @@ export async function callTool(
     !principal.scopes.includes(tool.scope)
   ) {
     return forbidden(tool.scope);
-  }
-  // NOTE: fazer-ai/projects#887. An operator's tool, for anyone else, is refused before the arguments
-  // are read, the same `forbidden` as a missing scope (after it, so a key without `admin` costs no read).
-  if (tool.operatorOnly && !isInstanceOperatorKey(principal)) {
-    // NOTE: Codex r19 on #895. Says which credential it takes, since no scope grants it.
-    return errorResult(
-      "forbidden",
-      translate(
-        "errors.mcpOperatorKeyRequired",
-        "Only an admin API key minted with the instance operator tools switch, by the instance operator for their own agent, can use this tool",
-      ),
-    );
   }
   const args = rawArgs ?? {};
   const schema = argumentsSchemaOf(tool);
@@ -494,7 +491,7 @@ export function buildMcpServer(
   );
   server.setRequestHandler(ListToolsRequestSchema, () => ({
     tools: listTools(
-      visibleTools(tools, principal, isInstanceOperatorKey(principal)),
+      visibleTools(tools, principal, reachesOperatorTools(principal)),
     ),
   }));
   server.setRequestHandler(CallToolRequestSchema, (request) =>

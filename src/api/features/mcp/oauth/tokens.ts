@@ -27,6 +27,12 @@ export const ADMIN_GRANT_TTL_MS = 7 * 24 * 60 * 60_000;
 
 type Db = Prisma.TransactionClient;
 
+export interface LiveAgent {
+  agent: PrincipalUser;
+  ownerOrgRole: OrgRole | null;
+  ownerIsInstanceOperator: boolean;
+}
+
 // NOTE: The agent a grant names, as it is NOW, with its owner's role in the grant's organization
 // (null when the owner is not a member there): null when the row is not an agent, or the agent or
 // its owner is deactivated. Every exchange, refresh and request reads it, so deactivating either one
@@ -35,7 +41,7 @@ export async function liveAgent(
   agentId: bigint,
   orgId: bigint,
   db: Db = prisma,
-): Promise<{ agent: PrincipalUser; ownerOrgRole: OrgRole | null } | null> {
+): Promise<LiveAgent | null> {
   const row = await db.user.findUnique({
     where: { id: agentId },
     select: {
@@ -43,6 +49,7 @@ export async function liveAgent(
       deactivatedAt: true,
       owner: {
         select: {
+          role: true,
           deactivatedAt: true,
           // NOTE: fazer-ai/projects#885. A hidden organization (`deleted_at`, set when its scheduled
           // deletion starts) counts as one the owner is not a member of, so no grant, code or token
@@ -62,7 +69,11 @@ export async function liveAgent(
   // agent's owner is a member there, whatever was issued around a removal.
   const ownerOrgRole = owner.organizationMemberships[0]?.role ?? null;
   if (ownerOrgRole === null) return null;
-  return { agent, ownerOrgRole };
+  return {
+    agent,
+    ownerOrgRole,
+    ownerIsInstanceOperator: owner.role === "ADMIN",
+  };
 }
 
 // NOTE: What a grant may still carry: `admin` only while the owner is an owner or admin of the
@@ -77,6 +88,18 @@ export function effectiveScopes(
     : granted.filter((scope) => scope !== "admin");
 }
 
+// NOTE: fazer-ai/projects#1372. Whether a grant still reaches the instance operator's tools: the person
+// turned them on, `admin` is in effect (`scopes` are the effective ones) and they are the instance
+// operator now. Like `effectiveScopes`, a refresh stores what is in effect, so a demotion seen by one
+// drops the permission for good.
+export function effectiveOperator(
+  granted: boolean,
+  scopes: readonly Scope[],
+  live: Pick<LiveAgent, "ownerIsInstanceOperator">,
+): boolean {
+  return granted && scopes.includes("admin") && live.ownerIsInstanceOperator;
+}
+
 export async function issueAccessToken(
   db: Db,
   params: {
@@ -84,6 +107,8 @@ export async function issueAccessToken(
     agentId: bigint;
     orgId: bigint;
     scopes: Scope[];
+    // NOTE: absent is no: the operator's tools are only ever granted on purpose.
+    instanceOperator?: boolean;
     resource: OAuthResource;
     // The end of the grant it belongs to: an access token never outlives it (an `admin` grant's
     // seven days end at that instant, not up to an hour later).
@@ -104,6 +129,7 @@ export async function issueAccessToken(
       agentId: params.agentId,
       orgId: params.orgId,
       scopes: params.scopes,
+      instanceOperator: params.instanceOperator ?? false,
       resource: params.resource,
       expiresAt,
     },
@@ -139,6 +165,7 @@ export async function verifyAccessToken(
       agentId: true,
       orgId: true,
       scopes: true,
+      instanceOperator: true,
       resource: true,
       revokedAt: true,
       expiresAt: true,
@@ -157,10 +184,14 @@ export async function verifyAccessToken(
   // (api-keys.service.ts) before the request has an organization.
   const live = await liveAgent(row.agentId, row.orgId, systemPrisma);
   if (!live) return null;
+  const scopes = effectiveScopes(row.scopes, live.ownerOrgRole);
   return {
     user: live.agent,
     via: resource === "MCP" ? "MCP" : "API_KEY",
-    scopes: effectiveScopes(row.scopes, live.ownerOrgRole),
+    scopes,
+    instanceOperator:
+      resource === "MCP" &&
+      effectiveOperator(row.instanceOperator, scopes, live),
     keyId: null,
     oauthClientId: row.client.id,
     orgId: row.orgId,

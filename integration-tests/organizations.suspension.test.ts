@@ -1134,7 +1134,7 @@ describeIntegration("suspending an organization (#887)", () => {
     expect((await notify("org")).status).toBe(200);
   });
 
-  test("an OAuth grant of the operator's agent, even with admin, never reaches the operator's tools", async () => {
+  test("an OAuth grant of the operator's agent with admin alone never reaches the operator's tools", async () => {
     const w = await world();
     const opAgent = await defaultAgentOf(w.operator.id);
     const client = await prisma.mcpOAuthClient.findUniqueOrThrow({

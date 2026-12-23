@@ -165,6 +165,11 @@ export function McpConnectionsCard({ version = 0 }: { version?: number }) {
                       {t("mcp.consent.unverified", "Unverified")}
                     </Badge>
                   )}
+                  {connection.instanceOperator && (
+                    <Badge variant="warning">
+                      {t("apiKeys.instanceOperatorBadge", "operator")}
+                    </Badge>
+                  )}
                 </div>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-text-muted">
                   <span>

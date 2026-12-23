@@ -69,7 +69,7 @@ import {
 // the template's contract, not this server's `requiresConfirm` gate, which would refuse the preview.
 // The report is the agent's owner's, filed in the key's organization, and names the agent as its MCP
 // client. The operator's tools (the inbox, the triage, the destinations) are listed only for a key
-// minted for the instance operator's tools (`operatorOnly`), like the suspension's.
+// or an OAuth grant given the instance operator's tools (`operatorOnly`), like the suspension's.
 
 const enabled = () => config.bugReports.enabled;
 

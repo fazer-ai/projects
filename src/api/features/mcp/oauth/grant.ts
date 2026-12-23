@@ -14,6 +14,7 @@ import {
 } from "./secrets";
 import {
   ADMIN_GRANT_TTL_MS,
+  effectiveOperator,
   effectiveScopes,
   issueAccessToken,
   liveAgent,
@@ -74,6 +75,7 @@ export async function createAuthorizationCode(
     orgId: bigint;
     redirectUri: string;
     scopes: Scope[];
+    instanceOperator: boolean;
     codeChallenge: string;
     resource: string | null;
   },
@@ -87,6 +89,7 @@ export async function createAuthorizationCode(
       orgId: params.orgId,
       redirectUri: params.redirectUri,
       scopes: params.scopes,
+      instanceOperator: params.instanceOperator,
       codeChallenge: params.codeChallenge,
       resource: params.resource,
       expiresAt: new Date(Date.now() + CODE_TTL_MS),
@@ -103,6 +106,7 @@ async function issuePair(
     // NOTE: The grant's organization, carried from the code through every rotation.
     orgId: bigint;
     scopes: Scope[];
+    instanceOperator: boolean;
     resource: OAuthResource;
     refreshExpiresAt: Date;
     // NOTE: A rotation names the token it replaces and hands out the successor derived from it
@@ -124,6 +128,7 @@ async function issuePair(
       agentId: args.agentId,
       orgId: args.orgId,
       scopes: args.scopes,
+      instanceOperator: args.instanceOperator,
       resource: args.resource,
       expiresAt: args.refreshExpiresAt,
       parentId: args.replaces?.id ?? null,
@@ -195,6 +200,7 @@ export async function exchangeAuthorizationCode(params: {
       agentId: row.agentId,
       orgId: row.orgId,
       scopes,
+      instanceOperator: effectiveOperator(row.instanceOperator, scopes, live),
       resource,
       refreshExpiresAt: refreshEnd(scopes, null),
     });
@@ -328,6 +334,11 @@ export async function refreshAccessToken(params: {
           agentId: row.agentId,
           orgId: row.orgId,
           scopes,
+          instanceOperator: effectiveOperator(
+            row.instanceOperator,
+            scopes,
+            current,
+          ),
           resource: row.resource,
           refreshExpiresAt: refreshEnd(
             scopes,
@@ -371,6 +382,11 @@ export async function refreshAccessToken(params: {
           agentId: successor.agentId,
           orgId: successor.orgId,
           scopes,
+          instanceOperator: effectiveOperator(
+            successor.instanceOperator,
+            scopes,
+            current,
+          ),
           resource: successor.resource,
           notAfter: successor.expiresAt,
         });

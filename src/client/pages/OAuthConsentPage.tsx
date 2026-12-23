@@ -87,6 +87,10 @@ export function OAuthConsentPage() {
   // NOTE: Opt-in scopes (`admin`) start unticked, so approving without looking grants the least the
   // request allows (fazer-ai/projects#192).
   const [optedIn, setOptedIn] = useState<string[]>([]);
+  // NOTE: fazer-ai/projects#1372. The instance operator's tools, on top of `admin`: turning them on
+  // turns admin on, and turning admin off turns them off, so the screen never shows what the server
+  // would not grant.
+  const [operatorTools, setOperatorTools] = useState(false);
   const [submitting, setSubmitting] = useState<"approve" | "deny" | null>(null);
   // NOTE: kept true once the browser is on its way to the client's callback, so the buttons stay
   // disabled through the navigation instead of offering a second answer to a request already used.
@@ -118,6 +122,7 @@ export function OAuthConsentPage() {
         setDetails(data);
         setDetailsReq(req);
         setOptedIn([]);
+        setOperatorTools(false);
         setAgentId(preselect ?? data.preselectedAgentId);
       } catch {
         if (requestId === requestIdRef.current) setLoadError({ status: null });
@@ -151,7 +156,11 @@ export function OAuthConsentPage() {
           decision,
           csrfToken: details.csrfToken,
           ...(decision === "approve" && agentId
-            ? { agentId, optInScopes: optedIn }
+            ? {
+                agentId,
+                optInScopes: optedIn,
+                ...(operatorTools ? { instanceOperator: true } : {}),
+              }
             : {}),
         },
         { query: orgQuery },
@@ -324,17 +333,46 @@ export function OAuthConsentPage() {
                           <SwitchField
                             checked={optedIn.includes(scope)}
                             disabled={submitting !== null || leaving}
-                            onCheckedChange={(checked) =>
+                            onCheckedChange={(checked) => {
                               setOptedIn((prev) =>
                                 checked
                                   ? [...prev, scope]
                                   : prev.filter((s) => s !== scope),
-                              )
-                            }
+                              );
+                              if (scope === "admin" && !checked)
+                                setOperatorTools(false);
+                            }}
                             label={scopeLabel(t, scope)}
                           />
                         </li>
                       ))}
+                      {details.operatorOption && (
+                        <li>
+                          <SwitchField
+                            checked={operatorTools}
+                            disabled={submitting !== null || leaving}
+                            onCheckedChange={(checked) => {
+                              setOperatorTools(checked);
+                              if (checked)
+                                setOptedIn((prev) =>
+                                  prev.includes("admin")
+                                    ? prev
+                                    : [...prev, "admin"],
+                                );
+                            }}
+                            label={t(
+                              "mcp.consent.operatorLabel",
+                              "Instance operator tools (turns admin on too)",
+                            )}
+                          />
+                          <p className="mt-1 pl-11 text-xs text-text-muted">
+                            {t(
+                              "mcp.consent.operatorReach",
+                              "Reaches every organization of the instance, not only this one: see, suspend and reactivate organizations, verify or refuse pending accounts, and read and answer everyone's problem reports.",
+                            )}
+                          </p>
+                        </li>
+                      )}
                     </ul>
                     <p className="text-xs text-text-muted">
                       {t(
@@ -348,10 +386,17 @@ export function OAuthConsentPage() {
                 {details.organizations.length > 1 ? (
                   <FormField
                     label={t("mcp.consent.organizationTitle", "Organization")}
-                    helperText={t(
-                      "mcp.consent.organizationHint",
-                      "The connection acts in this organization only. To use it in another, connect again there.",
-                    )}
+                    helperText={
+                      operatorTools
+                        ? t(
+                            "mcp.consent.organizationHintOperator",
+                            "The connection acts in this organization only, except for the instance operator tools, which reach them all.",
+                          )
+                        : t(
+                            "mcp.consent.organizationHint",
+                            "The connection acts in this organization only. To use it in another, connect again there.",
+                          )
+                    }
                   >
                     <Select
                       value={details.organization.slug}
@@ -367,11 +412,17 @@ export function OAuthConsentPage() {
                   </FormField>
                 ) : (
                   <p className="text-sm text-text-secondary">
-                    {t(
-                      "mcp.consent.organizationOnly",
-                      "In {{name}}: the connection acts in this organization only.",
-                      { name: details.organization.name },
-                    )}
+                    {operatorTools
+                      ? t(
+                          "mcp.consent.organizationOnlyOperator",
+                          "In {{name}}: the connection acts in this organization only, except for the instance operator tools, which reach them all.",
+                          { name: details.organization.name },
+                        )
+                      : t(
+                          "mcp.consent.organizationOnly",
+                          "In {{name}}: the connection acts in this organization only.",
+                          { name: details.organization.name },
+                        )}
                   </p>
                 )}
 

@@ -50863,7 +50863,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Returns the client, the redirect host, the account email and the target `resource` (`MCP` or `REST`). `optInScopes` lists scopes left unchecked by default. `organization` identifies where the grant applies, `organizations` lists the account's choices, and `agents` lists its active agents. `preselectedAgentId` prefers an already connected agent, then the default agent, and `csrfToken` stays the same across reads of the request."
+            "description": "Returns the client, the redirect host, the account email and the target `resource` (`MCP` or `REST`). `optInScopes` lists scopes left unchecked by default. `operatorOption` says whether the instance operator's tools can be granted too. `organization` identifies where the grant applies, `organizations` lists the account's choices, and `agents` lists its active agents. `preselectedAgentId` prefers an already connected agent, then the default agent, and `csrfToken` stays the same across reads of the request."
           },
           "401": {
             "description": "Unauthorized: missing or invalid credentials.",
@@ -51051,6 +51051,10 @@
                       "maxLength": 40,
                       "type": "string"
                     }
+                  },
+                  "instanceOperator": {
+                    "description": "`true` also grants the instance operator's MCP tools. Counts only when the GET answered `operatorOption: true` and `admin` is among `optInScopes`; ignored otherwise.",
+                    "type": "boolean"
                   }
                 }
               }
@@ -51089,6 +51093,10 @@
                       "maxLength": 40,
                       "type": "string"
                     }
+                  },
+                  "instanceOperator": {
+                    "description": "`true` also grants the instance operator's MCP tools. Counts only when the GET answered `operatorOption: true` and `admin` is among `optInScopes`; ignored otherwise.",
+                    "type": "boolean"
                   }
                 }
               }
@@ -51127,6 +51135,10 @@
                       "maxLength": 40,
                       "type": "string"
                     }
+                  },
+                  "instanceOperator": {
+                    "description": "`true` also grants the instance operator's MCP tools. Counts only when the GET answered `operatorOption: true` and `admin` is among `optInScopes`; ignored otherwise.",
+                    "type": "boolean"
                   }
                 }
               }

@@ -120,13 +120,21 @@ export async function approvalsOfPerson(
       agent: { kind: "AGENT", ownerId, deactivatedAt: null },
     },
     orderBy: { updatedAt: "desc" },
-    select: { agentId: true, scopes: true, resource: true },
+    select: {
+      agentId: true,
+      scopes: true,
+      instanceOperator: true,
+      resource: true,
+    },
   });
 }
 
 // NOTE: Stores the UNION of the scopes ever approved for this agent, client and resource, computed by
 // the database under the row lock. A read-merge-upsert would let two concurrent approvals each merge
 // against the old set and the second would drop the first.
+// NOTE: fazer-ai/projects#1372. The instance operator's tools are not a union: the person's last answer
+// stands, so a trusted client that skips the screen later never carries them after a "no". `null` is a
+// consent whose screen did not offer the switch, which leaves the answer as it was.
 export async function upsertApproval(
   db: Db,
   agentId: bigint,
@@ -134,14 +142,16 @@ export async function upsertApproval(
   scopes: Scope[],
   resource: OAuthResource,
   orgId: bigint,
+  instanceOperator: boolean | null = null,
 ): Promise<void> {
   await db.$executeRaw`
-    INSERT INTO mcp_oauth_client_approvals (agent_id, client_id, resource, scopes, org_id, created_at, updated_at)
-         VALUES (${agentId}, ${clientId}, ${resource}::"OAuthResource", ${scopes}::"ApiKeyScope"[], ${orgId}, NOW(), NOW())
+    INSERT INTO mcp_oauth_client_approvals (agent_id, client_id, resource, scopes, instance_operator, org_id, created_at, updated_at)
+         VALUES (${agentId}, ${clientId}, ${resource}::"OAuthResource", ${scopes}::"ApiKeyScope"[], ${instanceOperator ?? false}, ${orgId}, NOW(), NOW())
     ON CONFLICT (org_id, agent_id, client_id, resource) DO UPDATE
             SET scopes = ARRAY(
                   SELECT DISTINCT unnest(mcp_oauth_client_approvals.scopes || EXCLUDED.scopes)
                    ORDER BY 1
                 ),
+                instance_operator = COALESCE(${instanceOperator}::boolean, mcp_oauth_client_approvals.instance_operator),
                 updated_at = NOW()`;
 }
