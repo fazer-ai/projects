@@ -156,6 +156,42 @@ describe("checkDocsSite", () => {
     ]);
   });
 
+  // NOTE: fazer-ai/projects#1113: the English runbook's address ended in a curly quote, answered 404 on
+  // docs.fazer.ai and held every sync of a release from v1.29.0 to v1.40.0.
+  test("a mark glued to an absolute URL is refused with its line, what the autolink gives back is not", async () => {
+    const url = "https://docs.fazer.ai/en/docs/x.md";
+    const problems = async (body: string) =>
+      check(
+        withChange((f) => {
+          f["en/guides/other.mdx"] = page(body);
+        }),
+      );
+    for (const [text, mark] of [
+      [`ask it to “follow ${url}”.`, "”"],
+      [`(“${url}”)`, "”"],
+      [`${url}—then stop`, "—"],
+      [`${url}… and`, "…"],
+      [`read ${url}'s steps`, "'"],
+      [`"${url}"then`, '\\"'],
+      ["open www.example.com/x” now", "”"],
+      [`<a href="${url}”">x</a>`, "”"],
+    ] as const) {
+      const found = await problems(`First.\n\n${text}`);
+      expect(found).toHaveLength(1);
+      expect(found[0]).toStartWith("en/guides/other.mdx: 9:");
+      expect(found[0]).toContain(`has "${mark}" inside the address`);
+    }
+    expect(
+      await problems(
+        [
+          `Ask it to "follow ${url}". Or (${url}), or ${url}, or ${url}!`,
+          "See [the page](https://example.com/a_(b)?q=1&r=%E2%80%9D#ação) and [the app](http://[::1]:3000/x).",
+          `Or \`“${url}”\`, or “[the runbook](${url})”.`,
+        ].join("\n\n"),
+      ),
+    ).toEqual([]);
+  });
+
   test("an MDX element's literal href, src and attributes are checked, and what the check cannot read is refused", async () => {
     const problems = await check(
       withChange((f) => {

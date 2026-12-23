@@ -227,6 +227,12 @@ function at(node: MdNode): string {
 
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 
+// NOTE: a bare URL is an autolink that runs to the next space and gives back only the ASCII punctuation
+// at its end, so a curly quote, a dash or an ellipsis glued to it becomes part of the address, a 404
+// (fazer-ai/projects#1113). The rule is what an address is made of (RFC 3986, without the apostrophe,
+// plus letters of any script), not a list of the marks that may be glued.
+const NOT_IN_AN_ADDRESS = /[^\p{L}\p{M}\p{N}\-._~:/?#[\]@!$&()*+,;=%]/u;
+
 // NOTE: an internal link is a path relative to the page's file, to a page of the same locale, with or
 // without `.mdx` (`./getting-started.mdx`, `../guides/mcp`, a folder for its index). A site-absolute
 // path (`/docs/...`) is refused: whether it exists depends on where the site mounts the product, which
@@ -245,6 +251,13 @@ export function resolveInternalLink(
     return {
       ok: false,
       reason: `link ${url.slice(0, 40)} uses an executable or inline scheme, which a guide cannot link to`,
+    };
+  }
+  const glued = /^https?:/i.test(url) ? NOT_IN_AN_ADDRESS.exec(url) : null;
+  if (glued) {
+    return {
+      ok: false,
+      reason: `link ${url} has ${JSON.stringify(glued[0])} inside the address, which the autolink takes from the text around it; leave a space, use straight quotes, or percent-encode it if it belongs to the address`,
     };
   }
   if (SCHEME.test(url)) return { ok: true };
