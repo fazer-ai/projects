@@ -6,6 +6,7 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
+import { spawn } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
@@ -58,9 +59,13 @@ case "$1" in
     esac
     exit 0 ;;
   run) echo throwaway; exit 0 ;;
-  ps) cat "$F/project-dirs" 2>/dev/null; exit 0 ;;
+  ps) test ! -e "$F/project-dirs" || exec cat "$F/project-dirs"; exit 0 ;;
   pull) grep -qx "$3" "$F/pull-fails" 2>/dev/null && exit 1; exit 0 ;;
-  exec|rm) exit 0 ;;
+  exec)
+    case "$*" in *createdb*) ;; *) exit 0 ;; esac
+    test -e "$F/hold" || exit 0
+    exec bash "$F/hold" ;;
+  rm) exit 0 ;;
   compose) shift ;;
   *) exit 0 ;;
 esac
@@ -69,6 +74,7 @@ case "$*" in
   "ls -a -q") cat "$F/projects" 2>/dev/null || true ;;
   *"config --quiet") test ! -e "$F/config-fails" ;;
   "config")
+    if test -e "$F/config-fails"; then echo 'required variable DOMAIN is missing a value' >&2; exit 1; fi
     cat "$F/config-yaml" 2>/dev/null ||
       printf 'services:\n  app:\n    environment:\n      DATABASE_URL: postgres://projects:pw@postgres:5432/projects\n  postgres:\n    image: postgres\n' ;;
   *"config --images")
@@ -185,6 +191,43 @@ function run(
       ? readFileSync(join(fake, "calls"), "utf8").split("\n").filter(Boolean)
       : [],
   };
+}
+
+// NOTE: the command that is running when the terminal goes away: it says so, waits, and then fails
+// with a code of its own and no message.
+const HOLD = `touch "$FAKE/held"
+while test ! -e "$FAKE/go"; do sleep 0.05; done
+exit 7
+`;
+
+// NOTE: runs the script until the command that holds, takes its output away and then either lets that
+// command fail or sends the SIGHUP a closed terminal sends to every process in it.
+async function cutOff(args: string[], how: "closed output" | "SIGHUP") {
+  writeFileSync(join(fake, "hold"), HOLD);
+  const child = spawn("bash", [join(src, "deploy", "projects.sh"), ...args], {
+    cwd: root,
+    detached: true,
+    stdio: ["ignore", "pipe", "pipe"],
+    env: {
+      PATH: `${join(root, "bin")}:${process.env.PATH}`,
+      HOME: home,
+      FAKE: fake,
+      GIT_TERMINAL_PROMPT: "0",
+    },
+  });
+  const ended = new Promise<number | string | null>((done) =>
+    child.on("exit", (code, signal) => done(signal ?? code)),
+  );
+  // NOTE: read, so the script never waits on a full pipe before it gets there.
+  child.stdout.resume();
+  child.stderr.resume();
+  while (!existsSync(join(fake, "held")) && child.exitCode === null)
+    await Bun.sleep(20);
+  child.stdout.destroy();
+  child.stderr.destroy();
+  if (how === "SIGHUP") process.kill(-(child.pid as number), "SIGHUP");
+  else writeFileSync(join(fake, "go"), "");
+  return ended;
 }
 
 const REPO = resolve(import.meta.dir, "../..");
@@ -490,6 +533,56 @@ describe("projects.sh install", () => {
   });
 });
 
+// NOTE: fazer-ai/projects#1391. What the script made is removed before it says anything: with the
+// terminal gone, the message cannot be written, and that must not leave the rest behind.
+describe("projects.sh when the terminal goes away", () => {
+  // NOTE: on a SIGHUP, bash may end by it, by the 129 of the command that died, or by a SIGPIPE of its
+  // own "Hangup" line: which one is not the script's to choose.
+  for (const [how, ends] of [
+    ["closed output", [7]],
+    ["SIGHUP", ["SIGHUP", "SIGPIPE", 129]],
+  ] as const) {
+    test(`install leaves no temporary folder with the new secrets (${how})`, async () => {
+      // NOTE: the last chmod before the folder gets its name: the secrets are already in its .env.
+      writeFileSync(
+        join(root, "bin", "chmod"),
+        `#!/usr/bin/env bash
+test "$1" = 755 || exec /bin/chmod "$@"
+cp "$2/.env" "$FAKE/env-at-the-cut"
+exec bash "$FAKE/hold"
+`,
+      );
+      chmodSync(join(root, "bin", "chmod"), 0o755);
+      const ended = await cutOff(
+        [
+          "install",
+          "--version",
+          "v1.25.0",
+          "--domain",
+          "projects.example.com",
+          "--dir",
+          join(home, "projects"),
+        ],
+        how,
+      );
+      expect(readFileSync(join(fake, "env-at-the-cut"), "utf8")).toMatch(
+        /^JWT_SECRET=[0-9a-f]{64}$/m,
+      );
+      expect(readdirSync(home)).toEqual([]);
+      expect(ends).toContain(ended as never);
+    });
+
+    test(`check-backup leaves no throwaway database (${how})`, async () => {
+      const dump = join(root, "x.dump");
+      writeFileSync(dump, "DUMP");
+      const ended = await cutOff(["check-backup", dump], how);
+      const calls = readFileSync(join(fake, "calls"), "utf8").split("\n");
+      expect(calls).toContain("rm -fv throwaway");
+      expect(ends).toContain(ended as never);
+    });
+  }
+});
+
 describe("projects.sh https", () => {
   test("keeps a compose.override.yaml in COMPOSE_FILE, after the Caddy file", () => {
     const dir = join(home, "projects");
@@ -738,6 +831,119 @@ describe("projects.sh update", () => {
         c.endsWith("config --quiet"),
     );
     expect(pre).toContain("-f compose.override.yaml");
+  });
+
+  // NOTE: fazer-ai/projects#1391. A pipe holds 64 KB, so a writer with more than that to say is still
+  // writing when a reader that found its line leaves.
+  const OVER_A_PIPE = `${"x".repeat(99)}\n`.repeat(2_000);
+  const files = () =>
+    Object.fromEntries(
+      readdirSync(dir())
+        .filter((f) => !f.startsWith(".release-") && !f.includes(".v1."))
+        .map((f) => [f, readFileSync(join(dir(), f), "utf8")]),
+    );
+
+  test("a configuration larger than a pipe holds is read to its end, and the backup is made", () => {
+    writeFileSync(
+      join(fake, "config-yaml"),
+      `services:\n  app:\n    environment:\n      DATABASE_URL: postgres://projects:pw@postgres:5432/projects\n  postgres:\n    labels:\n${OVER_A_PIPE}`,
+    );
+    const r = update(["--backup-dir", join(root, "backups")]);
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    expect(readdirSync(join(root, "backups"))).toHaveLength(1);
+    expect(env(dir()).PROJECTS_VERSION).toBe("v1.26.0");
+  });
+
+  test("a configuration Compose refuses stops the backup with Compose's reason, changing nothing", () => {
+    writeFileSync(join(fake, "config-fails"), "");
+    const before = files();
+    const r = run([
+      "backup",
+      "--dir",
+      dir(),
+      "--backup-dir",
+      join(root, "backups"),
+    ]);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("required variable DOMAIN is missing a value");
+    expect(r.err).toContain("docker compose config failed");
+    expect(existsSync(join(root, "backups"))).toBe(false);
+    expect(files()).toEqual(before);
+  });
+
+  test("a failure the script does not name says at which step it stopped, once, and an update changed nothing", () => {
+    writeFileSync(join(root, "not-a-folder"), "");
+    const before = files();
+    const r = update(["--backup-dir", join(root, "not-a-folder", "backups")]);
+    expect(r.code).not.toBe(0);
+    expect(
+      r.err.split("\n").filter((line) => line.startsWith("error: ")),
+    ).toEqual([
+      `error: stopped at "backing up the database" (exit code ${r.code})`,
+    ]);
+    expect(files()).toEqual(before);
+    expect(r.calls.some((c) => c.startsWith("compose up"))).toBe(false);
+  });
+
+  test("a failure the script names is reported once, with no second line about the step", () => {
+    writeFileSync(join(fake, "pull-fails"), "img:tag\n");
+    writeFileSync(join(fake, "images"), "");
+    const r = update();
+    expect(r.code).toBe(1);
+    expect(r.err).toBe("error: could not pull img:tag\n");
+  });
+
+  test("an update stopped between the files and the tag is finished by the same command", () => {
+    writeFileSync(
+      join(src, "deploy", "compose.yaml"),
+      `${readFileSync(join(src, "deploy", "compose.yaml"), "utf8")}# v1.27.0\n`,
+    );
+    sh(["git", "commit", "-qam", "r3"], src);
+    sh(["git", "tag", "v1.27.0"], src);
+    copyFileSync(
+      join(src, "deploy", "compose.yaml"),
+      join(dir(), "compose.yaml"),
+    );
+    const r = run([
+      "update",
+      "--version",
+      "v1.27.0",
+      "--dir",
+      dir(),
+      "--no-backup",
+    ]);
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    expect(env(dir()).PROJECTS_VERSION).toBe("v1.27.0");
+  });
+
+  test("a long list of containers does not hide that the exported project is this folder's", () => {
+    const legacy = join(home, "legacy");
+    mkdirSync(legacy);
+    for (const f of ["compose.yaml", ".env"])
+      copyFileSync(join(dir(), f), join(legacy, f));
+    writeFileSync(
+      join(legacy, ".env"),
+      readFileSync(join(legacy, ".env"), "utf8").replace(
+        /^COMPOSE_PROJECT_NAME=.*\n/m,
+        "",
+      ),
+    );
+    writeFileSync(join(fake, "project-dirs"), `${legacy}\n${OVER_A_PIPE}`);
+    const r = run(
+      ["backup", "--dir", legacy, "--backup-dir", join(root, "backups")],
+      { env: { COMPOSE_PROJECT_NAME: "other" } },
+    );
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+  });
+
+  test("a long list of projects does not hide the one an install would write over", () => {
+    writeFileSync(join(fake, "projects"), `another\n${OVER_A_PIPE}`);
+    const r = install(join(home, "another"));
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("already has a Compose project named another");
   });
 
   test("backup refuses when the app's effective DATABASE_URL is another database, changing nothing", () => {

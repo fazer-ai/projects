@@ -28,12 +28,38 @@ PRO_IMAGE="harbor.fazer.ai/projects-pro/projects"
 RAW_URL="${PROJECTS_RAW_URL:-https://raw.githubusercontent.com/fazer-ai/projects}"
 SECRETS="POSTGRES_PASSWORD JWT_SECRET ENCRYPTION_KEY"
 
+# NOTE: a command that fails with no `die` of its own ends the script by `set -e`, in silence when its
+# error went to /dev/null (fazer-ai/projects#1391). `stopped`, run by the EXIT trap, says at which step.
+# REPORTED is set wherever the reason was already printed: by `die`, by a subshell's `die`, or by the
+# release's own copy of this script. A trap that also removes something does it before calling `stopped`:
+# with the terminal gone the message cannot be written, and nothing after it is sure to run. For the
+# same reason a write that fails here never changes the exit code.
+STEP=""
+REPORTED=""
+stopped() {
+  local where="before the first step"
+  test "$1" -ne 0 && test -z "$REPORTED" || return 0
+  test -z "$STEP" || where="at \"$STEP\""
+  trap '' PIPE
+  printf 'error: stopped %s (exit code %s)\n' "$where" "$1" >&2 || true
+}
 die() {
+  REPORTED=1
   printf 'error: %s\n' "$*" >&2
   exit 1
 }
 say() { printf '%s\n' "$*"; }
-step() { printf '\n==> %s\n' "$*"; }
+step() {
+  STEP="$*"
+  printf '\n==> %s\n' "$*"
+}
+
+# NOTE: whether stdin has a line equal to one of the arguments. It reads to the end: under `pipefail`, a
+# reader that leaves at its match (`grep -q`, `head`, awk's `exit`) stops a writer with more than a pipe
+# holds, and the match counts as a failure (fazer-ai/projects#1391).
+has_line() {
+  awk 'BEGIN { for (i = 1; i < ARGC; i++) { want[ARGV[i]]; delete ARGV[i] } } $0 in want { found = 1 } END { exit !found }' "$@"
+}
 
 # NOTE: stdin is never handed to docker. Piped from curl, this script IS stdin, and a
 # `docker compose exec` that read it would swallow the rest of the script.
@@ -45,6 +71,7 @@ LOGS_HINT="docker compose logs app | sed 's/token=[A-Za-z0-9_-]*/token=REDACTED/
 
 usage() {
   sed -n '8,14p' "${BASH_SOURCE[0]:-/dev/null}" 2>/dev/null | sed 's/^# \{0,1\}//'
+  REPORTED=1
   exit "${1:-0}"
 }
 
@@ -140,6 +167,7 @@ run_pinned() {
   say "running deploy/projects.sh of $version"
   PROJECTS_SH_PINNED=1 PROJECTS_SOURCE=$REPO bash "$tmp" "$@" || rc=$?
   rm -f "$tmp"
+  REPORTED=1
   exit "$rc"
 }
 
@@ -215,7 +243,7 @@ check_exported() {
   # NOTE: a variable the Compose files read that .env leaves unset (DATABASE_URL commented out)
   # would be taken from the shell, pointing the app or the backup at another installation.
   for k in COMPOSE_FILE $(compose_vars); do
-    printf '%s\n' "$keys" | grep -qx "$k" && continue
+    printf '%s\n' "$keys" | has_line "$k" && continue
     printenv "$k" >/dev/null || continue
     die "$k is exported in this shell and $DIR/.env sets none: unset it (unset $k) and run again"
   done
@@ -223,7 +251,7 @@ check_exported() {
   test -z "$(env_get COMPOSE_PROJECT_NAME)" || return 0
   docker ps -a --filter "label=com.docker.compose.project=$exported" \
     --format '{{.Label "com.docker.compose.project.working_dir"}}' </dev/null 2>/dev/null |
-    grep -qxF -e "$DIR" -e "$(pwd -P)" ||
+    has_line "$DIR" "$(pwd -P)" ||
     die "COMPOSE_PROJECT_NAME is exported as $exported, which is not the Compose project of $DIR: unset it (unset COMPOSE_PROJECT_NAME) and run again"
 }
 
@@ -344,7 +372,7 @@ cmd_install() {
   test ! -e "$DIR" || die "$DIR already exists. To update it, use \`projects.sh update\`; to install beside it, pass another --dir"
   local found
   found=$(docker compose ls -a -q </dev/null) || die "docker compose ls failed"
-  if printf '%s\n' "$found" | grep -qx "$project"; then
+  if printf '%s\n' "$found" | has_line "$project"; then
     die "Docker already has a Compose project named $project: this server has an installation. Use \`projects.sh update\`, or another --dir"
   fi
   found=$(docker volume ls -q --filter "label=com.docker.compose.project=$project" </dev/null) ||
@@ -360,8 +388,11 @@ cmd_install() {
   local parent tmp
   parent=$(dirname "$DIR")
   mkdir -p "$parent"
-  tmp=$(mktemp -d "$parent/.projects-install.XXXXXX")
-  trap 'rm -rf "$tmp"' EXIT
+  # NOTE: not a local one: a command that fails here ends the function before the trap runs, and its
+  # locals are gone by then.
+  INSTALL_TMP=$(mktemp -d "$parent/.projects-install.XXXXXX")
+  trap 'RC=$?; rm -rf "$INSTALL_TMP" || true; stopped "$RC"' EXIT
+  tmp=$INSTALL_TMP
   for f in $FILES; do
     fetch_file "$VERSION" "$f" "$tmp/$f"
   done
@@ -390,11 +421,11 @@ cmd_install() {
   # NOTE: the images come down before the folder gets its name, so a failed pull (a missing docker
   # login) leaves nothing behind and the same command can simply run again.
   if test -z "$NO_START"; then
-    (cd "$tmp" && pull_missing) || exit 1
+    (cd "$tmp" && pull_missing) || { REPORTED=1; exit 1; }
   fi
   chmod 755 "$tmp"
   mv "$tmp" "$DIR"
-  trap - EXIT
+  trap 'stopped "$?"' EXIT
   say "image $image:${OWN_TAG:-$VERSION}, domain $DOMAIN, three new secrets, in $DIR/.env (mode 600)"
 
   if test -n "$NO_START"; then
@@ -480,14 +511,17 @@ do_backup() {
   # NOTE: both the app that runs now (its container's environment) and the one the next start would
   # run (the effective config, where an override or .env may point elsewhere) must use this folder's
   # database, or the dump would be of a database the app does not use.
-  local cid url
+  local cid url config
   cid=$(dc ps -q app 2>/dev/null || true)
   if test -n "$cid"; then
+    # NOTE: an inspect that fails leaves the address empty, which check_bundled_db refuses by name.
     url=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$cid" </dev/null 2>/dev/null |
-      sed -n 's/^DATABASE_URL=//p' | head -n 1)
+      awk 'index($0, "DATABASE_URL=") == 1 && !n++ { print substr($0, 14) }') || url=""
     check_bundled_db "$url" "the running app"
   fi
-  url=$(dc config 2>/dev/null | awk '/^  app:$/ { a = 1; next } /^  [^ ]/ { a = 0 } a && $1 == "DATABASE_URL:" { print $2; exit }')
+  config=$(dc config) || die "docker compose config failed with this .env"
+  url=$(printf '%s\n' "$config" |
+    awk '/^  app:$/ { a = 1; next } /^  [^ ]/ { a = 0 } a && $1 == "DATABASE_URL:" && !n++ { print $2 }')
   check_bundled_db "$url" "the app's docker compose config"
   local dir tmp final
   dir=$(backup_dir)
@@ -522,7 +556,7 @@ cmd_check_backup() {
   # NOTE: global, not local: the EXIT trap runs after this function returned.
   CHECK_ID=$(docker run -d --network none -e POSTGRES_PASSWORD=check postgres:18-alpine </dev/null) ||
     die "could not start a throwaway postgres"
-  trap 'docker rm -fv "$CHECK_ID" >/dev/null 2>&1 </dev/null' EXIT
+  trap 'RC=$?; docker rm -fv "$CHECK_ID" >/dev/null 2>&1 </dev/null || true; stopped "$RC"' EXIT
   local id=$CHECK_ID
   local i=0
   until docker exec "$id" pg_isready -q -h 127.0.0.1 -U postgres </dev/null; do
@@ -579,7 +613,8 @@ cmd_update() {
   fetch_tag "$base"
   for f in compose.yaml compose.caddy.yaml; do
     fetch_file "$base" "$f" "$r/atual/$f"
-    if test -e "$f" && ! cmp -s "$f" "$r/atual/$f"; then
+    # NOTE: the target's own file is what an update cut between the files and the tag leaves, not an edit.
+    if test -e "$f" && ! cmp -s "$f" "$r/atual/$f" && ! cmp -s "$f" "$r/$f"; then
       # NOTE: not printed: this output may be an agent's, and an edited file may hold a password, on
       # one line or in a block. The file of the version in use is saved beside it to compare locally.
       cp "$r/atual/$f" "$f.$base"
@@ -603,7 +638,7 @@ cmd_update() {
     test -z "$IMAGE" || export PROJECTS_IMAGE=$IMAGE
     docker compose "${compose_args[@]}" config --quiet </dev/null || die "the compose files of $VERSION do not accept this .env"
     pull_missing "${compose_args[@]}"
-  ) || exit 1
+  ) || { REPORTED=1; exit 1; }
 
   if test -z "$NO_BACKUP"; then
     step "backing up the database"
@@ -678,4 +713,5 @@ main() {
   esac
 }
 
+trap 'stopped "$?"' EXIT
 main "$@"
