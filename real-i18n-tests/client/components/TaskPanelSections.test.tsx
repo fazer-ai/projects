@@ -136,6 +136,34 @@ const comment = (
   updatedAt: "2026-09-23T20:00:00.000Z",
 });
 
+// NOTE: #669. A thread longer than a page, with only the comments in `whole` drawn whole. The others
+// are roots deleted with a reply left, which the thread lists, counts and pages the same: hundreds of
+// whole comments, drawn again on every read, took a test past its 5 s.
+function longThread(total: number, whole: number[]) {
+  return Array.from({ length: total }, (_, i) => {
+    const root = {
+      ...comment(String(i + 1), "2", "lucas", `comentário ${i + 1}`),
+      replies: [],
+      repliesCount: 0,
+      deleted: false,
+    };
+    return whole.includes(i + 1)
+      ? root
+      : { ...root, body: "", repliesCount: 1, deleted: true };
+  });
+}
+const rowsBeside = (body: string) =>
+  screen.getByText(body).closest("ul")?.children ?? [];
+// NOTE: found by its text: a query by role reads the role and the name of everything in the thread.
+function clickLoadOlder() {
+  const button = screen
+    .getByText(/^(Load older comments|Carregar comentários anteriores)$/)
+    .closest("button");
+  if (!button) throw new Error("Load older comments is not a button");
+  expect(button).toBeEnabled();
+  fireEvent.click(button);
+}
+
 // NOTE: fazer-ai/projects#340. A comment's actions are in its "⋯" menu; an item that opens
 // something (the editor) runs once the menu has given the focus back, a tick after the press.
 async function openCommentMenu(item: HTMLElement): Promise<HTMLElement> {
@@ -324,9 +352,8 @@ describe("TaskComments", () => {
 
   test("more than a page of comments shows the latest, and Load older reaches the rest", async () => {
     const TOTAL = 250;
-    const all = Array.from({ length: TOTAL }, (_, i) =>
-      comment(String(i + 1), "2", "lucas", `comentário ${i + 1}`),
-    );
+    const all = longThread(TOTAL, [1, 50, 51, TOTAL]);
+    const rows = () => rowsBeside(`comentário ${TOTAL}`);
     await show(<TaskComments taskId="3" />, {
       "GET /api/v1/tasks/:id/comments": (call) => {
         const offset = Number(call.query.get("offset") ?? 0);
@@ -343,13 +370,16 @@ describe("TaskComments", () => {
     // reachable without any action, since a page ending at the tail is what "oldest first" needs.
     expect(await screen.findByText("comentário 250")).toBeInTheDocument();
     expect(screen.queryByText("comentário 1")).toBeNull();
+    expect(screen.queryByText("comentário 50")).toBeNull();
+    expect(rows()).toHaveLength(200);
+    expect(rows()[0]).toHaveTextContent("comentário 51");
 
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: /Load older comments|Carregar comentários anteriores/,
-      }),
-    );
+    clickLoadOlder();
     expect(await screen.findByText("comentário 1")).toBeInTheDocument();
+    expect(rows()).toHaveLength(TOTAL);
+    expect(rows()[0]).toHaveTextContent("comentário 1");
+    expect(rows()[49]).toHaveTextContent("comentário 50");
+    expect(rows()[50]).toHaveTextContent("comentário 51");
   });
 
   test("a live refresh keeps every comment Load older has reached, not just the latest page", async () => {
@@ -359,14 +389,11 @@ describe("TaskComments", () => {
     // silently dropped every older comment `Load older` had reached, while it was being read or
     // edited (round 4 review).
     let total = 250;
-    const bodyFor = (i: number) => `comentário ${i}`;
     await show(<TaskComments taskId="3" />, {
       "GET /api/v1/tasks/:id/comments": (call) => {
         const offset = Number(call.query.get("offset") ?? 0);
         const limit = Number(call.query.get("limit") ?? 200);
-        const all = Array.from({ length: total }, (_, i) =>
-          comment(String(i + 1), "2", "lucas", bodyFor(i + 1)),
-        );
+        const all = longThread(total, [1, 50, 51, 200, 201, 250, 251]);
         return {
           data: all.slice(offset, offset + limit),
           total,
@@ -376,11 +403,7 @@ describe("TaskComments", () => {
       },
     });
     expect(await screen.findByText("comentário 250")).toBeInTheDocument();
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: /Load older comments|Carregar comentários anteriores/,
-      }),
-    );
+    clickLoadOlder();
     expect(await screen.findByText("comentário 1")).toBeInTheDocument();
 
     total = 251;
@@ -393,6 +416,11 @@ describe("TaskComments", () => {
 
     expect(screen.getByText("comentário 1")).toBeInTheDocument();
     expect(screen.getByText("comentário 251")).toBeInTheDocument();
+    const rows = rowsBeside("comentário 251");
+    expect(rows).toHaveLength(251);
+    for (const n of [1, 50, 51, 200, 201, 250, 251]) {
+      expect(rows[n - 1]).toHaveTextContent(`comentário ${n}`);
+    }
   });
 
   // NOTE: a ceiling of its own (fazer-ai/projects#496): past the 5 s default on a loaded machine.
