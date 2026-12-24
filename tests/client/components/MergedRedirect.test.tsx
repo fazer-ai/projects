@@ -41,6 +41,7 @@ import {
 } from "../utils/fakeApi";
 import { UNPACED } from "../utils/livePace";
 import { makeTask } from "../utils/taskFixture";
+import { raiseWaitCeiling } from "../utils/waitCeiling";
 
 // NOTE: fazer-ai/projects#1241. The address of a merged task opens the task it was merged into, with
 // a notice naming the merged one and its undo.
@@ -86,6 +87,8 @@ function LocationProbe() {
   const location = useLocation();
   return <output data-testid="location">{location.pathname}</output>;
 }
+
+raiseWaitCeiling();
 
 let restore: (() => void) | null = null;
 // NOTE: the panel keeps what it showed per task id at module level: left behind, a later file's row

@@ -17,6 +17,7 @@ import { INBOX_PAGE_SIZE, InboxPage } from "@/client/pages/InboxPage";
 import { reactI18nextMock } from "@/tests/utils/fake-t";
 import { stubModule } from "@/tests/utils/stub-module";
 import { fakeCallsInFlight, installFakeApi } from "../utils/fakeApi";
+import { raiseWaitCeiling } from "../utils/waitCeiling";
 
 // NOTE: The real English catalogue, whatever another file registered: the rows are asserted by
 // their translated text.
@@ -47,6 +48,8 @@ await stubModule("@/client/contexts/TasksLiveContext", {
 
 // NOTE: The Inbox page of fazer-ai/projects#88: newest first as the server sends it, filters by
 // unread, archived and kind in the address, marks read and archives per row, and pages on.
+
+raiseWaitCeiling();
 
 let restore: (() => void) | null = null;
 afterEach(() => {

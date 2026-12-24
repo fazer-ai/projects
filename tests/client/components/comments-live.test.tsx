@@ -31,10 +31,13 @@ import { ApiError } from "@/client/lib/tasks";
 import { deferred, installFakeApi } from "../utils/fakeApi";
 import { fakeSockets } from "../utils/fakeSockets";
 import { makeTask } from "../utils/taskFixture";
+import { raiseWaitCeiling } from "../utils/waitCeiling";
 
 // NOTE: fazer-ai/projects#313. A comment written on a task reaches the reads that show that task's
 // comments and a read of the task itself, whose `commentsCount` every row of the task then shows;
 // never every view, the project tree or the counters.
+
+raiseWaitCeiling();
 
 let restore: (() => void) | null = null;
 afterEach(() => {
@@ -512,7 +515,7 @@ describe("a comment written elsewhere (fazer-ai/projects#313)", () => {
     refuse = false;
     await idle();
     expect(badge(container)).toBeNull();
-    await waitFor(() => expect(badge(container)).toBe("1"), { timeout: 3000 });
+    await waitFor(() => expect(badge(container)).toBe("1"));
     expect(api.calls.filter((c) => c.path === "/api/v1/tasks/7").length).toBe(
       2,
     );
@@ -629,9 +632,7 @@ describe("a comment written elsewhere (fazer-ai/projects#313)", () => {
         }),
       );
     });
-    await waitFor(() => expect(badge(container)).toBe("1"), {
-      timeout: 3000,
-    });
+    await waitFor(() => expect(badge(container)).toBe("1"));
     expect(reads).toBe(2);
   });
 
@@ -671,9 +672,7 @@ describe("a comment written elsewhere (fazer-ai/projects#313)", () => {
     refuse = false;
     await idle();
     expect(activity()).toBe(before + 1);
-    await waitFor(() => expect(activity()).toBe(before + 2), {
-      timeout: 3000,
-    });
+    await waitFor(() => expect(activity()).toBe(before + 2));
   });
 
   // NOTE: with no 429, the task's parts are read once for a comment, and not again.

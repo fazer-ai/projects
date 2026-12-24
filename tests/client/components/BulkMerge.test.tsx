@@ -33,6 +33,7 @@ import {
   reply,
 } from "../utils/fakeApi";
 import { makeTask } from "../utils/taskFixture";
+import { raiseWaitCeiling } from "../utils/waitCeiling";
 
 // NOTE: where the offline layer keeps who is signed in on this browser (`offlineCache.ts`), which
 // `submittedBy` compares before each write.
@@ -41,6 +42,8 @@ const OFFLINE_USER_KEY = "@app:offline-user";
 // NOTE: fazer-ai/projects#1314. "Merge N tasks" from the list's selection: the oldest stays by
 // default, the others go into it one at a time, a refusal midway is reported, and the toast's Undo
 // undoes every merge of the action in reverse order.
+
+raiseWaitCeiling();
 
 let restore: (() => void) | null = null;
 afterEach(() => {

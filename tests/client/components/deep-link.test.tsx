@@ -40,6 +40,7 @@ import {
 } from "../utils/fakeApi";
 import { UNPACED } from "../utils/livePace";
 import { makeTask } from "../utils/taskFixture";
+import { raiseWaitCeiling } from "../utils/waitCeiling";
 
 // NOTE: fazer-ai/projects#340. A notification opens where it points, from the address: the panel
 // reads `#c-<id>`, `#descricao` or `#revisao`, brings that place into view once (older comments
@@ -127,6 +128,8 @@ let copied: string[] = [];
 const realScrollIntoView = Element.prototype.scrollIntoView;
 const realMatchMedia = window.matchMedia;
 const realClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+raiseWaitCeiling();
+
 let restore: (() => void) | null = null;
 // NOTE: a page with an origin (happy-dom starts on about:blank, whose origin is "null"), so the
 // copied address and a pasted one are real absolute URLs.
@@ -277,11 +280,11 @@ function Shell({ entry, children }: { entry: string; children?: ReactNode }) {
 const commentItem = (id: string) =>
   document.querySelector<HTMLElement>(`[data-comment-id="${id}"]`);
 
-async function revealed(element: () => Element | null, timeout = 1000) {
+async function revealed(element: () => Element | null, timeout?: number) {
   await waitFor(
     () =>
       expect(scrolled.some((call) => call.element === element())).toBe(true),
-    { timeout },
+    timeout === undefined ? undefined : { timeout },
   );
 }
 

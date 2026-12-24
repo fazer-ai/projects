@@ -51,6 +51,7 @@ import {
 } from "../utils/fakeApi";
 import { UNPACED } from "../utils/livePace";
 import { makeTask } from "../utils/taskFixture";
+import { raiseWaitCeiling } from "../utils/waitCeiling";
 
 // NOTE: fazer-ai/projects#1242. The Links section creates a task already linked to the open one,
 // in sequence, without leaving the panel: one `POST /tasks` with `links`, the project inherited and,
@@ -90,6 +91,8 @@ const SEEN_FROM_TASK_1: Record<LinkKind, LinkKind> = {
   COPIED_FROM: "COPIED_TO",
   COPIED_TO: "COPIED_FROM",
 };
+
+raiseWaitCeiling();
 
 let restore: (() => void) | null = null;
 afterEach(() => {

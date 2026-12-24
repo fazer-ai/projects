@@ -1,19 +1,10 @@
 /// <reference lib="dom" />
 
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  mock,
-  test,
-} from "bun:test";
+import { afterEach, describe, expect, mock, test } from "bun:test";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import {
   act,
   cleanup,
-  configure,
   fireEvent,
   render,
   screen,
@@ -65,12 +56,9 @@ import {
 import { fakeSockets } from "../utils/fakeSockets";
 import { UNPACED } from "../utils/livePace";
 import { makeTask } from "../utils/taskFixture";
+import { raiseWaitCeiling } from "../utils/waitCeiling";
 
 const TZ = "America/Sao_Paulo";
-// NOTE: the library's own ceiling on `findBy`/`waitFor`, and one that only stops a hang, under Bun's
-// 5 s per test (#390).
-const DEFAULT_WAIT_MS = 1000;
-const WAIT_CEILING_MS = 4500;
 const STATUSES = [
   {
     id: "2",
@@ -3711,8 +3699,7 @@ describe("what opening a panel reads (fazer-ai/projects#297)", () => {
   // debounce before its own. The library's default 1 s ceiling on `findBy`/`waitFor` was a budget
   // for that chain, which a slow runner spent; these waits keep a ceiling only on a hang, under the
   // test's own timeout. `FAKE_API_DELAY_MS=300` reproduces the slow runner.
-  beforeAll(() => configure({ asyncUtilTimeout: WAIT_CEILING_MS }));
-  afterAll(() => configure({ asyncUtilTimeout: DEFAULT_WAIT_MS }));
+  raiseWaitCeiling();
   const comment = (id: string, body: string) => ({
     id,
     entityType: "TASK",

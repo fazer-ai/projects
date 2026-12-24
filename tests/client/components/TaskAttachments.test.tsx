@@ -33,6 +33,7 @@ import i18n from "@/client/lib/i18n";
 import { LIVE_PACE } from "@/client/lib/livePacer";
 import { expectEmptyState } from "@/tests/utils/empty-state";
 import { installFakeApi, reply } from "../utils/fakeApi";
+import { raiseWaitCeiling } from "../utils/waitCeiling";
 
 // NOTE: fazer-ai/projects#210, the task panel's attachments section: the limit said before anything
 // is picked, a file over it refused on the spot (no request), the three steps of an upload with a
@@ -107,6 +108,8 @@ type HappyDomWindow = Window & { happyDOM: { setURL(url: string): void } };
 const happyDom = () => (window as unknown as HappyDomWindow).happyDOM;
 beforeEach(() => happyDom().setURL("http://localhost:3000/"));
 afterAll(() => happyDom().setURL("about:blank"));
+
+raiseWaitCeiling();
 
 let restore: (() => void) | null = null;
 const realXhr = globalThis.XMLHttpRequest;
@@ -748,15 +751,9 @@ describe("TaskAttachments", () => {
     fireEvent.click(
       await screen.findByRole("link", { name: /View tasks|Ver tarefas/ }),
     );
-    const discard = await screen
-      .findByRole("alertdialog", {
-        name: /Discard changes|Descartar alterações/,
-      })
-      .catch(() =>
-        screen.findByRole("dialog", {
-          name: /Discard changes|Descartar alterações/,
-        }),
-      );
+    const discard = await screen.findByRole("dialog", {
+      name: /Discard changes|Descartar alterações/,
+    });
     expect(path).toBe("/t/1");
     fireEvent.click(
       within(discard).getByRole("button", {

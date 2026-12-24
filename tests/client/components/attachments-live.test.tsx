@@ -1,21 +1,8 @@
 /// <reference lib="dom" />
 
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  test,
-} from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
-import {
-  act,
-  cleanup,
-  configure,
-  render,
-  waitFor,
-} from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { ToastProvider } from "@/client/components/Toast";
 import { TaskActivityFeed } from "@/client/components/tasks/TaskActivityFeed";
 import { TaskAttachments } from "@/client/components/tasks/TaskAttachments";
@@ -28,6 +15,7 @@ import { usePastedFiles } from "@/client/hooks/usePastedFiles";
 import { taskReadSettled, taskReadStarted } from "@/client/lib/taskParts";
 import { fakeCallsInFlight, installFakeApi, reply } from "../utils/fakeApi";
 import { fakeSockets } from "../utils/fakeSockets";
+import { raiseWaitCeiling } from "../utils/waitCeiling";
 
 // NOTE: fazer-ai/projects#288. A change to a task's attachments reaches the panel's files section
 // and its activity feed, the two reads registered for that task's attachments, and nothing else.
@@ -47,14 +35,6 @@ function readOfTask(): number {
   return at;
 }
 
-// NOTE: Codex r1 on #618. Waiting for the open's catch-up waits behind a chain of reads: the
-// first ones, the catch-up's debounce, the limits read it restarts, then the files read after it.
-// On a slow runner (`FAKE_API_DELAY_MS=400`) that chain outlasts the library's 1 s default, a
-// budget, so these tests raise it to 4.5 s, under Bun's 5 s per test, as TaskPanelBody does
-// (docs/testing.md, "UI waits on the condition").
-const DEFAULT_WAIT_MS = 1000;
-const WAIT_CEILING_MS = 4500;
-
 let restore: (() => void) | null = null;
 afterEach(() => {
   cleanup();
@@ -63,8 +43,12 @@ afterEach(() => {
 });
 
 describe("the panel's reads of a task's attachments", () => {
-  beforeAll(() => configure({ asyncUtilTimeout: WAIT_CEILING_MS }));
-  afterAll(() => configure({ asyncUtilTimeout: DEFAULT_WAIT_MS }));
+  // NOTE: Codex r1 on #618. Waiting for the open's catch-up waits behind a chain of reads: the
+  // first ones, the catch-up's debounce, the limits read it restarts, then the files read after it.
+  // On a slow runner (`FAKE_API_DELAY_MS=400`) that chain outlasts the library's 1 s default, a
+  // budget, so these tests raise it, as TaskPanelBody does
+  // (docs/testing.md, "UI waits on the condition").
+  raiseWaitCeiling();
 
   test("an attachments event rereads the task's files and activity, not the counters", async () => {
     const api = installFakeApi({

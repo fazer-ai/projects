@@ -41,6 +41,7 @@ import {
 } from "../utils/fakeApi";
 import { UNPACED } from "../utils/livePace";
 import { makeTask } from "../utils/taskFixture";
+import { raiseWaitCeiling } from "../utils/waitCeiling";
 
 // NOTE: fazer-ai/projects#1314. "Merge into…" of the task panel: a search, the dry run's preview, the
 // merge, and the toast's Undo.
@@ -54,6 +55,8 @@ function LocationProbe() {
   const location = useLocation();
   return <output data-testid="location">{location.pathname}</output>;
 }
+
+raiseWaitCeiling();
 
 let restore: (() => void) | null = null;
 afterEach(() => {
@@ -654,7 +657,7 @@ describe("Merge into… after the first review (Codex r1 on #1338)", () => {
       }),
       { target: { value: "Safari" } },
     );
-    await within(dialog).findByRole("status", {}, { timeout: 3000 });
+    await within(dialog).findByRole("status");
     gate.resolve();
     expectEmptyState(await within(dialog).findByText("Nothing found"));
     expect(dialog.querySelector("[data-typeahead-held]")).not.toBeNull();
