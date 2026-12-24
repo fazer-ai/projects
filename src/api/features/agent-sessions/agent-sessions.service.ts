@@ -222,6 +222,28 @@ async function proveLaunchDir(
   ];
 }
 
+// NOTE: fazer-ai/projects#1298. Whether this touch, which only moved the time of a session that had
+// written on the task before, made it the one the task's row offers: the owner's newest session that
+// wrote, in the order `lastAgentSessions` reads (tasks.service.ts). A session that was the newest
+// already answers false, so its next tool calls stay unannounced.
+async function overtook(
+  client: TransactionClient,
+  orgId: bigint,
+  ownerId: bigint,
+  taskId: bigint,
+  before: { id: bigint; last_seen_at: Date },
+  at: Date,
+): Promise<boolean> {
+  const [newest] = await client.$queryRaw<{ overtaken: boolean }[]>`
+    SELECT ("last_seen_at", "id") > (${before.last_seen_at}::timestamptz, ${before.id}::bigint)
+       AND ("last_seen_at", "id") < (${at}::timestamptz, ${before.id}::bigint) AS "overtaken"
+    FROM "agent_sessions"
+    WHERE "org_id" = ${orgId} AND "owner_id" = ${ownerId} AND "task_id" = ${taskId}
+      AND "wrote" AND "id" <> ${before.id}
+    ORDER BY "last_seen_at" DESC, "id" DESC LIMIT 1`;
+  return newest?.overtaken ?? false;
+}
+
 // NOTE: one upsert per task, `INSERT ... ON CONFLICT`, so two hooks of the same session racing for
 // the same task never fail on the unique key. A later touch keeps the first sighting, moves the last
 // one, keeps `wrote` once true, and keeps the address unless it brings its own. The directory is the
@@ -230,8 +252,9 @@ async function proveLaunchDir(
 // the first directory received stays, and a new row takes the session's.
 // Answers the tasks whose rows changed for the owner in what the panel shows (a session new to the
 // task, one that only read it and now wrote, a new directory or address), which is what an open
-// task panel needs to hear; a touch that only moved `last_seen_at` is not announced, since it comes
-// after every tool call of a session.
+// task panel needs to hear, and those whose row in a list now offers this session (`overtook`); a
+// touch that only moved `last_seen_at` is not announced, since it comes after every tool call of a
+// session.
 async function upsertLinks(
   principal: Principal,
   taskIds: readonly bigint[],
@@ -286,9 +309,11 @@ async function upsertLinks(
         cwd: string | null;
         launch_dir: string | null;
         url: string | null;
+        id: bigint;
+        last_seen_at: Date;
       }[]
     >`
-      SELECT "wrote", "cwd", "launch_dir", "url" FROM "agent_sessions"
+      SELECT "wrote", "cwd", "launch_dir", "url", "id", "last_seen_at" FROM "agent_sessions"
       WHERE "org_id" = ${principal.orgId} AND "agent_id" = ${principal.user.id}
         AND "client" = ${link.client} AND "session_id" = ${link.sessionId} AND "task_id" = ${taskId}
       FOR UPDATE`;
@@ -346,7 +371,9 @@ async function upsertLinks(
       !before ||
       (!before.wrote && link.wrote) ||
       dir.cwd !== shown ||
-      (link.url !== null && link.url !== before.url);
+      (link.url !== null && link.url !== before.url) ||
+      (before.wrote &&
+        (await overtook(client, principal.orgId, owner, taskId, before, at)));
     if (moved && !changed.includes(taskId)) changed.push(taskId);
   }
   return changed;

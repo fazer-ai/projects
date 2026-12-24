@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { claudeProjectFolder } from "@/api/features/agent-sessions/launch-dir";
+import { setPublisher } from "@/api/features/realtime/realtime.service";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import { toolData } from "./helpers/mcp";
 import {
@@ -204,6 +205,97 @@ describeIntegration(
         sessionId: CODEX_SESSION,
         cwd: "/home/gabriel/work/api",
       });
+    });
+
+    // NOTE: #1298. The tasks announced while `run` ran, to the owner's open tabs.
+    const announcedBy = async (run: () => Promise<unknown>) => {
+      const published: string[] = [];
+      setPublisher((_topic, data) => void published.push(data));
+      try {
+        await run();
+      } finally {
+        setPublisher(() => undefined);
+      }
+      return published
+        .map((data) => JSON.parse(data) as { type: string; taskId?: string })
+        .filter((event) => event.type === "agent-sessions.changed")
+        .map((event) => event.taskId);
+    };
+    const seenAgo = (sessionId: string, seconds: number) =>
+      prisma.agentSession.updateMany({
+        where: { sessionId },
+        data: { lastSeenAt: new Date(Date.now() - seconds * 1000) },
+      });
+
+    test("a session that wrote before and now only reads announces the task when it becomes the one the row offers", async () => {
+      const { token, asGabriel, task, other } = await team();
+      const reads = (session: string, id = task.id) =>
+        announcedBy(() =>
+          toolData(
+            token,
+            "agent_session_touch",
+            touch(session, "task_get", id),
+          ),
+        );
+      for (const session of [CLAUDE_SESSION, OTHER_SESSION]) {
+        await toolData(
+          token,
+          "agent_session_touch",
+          touch(session, "task_update", task.id),
+        );
+      }
+      await seenAgo(CLAUDE_SESSION, 60);
+      await seenAgo(OTHER_SESSION, 30);
+      expect(
+        (await rowOf(asGabriel, task.id)).lastAgentSession?.sessionId,
+      ).toBe(OTHER_SESSION);
+
+      expect(await reads(CLAUDE_SESSION)).toEqual([task.id]);
+      expect(
+        (await rowOf(asGabriel, task.id)).lastAgentSession?.sessionId,
+      ).toBe(CLAUDE_SESSION);
+      // NOTE: already the one the row offers: the next touches only move its time.
+      expect(await reads(CLAUDE_SESSION)).toEqual([]);
+
+      // NOTE: a session that only ever read is never offered, so it overtakes nobody, and neither does
+      // another session overtaking it.
+      expect(await reads(CODEX_SESSION)).toEqual([task.id]);
+      expect(await reads(CODEX_SESSION)).toEqual([]);
+      expect(await reads(CLAUDE_SESSION)).toEqual([]);
+
+      // NOTE: alone on another task, it is the latest there from the start.
+      await toolData(
+        token,
+        "agent_session_touch",
+        touch(CLAUDE_SESSION, "task_update", other.id),
+      );
+      expect(await reads(CLAUDE_SESSION, other.id)).toEqual([]);
+    });
+
+    test("a session that reads and is still behind another one announces nothing", async () => {
+      const { token, asGabriel, task } = await team();
+      for (const session of [CLAUDE_SESSION, OTHER_SESSION]) {
+        await toolData(
+          token,
+          "agent_session_touch",
+          touch(session, "task_update", task.id),
+        );
+      }
+      await seenAgo(CLAUDE_SESSION, 60);
+      // NOTE: seen by a server whose clock runs ahead, so the read below does not reach it.
+      await seenAgo(OTHER_SESSION, -60);
+      expect(
+        await announcedBy(() =>
+          toolData(
+            token,
+            "agent_session_touch",
+            touch(CLAUDE_SESSION, "task_get", task.id),
+          ),
+        ),
+      ).toEqual([]);
+      expect(
+        (await rowOf(asGabriel, task.id)).lastAgentSession?.sessionId,
+      ).toBe(OTHER_SESSION);
     });
 
     test("the folder is the proved launch directory, and an address comes along", async () => {
