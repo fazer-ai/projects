@@ -921,7 +921,9 @@ describeIntegration("an organization never reaches another's data", () => {
       "GET /v1/imports/{id}/undo: 409",
       "GET /v1/tasks/{id}/recurrence/preview: 404",
     ]);
-  });
+    // NOTE: one test over every operation, past the suite's 30 s with several worktrees testing at once
+    // (the MCP one below too).
+  }, 120_000);
 
   // NOTE: slice S3c (docs/organizations.md, sections 10 and 13): B writes through every producer of
   // the realtime service while A's sockets are open, A's member and A's owner, the one a private
@@ -1023,9 +1025,11 @@ describeIntegration("an organization never reaches another's data", () => {
       await dispatch();
       await ofB.until(() => inboxPushes() > beforeEdit);
       await write(`/api/v1/tasks/${task.id}`, "DELETE", {});
-      ofB.ws.send(JSON.stringify({ type: "message", payload: MARKER }));
       await ofB.until(
-        (event) => event.type === "message" && event.payload === MARKER,
+        (event) =>
+          event.type === "tasks.changed" &&
+          event.taskId === task.id &&
+          event.action === "deleted",
       );
       // NOTE: the control: B's socket heard B's writes, one of each kind, and the task created in
       // B's private project, which reaches B's owner on their own topic.
@@ -1076,8 +1080,7 @@ describeIntegration("an organization never reaches another's data", () => {
             !(
               event.type === "projects.changed" &&
               event.projectId === fenceProject.id
-            ) &&
-            !(event.type === "tick" && Number(event.userCount) <= 2),
+            ),
         );
         expect({ who, foreign }).toEqual({ who, foreign: [] });
       }
@@ -1257,7 +1260,7 @@ describeIntegration("an organization never reaches another's data", () => {
     }
     expect(wireLeaks).toEqual([]);
     expect(answered).toBeGreaterThan(20);
-  });
+  }, 120_000);
 
   test("a name of B is plain text in A, and B's people are not A's to pick", async () => {
     const { a, ids } = await world();

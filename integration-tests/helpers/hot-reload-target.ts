@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { realtimeConfig } from "@/api/lib/realtime";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import { until } from "@/tests/utils/poll";
 
@@ -108,64 +109,25 @@ describeIntegration("a module evaluated again by bun --hot", () => {
     }
   });
 
-  test("the presence tick of the previous evaluation stops, and the new one ticks for the sockets that survived", async () => {
+  test("the sockets opened before the reload still count toward the person's cap, and closing one frees its slot", async () => {
     type Mod = typeof import("@/api/features/realtime/realtime.service");
-    // NOTE: before the first import, since the slot keeps the `clearInterval` it was given then.
-    watchIntervals();
     const first = (await import(
       `@/api/features/realtime/realtime.service?hot=${q()}`
     )) as Mod;
-    expect(first.tryAttachUser(ORG, 7690001n)).toBe(true);
-    const [before] = [...live];
-    expect(live.size).toBe(1);
+    const cap = realtimeConfig.maxConnectionsPerUser;
+    for (let i = 0; i < cap; i++)
+      expect(first.tryAttachUser(7690001n)).toBe(true);
     const second = (await import(
       `@/api/features/realtime/realtime.service?hot=${q()}`
     )) as Mod;
-    // NOTE: the server and its sockets survive a reload: the user is still counted, in the
-    // organization's snapshot too, and one ticker runs for them, not the old one.
-    expect(second.currentUserCount()).toBe(1);
-    expect(second.presenceSnapshot(ORG).userCount).toBe(1);
-    expect(live.size).toBe(1);
-    expect(live.has(before as Timer)).toBe(false);
-    expect(second.tryAttachUser(ORG, 7690002n)).toBe(true);
-    expect(second.currentUserCount()).toBe(2);
-    expect(live.size).toBe(1);
-    second.detachUser(ORG, 7690002n);
-    // NOTE: the socket opened before the reload closes through the old evaluation's close hook, and
-    // that stops the ticker that runs now.
-    first.detachUser(ORG, 7690001n);
-    expect(second.currentUserCount()).toBe(0);
-    expect(second.presenceSnapshot(ORG).userCount).toBe(0);
-    expect(live.size).toBe(0);
-    // NOTE: and the next first attach starts a ticker again.
-    expect(second.tryAttachUser(ORG, 7690003n)).toBe(true);
-    expect(live.size).toBe(1);
-    second.detachUser(ORG, 7690003n);
-    expect(live.size).toBe(0);
-  });
-
-  test("a first attach through the previous evaluation, after a reload with nobody attached, starts a ticker that runs", async () => {
-    type Mod = typeof import("@/api/features/realtime/realtime.service");
-    watchIntervals();
-    const first = (await import(
-      `@/api/features/realtime/realtime.service?hot=${q()}`
-    )) as Mod;
-    const second = (await import(
-      `@/api/features/realtime/realtime.service?hot=${q()}`
-    )) as Mod;
-    expect(second.currentUserCount()).toBe(0);
-    expect(live.size).toBe(0);
-    // NOTE: an upgrade that began before the reload opens through the old evaluation's hook.
-    expect(first.tryAttachUser(ORG, 8390001n)).toBe(true);
-    expect(second.currentUserCount()).toBe(1);
-    expect(live.size).toBe(1);
-    // NOTE: a later attach, through the current evaluation, finds that ticker and makes no other one.
-    expect(second.tryAttachUser(ORG, 8390002n)).toBe(true);
-    expect(live.size).toBe(1);
-    second.detachUser(ORG, 8390002n);
-    first.detachUser(ORG, 8390001n);
-    expect(second.currentUserCount()).toBe(0);
-    expect(live.size).toBe(0);
+    try {
+      expect(second.tryAttachUser(7690001n)).toBe(false);
+      // NOTE: a socket opened before the reload closes through the old evaluation's close hook.
+      first.detachUser(7690001n);
+      expect(second.tryAttachUser(7690001n)).toBe(true);
+    } finally {
+      for (let i = 0; i < cap; i++) second.detachUser(7690001n);
+    }
   });
 
   test("a socket registered before the reload is closed by the new evaluation when its session is revoked", async () => {

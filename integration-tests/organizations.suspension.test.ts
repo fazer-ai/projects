@@ -37,7 +37,7 @@ import { resetTaskFixtures, snapshotSeedStatuses } from "./helpers/tasks";
 // the operator's record, never shown to the organization.
 
 const app = (await import("@/app")).default;
-const { setPublisher } = await import(
+const { publishStatusesChange, setPublisher } = await import(
   "@/api/features/realtime/realtime.service"
 );
 const { BunWebSocket, BunResponse, BunFetch } = globalThis as unknown as {
@@ -154,33 +154,55 @@ async function expectSuspended(res: Response, orgId = 2n) {
   expect(JSON.stringify(body)).not.toContain("marcador-interno");
 }
 
-// NOTE: the close code, and how many messages the socket heard before it: a refused socket hears none
-// (no presence snapshot, nothing of the organization) and is closed by the server. An admitted one is
-// closed by the test only once the presence snapshot arrives, the proof that the server joined it to
-// the organization (Codex r25 on #895). The timeout only bounds a failure.
-function socketOutcome(cookie: string, org: string) {
+// NOTE: until the server joined the socket to the organization, read as an event of the organization's
+// reaching it (published again until one does), and the reads its open started are over, so a close
+// after this is not the open's own (Codex r14, r15 and r27 on #895). A socket the server refused hears
+// none, and the wait ends with its close.
+async function socketSettled(ws: WebSocket, org: string): Promise<void> {
+  const { id } = await prisma.organization.findUniqueOrThrow({
+    where: { slug: org },
+  });
+  let done = false;
+  ws.addEventListener("message", () => {
+    done = true;
+  });
+  ws.addEventListener("close", () => {
+    done = true;
+  });
+  await until("the socket to hear its organization, or to close", () => {
+    if (!done) publishStatusesChange(id);
+    return done;
+  });
+  await backgroundSettled();
+}
+
+// NOTE: the close code, and how many messages the socket heard before it: a refused socket hears none,
+// though the organization's events are being published, and is closed by the server. An admitted one is
+// closed by the test only once it heard one (Codex r25 on #895). The timeout only bounds a failure.
+async function socketOutcome(cookie: string, org: string) {
   const ws = new BunWebSocket(
     `ws://localhost:${server?.port}/api/realtime/echo?org=${org}&org_id=`,
     { headers: { Cookie: cookie } },
   );
   let heard = 0;
-  ws.addEventListener("message", (event) => {
+  ws.addEventListener("message", () => {
     heard += 1;
-    const data = JSON.parse(String((event as MessageEvent).data)) as {
-      type?: string;
-    };
-    if (data.type === "tick") ws.close(1000, "test");
   });
-  return new Promise<{ code: number; heard: number }>((resolve, reject) => {
-    const timeout = setTimeout(
-      () => reject(new Error("WebSocket did not close within 5s")),
-      5_000,
-    );
-    ws.addEventListener("close", (event) => {
-      clearTimeout(timeout);
-      resolve({ code: (event as CloseEvent).code, heard });
-    });
-  });
+  const closed = new Promise<{ code: number; heard: number }>(
+    (resolve, reject) => {
+      const timeout = setTimeout(
+        () => reject(new Error("WebSocket did not close within 5s")),
+        5_000,
+      );
+      ws.addEventListener("close", (event) => {
+        clearTimeout(timeout);
+        resolve({ code: (event as CloseEvent).code, heard });
+      });
+    },
+  );
+  await socketSettled(ws, org);
+  ws.close(1000, "test");
+  return await closed;
 }
 
 const socketCode = async (cookie: string, org: string) =>
@@ -1119,21 +1141,6 @@ describeIntegration("suspending an organization (#887)", () => {
     }
   });
 
-  test("the realtime HTTP endpoint answers the suspension's 403", async () => {
-    const w = await world();
-    // NOTE: Codex r5 on #895. Named the way every HTTP request of the page names it, by header.
-    const notify = (slug: string) =>
-      api("/api/realtime/notify-me", {
-        method: "POST",
-        headers: inOrg(w.asAna, slug),
-      });
-    expect((await notify("outra")).status).toBe(200);
-    expect((await suspend(w.asOperator, w.B)).status).toBe(200);
-    await expectSuspended(await notify("outra"));
-    // NOTE: her other organization still pings.
-    expect((await notify("org")).status).toBe(200);
-  });
-
   test("an OAuth grant of the operator's agent with admin alone never reaches the operator's tools", async () => {
     const w = await world();
     const opAgent = await defaultAgentOf(w.operator.id);
@@ -1230,65 +1237,14 @@ describeIntegration("a suspended organization's socket (#887)", () => {
         resolve((event as CloseEvent).code);
       });
     });
-    // NOTE: Codex r27 on #895. Admitted first (its presence snapshot), so the close is the suspension's,
-    // not the open's own read.
-    await new Promise<void>((resolve) =>
-      ws.addEventListener("message", (event) => {
-        const data = JSON.parse(String((event as MessageEvent).data)) as {
-          type?: string;
-        };
-        if (data.type === "tick") resolve();
-      }),
-    );
+    await socketSettled(ws, "outra");
     expect((await suspend(w.asOperator, w.B)).status).toBe(200);
     expect(await closed).toBe(SUSPENDED);
   });
 
-  // NOTE: Codex r1 on #895. The suspension closes the sockets of the process that served it; one held
-  // by another replica is closed on its next message. The suspension is written straight, as another
-  // replica's would be seen from here, so no close runs in this process.
-  test("a socket the suspension did not close is closed on its next message, which reaches nobody", async () => {
-    const w = await world();
-    const ws = new BunWebSocket(
-      `ws://localhost:${server?.port}/api/realtime/echo?org=outra&org_id=`,
-      { headers: { Cookie: w.asAna } },
-    );
-    const chats: string[] = [];
-    // NOTE: Codex r14 on #895. The presence snapshot comes only after the open's own suspension read,
-    // so waiting for it makes the close below the message's check, not that read's.
-    let ready: () => void = () => {};
-    const snapshot = new Promise<void>((resolve) => {
-      ready = resolve;
-    });
-    ws.addEventListener("message", (event) => {
-      const data = JSON.parse(String((event as MessageEvent).data)) as {
-        type: string;
-      };
-      if (data.type === "message") chats.push(String(event.data));
-      if (data.type === "tick") ready();
-    });
-    const closed = new Promise<number>((resolve, reject) => {
-      const timeout = setTimeout(
-        () => reject(new Error("WebSocket did not close within 5s")),
-        5_000,
-      );
-      ws.addEventListener("close", (event) => {
-        clearTimeout(timeout);
-        resolve((event as CloseEvent).code);
-      });
-    });
-    await snapshot;
-    await prisma.organization.update({
-      where: { id: w.B },
-      data: { suspendedAt: new Date() },
-    });
-    ws.send(JSON.stringify({ type: "message", payload: "durante" }));
-    expect(await closed).toBe(SUSPENDED);
-    expect(chats).toEqual([]);
-  });
-
-  // NOTE: Codex r2 on #895. A socket that only listens never sends a message to be checked: the
-  // process's sweep reads the suspensions of the organizations its sockets listen in and closes them.
+  // NOTE: Codex r2 on #895. The suspension closes the sockets of the process that served it. In every
+  // other one, the sweep reads the suspensions of the organizations its sockets listen in and closes
+  // them. The suspension is written straight, as another replica's would be seen from here.
   test("the sweep closes a listening socket in an organization another replica suspended", async () => {
     const { sweepSuspendedSockets, stopSuspensionSweepForTests } = await import(
       "@/api/features/realtime/realtime.controller"
@@ -1308,15 +1264,7 @@ describeIntegration("a suspended organization's socket (#887)", () => {
         resolve((event as CloseEvent).code);
       });
     });
-    // NOTE: Codex r15 on #895. Ready once the presence snapshot arrives, after the open's own read.
-    await new Promise<void>((resolve) =>
-      ws.addEventListener("message", (event) => {
-        const data = JSON.parse(String((event as MessageEvent).data)) as {
-          type: string;
-        };
-        if (data.type === "tick") resolve();
-      }),
-    );
+    await socketSettled(ws, "outra");
     // NOTE: Codex r24 on #895. The periodic sweep the open started is stopped, so only this one closes.
     stopSuspensionSweepForTests();
     // NOTE: fazer-ai/projects#1303. Stopping the timer leaves a tick already in flight running: it would
@@ -1354,14 +1302,7 @@ describeIntegration("a suspended organization's socket (#887)", () => {
         resolve((event as CloseEvent).code);
       });
     });
-    await new Promise<void>((resolve) =>
-      ws.addEventListener("message", (event) => {
-        const data = JSON.parse(String((event as MessageEvent).data)) as {
-          type: string;
-        };
-        if (data.type === "tick") resolve();
-      }),
-    );
+    await socketSettled(ws, "outra");
     stopSuspensionSweepForTests();
     // NOTE: fazer-ai/projects#1303. Stopping the timer leaves a tick already in flight running: it would
     // read after the write below and close the socket before the sweep this test runs by hand.

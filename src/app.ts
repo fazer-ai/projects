@@ -16,6 +16,7 @@ import {
   publicApiPreflight,
   registerPublicApiRoutes,
 } from "@/api/lib/public-api-cors";
+import { realtimeConfig } from "@/api/lib/realtime";
 import { securityHeaderOptions } from "@/api/lib/security-headers";
 import { serviceWorkerHandler } from "@/api/lib/service-worker";
 import {
@@ -133,6 +134,12 @@ const app = new Elysia({
       "/git/plugins.git/*": false,
       ...devSpaRoutes,
     },
+  },
+  // NOTE: fazer-ai/projects#1400. The server's own WebSocket limits. Elysia passes only this to
+  // `Bun.serve`, and the same options on the `.ws()` route are ignored (docs/realtime.md).
+  websocket: {
+    idleTimeout: realtimeConfig.idleTimeoutSec,
+    maxPayloadLength: realtimeConfig.maxPayloadBytes,
   },
 })
   .use(

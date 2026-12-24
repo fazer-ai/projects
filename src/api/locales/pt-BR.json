@@ -1837,13 +1837,6 @@
       },
       "webPushHereAndFor": "`enabled` indica se o Web Push está configurado. `publicKey` é a chave VAPID usada para a inscrição ou é nulo quando o Web Push está desativado. `subscribed` indica se o endpoint pertence à conta conectada e `disabled` indica se essa inscrição foi desativada. Ambos são falsos quando nenhum endpoint é informado."
     },
-    "realtime": {
-      "pushATestEventToThe": {
-        "description": "Envia um evento de teste via WebSocket para todas as abas abertas de quem chama.",
-        "summary": "Enviar um evento de teste às conexões de quem chama"
-      },
-      "whetherTheEventWasPublished": "Indica se o evento foi publicado."
-    },
     "recurrence": {
       "aPageOfCompletions": "Retorna `{ data, total, limit, offset }`. Cada entrada inclui `occurrenceDueAt`, o prazo que a ocorrência tinha quando foi concluída, e `nextDueAt`, o prazo da próxima ocorrência ou `null` se a série terminou. Também inclui `completedAt`, `completedBy`, `via` e `note`.",
       "listATaskSCompletions": {

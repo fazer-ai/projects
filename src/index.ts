@@ -55,8 +55,8 @@ for (let attempt = 0; attempt < MAX_PORT_ATTEMPTS; attempt++) {
   try {
     app.listen(port, (server) => {
       // Wire the realtime service's publisher to the underlying Bun server's
-      // `publish(topic, data)`. Realtime topic broadcasts (chat, presence,
-      // per-user push) flow through this. without it they silently no-op.
+      // `publish(topic, data)`. Every realtime event (organization topics,
+      // per-user push) flows through this. without it they silently no-op.
       setPublisher((topic, data) => server.publish(topic, data));
       // NOTE: Here and not at module level: this callback fires on every `bun --hot` reload too, and
       // `startJobs` stops the loop the previous module left armed before arming its own.

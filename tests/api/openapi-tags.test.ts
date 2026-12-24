@@ -151,7 +151,6 @@ describe("OpenAPI docs", () => {
       "patch /auth/me",
       // NOTE: fazer-ai/projects#1033. The resume command is one the person runs: only they change it.
       "patch /v1/me/resume-command-templates",
-      "post /realtime/notify-me",
       "get /auth/passkeys",
       // NOTE: fazer-ai/projects#649: changing the organization and its members, the person's alone.
       "patch /v1/organization",

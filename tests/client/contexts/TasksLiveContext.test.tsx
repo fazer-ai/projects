@@ -234,9 +234,7 @@ describe("TasksLiveProvider", () => {
     await idle();
     expect(reads).toBe(1);
 
-    act(() =>
-      sockets.opened[0]?.message({ type: "tick", at: 1, userCount: 2 }),
-    );
+    act(() => sockets.opened[0]?.message({ type: "notifications.changed" }));
     await idle();
     expect(reads).toBe(1);
 

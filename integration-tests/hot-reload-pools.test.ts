@@ -27,7 +27,7 @@ describeIntegration("a module evaluated again by bun --hot", () => {
       new Response(proc.stderr).text(),
     ]);
     const output = `${out}\n${err}`;
-    expect(output).toMatch(/\b6 pass\b/);
+    expect(output).toMatch(/\b5 pass\b/);
     expect(output).toMatch(/\b0 fail\b/);
     expect(code).toBe(0);
   }, 120_000);

@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { realtimeConfig } from "@/api/lib/realtime";
 import { describeIntegration } from "@/tests/utils/integration-db";
 import {
   createHuman,
@@ -26,10 +27,18 @@ interface ListeningApp {
   };
 }
 let server: ListeningApp["server"] | null = null;
+let served: { idleTimeout?: number; maxPayloadLength?: number } | undefined;
 
 beforeAll(() => {
   (globalThis as { Response: typeof Response }).Response = BunResponse;
+  const serve = spyOn(Bun, "serve");
   const listening = app.listen(0) as unknown as ListeningApp;
+  served = (
+    serve.mock.calls[0]?.[0] as unknown as
+      | { websocket?: typeof served }
+      | undefined
+  )?.websocket;
+  serve.mockRestore();
   server = listening.server;
   if (!server?.port) throw new Error("Failed to start test server");
   const bound = server;
@@ -95,6 +104,15 @@ function subscribe(cookie: string) {
 }
 
 describeIntegration("tasks realtime", () => {
+  // NOTE: fazer-ai/projects#1400. Elysia ignores these limits on the `.ws()` route. Without them Bun
+  // pings a quiet socket only at 104 s, and a proxy that drops a silent connection at 60 s makes every
+  // quiet tab reconnect each minute.
+  test("the server Bun starts carries the app's WebSocket limits", () => {
+    expect(served?.idleTimeout).toBe(realtimeConfig.idleTimeoutSec);
+    expect(served?.idleTimeout).toBeLessThanOrEqual(60);
+    expect(served?.maxPayloadLength).toBe(realtimeConfig.maxPayloadBytes);
+  });
+
   test("a WebSocket subscriber receives tasks.changed with action created after POST /tasks, and updated after a PATCH", async () => {
     const gabriel = await createHuman({
       email: "gabriel@example.com",

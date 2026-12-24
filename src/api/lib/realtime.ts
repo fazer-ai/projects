@@ -22,26 +22,23 @@ export const WS_CLOSE = {
 
 export type WsCloseCode = (typeof WS_CLOSE)[keyof typeof WS_CLOSE];
 
-// NOTE: idleTimeoutSec is below Bun's default of 120s so a half-open
-// connection is detected faster. Bun sends ping frames automatically
-// (`sendPings: true` is the default), so we don't need application-level
-// heartbeats; the schema's `ping`/`pong` types below are purely didactic.
+// NOTE: idleTimeoutSec is what keeps a quiet socket alive behind a proxy: Bun
+// pings on its own (`sendPings: true` is the default) shortly before it runs
+// out, at 44s here, under the 60s after which nginx drops a silent connection.
+// Bun's default of 120s pings only at 104s. Both limits reach Bun through the
+// `websocket` config in `src/app.ts`.
 //
 // `maxConnectionsPerUser` caps how many simultaneous WS connections one
 // authenticated user can hold open at once. The HTTP rate limiter in
 // `src/api/middlewares/rateLimit.ts` already throttles new upgrade
 // requests per IP; this cap protects against a single authenticated user
-// pinning many sockets open (file descriptors, tick intervals, memory).
+// pinning many sockets open (file descriptors, memory).
 export const realtimeConfig = {
   idleTimeoutSec: 60,
   maxPayloadBytes: 16 * 1024,
-  tickIntervalMs: 5_000,
   maxConnectionsPerUser: 5,
   // NOTE: fazer-ai/projects#887. How often a process reads which of the organizations its sockets
   // listen in were suspended, so a suspension served by another replica closes this one's sockets too,
   // a listening one included, within this bound.
   suspensionSweepMs: 30_000,
-  // NOTE: fazer-ai/projects#887. How many messages of one socket may wait on the suspension read
-  // before the next is dropped.
-  maxPendingMessages: 32,
 };

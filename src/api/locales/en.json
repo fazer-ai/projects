@@ -1837,13 +1837,6 @@
       },
       "webPushHereAndFor": "`enabled` indicates whether Web Push is configured. `publicKey` is the VAPID key used to subscribe, or null when Web Push is off. `subscribed` indicates whether the endpoint belongs to the signed-in account, and `disabled` whether that subscription has been disabled. Both subscription flags are false when no endpoint is supplied."
     },
-    "realtime": {
-      "pushATestEventToThe": {
-        "description": "Sends a test WebSocket event to every tab the caller has open.",
-        "summary": "Push a test event to the caller's own sockets"
-      },
-      "whetherTheEventWasPublished": "Whether the event was published."
-    },
     "recurrence": {
       "aPageOfCompletions": "Returns `{ data, total, limit, offset }`. Each entry includes `occurrenceDueAt`, the due date when the occurrence was completed, and `nextDueAt`, the rolled due date or `null` if the series ended. It also includes `completedAt`, `completedBy`, `via` and `note`.",
       "listATaskSCompletions": {

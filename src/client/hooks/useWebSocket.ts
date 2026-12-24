@@ -424,7 +424,7 @@ export function useWebSocket<TIn, TOut>(
 
   // NOTE: Page lifecycle: close the socket synchronously on `pagehide`
   // so the server's close handler fires immediately (frees the
-  // connection slot and broadcasts presence to peers) instead of
+  // connection slot) instead of
   // waiting on TCP/idle timeouts. On `pageshow` from bfcache, reopen so
   // the user resumes seamlessly when they navigate back.
   useEffect(() => {

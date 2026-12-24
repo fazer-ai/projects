@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Elysia } from "elysia";
 import { SignJWT } from "jose";
 import config from "@/config";
+import { until } from "@/tests/utils/poll";
 import {
   mockFindUnique,
   mockOrganizationFindUnique,
@@ -15,9 +16,9 @@ await setupPrismaMock();
 const { realtimeController } = await import(
   "@/api/features/realtime/realtime.controller"
 );
-const { closeUserSockets, setPublisher } = await import(
-  "@/api/features/realtime/realtime.service"
-);
+const { closeUserSockets, publishStatusesChange, setPublisher, socketUserIds } =
+  await import("@/api/features/realtime/realtime.service");
+const { backgroundSettled } = await import("@/api/lib/background");
 const { LEGACY_COOKIE_NAME } = await import("@/api/lib/auth");
 
 // NOTE: tests/happy-dom.ts captures Bun's native WebSocket and Response classes
@@ -160,10 +161,9 @@ describe("a person's open sockets can be closed by the server", () => {
         reject(new Error("closed before open")),
       );
     });
-    // NOTE: the client can see "open" before the server's open hook registered the socket, so wait
-    // for the presence snapshot that hook sends.
-    await new Promise<void>((resolve) =>
-      ws.addEventListener("message", () => resolve(), { once: true }),
+    // NOTE: the client can see "open" before the server's open hook registered the socket.
+    await until("the socket to be registered", () =>
+      socketUserIds().includes(mockUser.id),
     );
     expect(closeUserSockets(mockUser.id)).toBe(1);
     expect(await closed).toBe(4402);
@@ -316,7 +316,7 @@ describe("a person's open sockets can be closed by the server", () => {
   });
   // NOTE: fazer-ai/projects#887 (Codex r7 on #895). A suspension that commits between the upgrade's read
   // and the socket's registration is caught by the read after it, and the socket hears nothing of the
-  // organization, not even the presence snapshot, before it is closed with 4423.
+  // organization before it is closed with 4423.
   test("a socket whose organization was suspended by the time it opened hears nothing and is closed with 4423", async () => {
     let suspensionReads = 0;
     mockFindUnique.mockImplementation(() =>
@@ -364,74 +364,86 @@ describe("a person's open sockets can be closed by the server", () => {
       );
     }
   });
-  // NOTE: Codex r28 on #895. A chat sent right after the open waits for the open's suspension read,
-  // which joins the socket to the chat, so the sender hears its own echo. The open's read is held until
-  // the server has taken the chat (the ping after it is answered), then released.
-  test("a chat sent right after the open is echoed to its sender", async () => {
-    let suspensionReads = 0;
-    let releaseAdmission: () => void = () => {};
-    const admissionHeld = new Promise<void>((resolve) => {
-      releaseAdmission = resolve;
+});
+
+// NOTE: fazer-ai/projects#1400. The socket only delivers the app's own events: what a client sends has
+// no effect, so nobody can reach another person, or an administrators' channel, through it.
+describe("what a client sends through the socket", () => {
+  test("reaches nobody, the sender included, and leaves the connection open", async () => {
+    const senderId = 5501n;
+    const listenerId = 5502n;
+    mockFindUnique.mockImplementation((args?: unknown) => {
+      const id = (args as { where?: { id?: bigint } } | undefined)?.where?.id;
+      return Promise.resolve({
+        ...mockUser,
+        id: id ?? senderId,
+        role: "ADMIN" as const,
+        passwordHash: null,
+      });
     });
-    mockFindUnique.mockImplementation(() =>
-      Promise.resolve({ ...mockUser, passwordHash: null }),
-    );
-    mockOrganizationFindUnique.mockImplementation((args?: unknown) => {
-      const select = (args as { select?: Record<string, unknown> } | undefined)
-        ?.select;
-      if (!select?.suspendedAt) return Promise.resolve({ slug: "org" });
-      suspensionReads += 1;
-      if (suspensionReads === 2)
-        return admissionHeld.then(() => ({ suspendedAt: null }));
-      return Promise.resolve({ suspendedAt: null });
-    });
-    const token = await new SignJWT({ userId: mockUser.id.toString() })
-      .setProtectedHeader({ alg: "HS256" })
-      .setExpirationTime("1h")
-      .sign(new TextEncoder().encode(config.jwtSecret));
-    const WS = BunWebSocket as unknown as new (
-      url: string,
-      options?: { headers?: Record<string, string> },
-    ) => WebSocket;
-    const ws = new WS(baseUrl, {
-      headers: { Cookie: `${LEGACY_COOKIE_NAME}=${token}` },
-    });
-    let ponged: () => void = () => {};
-    const pong = new Promise<void>((resolve) => {
-      ponged = resolve;
-    });
-    let echoed: () => void = () => {};
-    const echo = new Promise<void>((resolve) => {
-      echoed = resolve;
-    });
-    ws.addEventListener("message", (event) => {
-      const data = JSON.parse(String(event.data)) as { type?: string };
-      if (data.type === "pong") ponged();
-      if (data.type === "message") echoed();
-    });
+    const connect = async (userId: bigint) => {
+      const token = await new SignJWT({ userId: userId.toString() })
+        .setProtectedHeader({ alg: "HS256" })
+        .setExpirationTime("1h")
+        .sign(new TextEncoder().encode(config.jwtSecret));
+      const WS = BunWebSocket as unknown as new (
+        url: string,
+        options?: { headers?: Record<string, string> },
+      ) => WebSocket & { ping(): void };
+      const ws = new WS(baseUrl, {
+        headers: { Cookie: `${LEGACY_COOKIE_NAME}=${token}` },
+      });
+      const heard: string[] = [];
+      ws.addEventListener("message", (event) =>
+        heard.push((JSON.parse(String(event.data)) as { type: string }).type),
+      );
+      return { ws, heard };
+    };
     const bound = server as unknown as {
       publish(topic: string, data: string): void;
     };
     setPublisher((topic, data) => bound.publish(topic, data));
-    ws.addEventListener("open", () => {
-      ws.send(JSON.stringify({ type: "message", payload: "logo" }));
-      ws.send(JSON.stringify({ type: "ping" }));
-    });
+    const sender = await connect(senderId);
+    const listener = await connect(listenerId);
+    const live = (of: { heard: string[] }) =>
+      of.heard.filter((type) => type === "statuses.changed").length;
     try {
-      await pong;
-      releaseAdmission();
-      await Promise.race([
-        echo,
-        new Promise((_, reject) =>
-          setTimeout(() => reject(new Error("no echo within 5s")), 5_000),
-        ),
-      ]);
+      // NOTE: joined once an event of the app arrives, asked again until both hear one.
+      await until("both sockets to hear the app's event", () => {
+        publishStatusesChange(1n);
+        return live(sender) > 0 && live(listener) > 0;
+      });
+      for (const type of [
+        "ping",
+        "ping-self",
+        "join-admin",
+        "admin-broadcast",
+        "message",
+      ])
+        sender.ws.send(JSON.stringify({ type, payload: "oi" }));
+      sender.ws.send("not json");
+      // NOTE: the protocol's own ping, answered by the server after the frames before it were read.
+      const read = new Promise<void>((resolve) =>
+        sender.ws.addEventListener("pong" as "message", () => resolve(), {
+          once: true,
+        }),
+      );
+      sender.ws.ping();
+      await read;
+      await backgroundSettled();
+      const before = [live(sender), live(listener)] as const;
+      publishStatusesChange(1n);
+      await until(
+        "the event published after the messages",
+        () => live(sender) > before[0] && live(listener) > before[1],
+      );
+      expect(new Set(sender.heard)).toEqual(new Set(["statuses.changed"]));
+      expect(new Set(listener.heard)).toEqual(new Set(["statuses.changed"]));
+      expect(sender.ws.readyState).toBe(WebSocket.OPEN);
     } finally {
       setPublisher(() => undefined);
-      ws.close(1000, "test");
-      mockOrganizationFindUnique.mockImplementation(() =>
-        Promise.resolve({ slug: "org" }),
-      );
+      sender.ws.close(1000, "test");
+      listener.ws.close(1000, "test");
     }
   });
 });

@@ -52,7 +52,6 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   "GET /api/updates/": {
     none: "the operator's notice that a newer server version is out, read by the web app's banner; updating the server is not an operation on the data",
   },
-  "POST /api/realtime/notify-me": { none: INFRA },
   "WS /api/realtime/echo": { none: INFRA },
 
   "POST /api/auth/google": { none: AUTH },

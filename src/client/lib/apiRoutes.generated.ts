@@ -76,7 +76,6 @@ export const API_ROUTE_PATTERNS: readonly string[] = [
   "/api/mcp/oauth/consent/:req/organization",
   "/api/mcp/oauth/register",
   "/api/mcp/oauth/token",
-  "/api/realtime/notify-me",
   "/api/updates",
   "/api/v1/admin/agents",
   "/api/v1/admin/api-keys/:keyId",
