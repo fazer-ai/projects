@@ -1153,6 +1153,22 @@ describe("the Gantt layout", () => {
     );
   });
 
+  test("a month the range cuts to a couple of days has no name in the header, which would be drawn over the next one's", async () => {
+    // NOTE: #1132. The range opens on Monday 2026-03-30: March has two days in it. July has five, and
+    // keeps its name: there is none after it to cover.
+    server = [...server, task("8", "Pauta", { dueAt: day(-68) })];
+    renderBoard("/p/8?layout=gantt&scale=week");
+    await waitFor(() => expect(bar("Pauta")).toBeInTheDocument());
+    const chart = screen.getByRole("region", { name: "Gantt chart" });
+    expect(chart.dataset.ganttRange).toBe("2026-03-30/2026-07-05");
+    expect(
+      Array.from(
+        chart.querySelectorAll("[data-gantt-unit='top']"),
+        (unit) => unit.textContent,
+      ),
+    ).toEqual(["", "Apr 2026", "May 2026", "Jun 2026", "Jul 2026"]);
+  });
+
   test("Display offers the scale instead of a grouping, and the scale goes to the URL", async () => {
     const router = renderBoard("/p/8?layout=gantt&group=priority");
     await waitFor(() => expect(bar("Gravar")).toBeInTheDocument());

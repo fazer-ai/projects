@@ -53,9 +53,9 @@ function prefs() {
         (kind) => operator || kind !== "bug_report",
       ).map((kind) => [
         kind,
-        kind === "bug_report_update"
-          ? { web: true, email: true }
-          : { web: true },
+        kind === "bug_report"
+          ? { web: true }
+          : { web: true, email: kind === "bug_report_update" },
       ]),
     ),
   };
@@ -118,7 +118,7 @@ describe("SettingsNotificationsPage", () => {
     expect(toggle).toHaveAttribute("aria-checked", "false");
     await waitFor(() =>
       expect(api.writes().map((c) => c.body)).toEqual([
-        { channels: { comment: { web: false } } },
+        { channels: { comment: { web: false } }, locale: "en" },
       ]),
     );
   });
@@ -159,28 +159,32 @@ describe("SettingsNotificationsPage", () => {
     fireEvent.click(toggle);
     await waitFor(() =>
       expect(api.writes().map((c) => c.body)).toEqual([
-        { channels: { bug_report: { web: false } } },
+        { channels: { bug_report: { web: false } }, locale: "en" },
       ]),
     );
   });
 
-  // NOTE: fazer-ai/projects#1374. The one event with an email has a switch of it, a real one, and the
-  // others none.
-  test("the emails about one's own reports have a switch, on that event alone, where the server sends email", async () => {
+  // NOTE: fazer-ai/projects#1377. Every event has a switch of it but new bug reports, which an operator
+  // sees.
+  test("every event but new bug reports has an email switch, where the server sends email", async () => {
     mail = true;
+    operator = true;
     const api = setup();
     const toggle = await screen.findByRole("switch", {
       name: "Updates on my reports by email",
     });
-    expect(screen.getAllByRole("switch", { name: / by email$/ })).toEqual([
-      toggle,
-    ]);
+    expect(screen.getAllByRole("switch", { name: / by email$/ })).toHaveLength(
+      NOTIFICATION_EVENT_KINDS.length - 1,
+    );
+    expect(
+      screen.queryByRole("switch", { name: "New bug reports by email" }),
+    ).toBeNull();
     expect(toggle).toHaveAttribute("aria-checked", "true");
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-checked", "false");
     await waitFor(() =>
       expect(api.writes().map((c) => c.body)).toEqual([
-        { channels: { bug_report_update: { email: false } } },
+        { channels: { bug_report_update: { email: false } }, locale: "en" },
       ]),
     );
   });
@@ -206,8 +210,8 @@ describe("SettingsNotificationsPage", () => {
     expect(toggle).toHaveAttribute("aria-checked", "true");
     await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
     expect(api.writes().map((c) => c.body)).toEqual([
-      { channels: { mention: { web: false } } },
-      { channels: { mention: { web: true } } },
+      { channels: { mention: { web: false } }, locale: "en" },
+      { channels: { mention: { web: true } }, locale: "en" },
     ]);
     expect(api.server().channels.mention?.web).toBe(true);
     expect(

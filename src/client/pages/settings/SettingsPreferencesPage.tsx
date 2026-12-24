@@ -4,7 +4,8 @@ import { useTranslation } from "react-i18next";
 import { SegmentedControl, Select } from "@/client/components";
 import { type Density, useDensity } from "@/client/contexts/DensityContext";
 import { useTheme } from "@/client/contexts/ThemeContext";
-import { LANGUAGES } from "@/client/lib/languages";
+import { isValidLanguageCode, LANGUAGES } from "@/client/lib/languages";
+import { saveEmailLocale } from "@/client/lib/notifications";
 import { SettingsRow, SettingsSection } from "./SettingsSection";
 
 type ThemePreference = "auto" | "light" | "dark";
@@ -89,7 +90,11 @@ export function SettingsPreferencesPage() {
             <Select
               id={languageId}
               value={i18n.language}
-              onChange={(e) => void i18n.changeLanguage(e.target.value)}
+              onChange={(e) => {
+                void i18n.changeLanguage(e.target.value);
+                if (isValidLanguageCode(e.target.value))
+                  void saveEmailLocale(e.target.value);
+              }}
             >
               {LANGUAGES.map((lang) => (
                 <option key={lang.code} value={lang.code}>

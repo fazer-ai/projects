@@ -72,6 +72,26 @@
       "subject": "Já dá para baixar a exportação de {{organization}}",
       "subjectPersonal": "Seu Pessoal de {{organization}} está pronto para baixar"
     },
+    "notification": {
+      "footer": "Você recebeu este e-mail porque ligou o e-mail para: {{kinds}}.",
+      "kinds": {
+        "agent_created": "Criadas para mim por um agente",
+        "assignment": "Atribuídas a mim",
+        "comment": "Comentários em tarefas que acompanho",
+        "mention": "Menções",
+        "merged": "Tarefa que sigo mesclada em outra",
+        "reminder": "Lembretes",
+        "review": "Pedidos de revisão"
+      },
+      "more": "E mais {{total}}.",
+      "openProject": "Abrir o projeto",
+      "openTask": "Abrir a tarefa",
+      "project": "Projeto: {{project}}",
+      "settings": "Mudar quais avisos chegam por e-mail",
+      "subjectMany": "{{title}}: {{total}} novidades",
+      "subjectReminder": "Lembrete: {{title}}",
+      "untitled": "Notificações"
+    },
     "organizationDeletion": {
       "formerOwner": "Um dono que já saiu da organização",
       "support": "A equipe de suporte"
@@ -1005,10 +1025,10 @@
         "offset": "Número de comentários principais a pular."
       },
       "theComment": "O comentário, no formato em que uma conversa o devolve.",
-      "theCommentIsDeletedNotifications": "Retorna `{ success: true, notifications }`. A lista `notifications` fica vazia se o comentário não gerou notificações. As entradas contêm `handle`, `channel` (`WEB`, `PUSH` ou null para `not_sent`) e `outcome`. Os resultados são `removed` (não lida e removida da caixa de entrada), `kept_read` (já lida e mantida sem o trecho), `kept_as_comment` (mantida como notificação de comentário), `not_sent` (nenhuma notificação enviada) e `pushed` (já entregue ao dispositivo).",
+      "theCommentIsDeletedNotifications": "Retorna `{ success: true, notifications }`. A lista `notifications` fica vazia se o comentário não gerou notificações. As entradas contêm `handle`, `channel` (`WEB`, `PUSH`, `EMAIL` ou null para `not_sent`) e `outcome`. Os resultados são `removed` (não lida e removida da caixa de entrada), `kept_read` (já lida e mantida sem o trecho), `kept_as_comment` (mantida como notificação de comentário), `not_sent` (nenhuma notificação enviada), `pushed` (já entregue ao dispositivo) e `emailed` (já enviada por e-mail).",
       "theCommentWithItsReactions": "O comentário com `reactions`, uma lista de `{ emoji, count, users }` ordenada pela reação mais antiga ainda presente para cada emoji.",
       "theEditedComment": "O comentário editado, com `editedAt` atualizado.",
-      "theEditedCommentWithNotifications": "O comentário editado, com `editedAt` e `editedBy`. A lista `notifications` informa o que aconteceu com as notificações das menções removidas e fica vazia quando nenhuma menção foi removida. As entradas contêm `handle`, `channel` (`WEB`, `PUSH` ou null para `not_sent`) e `outcome`. Os resultados são `removed` (não lida e removida da caixa de entrada), `kept_read` (já lida e mantida sem o trecho), `kept_as_comment` (mantida como notificação de comentário), `not_sent` (nenhuma notificação enviada) e `pushed` (já entregue ao dispositivo).",
+      "theEditedCommentWithNotifications": "O comentário editado, com `editedAt` e `editedBy`. A lista `notifications` informa o que aconteceu com as notificações das menções removidas e fica vazia quando nenhuma menção foi removida. As entradas contêm `handle`, `channel` (`WEB`, `PUSH`, `EMAIL` ou null para `not_sent`) e `outcome`. Os resultados são `removed` (não lida e removida da caixa de entrada), `kept_read` (já lida e mantida sem o trecho), `kept_as_comment` (mantida como notificação de comentário), `not_sent` (nenhuma notificação enviada), `pushed` (já entregue ao dispositivo) e `emailed` (já enviada por e-mail).",
       "theNewComment": "O novo comentário, com as menções reconhecidas em `mentionUserIds` e `mentionedHandles`.",
       "theNewReply": "A nova resposta, com o ID do comentário raiz em `parentId` e as menções reconhecidas em `mentionUserIds` e `mentionedHandles`.",
       "theRootCommentsOldestFirst": "Lista os comentários principais do mais antigo ao mais recente, com uma prévia das últimas respostas de cada um. Use `GET /comments/:id/replies` para buscar as demais respostas. Comentários principais excluídos aparecem sem conteúdo apenas se tiverem respostas, e respostas excluídas são omitidas.",
@@ -1465,7 +1485,7 @@
         "summary": "Arquivar notificações"
       },
       "changeMyNotificationPreferences": {
-        "description": "Atualiza as preferências de notificação de quem faz a chamada e preserva as configurações dos eventos ou canais omitidos na requisição.",
+        "description": "Atualiza as preferências de notificação de quem faz a chamada e preserva as configurações dos eventos ou canais omitidos na requisição. Desligar o e-mail de um evento cancela os e-mails que ainda não saíram. `locale` define o idioma dos e-mails.",
         "summary": "Alterar minhas preferências de notificação"
       },
       "countMyUnreadNotifications": {
@@ -1491,10 +1511,10 @@
         "summary": "Marcar notificações como lidas"
       },
       "readMyNotificationPreferences": {
-        "description": "Consulta as preferências de notificação de cada evento. Por padrão, todos os eventos geram notificações web. O Web Push fica desativado por padrão e exige configuração no servidor e ativação no navegador que recebe as notificações (`GET /me/push`).",
+        "description": "Consulta as preferências de notificação de cada evento. Por padrão, todos os eventos geram notificações web. O Web Push fica desativado por padrão e exige configuração no servidor e ativação no navegador que recebe as notificações (`GET /me/push`), e o e-mail fica desativado por padrão, exceto para `bug_report_update`.",
         "summary": "Consultar minhas preferências de notificação"
       },
-      "thePreferences": "Retorna `{ channels: { <kind>: { web, push } }, available: { email } }`, com um indicador para cada canal de entrega de cada tipo de evento. Só `bug_report_update` tem também `email`, e `available.email` diz se este servidor envia e-mail.",
+      "thePreferences": "Retorna `{ locale, channels: { <kind>: { web, push, email } }, available: { email } }`, com um indicador para cada canal de entrega de cada tipo de evento (`bug_report` não tem `email`). `locale` é o idioma dos e-mails, e `available.email` diz se este servidor envia e-mail.",
       "thePreferencesAfterTheChange": "As preferências após a alteração.",
       "theUnreadCount": "A contagem de notificações não lidas."
     },

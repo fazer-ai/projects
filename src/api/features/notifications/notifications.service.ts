@@ -12,6 +12,11 @@ import {
   avatarUrlOf,
   ownerOf,
 } from "@/api/features/core/principals/avatar";
+import {
+  emailDedupeKey,
+  emailRunAt,
+  NOTIFICATION_EMAIL_KIND,
+} from "@/api/features/notifications/email/notification-email.service";
 import { preferencesOf } from "@/api/features/notifications/preferences.service";
 import {
   deliverDedupeKey,
@@ -28,12 +33,14 @@ import {
   openReviewWhere,
 } from "@/api/features/tasks/reviews/reviews.rules";
 import { instanceTransaction } from "@/api/lib/cross-org";
+import { isMailEnabled } from "@/api/lib/mail";
 import prisma from "@/api/lib/prisma";
 import type { TransactionClient } from "@/api/lib/tx";
 import config from "@/config";
 import { notificationFragment, PERSONAL_EXPORT_PATH } from "@/shared/deepLinks";
 import { parseId } from "@/shared/ids";
 import {
+  isNotificationEmailKind,
   type NotificationEventKind,
   REVIEW_EVENTS,
 } from "@/shared/notifications";
@@ -44,7 +51,9 @@ import {
 
 // NOTE: One row per recipient, channel and event (docs/notifications.md). The WEB rows are the Inbox
 // the header bell counts; a PUSH row is one Web Push, sent by the `notification_deliver` job this
-// module schedules in the same transaction (fazer-ai/projects#705, `push/push.service.ts`).
+// module schedules in the same transaction (fazer-ai/projects#705, `push/push.service.ts`), and an
+// EMAIL row one entry of an email, with a `notification_email` job (fazer-ai/projects#1377,
+// `email/notification-email.service.ts`).
 
 export interface NotificationDraft {
   userId: bigint;
@@ -106,6 +115,13 @@ export async function createNotifications(
     if (prefs.pushKinds.includes(kind) && pushable.has(draft.userId)) {
       channels.push("PUSH");
     }
+    if (
+      isMailEnabled() &&
+      isNotificationEmailKind(kind) &&
+      prefs.emailKinds.includes(kind)
+    ) {
+      channels.push("EMAIL");
+    }
     for (const channel of channels) {
       if (draft.skipChannels?.has(channel)) continue;
       rows.push({
@@ -130,9 +146,19 @@ export async function createNotifications(
   const created = await tx.notification.createManyAndReturn({
     data: rows,
     skipDuplicates: true,
-    select: { id: true, userId: true, channel: true, orgId: true },
+    select: { id: true, userId: true, channel: true, orgId: true, kind: true },
   });
   for (const row of created) {
+    if (row.channel === "EMAIL") {
+      await createJobIfAbsent(tx, {
+        kind: NOTIFICATION_EMAIL_KIND,
+        dedupeKey: emailDedupeKey(row.id),
+        payload: { notificationId: row.id.toString() },
+        runAt: emailRunAt(row.kind, now),
+        orgId: row.orgId,
+      });
+      continue;
+    }
     if (row.channel !== "PUSH") continue;
     await createJobIfAbsent(tx, {
       kind: NOTIFICATION_DELIVER_KIND,

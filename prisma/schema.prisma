@@ -1562,9 +1562,12 @@ model TaskWait {
 // NOTE: `PUSH` is Web Push (fazer-ai/projects#705, docs/notifications.md): a PUSH row is the delivery
 // log of one push, sent by the `notification_deliver` job to every enabled subscription of the
 // person, `sentAt` stamped once it was attempted.
+// NOTE: fazer-ai/projects#1377. An `EMAIL` row is one entry of an email, sent by the
+// `notification_email` job with the other pending ones about the same task or project.
 enum NotificationChannel {
   WEB
   PUSH
+  EMAIL
 }
 
 // NOTE: Lowercase like `ApiKeyScope`: these are the API's own words (`kind: "mention"`), and the
@@ -1652,6 +1655,15 @@ model NotificationPreference {
   bugReportUpdateWeb   Boolean            @default(true) @map("bug_report_update_web")
   bugReportUpdatePush  Boolean            @default(false) @map("bug_report_update_push")
   bugReportUpdateEmail Boolean            @default(true) @map("bug_report_update_email")
+  // NOTE: fazer-ai/projects#1377. The kinds the person turned on for email, each with the instant it
+  // was turned on: `{ "mention": "2026-12-24T12:00:00.000Z" }`. Off is absent, the default. The
+  // instant keeps a notification from before it out of any email, so turning a kind off cancels what
+  // was waiting even when it is turned on again at once. JSON, not a list of the enum, for the reason
+  // `bugReportWeb` is a column.
+  emailSince           Json               @default("{}") @map("email_since")
+  // NOTE: fazer-ai/projects#1377. The language of those emails, the app's when the person last changed
+  // these preferences or the language on a screen. Null (API or MCP only) reads as Portuguese.
+  emailLocale          String?            @map("email_locale")
   createdAt            DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt            DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 

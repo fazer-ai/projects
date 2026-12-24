@@ -27,6 +27,14 @@ const COMMENT_KINDS: NotificationKind[] = ["mention", "comment"];
 // null), set by `deliverPush` under the row's lock: see `pushedOf` below.
 export const PUSH_SENDING = "sending";
 
+// NOTE: fazer-ai/projects#1377. The same mark on an EMAIL row carries the batch it is going out in,
+// named by the row whose job sends it. `retry:` is a batch the mail server refused for now: nothing
+// of it went out, and it waits for its job's next attempt.
+export const EMAIL_SENDING = "sending:";
+export const EMAIL_RETRY = "retry:";
+// NOTE: an entry left out of the email because the person had already seen it in the Inbox.
+export const EMAIL_SEEN = "already_seen";
+
 // NOTE: The dispatcher's pass lock (see `dispatchBatch`). A write that retracts a comment's
 // notifications takes it too (fazer-ai/projects#470), before reading them: a pass that already read
 // the comment as live and is still writing its notifications commits first, so the write sees those
@@ -185,7 +193,7 @@ async function demote(
 
 async function followersOf(
   tx: TransactionClient,
-  activity: RetractionActivity,
+  activity: Pick<RetractionActivity, "entityType" | "entityId">,
   userIds: readonly bigint[],
 ): Promise<Set<bigint>> {
   if (userIds.length === 0) return new Set();
@@ -210,7 +218,7 @@ async function followersOf(
 // mention edited out of it, the same as following.
 async function threadMembersOf(
   tx: TransactionClient,
-  activity: RetractionActivity,
+  activity: Pick<RetractionActivity, "entityType" | "entityId">,
   commentId: string,
   userIds: readonly bigint[],
 ): Promise<Set<bigint>> {
@@ -230,9 +238,9 @@ async function threadMembersOf(
 
 // NOTE: Who keeps a mention edited out of the comment as a `comment`: a follower of the entity for
 // another reason than that mention, or someone in the reply's thread.
-async function keepersOf(
+export async function keepersOf(
   tx: TransactionClient,
-  activity: RetractionActivity,
+  activity: Pick<RetractionActivity, "entityType" | "entityId">,
   commentId: string,
   userIds: readonly bigint[],
 ): Promise<Set<bigint>> {
@@ -274,7 +282,7 @@ async function refreshExcerpt(
     UPDATE notifications n
     SET payload = n.payload || jsonb_build_object('excerpt', ${excerpt}::text)
     WHERE ${ofComment(commentId)} AND ${here}
-      AND n.channel = 'PUSH' AND n.sent_at IS NULL
+      AND n.channel IN ('PUSH', 'EMAIL') AND n.sent_at IS NULL
       AND n.payload->>'excerpt' IS DISTINCT FROM ${excerpt}::text
   `;
   return touched.map((row) => row.userId);
@@ -340,7 +348,9 @@ export type NotificationOutcomeKind =
   | "not_sent"
   // NOTE: fazer-ai/projects#705. A push already handed to the browser's push service: it reached a
   // device and cannot be taken back (Codex r4 on #758).
-  | "pushed";
+  | "pushed"
+  // NOTE: fazer-ai/projects#1377. The same for an email already sent, or going out.
+  | "emailed";
 
 export interface NotificationOutcome {
   userId: bigint;
@@ -380,27 +390,31 @@ async function pushedOf(
   const rows = await tx.$queryRaw<{ userId: bigint }[]>`
     SELECT n.user_id AS "userId" FROM notifications n
     WHERE ${ofComment(commentId)}
-      AND n.channel = 'PUSH'
+      AND n.channel IN ('PUSH', 'EMAIL')
       AND n.kind::text = ANY(${[...kinds]}::text[])
     ORDER BY n.id
     FOR UPDATE OF n
   `;
   const wanted = userIds ? new Set(userIds) : null;
   if (rows.length === 0) return [];
-  const out = await tx.$queryRaw<{ userId: bigint }[]>`
-    SELECT DISTINCT n.user_id AS "userId" FROM notifications n
+  const out = await tx.$queryRaw<
+    { userId: bigint; channel: "PUSH" | "EMAIL" }[]
+  >`
+    SELECT DISTINCT n.user_id AS "userId", n.channel::text AS channel
+    FROM notifications n
     WHERE ${ofComment(commentId)}
-      AND n.channel = 'PUSH'
+      AND n.channel IN ('PUSH', 'EMAIL')
       AND n.kind::text = ANY(${[...kinds]}::text[])
       AND ((n.sent_at IS NOT NULL AND n.error IS NULL)
-        OR (n.sent_at IS NULL AND n.error = ${PUSH_SENDING}))
+        OR (n.sent_at IS NULL
+          AND (n.error = ${PUSH_SENDING} OR starts_with(n.error, ${EMAIL_SENDING}))))
   `;
   return out
     .filter((row) => !wanted || wanted.has(row.userId))
     .map((row) => ({
       userId: row.userId,
-      channel: "PUSH" as const,
-      outcome: "pushed" as const,
+      channel: row.channel,
+      outcome: row.channel === "PUSH" ? "pushed" : "emailed",
     }));
 }
 
@@ -450,10 +464,6 @@ export async function retractMentionsNow(
     {
       entityType: target.entityType,
       entityId: target.entityId,
-      action: "comment.updated",
-      before: null,
-      after: null,
-      meta: null,
     },
     commentId,
     removed,
@@ -528,6 +538,8 @@ async function asComments(
 // PUSH row counts only while it went out or may still go (`error` null or `sending`): one closed unsent, the
 // mention edited out before delivery among them, holds nothing, so adding the mention back pushes
 // again (Codex r2 on #758).
+// NOTE: fazer-ai/projects#1377. An EMAIL row the same, and one left out as already seen holds too:
+// the person read that mention in the Inbox.
 export async function mentionHolders(
   tx: TransactionClient,
   commentId: string,
@@ -542,7 +554,9 @@ export async function mentionHolders(
     WHERE ${ofComment(commentId)}
       AND n.kind = 'mention'
       AND n.user_id = ANY(${[...userIds]}::bigint[])
-      AND (n.channel <> 'PUSH' OR n.error IS NULL OR n.error = ${PUSH_SENDING})
+      AND (n.channel = 'WEB' OR n.error IS NULL OR n.error = ${PUSH_SENDING}
+        OR n.error = ${EMAIL_SEEN}
+        OR starts_with(n.error, ${EMAIL_SENDING}) OR starts_with(n.error, ${EMAIL_RETRY}))
   `;
   for (const row of held)
     covered.set(

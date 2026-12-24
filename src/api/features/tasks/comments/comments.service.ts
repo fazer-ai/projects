@@ -599,7 +599,7 @@ async function announce(
 // named by handle for the caller (REST and MCP answer it as `notifications`).
 export interface CommentNotificationOutcome {
   handle: string;
-  channel: "WEB" | "PUSH" | null;
+  channel: "WEB" | "PUSH" | "EMAIL" | null;
   outcome: NotificationOutcomeKind;
 }
 

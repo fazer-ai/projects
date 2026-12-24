@@ -291,6 +291,23 @@ export function ganttHeader(
   };
 }
 
+// NOTE: #1132. The room the longest name of the header's top row ("nov. de 2026") takes, in the steps
+// of `DAY_WIDTH_STEPS`.
+const TOP_LABEL_STEPS = 22;
+
+// NOTE: whether a top unit's name can be drawn. One the range cuts to its last days is narrower than
+// its name, which would cover the next one's; the range's last unit has none after it to cover.
+export function topLabelFits(
+  unit: GanttUnit,
+  scale: GanttScale,
+  range: GanttRange,
+): boolean {
+  return (
+    unit.days * DAY_WIDTH_STEPS[scale] >= TOP_LABEL_STEPS ||
+    unit.offset + unit.days >= range.days
+  );
+}
+
 export interface DrawnSpan extends GanttSpan {
   // NOTE: the task starts before the range (`before`) or ends after it (`after`), so the bar is cut
   // there; a task wholly outside is drawn as its edge day.

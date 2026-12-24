@@ -145,6 +145,18 @@ function verb(
   }
 }
 
+// NOTE: fazer-ai/projects#1377. Who did what, the first line of the push's body and of each entry of
+// a notification email.
+export function eventLine(row: {
+  kind: NotificationKind;
+  payload: Record<string, unknown>;
+  actor: Party;
+}): string {
+  const what = verb(row.kind, row.payload);
+  const actor = label(row.actor);
+  return actor ? `${actor} ${what}` : what;
+}
+
 export function pushText(row: {
   kind: NotificationKind;
   payload: Record<string, unknown>;
@@ -178,9 +190,7 @@ export function pushText(row: {
     (typeof task.title === "string" && task.title) ||
     (typeof project.title === "string" && project.title) ||
     translate("push.notifications", "Notifications");
-  const what = verb(row.kind, row.payload);
-  const actor = label(row.actor);
-  const line = actor ? `${actor} ${what}` : what;
+  const line = eventLine(row);
   const excerpt =
     typeof row.payload.excerpt === "string" ? row.payload.excerpt.trim() : "";
   return { title, body: excerpt ? `${line}\n${excerpt}` : line };

@@ -472,7 +472,11 @@ describeIntegration("news on a bug report (fazer-ai/projects#1374)", () => {
       push: false,
       email: true,
     });
-    expect((await offered()).mention).toEqual({ web: true, push: false });
+    expect((await offered()).mention).toEqual({
+      web: true,
+      push: false,
+      email: false,
+    });
     setReports(false);
     expect(await inbox(ana.cookie)).toEqual({ items: [], unread: 0 });
     expect(Object.keys(await offered())).not.toContain("bug_report_update");
@@ -503,18 +507,18 @@ describeIntegration("news on a bug report (fazer-ai/projects#1374)", () => {
     );
   });
 
-  test("only this kind takes an email switch, over REST and MCP, kept in its own columns", async () => {
+  test("new bug reports take no email switch, and one's own reports do, kept in columns of their own", async () => {
     // NOTE: REST drops a field its body does not name, here as everywhere; MCP refuses it.
     const ignored = await json(
       "/api/v1/me/notification-preferences",
       "PATCH",
-      { channels: { mention: { email: false } } },
+      { channels: { bug_report: { email: false } } },
       withCookie(ana.cookie),
     );
     expect(
       ((await ignored.json()) as { channels: Record<string, unknown> }).channels
-        .mention,
-    ).toEqual({ web: true, push: false });
+        .bug_report,
+    ).toBeUndefined();
     const { token } = await createKeyByCookie(ana.cookie, {
       name: "k",
       scopes: ["read", "write"],
@@ -522,7 +526,7 @@ describeIntegration("news on a bug report (fazer-ai/projects#1374)", () => {
     expect(
       (
         await callTool(token, "notification_preferences_update", {
-          channels: { mention: { email: false } },
+          channels: { bug_report: { email: false } },
         })
       ).isError,
     ).toBe(true);

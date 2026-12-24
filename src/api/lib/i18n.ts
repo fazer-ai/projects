@@ -3,7 +3,8 @@ import { createInstance } from "i18next";
 import en from "@/api/locales/en.json";
 import ptBR from "@/api/locales/pt-BR.json";
 
-export type Locale = "en" | "pt-BR";
+export const LOCALES = ["en", "pt-BR"] as const;
+export type Locale = (typeof LOCALES)[number];
 
 interface RequestContext {
   locale: Locale;

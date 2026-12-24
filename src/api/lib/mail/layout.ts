@@ -58,6 +58,8 @@ export interface EmailContent {
   blocks: EmailBlock[];
   // NOTE: why the reader got this message. Rendered under the card.
   footer?: string;
+  // NOTE: where the reader changes that, a link after the footer in both parts.
+  footerLink?: { label: string; url: string };
 }
 
 export interface RenderedEmail {
@@ -172,6 +174,10 @@ export function renderEmail(content: EmailContent): RenderedEmail {
   const footer = content.footer
     ? `<p style="margin:0 0 8px;">${escapeHtml(content.footer)}</p>`
     : "";
+  const link = content.footerLink;
+  const footerLink = link
+    ? `<p style="margin:0 0 8px;"><a href="${escapeHtml(assertHttpUrl(link.url))}" target="_blank" rel="noopener" class="bf-link" style="color:${light.accent};">${escapeHtml(link.label)}</a></p>`
+    : "";
 
   const html = `<!doctype html>
 <html lang="${escapeHtml(locale)}" dir="ltr">
@@ -212,7 +218,7 @@ body { margin: 0; padding: 0; -webkit-text-size-adjust: 100%; }
 ${body}
 </td></tr>
 <tr><td class="bf-muted" align="center" style="padding:24px 8px 0;font-family:${FONT_STACK};font-size:12px;line-height:18px;color:${light["text-muted"]};">
-${footer}<p style="margin:0;">${escapeHtml(appName)}</p>
+${footer}${footerLink}<p style="margin:0;">${escapeHtml(appName)}</p>
 </td></tr>
 </table>
 </td></tr>
@@ -224,6 +230,7 @@ ${footer}<p style="margin:0;">${escapeHtml(appName)}</p>
   const text = [
     ...content.blocks.map(renderBlockText),
     ...(content.footer ? ["--", content.footer] : ["--"]),
+    ...(link ? [`${link.label}:\n${assertHttpUrl(link.url)}`] : []),
     appName,
   ].join("\n\n");
 

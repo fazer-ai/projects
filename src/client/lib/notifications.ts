@@ -1,5 +1,6 @@
 import type { TFunction } from "i18next";
 import { api } from "@/client/lib/api";
+import type { LanguageCode } from "@/client/lib/languages";
 import { reviewVerb } from "@/client/lib/reviews";
 import { idempotencyHeaders, unwrap } from "@/client/lib/tasks";
 import { formatDate } from "@/client/lib/utils";
@@ -211,6 +212,21 @@ export async function archiveNotifications(
 
 export async function fetchPreferences(): Promise<NotificationPreferences> {
   return unwrap(await api.api.v1.me["notification-preferences"].get());
+}
+
+// NOTE: fazer-ai/projects#1377. The language chosen on a screen is also the one of the person's emails.
+// One save at a time, so the last choice is the one kept. The screen has already changed, and a
+// save that fails leaves only the emails in the previous language, so it is not an error to show.
+let savingLocale: Promise<void> = Promise.resolve();
+export function saveEmailLocale(locale: LanguageCode): Promise<void> {
+  savingLocale = savingLocale.then(async () => {
+    try {
+      await patchPreferences({ locale });
+    } catch (error) {
+      console.warn("Could not save the language of the emails", error);
+    }
+  });
+  return savingLocale;
 }
 
 export async function patchPreferences(

@@ -46,16 +46,30 @@ export function offeredKinds(
   });
 }
 
-// NOTE: fazer-ai/projects#1374. The kinds with an email switch in the preferences. These are the emails
-// their feature sends by itself: no notification row is ever an email.
-export const EMAIL_KINDS = [
-  "bug_report_update",
-] as const satisfies readonly NotificationEventKind[];
+// NOTE: fazer-ai/projects#1377. The kinds with an email switch in the preferences: all but
+// `bug_report`, whose emails are the destinations an operator sets in the Admin.
+export type EmailKind = Exclude<NotificationEventKind, "bug_report">;
 
-export type EmailKind = (typeof EMAIL_KINDS)[number];
+export const EMAIL_KINDS: readonly EmailKind[] =
+  NOTIFICATION_EVENT_KINDS.filter(
+    (kind): kind is EmailKind => kind !== "bug_report",
+  );
 
 export function hasEmail(kind: NotificationEventKind): kind is EmailKind {
   return (EMAIL_KINDS as readonly string[]).includes(kind);
+}
+
+// NOTE: fazer-ai/projects#1377. The kinds emailed from a notification row. `bug_report_update` is the
+// other one: the bug reports send its emails themselves (fazer-ai/projects#1374).
+export type NotificationEmailKind = Exclude<EmailKind, "bug_report_update">;
+
+export function isNotificationEmailKind(
+  kind: string,
+): kind is NotificationEmailKind {
+  return (
+    kind !== "bug_report_update" &&
+    (EMAIL_KINDS as readonly string[]).includes(kind)
+  );
 }
 
 // NOTE: fazer-ai/projects#979: every kind the Inbox can list. `export_request` (an owner or admin asks

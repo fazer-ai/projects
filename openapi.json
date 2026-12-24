@@ -27091,7 +27091,7 @@
         },
         "responses": {
           "200": {
-            "description": "The edited comment, with `editedAt` and `editedBy`. The `notifications` array reports what happened to notifications for removed mentions and is empty when no mentions were removed. Entries contain `handle`, `channel` (`WEB`, `PUSH` or null for `not_sent`) and `outcome`. The outcomes are `removed` (unread and removed from the inbox), `kept_read` (already read and kept without the excerpt), `kept_as_comment` (kept as a comment notification), `not_sent` (no notification was sent) and `pushed` (already delivered to the device)."
+            "description": "The edited comment, with `editedAt` and `editedBy`. The `notifications` array reports what happened to notifications for removed mentions and is empty when no mentions were removed. Entries contain `handle`, `channel` (`WEB`, `PUSH`, `EMAIL` or null for `not_sent`) and `outcome`. The outcomes are `removed` (unread and removed from the inbox), `kept_read` (already read and kept without the excerpt), `kept_as_comment` (kept as a comment notification), `not_sent` (no notification was sent), `pushed` (already delivered to the device) and `emailed` (already sent by email)."
           },
           "400": {
             "description": "Bad request: the body could not be parsed as JSON. Answered before the route runs.",
@@ -27288,7 +27288,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Returns `{ success: true, notifications }`. The `notifications` array is empty if the comment caused no notifications. Entries contain `handle`, `channel` (`WEB`, `PUSH` or null for `not_sent`) and `outcome`. The outcomes are `removed` (unread and removed from the inbox), `kept_read` (already read and kept without the excerpt), `kept_as_comment` (kept as a comment notification), `not_sent` (no notification was sent) and `pushed` (already delivered to the device)."
+            "description": "Returns `{ success: true, notifications }`. The `notifications` array is empty if the comment caused no notifications. Entries contain `handle`, `channel` (`WEB`, `PUSH`, `EMAIL` or null for `not_sent`) and `outcome`. The outcomes are `removed` (unread and removed from the inbox), `kept_read` (already read and kept without the excerpt), `kept_as_comment` (kept as a comment notification), `not_sent` (no notification was sent), `pushed` (already delivered to the device) and `emailed` (already sent by email)."
           },
           "401": {
             "description": "Unauthorized: missing or invalid credentials.",
@@ -46719,10 +46719,10 @@
           "Notifications"
         ],
         "summary": "Read my notification preferences",
-        "description": "Reads notification preferences for each event. By default, all events generate web notifications. Web Push is off by default and requires both server configuration and activation in the receiving browser (`GET /me/push`).",
+        "description": "Reads notification preferences for each event. By default, all events generate web notifications. Web Push is off by default and requires both server configuration and activation in the receiving browser (`GET /me/push`), and email is off by default except for `bug_report_update`.",
         "responses": {
           "200": {
-            "description": "Returns `{ channels: { <kind>: { web, push } }, available: { email } }`, with a flag for each delivery channel of each event kind. Only `bug_report_update` also has `email`, and `available.email` tells whether this server sends email."
+            "description": "Returns `{ locale, channels: { <kind>: { web, push, email } }, available: { email } }`, with a flag for each delivery channel of each event kind (`bug_report` has no `email`). `locale` is the language of the emails, and `available.email` tells whether this server sends email."
           },
           "401": {
             "description": "Unauthorized: missing or invalid credentials.",
@@ -46807,7 +46807,7 @@
           "Notifications"
         ],
         "summary": "Change my notification preferences",
-        "description": "Updates the caller's notification preferences and preserves the settings for any event or channel omitted from the request.",
+        "description": "Updates the caller's notification preferences and preserves the settings for any event or channel omitted from the request. Turning email off for an event cancels the emails still waiting to go. `locale` sets the language of the emails.",
         "requestBody": {
           "required": true,
           "content": {
@@ -46829,6 +46829,9 @@
                           },
                           "push": {
                             "type": "boolean"
+                          },
+                          "email": {
+                            "type": "boolean"
                           }
                         }
                       },
@@ -46840,6 +46843,9 @@
                             "type": "boolean"
                           },
                           "push": {
+                            "type": "boolean"
+                          },
+                          "email": {
                             "type": "boolean"
                           }
                         }
@@ -46853,6 +46859,9 @@
                           },
                           "push": {
                             "type": "boolean"
+                          },
+                          "email": {
+                            "type": "boolean"
                           }
                         }
                       },
@@ -46864,6 +46873,9 @@
                             "type": "boolean"
                           },
                           "push": {
+                            "type": "boolean"
+                          },
+                          "email": {
                             "type": "boolean"
                           }
                         }
@@ -46877,6 +46889,9 @@
                           },
                           "push": {
                             "type": "boolean"
+                          },
+                          "email": {
+                            "type": "boolean"
                           }
                         }
                       },
@@ -46889,6 +46904,9 @@
                           },
                           "push": {
                             "type": "boolean"
+                          },
+                          "email": {
+                            "type": "boolean"
                           }
                         }
                       },
@@ -46900,6 +46918,9 @@
                             "type": "boolean"
                           },
                           "push": {
+                            "type": "boolean"
+                          },
+                          "email": {
                             "type": "boolean"
                           }
                         }
@@ -46932,6 +46953,13 @@
                         }
                       }
                     }
+                  },
+                  "locale": {
+                    "type": "string",
+                    "enum": [
+                      "en",
+                      "pt-BR"
+                    ]
                   }
                 }
               }
@@ -46954,6 +46982,9 @@
                           },
                           "push": {
                             "type": "boolean"
+                          },
+                          "email": {
+                            "type": "boolean"
                           }
                         }
                       },
@@ -46965,6 +46996,9 @@
                             "type": "boolean"
                           },
                           "push": {
+                            "type": "boolean"
+                          },
+                          "email": {
                             "type": "boolean"
                           }
                         }
@@ -46978,6 +47012,9 @@
                           },
                           "push": {
                             "type": "boolean"
+                          },
+                          "email": {
+                            "type": "boolean"
                           }
                         }
                       },
@@ -46989,6 +47026,9 @@
                             "type": "boolean"
                           },
                           "push": {
+                            "type": "boolean"
+                          },
+                          "email": {
                             "type": "boolean"
                           }
                         }
@@ -47002,6 +47042,9 @@
                           },
                           "push": {
                             "type": "boolean"
+                          },
+                          "email": {
+                            "type": "boolean"
                           }
                         }
                       },
@@ -47014,6 +47057,9 @@
                           },
                           "push": {
                             "type": "boolean"
+                          },
+                          "email": {
+                            "type": "boolean"
                           }
                         }
                       },
@@ -47025,6 +47071,9 @@
                             "type": "boolean"
                           },
                           "push": {
+                            "type": "boolean"
+                          },
+                          "email": {
                             "type": "boolean"
                           }
                         }
@@ -47057,6 +47106,13 @@
                         }
                       }
                     }
+                  },
+                  "locale": {
+                    "type": "string",
+                    "enum": [
+                      "en",
+                      "pt-BR"
+                    ]
                   }
                 }
               }
@@ -47079,6 +47135,9 @@
                           },
                           "push": {
                             "type": "boolean"
+                          },
+                          "email": {
+                            "type": "boolean"
                           }
                         }
                       },
@@ -47090,6 +47149,9 @@
                             "type": "boolean"
                           },
                           "push": {
+                            "type": "boolean"
+                          },
+                          "email": {
                             "type": "boolean"
                           }
                         }
@@ -47103,6 +47165,9 @@
                           },
                           "push": {
                             "type": "boolean"
+                          },
+                          "email": {
+                            "type": "boolean"
                           }
                         }
                       },
@@ -47114,6 +47179,9 @@
                             "type": "boolean"
                           },
                           "push": {
+                            "type": "boolean"
+                          },
+                          "email": {
                             "type": "boolean"
                           }
                         }
@@ -47127,6 +47195,9 @@
                           },
                           "push": {
                             "type": "boolean"
+                          },
+                          "email": {
+                            "type": "boolean"
                           }
                         }
                       },
@@ -47139,6 +47210,9 @@
                           },
                           "push": {
                             "type": "boolean"
+                          },
+                          "email": {
+                            "type": "boolean"
                           }
                         }
                       },
@@ -47150,6 +47224,9 @@
                             "type": "boolean"
                           },
                           "push": {
+                            "type": "boolean"
+                          },
+                          "email": {
                             "type": "boolean"
                           }
                         }
@@ -47182,6 +47259,13 @@
                         }
                       }
                     }
+                  },
+                  "locale": {
+                    "type": "string",
+                    "enum": [
+                      "en",
+                      "pt-BR"
+                    ]
                   }
                 }
               }

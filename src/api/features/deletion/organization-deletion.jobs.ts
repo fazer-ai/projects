@@ -43,7 +43,10 @@ import {
   ORGANIZATION_DELETION_KIND,
   ORGANIZATION_DELETION_WARNING_KIND,
 } from "@/api/features/deletion/organization-deletion.service";
-import { PUSH_SENDING } from "@/api/features/notifications/comment-retraction";
+import {
+  EMAIL_SENDING,
+  PUSH_SENDING,
+} from "@/api/features/notifications/comment-retraction";
 import { invalidateEntitlements } from "@/api/features/plans/plans";
 import {
   abortMultipart,
@@ -424,13 +427,14 @@ async function hideOrganization(
       // NOTE: only what could still run; the finished history goes with the row batches.
       await tx.$executeRaw`
       DELETE FROM jobs WHERE org_id = ${orgId} AND status IN ('PENDING', 'CLAIMED')`;
-      // NOTE: a push not handed out yet is closed here, under the same row lock its sender takes
+      // NOTE: a push or an email not handed out yet is closed here, under the same row lock its sender takes
       // (`claimForSending` reads `sent_at` under it), so a delivery job claimed before this commit finds
       // it taken and sends nothing. One already being sent stays as it is.
       await tx.$executeRaw`
       UPDATE notifications SET sent_at = ${now}, error = 'organization_deleted'
-      WHERE org_id = ${orgId} AND channel = 'PUSH' AND sent_at IS NULL
-        AND (error IS NULL OR error <> ${PUSH_SENDING})`;
+      WHERE org_id = ${orgId} AND channel IN ('PUSH', 'EMAIL') AND sent_at IS NULL
+        AND (error IS NULL
+          OR (error <> ${PUSH_SENDING} AND NOT starts_with(error, ${EMAIL_SENDING})))`;
       // NOTE: the undelivered activities are left as they are: the dispatcher skips a hidden
       // organization's (and locking them here, after the organization, would meet a dispatch pass
       // holding them while it waits on the organization), and they go with the row batches.

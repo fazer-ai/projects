@@ -72,6 +72,26 @@
       "subject": "You can now download the {{organization}} export",
       "subjectPersonal": "You can now download your Pessoal from {{organization}}"
     },
+    "notification": {
+      "footer": "You received this email because you turned on email for: {{kinds}}.",
+      "kinds": {
+        "agent_created": "Created for me by an agent",
+        "assignment": "Assigned to me",
+        "comment": "Comments on tasks I follow",
+        "mention": "Mentions",
+        "merged": "A task I follow merged into another",
+        "reminder": "Reminders",
+        "review": "Review requests"
+      },
+      "more": "And {{total}} more.",
+      "openProject": "Open the project",
+      "openTask": "Open the task",
+      "project": "Project: {{project}}",
+      "settings": "Change which notifications reach you by email",
+      "subjectMany": "{{title}}: {{total}} updates",
+      "subjectReminder": "Reminder: {{title}}",
+      "untitled": "Notifications"
+    },
     "organizationDeletion": {
       "formerOwner": "An owner who has since left the organization",
       "support": "The support team"
@@ -1005,10 +1025,10 @@
         "offset": "Number of top-level comments to skip."
       },
       "theComment": "The comment, in the shape a thread answers it.",
-      "theCommentIsDeletedNotifications": "Returns `{ success: true, notifications }`. The `notifications` array is empty if the comment caused no notifications. Entries contain `handle`, `channel` (`WEB`, `PUSH` or null for `not_sent`) and `outcome`. The outcomes are `removed` (unread and removed from the inbox), `kept_read` (already read and kept without the excerpt), `kept_as_comment` (kept as a comment notification), `not_sent` (no notification was sent) and `pushed` (already delivered to the device).",
+      "theCommentIsDeletedNotifications": "Returns `{ success: true, notifications }`. The `notifications` array is empty if the comment caused no notifications. Entries contain `handle`, `channel` (`WEB`, `PUSH`, `EMAIL` or null for `not_sent`) and `outcome`. The outcomes are `removed` (unread and removed from the inbox), `kept_read` (already read and kept without the excerpt), `kept_as_comment` (kept as a comment notification), `not_sent` (no notification was sent), `pushed` (already delivered to the device) and `emailed` (already sent by email).",
       "theCommentWithItsReactions": "The comment with `reactions`, an array of `{ emoji, count, users }` ordered by the oldest remaining reaction for each emoji.",
       "theEditedComment": "The edited comment, with its updated `editedAt`.",
-      "theEditedCommentWithNotifications": "The edited comment, with `editedAt` and `editedBy`. The `notifications` array reports what happened to notifications for removed mentions and is empty when no mentions were removed. Entries contain `handle`, `channel` (`WEB`, `PUSH` or null for `not_sent`) and `outcome`. The outcomes are `removed` (unread and removed from the inbox), `kept_read` (already read and kept without the excerpt), `kept_as_comment` (kept as a comment notification), `not_sent` (no notification was sent) and `pushed` (already delivered to the device).",
+      "theEditedCommentWithNotifications": "The edited comment, with `editedAt` and `editedBy`. The `notifications` array reports what happened to notifications for removed mentions and is empty when no mentions were removed. Entries contain `handle`, `channel` (`WEB`, `PUSH`, `EMAIL` or null for `not_sent`) and `outcome`. The outcomes are `removed` (unread and removed from the inbox), `kept_read` (already read and kept without the excerpt), `kept_as_comment` (kept as a comment notification), `not_sent` (no notification was sent), `pushed` (already delivered to the device) and `emailed` (already sent by email).",
       "theNewComment": "The new comment, with recognized mentions in `mentionUserIds` and `mentionedHandles`.",
       "theNewReply": "The new reply, with the root comment ID in `parentId` and recognized mentions in `mentionUserIds` and `mentionedHandles`.",
       "theRootCommentsOldestFirst": "Lists top-level comments from oldest to newest, with a preview of the latest replies to each. Use `GET /comments/:id/replies` to retrieve the remaining replies. Deleted top-level comments appear without content only if they have replies, and deleted replies are omitted.",
@@ -1465,7 +1485,7 @@
         "summary": "Archive notifications"
       },
       "changeMyNotificationPreferences": {
-        "description": "Updates the caller's notification preferences and preserves the settings for any event or channel omitted from the request.",
+        "description": "Updates the caller's notification preferences and preserves the settings for any event or channel omitted from the request. Turning email off for an event cancels the emails still waiting to go. `locale` sets the language of the emails.",
         "summary": "Change my notification preferences"
       },
       "countMyUnreadNotifications": {
@@ -1491,10 +1511,10 @@
         "summary": "Mark notifications read"
       },
       "readMyNotificationPreferences": {
-        "description": "Reads notification preferences for each event. By default, all events generate web notifications. Web Push is off by default and requires both server configuration and activation in the receiving browser (`GET /me/push`).",
+        "description": "Reads notification preferences for each event. By default, all events generate web notifications. Web Push is off by default and requires both server configuration and activation in the receiving browser (`GET /me/push`), and email is off by default except for `bug_report_update`.",
         "summary": "Read my notification preferences"
       },
-      "thePreferences": "Returns `{ channels: { <kind>: { web, push } }, available: { email } }`, with a flag for each delivery channel of each event kind. Only `bug_report_update` also has `email`, and `available.email` tells whether this server sends email.",
+      "thePreferences": "Returns `{ locale, channels: { <kind>: { web, push, email } }, available: { email } }`, with a flag for each delivery channel of each event kind (`bug_report` has no `email`). `locale` is the language of the emails, and `available.email` tells whether this server sends email.",
       "thePreferencesAfterTheChange": "The preferences after the change.",
       "theUnreadCount": "The unread count."
     },

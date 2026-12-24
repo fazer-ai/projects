@@ -65,6 +65,19 @@ describe("renderEmail", () => {
     footer: "Why you got this",
   } as const;
 
+  test("the footer's link is in both parts, and only an http(s) one", () => {
+    const withLink = (url: string) =>
+      renderEmail({
+        ...content,
+        blocks: [...content.blocks],
+        footerLink: { label: "Change it", url },
+      });
+    const { html, text } = withLink("https://app.example.com/settings");
+    expect(html).toContain('href="https://app.example.com/settings"');
+    expect(text).toContain("Change it:\nhttps://app.example.com/settings");
+    expect(() => withLink("javascript:alert(1)")).toThrow();
+  });
+
   test("escapes every interpolated string in the HTML part", () => {
     const { html } = renderEmail({ ...content, blocks: [...content.blocks] });
     expect(html).not.toContain("<script>alert(1)</script>");

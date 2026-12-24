@@ -43,7 +43,7 @@ import {
   TaskNotFoundError,
 } from "@/api/features/tasks/tasks/tasks.service";
 import { clock } from "@/api/lib/clock";
-import { translate } from "@/api/lib/i18n";
+import { LOCALES, translate } from "@/api/lib/i18n";
 import { literalUnion } from "@/shared/literal-union";
 import {
   hasEmail,
@@ -196,7 +196,7 @@ const NOTIFICATIONS_ARCHIVE = defineTool({
 });
 
 const PREFERENCES_SHAPE =
-  "{ channels: { <event>: { web, push } }, available: { email } }: per event, whether it reaches the web notifications and Web Push (push reaches only the browsers where the person turned it on, on a server with Web Push configured). bug_report_update alone also has email, the emails about the person's own bug reports, which only go on a server that sends email (available.email)";
+  "{ locale, channels: { <event>: { web, push, email } }, available: { email } }: per event, whether it reaches the web notifications, Web Push (only the browsers where the person turned it on, on a server with Web Push configured) and email (only on a server that sends email, available.email; bug_report has none). News on one task within five minutes goes in one email, without what was already read; a reminder goes at once. locale is the language of the emails";
 
 const NOTIFICATION_PREFERENCES_GET = defineTool({
   name: "notification_preferences_get",
@@ -216,7 +216,7 @@ const ChannelArg = Type.Object(
   { additionalProperties: false },
 );
 
-// NOTE: fazer-ai/projects#1374. Only a kind that has an email takes it.
+// NOTE: Only a kind that has an email takes it (all but `bug_report`).
 const ChannelWithEmailArg = Type.Object(
   { ...ChannelArg.properties, email: Type.Optional(Type.Boolean()) },
   { additionalProperties: false },
@@ -238,10 +238,11 @@ const NOTIFICATION_PREFERENCES_UPDATE = defineTool({
         ),
         {
           additionalProperties: false,
-          description: `Per event (${NOTIFICATION_EVENT_KINDS.join(", ")}), whether it reaches the web notifications and Web Push. bug_report_update also takes email.`,
+          description: `Per event (${NOTIFICATION_EVENT_KINDS.join(", ")}), whether it reaches the web notifications, Web Push and email. bug_report has no email. Turning email off cancels the emails still waiting to go.`,
         },
       ),
     ),
+    locale: Type.Optional(literalUnion(LOCALES)),
   }),
   handler: async (args, context) =>
     changePreferences(

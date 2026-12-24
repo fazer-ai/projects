@@ -199,7 +199,7 @@ export async function pushRecipients(
 // Delivery
 // ---------------------------------------------------------------------------------------------
 
-const DELIVERY_SELECT = {
+export const DELIVERY_SELECT = {
   id: true,
   orgId: true,
   userId: true,
@@ -214,7 +214,7 @@ const DELIVERY_SELECT = {
   actor: { select: { handle: true, name: true } },
 } as const satisfies Prisma.NotificationSelect;
 
-type DeliveryRow = Prisma.NotificationGetPayload<{
+export type DeliveryRow = Prisma.NotificationGetPayload<{
   select: typeof DELIVERY_SELECT;
 }>;
 
@@ -228,10 +228,12 @@ function clip(text: string, max: number): string {
   return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
 }
 
-// NOTE: why a PUSH row was not sent, or null when it may go: the person and the entity are checked
+// NOTE: why a PUSH (or an EMAIL, fazer-ai/projects#1377) row was not sent, or null when it may go: the person and the entity are checked
 // again now, since access can change while the job waits. The comment (deleted, or the mention
 // edited out of it) is checked under the row's lock, in `claimForSending`.
-async function reasonNotToSend(row: DeliveryRow): Promise<string | null> {
+export async function reasonNotToSend(
+  row: DeliveryRow,
+): Promise<string | null> {
   const person = await prisma.user.findFirst({
     where: { id: row.userId, ...ACTIVE_USER_WHERE },
     select: { id: true },
@@ -269,9 +271,12 @@ async function reasonNotToSend(row: DeliveryRow): Promise<string | null> {
 
 // NOTE: the comment the push is about, checked under the row's lock (`claimForSending`): deleted, or
 // for a mention, no longer naming the person.
-async function commentReason(
+export async function commentReason(
   tx: TransactionClient,
-  row: DeliveryRow,
+  row: Pick<
+    DeliveryRow,
+    "payload" | "kind" | "userId" | "entityType" | "entityId"
+  >,
 ): Promise<string | { excerpt: string } | null> {
   const commentId = record(row.payload).commentId;
   if (typeof commentId !== "string" || !/^[0-9]+$/.test(commentId)) {

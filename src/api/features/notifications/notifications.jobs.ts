@@ -5,6 +5,10 @@ import {
   registerJobHandler,
   registerPlanner,
 } from "@/api/features/core/jobs/jobs.service";
+import {
+  deliverNotificationEmail,
+  NOTIFICATION_EMAIL_KIND,
+} from "@/api/features/notifications/email/notification-email.service";
 import { dispatchPending } from "@/api/features/notifications/notifications.dispatcher";
 import {
   deliverPush,
@@ -63,8 +67,25 @@ const runDelivery: JobHandler = async (job, { now }) => {
   return { result: "done" };
 };
 
+// NOTE: fazer-ai/projects#1377. One job per EMAIL row too. The first one due takes every pending entry
+// about the same task, so the others find their row gone out and do nothing. Only a failure the mail
+// server calls temporary goes back to the queue.
+const runEmail: JobHandler = async (job, { now }) => {
+  const raw = (job.payload as { notificationId?: unknown } | null)
+    ?.notificationId;
+  if (typeof raw !== "string" || !/^[0-9]+$/.test(raw))
+    return { result: "done" };
+  const outcome = await deliverNotificationEmail(BigInt(raw), now, {
+    lastAttempt: job.attempts >= job.maxAttempts,
+  });
+  return "retry" in outcome
+    ? { result: "fail", error: outcome.retry }
+    : { result: "done" };
+};
+
 export function registerNotificationJobs(): void {
   registerJobHandler(NOTIFICATIONS_DISPATCH_KIND, runDispatcher);
   registerJobHandler(NOTIFICATION_DELIVER_KIND, runDelivery);
+  registerJobHandler(NOTIFICATION_EMAIL_KIND, runEmail);
   registerPlanner(planDispatcher);
 }

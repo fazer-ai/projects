@@ -25,7 +25,7 @@ import {
 } from "@/api/features/tasks/projects/projects.service";
 import { authPlugin, type Principal } from "@/api/lib/auth";
 import { clock } from "@/api/lib/clock";
-import { translate } from "@/api/lib/i18n";
+import { LOCALES, type Locale, translate } from "@/api/lib/i18n";
 import { withRequestIdempotency } from "@/api/lib/idempotency";
 import { isMailEnabled } from "@/api/lib/mail";
 import {
@@ -151,6 +151,8 @@ const PreferencesBody = t.Object(
         { additionalProperties: false },
       ),
     ),
+    // NOTE: fazer-ai/projects#1377. The language of the notification emails: a screen sends its own.
+    locale: t.Optional(literalUnion(LOCALES)),
   },
   { additionalProperties: false },
 );
@@ -184,6 +186,7 @@ export interface PreferencesChange {
       { web?: boolean; push?: boolean; email?: boolean }
     >
   >;
+  locale?: Locale;
 }
 
 // NOTE: The PATCH of a person's preferences, shared by REST and the MCP tool, inside the caller's
@@ -195,6 +198,7 @@ export async function changePreferences(
 ) {
   await updatePreferences(tx, owner, {
     ...(change.channels ? { channels: change.channels } : {}),
+    ...(change.locale ? { locale: change.locale } : {}),
   });
   return preferencesBody(owner, tx);
 }
@@ -509,14 +513,14 @@ export const notificationsController = new Elysia({
           ),
           docText(
             "openapi.notifications.readMyNotificationPreferences.description",
-            "Reads notification preferences for each event. By default, all events generate web notifications. Web Push is off by default and requires both server configuration and activation in the receiving browser (`GET /me/push`).",
+            "Reads notification preferences for each event. By default, all events generate web notifications. Web Push is off by default and requires both server configuration and activation in the receiving browser (`GET /me/push`), and email is off by default except for `bug_report_update`.",
           ),
         ),
         ...successResponses({
           200: jsonResponse(
             docText(
               "openapi.notifications.thePreferences",
-              "Returns `{ channels: { <kind>: { web, push } }, available: { email } }`, with a flag for each delivery channel of each event kind. Only `bug_report_update` also has `email`, and `available.email` tells whether this server sends email.",
+              "Returns `{ locale, channels: { <kind>: { web, push, email } }, available: { email } }`, with a flag for each delivery channel of each event kind (`bug_report` has no `email`). `locale` is the language of the emails, and `available.email` tells whether this server sends email.",
             ),
           ),
         }),
@@ -561,7 +565,7 @@ export const notificationsController = new Elysia({
           ),
           docText(
             "openapi.notifications.changeMyNotificationPreferences.description",
-            "Updates the caller's notification preferences and preserves the settings for any event or channel omitted from the request.",
+            "Updates the caller's notification preferences and preserves the settings for any event or channel omitted from the request. Turning email off for an event cancels the emails still waiting to go. `locale` sets the language of the emails.",
           ),
         ),
         ...successResponses({

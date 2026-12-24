@@ -195,7 +195,7 @@ describe("Settings → Notifications with Web Push", () => {
           .writes()
           .filter((call) => call.path.endsWith("notification-preferences"))
           .map((call) => call.body),
-      ).toEqual([{ channels: { comment: { push: true } } }]),
+      ).toEqual([{ channels: { comment: { push: true } }, locale: "en" }]),
     );
   });
 

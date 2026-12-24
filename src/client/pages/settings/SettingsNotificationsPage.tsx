@@ -6,6 +6,7 @@ import { useToast } from "@/client/components/Toast";
 import { useAuth } from "@/client/contexts/AuthContext";
 import { useResource } from "@/client/hooks/useResource";
 import { useBrowserNotificationPrefs } from "@/client/lib/browserNotifications";
+import { isValidLanguageCode } from "@/client/lib/languages";
 import {
   fetchPreferences,
   type NotificationPreferences,
@@ -59,7 +60,7 @@ const KIND_LABELS: Record<NotificationEventKind, [string, string]> = {
 // change is saved as it is made, like the rest of the preferences; the screen shows what the server
 // answered, and a failed save puts the old value back.
 export function SettingsNotificationsPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { showToast } = useToast();
   const { user } = useAuth();
   const prefs = useResource(fetchPreferences, []);
@@ -91,7 +92,13 @@ export function SettingsNotificationsPage() {
     prefs.setData(() => optimistic(before));
     const run = async () => {
       try {
-        const next = await patchPreferences(patch);
+        const next = await patchPreferences({
+          ...patch,
+          // NOTE: fazer-ai/projects#1377. The emails go in the language this screen is in.
+          ...(isValidLanguageCode(i18n.language)
+            ? { locale: i18n.language }
+            : {}),
+        });
         confirmed.current = next;
         if (mine === saving.current) prefs.setData(() => next);
       } catch {
@@ -191,7 +198,7 @@ function PreferencesForm({
     channel: SwitchName,
     on: boolean,
   ) =>
-    // NOTE: the body's type names `email` on its one kind; a computed key widens past it.
+    // NOTE: the body's type leaves `email` out of one kind; a computed key widens past it.
     save(
       { channels: { [kind]: { [channel]: on } } } as PreferencesPatch,
       (current) => ({

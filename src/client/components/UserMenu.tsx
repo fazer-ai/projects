@@ -31,11 +31,12 @@ import { useOptionalBugReport } from "@/client/contexts/BugReportContext";
 import { useTheme } from "@/client/contexts/ThemeContext";
 import { useMediaQuery } from "@/client/hooks/useMediaQuery";
 import { usePwa } from "@/client/hooks/usePwa";
-import { LANGUAGES } from "@/client/lib/languages";
+import { isValidLanguageCode, LANGUAGES } from "@/client/lib/languages";
 import {
   refreshMyBugReportUpdates,
   useMyBugReportUpdates,
 } from "@/client/lib/myBugReportUpdates";
+import { saveEmailLocale } from "@/client/lib/notifications";
 import { promptInstall } from "@/client/lib/pwa";
 import { cn } from "@/client/lib/utils";
 
@@ -145,7 +146,10 @@ export function UserMenu() {
   const languageItems = (
     <DropdownMenuPrimitive.RadioGroup
       value={i18n.language}
-      onValueChange={(value) => i18n.changeLanguage(value)}
+      onValueChange={(value) => {
+        void i18n.changeLanguage(value);
+        if (isValidLanguageCode(value)) void saveEmailLocale(value);
+      }}
     >
       {LANGUAGES.map((lang) => (
         <DropdownMenuPrimitive.RadioItem

@@ -13,6 +13,13 @@ import {
 import { type ReactNode, useState } from "react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { stubModule } from "@/tests/utils/stub-module";
+import { installFakeApi } from "../utils/fakeApi";
+
+let restoreApi: (() => void) | null = null;
+afterEach(() => {
+  restoreApi?.();
+  restoreApi = null;
+});
 
 const mockLogout = mock(async () => {});
 const mockSetTheme = mock((_: string) => {});
@@ -152,7 +159,11 @@ describe("UserMenu", () => {
     expect(mockSetTheme).toHaveBeenCalledWith("light");
   });
 
-  test("selecting a language radio calls i18n.changeLanguage", () => {
+  test("selecting a language radio changes the app's and saves it for the emails", async () => {
+    const server = installFakeApi({
+      "PATCH /api/v1/me/notification-preferences": () => ({}),
+    });
+    restoreApi = server.restore;
     renderMenu();
     openDropdown();
     const languageTrigger = screen.getByRole("menuitem", { name: /language/i });
@@ -160,6 +171,11 @@ describe("UserMenu", () => {
     const ptRadio = screen.getByRole("menuitemradio", { name: /português/i });
     fireEvent.click(ptRadio);
     expect(mockChangeLanguage).toHaveBeenCalledWith("pt-BR");
+    await waitFor(() =>
+      expect(server.writes().map((call) => call.body)).toEqual([
+        { locale: "pt-BR" },
+      ]),
+    );
   });
 
   test("Settings menuitem navigates to /settings", () => {

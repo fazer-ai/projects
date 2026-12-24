@@ -287,14 +287,21 @@ describeIntegration("review request notifications", () => {
   test("reviews are an event a person chooses channels for, on by default", async () => {
     const ctx = await scene();
     const prefs = await okJson<{
-      channels: Record<string, { web: boolean; push: boolean }>;
+      channels: Record<
+        string,
+        { web: boolean; push: boolean; email?: boolean }
+      >;
     }>(
       await api("/api/v1/me/notification-preferences", {
         headers: ctx.asGabriel,
       }),
     );
     // NOTE: push is off by default for every event (fazer-ai/projects#705).
-    expect(prefs.channels.review).toEqual({ web: true, push: false });
+    expect(prefs.channels.review).toEqual({
+      web: true,
+      push: false,
+      email: false,
+    });
 
     expect(
       (

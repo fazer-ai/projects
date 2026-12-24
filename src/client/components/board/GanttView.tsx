@@ -26,6 +26,7 @@ import {
   type GanttSpan,
   ganttHeader,
   ganttRange,
+  topLabelFits,
 } from "@/client/lib/gantt";
 import { reviewMarkLabel } from "@/client/lib/reviews";
 import { addDays, daysBetween } from "@/client/lib/taskDates";
@@ -627,7 +628,8 @@ export function GanttView({
                         // NOTE: a month (or a year) wider than the screen keeps its name in view
                         // beside the task column while the chart scrolls under it.
                         <span className="sticky left-(--gantt-label)">
-                          {unitLabel(unit.date, row)}
+                          {topLabelFits(unit, scale, range) &&
+                            unitLabel(unit.date, row)}
                         </span>
                       ) : (
                         unitLabel(unit.date, row)

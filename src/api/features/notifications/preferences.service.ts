@@ -1,10 +1,13 @@
 import type { NotificationKind } from "@/../generated/prisma/client";
+import type { Locale } from "@/api/lib/i18n";
 import prisma from "@/api/lib/prisma";
 import type { TransactionClient } from "@/api/lib/tx";
 import {
   type EmailKind,
   hasEmail,
+  isNotificationEmailKind,
   NOTIFICATION_EVENT_KINDS,
+  type NotificationEmailKind,
   type NotificationEventKind,
 } from "@/shared/notifications";
 
@@ -18,12 +21,42 @@ export interface Preferences {
   pushKinds: NotificationEventKind[];
   // NOTE: fazer-ai/projects#1374. Of the kinds with an email (`EMAIL_KINDS`), the ones left on.
   emailKinds: EmailKind[];
+  // NOTE: fazer-ai/projects#1377. Since when each kind emailed from a notification is on.
+  emailSince: EmailSince;
+  // NOTE: the language of the emails, null until a screen of the person said one.
+  emailLocale: Locale | null;
+}
+
+export type EmailSince = Partial<Record<NotificationEmailKind, Date>>;
+
+// NOTE: for someone who only ever used the API or MCP, which say no language.
+export const DEFAULT_EMAIL_LOCALE: Locale = "pt-BR";
+
+function emailSinceOf(value: unknown): EmailSince {
+  if (!value || typeof value !== "object") return {};
+  const since: EmailSince = {};
+  for (const [kind, at] of Object.entries(value)) {
+    if (!isNotificationEmailKind(kind) || typeof at !== "string") continue;
+    const date = new Date(at);
+    if (!Number.isNaN(date.getTime())) since[kind] = date;
+  }
+  return since;
+}
+
+function emailKindsOf(since: EmailSince, bugReportUpdate: boolean) {
+  return NOTIFICATION_EVENT_KINDS.filter((kind): kind is EmailKind =>
+    kind === "bug_report_update"
+      ? bugReportUpdate
+      : isNotificationEmailKind(kind) && since[kind] !== undefined,
+  );
 }
 
 const DEFAULTS: Preferences = {
   webKinds: [...NOTIFICATION_EVENT_KINDS],
   pushKinds: [],
   emailKinds: ["bug_report_update"],
+  emailSince: {},
+  emailLocale: null,
 };
 
 function defaults(): Preferences {
@@ -31,6 +64,8 @@ function defaults(): Preferences {
     webKinds: [...DEFAULTS.webKinds],
     pushKinds: [...DEFAULTS.pushKinds],
     emailKinds: [...DEFAULTS.emailKinds],
+    emailSince: {},
+    emailLocale: null,
   };
 }
 
@@ -113,9 +148,15 @@ export async function preferencesOf(
                   bugReportUpdate: row.bugReportUpdatePush,
                 }),
               ),
-              emailKinds: row.bugReportUpdateEmail
-                ? ["bug_report_update" as const]
-                : [],
+              emailKinds: emailKindsOf(
+                emailSinceOf(row.emailSince),
+                row.bugReportUpdateEmail,
+              ),
+              emailSince: emailSinceOf(row.emailSince),
+              emailLocale:
+                row.emailLocale === "en" || row.emailLocale === "pt-BR"
+                  ? row.emailLocale
+                  : null,
             }
           : defaults(),
       ];
@@ -136,7 +177,9 @@ export async function preferencesFor(
 // NOTE: fazer-ai/projects#1251. Only the kinds offered to the person (`offeredKinds`): an operator-only
 // kind is left out for everyone else, so the screen, REST and MCP list only what the server answers.
 // NOTE: fazer-ai/projects#1374. `email` only on the kinds that have one (`EMAIL_KINDS`).
+// NOTE: fazer-ai/projects#1377. `locale` is the language of the emails.
 export interface PreferencesView {
+  locale: Locale;
   channels: Partial<
     Record<
       NotificationEventKind,
@@ -150,6 +193,7 @@ export function viewOf(
   offered: readonly NotificationEventKind[] = NOTIFICATION_EVENT_KINDS,
 ): PreferencesView {
   return {
+    locale: preferences.emailLocale ?? DEFAULT_EMAIL_LOCALE,
     channels: Object.fromEntries(
       offered.map((kind) => [
         kind,
@@ -174,6 +218,7 @@ export interface ChannelsPatch {
 
 export interface PreferencesPatch {
   channels?: Partial<Record<NotificationEventKind, ChannelsPatch>>;
+  locale?: Locale;
   // NOTE: fazer-ai/projects#705: what a browser sends when it turns push on. With no event on push
   // yet, the person gets DEFAULT_PUSH_KINDS; with some, nothing changes. Decided on the row read
   // under the lock, like every other part of the patch.
@@ -195,6 +240,12 @@ export async function updatePreferences(
     update: {},
   });
   await tx.$queryRaw`SELECT 1 FROM notification_preferences WHERE user_id = ${userId} FOR UPDATE`;
+  // NOTE: the database's clock, the one that dates the notifications this is compared with, read
+  // after the lock: a transaction's own `now()` is from before the wait.
+  const [clock] = await tx.$queryRaw<
+    { at: Date }[]
+  >`SELECT clock_timestamp()::timestamptz(3) AS at`;
+  const at = clock?.at ?? new Date();
   const before = await preferencesFor(userId, tx);
   const webKinds = new Set(before.webKinds);
   const pushKinds = new Set(before.pushKinds);
@@ -212,10 +263,16 @@ export async function updatePreferences(
     if (hasEmail(kind) && channels.email === true) emailKinds.add(kind);
     if (hasEmail(kind) && channels.email === false) emailKinds.delete(kind);
   }
+  const emailSince: EmailSince = {};
+  for (const kind of emailKinds)
+    if (isNotificationEmailKind(kind))
+      emailSince[kind] = before.emailSince[kind] ?? at;
   const after: Preferences = {
     webKinds: eventKinds([...webKinds]),
     pushKinds: eventKinds([...pushKinds]),
-    emailKinds: [...emailKinds],
+    emailKinds: emailKindsOf(emailSince, emailKinds.has("bug_report_update")),
+    emailSince,
+    emailLocale: patch.locale ?? before.emailLocale,
   };
   await tx.notificationPreference.update({
     where: { userId },
@@ -229,6 +286,13 @@ export async function updatePreferences(
       bugReportUpdateWeb: after.webKinds.includes("bug_report_update"),
       bugReportUpdatePush: after.pushKinds.includes("bug_report_update"),
       bugReportUpdateEmail: after.emailKinds.includes("bug_report_update"),
+      emailSince: Object.fromEntries(
+        Object.entries(emailSince).map(([kind, since]) => [
+          kind,
+          since.toISOString(),
+        ]),
+      ),
+      emailLocale: after.emailLocale,
     },
   });
   return { before, after };

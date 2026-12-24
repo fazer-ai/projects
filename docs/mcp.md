@@ -1573,10 +1573,10 @@ They leave the list, read on the way; `notifications_list` with `archived: true`
 ```
 
 ```json
-{ "channels": { "mention": { "web": true, "push": false }, "bug_report_update": { "web": true, "push": false, "email": true }, "...": "..." }, "available": { "email": true } }
+{ "channels": { "mention": { "web": true, "push": false, "email": false }, "bug_report_update": { "web": true, "push": false, "email": true }, "...": "..." }, "available": { "email": true }, "locale": null }
 ```
 
-The key's person's preferences (an agent reads its owner's, the ones Settings shows). With no change every event reaches the web notifications and none goes by push. Only `bug_report_update` (news on the person's own bug reports) has `email`, on by default, and `available.email` tells whether this server sends email.
+The key's person's preferences (an agent reads its owner's, the ones Settings shows). With no change every event reaches the web notifications and none goes by push. Every event but `bug_report` has `email`, off by default except for `bug_report_update` (news on the person's own bug reports), and `available.email` tells whether this server sends email. `locale` is the language of those emails (null: Portuguese).
 
 ### `notification_preferences_update`
 
@@ -1585,7 +1585,7 @@ The key's person's preferences (an agent reads its owner's, the ones Settings sh
 ```
 
 ```json
-{ "channels": { "comment": { "web": false, "push": false }, "...": "..." }, "available": { "email": true } }
+{ "channels": { "comment": { "web": false, "push": false, "email": false }, "...": "..." }, "available": { "email": true }, "locale": null }
 ```
 
 Partial, through the same function as the REST PATCH (`changePreferences`): an event or a channel left out keeps its value.
