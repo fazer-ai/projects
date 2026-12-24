@@ -34,10 +34,13 @@ import {
 import type { Task } from "@/client/lib/tasks";
 import { leakedAbsolutes } from "../utils/containment";
 import { deferred, installFakeApi, reply } from "../utils/fakeApi";
+import { holdMidday, MIDDAY } from "../utils/middayClock";
 import { makeTask } from "../utils/taskFixture";
 
+holdMidday();
+
 const TZ = "America/Sao_Paulo";
-const today = todayIn(TZ);
+const today = todayIn(TZ, MIDDAY);
 
 function Providers({ children }: { children: ReactNode }) {
   return (

@@ -29,7 +29,10 @@ import type { Status } from "@/client/lib/tasks";
 import { installFakeApi } from "../utils/fakeApi";
 import { fakeSockets } from "../utils/fakeSockets";
 import { UNPACED } from "../utils/livePace";
+import { holdMidday } from "../utils/middayClock";
 import { makeTask } from "../utils/taskFixture";
+
+holdMidday();
 
 const STATUSES: Status[] = [
   {

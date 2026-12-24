@@ -15,12 +15,15 @@ import { liveFetch, nextLiveOrigin } from "@/client/lib/liveOrigin";
 import type { LivePace } from "@/client/lib/livePacer";
 import { deferred, installFakeApi } from "../utils/fakeApi";
 import { fakeSockets } from "../utils/fakeSockets";
+import { holdMidday } from "../utils/middayClock";
 
 // NOTE: fazer-ai/projects#288. A batch of 27 uploads to one task cost a full reread of every view
 // per file (about a dozen requests each), 380 requests in a minute against a limit of 300 per
 // client IP, and 67 reads answered 429. Here: a change to a task's attachments rereads only that
 // task's files and activity, a burst of events or of the tab's own writes costs a bounded number
 // of full rereads with at most one in flight, and a 429 holds every reread until the window resets.
+
+holdMidday();
 
 let restore: (() => void) | null = null;
 afterEach(() => {

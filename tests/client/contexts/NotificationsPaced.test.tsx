@@ -10,6 +10,9 @@ import {
 } from "@/client/contexts/TasksLiveContext";
 import { installFakeApi } from "../utils/fakeApi";
 import { fakeSockets } from "../utils/fakeSockets";
+import { holdMidday } from "../utils/middayClock";
+
+holdMidday();
 
 // NOTE: fazer-ai/projects#288, verifier s6 on #293. The Inbox count was reread on its own 200 ms
 // debounce for every task event: 29 of the 301 requests of a minute in which a person edited tasks

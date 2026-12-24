@@ -17,7 +17,10 @@ import { addDays, todayIn, zonedIso } from "@/client/lib/taskDates";
 import { reactI18nextMock } from "@/tests/utils/fake-t";
 import { stubModule } from "@/tests/utils/stub-module";
 import { type FakeCall, installFakeApi, reply } from "../utils/fakeApi";
+import { holdMidday, MIDDAY } from "../utils/middayClock";
 import { makeTask } from "../utils/taskFixture";
+
+holdMidday();
 
 // NOTE: The real English catalogue, whatever another file registered: the page is asserted by its
 // translated text.
@@ -58,7 +61,7 @@ function CaptureInvalidate() {
 // of the person's tasks; what it does not send is not on the page.
 
 const TZ = "America/Sao_Paulo";
-const today = todayIn(TZ);
+const today = todayIn(TZ, MIDDAY);
 const noon = (date: string) => zonedIso(date, "12:00", TZ);
 
 const BIA = {

@@ -1,7 +1,16 @@
 /// <reference lib="dom" />
 
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setSystemTime,
+  spyOn,
+  test,
+} from "bun:test";
 import { stubModule } from "@/tests/utils/stub-module";
+import { MIDDAY } from "../utils/middayClock";
 
 // NOTE: fazer-ai/projects#434. With no connection the task writes are kept, with the key they were
 // made with, shown as made, and replayed in order once a request gets through: an edit carries the
@@ -248,6 +257,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  setSystemTime();
   releaseScreen?.();
   await cache.clearOfflineData();
 });
@@ -724,6 +734,7 @@ describe("the offline write queue", () => {
   });
 
   test("today and tomorrow go as the dates they meant when the task was made", async () => {
+    setSystemTime(MIDDAY);
     seed("/api/v1/me", {
       user: {
         id: "7",
@@ -1906,6 +1917,7 @@ describe("the offline write queue", () => {
   };
 
   test("someone else's task assigned to me comes into a kept Upcoming when postponed there", async () => {
+    setSystemTime(MIDDAY);
     seedTodayAndUpcoming({
       ...TASK,
       assignees: [{ id: "7", handle: "ana", name: "Ana" }],
@@ -1924,6 +1936,7 @@ describe("the offline write queue", () => {
 
   // NOTE: Codex r81 on #438.
   test("a task created offline for tomorrow shows in a kept Upcoming", async () => {
+    setSystemTime(MIDDAY);
     seedTodayAndUpcoming({ ...TASK, dueAt: null });
     offline.on = true;
     const made = (await tasks.createTask(
@@ -2416,6 +2429,7 @@ describe("the offline write queue", () => {
 
   // NOTE: Codex r82 on #438.
   test("a task reopened offline comes back into a kept Upcoming", async () => {
+    setSystemTime(MIDDAY);
     const done = {
       ...TASK,
       assignees: [{ id: "7", handle: "ana", name: "Ana" }],
@@ -2438,6 +2452,7 @@ describe("the offline write queue", () => {
   });
 
   test("a replayed create keeps its task in the kept Upcoming it showed in", async () => {
+    setSystemTime(MIDDAY);
     seedTodayAndUpcoming({ ...TASK });
     offline.on = true;
     await tasks.createTask(
@@ -2570,6 +2585,7 @@ describe("the offline write queue", () => {
 
   // NOTE: Codex r95 on #438.
   test("a task I take offline comes into a kept Upcoming", async () => {
+    setSystemTime(MIDDAY);
     seedTodayAndUpcoming({
       ...TASK,
       createdById: "9",
@@ -2588,6 +2604,7 @@ describe("the offline write queue", () => {
 
   // NOTE: Codex r73 on #438.
   test("a task due today postponed while it starts today stays in Today, starting today", async () => {
+    setSystemTime(MIDDAY);
     seedTodayAndUpcoming({
       ...TASK,
       assignees: [{ id: "7", handle: "ana", name: "Ana" }],
@@ -2606,6 +2623,7 @@ describe("the offline write queue", () => {
   });
 
   test("a replayed postpone keeps the task in the kept Upcoming it came into", async () => {
+    setSystemTime(MIDDAY);
     const mine = {
       ...TASK,
       assignees: [{ id: "7", handle: "ana", name: "Ana" }],
@@ -2631,6 +2649,7 @@ describe("the offline write queue", () => {
 
   // NOTE: Codex r46 on #438.
   test("keeping the server's dates from a title conflict moves the task's row in a kept Upcoming", async () => {
+    setSystemTime(MIDDAY);
     const mine = postponed({
       assignees: [{ id: "7", handle: "ana", name: "Ana" }],
       dueAt: `${day(1)}T12:00:00.000Z`,
@@ -3215,6 +3234,7 @@ describe("the offline write queue", () => {
   });
 
   test("a task coming into a kept Upcoming counts in its total", async () => {
+    setSystemTime(MIDDAY);
     seedTodayAndUpcoming(
       postponed({ assignees: [{ id: "7", handle: "ana", name: "Ana" }] }),
     );
@@ -4905,6 +4925,7 @@ describe("the offline write queue", () => {
   });
 
   test("a replayed completion of a recurring task moves it to its next day in a kept Upcoming", async () => {
+    setSystemTime(MIDDAY);
     seed("/api/v1/me", {
       user: { id: "7", handle: "ana", name: "Ana", timezone: "UTC" },
     });
@@ -4945,6 +4966,7 @@ describe("the offline write queue", () => {
   });
 
   test("a task my agent made with nobody assigned is mine when postponed into a kept Upcoming", async () => {
+    setSystemTime(MIDDAY);
     seedTodayAndUpcoming(
       postponed({
         createdById: "40",
@@ -4965,6 +4987,7 @@ describe("the offline write queue", () => {
   });
 
   test("a task waiting on a review comes into a kept Upcoming, which keeps those", async () => {
+    setSystemTime(MIDDAY);
     seedTodayAndUpcoming(postponed({ review: { id: "r1" } }));
     offline.on = true;
     await tasks.patchTask("12", { dueAt: day(1) }, "krv");
@@ -4995,6 +5018,7 @@ describe("the offline write queue", () => {
 
   // NOTE: Codex r30 on #438.
   test("a task postponed out of a kept Today comes into its day in a kept Upcoming", async () => {
+    setSystemTime(MIDDAY);
     seed("/api/v1/me", {
       user: { id: "7", handle: "ana", name: "Ana", timezone: "UTC" },
     });
@@ -5110,6 +5134,7 @@ describe("the offline write queue", () => {
   });
 
   test("a replayed date moves the task to its section in a kept Today", async () => {
+    setSystemTime(MIDDAY);
     seed("/api/v1/me", {
       user: { id: "7", handle: "ana", name: "Ana", timezone: "UTC" },
     });
@@ -5176,6 +5201,8 @@ describe("the offline write queue", () => {
     seed("/api/v1/me", {
       user: { id: "7", handle: "ana", name: "Ana", timezone: "UTC" },
     });
+    // NOTE: the queue reads the day again when it answers the view.
+    setSystemTime(MIDDAY);
     const today = new Date().toISOString().slice(0, 10);
     const row = {
       ...TASK,
@@ -5413,6 +5440,7 @@ describe("the offline write queue", () => {
   });
 
   test("a replayed date moves the task to its day in a kept Upcoming", async () => {
+    setSystemTime(MIDDAY);
     seed("/api/v1/me", {
       user: { id: "7", handle: "ana", name: "Ana", timezone: "UTC" },
     });
@@ -5492,6 +5520,7 @@ describe("the offline write queue", () => {
 
   // NOTE: Codex r22 on #438.
   test("a start date queued offline moves a task to its day in the personal Upcoming", async () => {
+    setSystemTime(MIDDAY);
     seed("/api/v1/me", {
       user: { id: "7", handle: "ana", name: "Ana", timezone: "UTC" },
     });
@@ -5524,6 +5553,7 @@ describe("the offline write queue", () => {
   });
 
   test("a due date queued past the start makes the start the row's reason", async () => {
+    setSystemTime(MIDDAY);
     seed("/api/v1/me", {
       user: { id: "7", handle: "ana", name: "Ana", timezone: "UTC" },
     });
@@ -5571,6 +5601,7 @@ describe("the offline write queue", () => {
   });
 
   test("a date queued offline moves a task to its day in Upcoming", async () => {
+    setSystemTime(MIDDAY);
     seed("/api/v1/me", {
       user: { id: "7", handle: "ana", name: "Ana", timezone: "UTC" },
     });
@@ -5719,6 +5750,7 @@ describe("the offline write queue", () => {
       user: { id: "7", handle: "ana", name: "Ana", timezone: "UTC" },
     });
     offline.on = true;
+    setSystemTime(MIDDAY);
     const today = new Date().toISOString().slice(0, 10);
     await tasks.patchTask("12", { dueAt: today }, "kd");
     const read = cache.offlineCaching((async () =>

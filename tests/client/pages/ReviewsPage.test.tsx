@@ -1,5 +1,12 @@
 /// <reference lib="dom" />
-import { afterEach, describe, expect, jest, test } from "bun:test";
+import {
+  afterEach,
+  describe,
+  expect,
+  jest,
+  setSystemTime,
+  test,
+} from "bun:test";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import {
   act,
@@ -24,7 +31,10 @@ import { resetTaskMutationsForTests } from "@/client/lib/taskMutations";
 import type { Task } from "@/client/lib/tasks";
 import { ReviewsPage } from "@/client/pages/ReviewsPage";
 import { type FakeCall, installFakeApi, reply } from "../utils/fakeApi";
+import { fakeTimersAtMidday, holdMidday, MIDDAY } from "../utils/middayClock";
 import { makeTask } from "../utils/taskFixture";
+
+holdMidday();
 
 // NOTE: fazer-ai/projects#259. The Reviews page: the two lists of `GET /views/reviews` as two
 // tabs, each a page of its own, with the rows and the mark of Today's sections
@@ -36,7 +46,7 @@ const TZ = "America/Sao_Paulo";
 // reaches the address; that wait runs on a fake clock here, so what a test then waits for is the read
 // and its render, not a real timer that a slow runner stretches past the wait's ceiling.
 function search(field: HTMLElement, value: string) {
-  jest.useFakeTimers();
+  fakeTimersAtMidday();
   try {
     fireEvent.change(field, { target: { value } });
     act(() => {
@@ -44,6 +54,7 @@ function search(field: HTMLElement, value: string) {
     });
   } finally {
     jest.useRealTimers();
+    setSystemTime(MIDDAY);
   }
 }
 const ME = { user: { id: "1", handle: "gabriel", timezone: TZ } };

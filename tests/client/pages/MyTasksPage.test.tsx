@@ -35,10 +35,13 @@ import {
   reply,
 } from "../utils/fakeApi";
 import { UNPACED } from "../utils/livePace";
+import { holdMidday, MIDDAY } from "../utils/middayClock";
 import { makeTask } from "../utils/taskFixture";
 
+holdMidday();
+
 const TZ = "America/Sao_Paulo";
-const today = todayIn(TZ);
+const today = todayIn(TZ, MIDDAY);
 const noon = (date: string) => zonedIso(date, "12:00", TZ);
 const COUNTS = {
   overdue: 1,

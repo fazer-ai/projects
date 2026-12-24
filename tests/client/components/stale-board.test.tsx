@@ -34,10 +34,13 @@ import { resetTaskMutationsForTests } from "@/client/lib/taskMutations";
 import type { Status, Task } from "@/client/lib/tasks";
 import { installFakeApi, reply } from "../utils/fakeApi";
 import { UNPACED } from "../utils/livePace";
+import { holdMidday, MIDDAY } from "../utils/middayClock";
 import { makeTask } from "../utils/taskFixture";
 
+holdMidday();
+
 const TZ = "America/Sao_Paulo";
-const today = todayIn(TZ);
+const today = todayIn(TZ, MIDDAY);
 const tomorrow = addDays(today, 1);
 const COUNTS = { overdue: 0, today: 0, inProgress: 0, upcoming: 0 };
 const noon = (date: string) => zonedIso(date, "12:00", TZ);

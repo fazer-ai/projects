@@ -18,7 +18,10 @@ import type { Status, Task } from "@/client/lib/tasks";
 import { reactI18nextMock } from "@/tests/utils/fake-t";
 import { stubModule } from "@/tests/utils/stub-module";
 import { type FakeCall, installFakeApi } from "../utils/fakeApi";
+import { holdMidday } from "../utils/middayClock";
 import { makeTask } from "../utils/taskFixture";
+
+holdMidday();
 
 await stubModule("react-i18next", reactI18nextMock());
 

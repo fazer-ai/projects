@@ -11,6 +11,7 @@ import {
 import { useLiveResource } from "@/client/hooks/useLiveResource";
 import { installFakeApi } from "../utils/fakeApi";
 import { fakeSockets } from "../utils/fakeSockets";
+import { fakeTimersAtMidday } from "../utils/middayClock";
 
 let restore: (() => void) | null = null;
 afterEach(() => {
@@ -61,7 +62,7 @@ describe("useLiveResource", () => {
   test("for any order of the reads starting and the socket opening again, each read that started before the open is reread exactly once, and none that started after", async () => {
     // NOTE: Codex r6 on #103: the property the board's reads rely on, over every order of three
     // reads and one reconnect.
-    jest.useFakeTimers();
+    fakeTimersAtMidday();
     const api = installFakeApi({
       "GET /api/v1/views/counts": () => ({
         overdue: 0,

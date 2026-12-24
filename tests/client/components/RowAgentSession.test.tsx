@@ -28,7 +28,10 @@ import {
 import type { Task } from "@/client/lib/tasks";
 import { deferred, installFakeApi } from "../utils/fakeApi";
 import { fakeSockets } from "../utils/fakeSockets";
+import { holdMidday } from "../utils/middayClock";
 import { makeTask } from "../utils/taskFixture";
+
+holdMidday();
 
 // NOTE: fazer-ai/projects#1237. A row whose task has a session of the reader's that wrote on it
 // copies that session's resume command from the list, without opening the task.

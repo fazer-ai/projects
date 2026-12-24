@@ -55,6 +55,7 @@ import {
 } from "../utils/fakeApi";
 import { fakeSockets } from "../utils/fakeSockets";
 import { UNPACED } from "../utils/livePace";
+import { holdMidday } from "../utils/middayClock";
 import { makeTask } from "../utils/taskFixture";
 import { raiseWaitCeiling } from "../utils/waitCeiling";
 
@@ -137,6 +138,8 @@ function LocationProbe() {
   const location = useLocation();
   return <output data-testid="location">{location.pathname}</output>;
 }
+
+holdMidday();
 
 let restore: (() => void) | null = null;
 let slowAnswers: (() => void) | null = null;

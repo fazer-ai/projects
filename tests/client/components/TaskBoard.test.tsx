@@ -47,6 +47,7 @@ import {
   reply,
 } from "../utils/fakeApi";
 import { fakeSockets } from "../utils/fakeSockets";
+import { holdMidday } from "../utils/middayClock";
 import { makeTask } from "../utils/taskFixture";
 
 await stubModule("react-i18next", reactI18nextMock());
@@ -63,6 +64,8 @@ const { SavedViewsProvider, useSavedViews } = await import(
 const { PROJECT_BOARD_DEFAULTS, projectFilter, applyReorder } = await import(
   "@/client/lib/taskBoard"
 );
+
+holdMidday();
 
 const SERVER_ERROR =
   "Something went wrong on the server. Try again in a few moments.";

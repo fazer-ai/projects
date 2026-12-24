@@ -33,7 +33,10 @@ import i18n from "@/client/lib/i18n";
 import { LIVE_PACE } from "@/client/lib/livePacer";
 import { expectEmptyState } from "@/tests/utils/empty-state";
 import { installFakeApi, reply } from "../utils/fakeApi";
+import { holdMidday } from "../utils/middayClock";
 import { raiseWaitCeiling } from "../utils/waitCeiling";
+
+holdMidday();
 
 // NOTE: fazer-ai/projects#210, the task panel's attachments section: the limit said before anything
 // is picked, a file over it refused on the spot (no request), the three steps of an upload with a

@@ -21,9 +21,12 @@ import {
 import { TasksLiveProvider } from "@/client/contexts/TasksLiveContext";
 import { installFakeApi, reply } from "../utils/fakeApi";
 import { fakeSockets } from "../utils/fakeSockets";
+import { holdMidday } from "../utils/middayClock";
 
 // NOTE: Criterion 2 of fazer-ai/projects#88 on the web: the header shows the server's live unread
 // count, opening an item marks it read and opens the task, and "Mark all read" zeroes the count.
+
+holdMidday();
 
 let restore: (() => void) | null = null;
 afterEach(() => {

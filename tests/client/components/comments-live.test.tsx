@@ -30,6 +30,7 @@ import { tick } from "@/client/lib/taskParts";
 import { ApiError } from "@/client/lib/tasks";
 import { deferred, installFakeApi } from "../utils/fakeApi";
 import { fakeSockets } from "../utils/fakeSockets";
+import { holdMidday } from "../utils/middayClock";
 import { makeTask } from "../utils/taskFixture";
 import { raiseWaitCeiling } from "../utils/waitCeiling";
 
@@ -38,6 +39,8 @@ import { raiseWaitCeiling } from "../utils/waitCeiling";
 // never every view, the project tree or the counters.
 
 raiseWaitCeiling();
+
+holdMidday();
 
 let restore: (() => void) | null = null;
 afterEach(() => {

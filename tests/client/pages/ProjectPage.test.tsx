@@ -26,6 +26,9 @@ import {
   reply,
 } from "../utils/fakeApi";
 import { UNPACED } from "../utils/livePace";
+import { holdMidday } from "../utils/middayClock";
+
+holdMidday();
 
 await stubModule("react-i18next", reactI18nextMock());
 

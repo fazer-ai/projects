@@ -39,6 +39,7 @@ import {
   reply,
 } from "../utils/fakeApi";
 import { UNPACED } from "../utils/livePace";
+import { holdMidday } from "../utils/middayClock";
 import { makeTask } from "../utils/taskFixture";
 import { raiseWaitCeiling } from "../utils/waitCeiling";
 
@@ -129,6 +130,8 @@ const realScrollIntoView = Element.prototype.scrollIntoView;
 const realMatchMedia = window.matchMedia;
 const realClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
 raiseWaitCeiling();
+
+holdMidday();
 
 let restore: (() => void) | null = null;
 // NOTE: a page with an origin (happy-dom starts on about:blank, whose origin is "null"), so the

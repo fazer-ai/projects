@@ -20,6 +20,9 @@ import {
 } from "@/client/contexts/TasksLiveContext";
 import { installFakeApi } from "../utils/fakeApi";
 import { fakeSockets } from "../utils/fakeSockets";
+import { holdMidday } from "../utils/middayClock";
+
+holdMidday();
 
 let restore: (() => void) | null = null;
 afterEach(() => {

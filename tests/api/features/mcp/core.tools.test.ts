@@ -1,4 +1,11 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import type { Principal } from "@/api/lib/auth";
 import {
   mockActivityCreate,
@@ -52,10 +59,15 @@ describe("the core tools", () => {
   beforeEach(() => {
     resetPrismaMocks();
   });
+  afterEach(() => {
+    setSystemTime();
+  });
 
   test("whoami answers for the principal it was handed, with today in the user's timezone", async () => {
     const { todayIn } = await import("@/shared/handles");
     const { weekdayOf } = await import("@/shared/dates");
+    // NOTE: the tool and the expectation each read the clock, so it stands still: already the 16th in Tokyo.
+    setSystemTime(new Date("2026-10-15T20:00:00.000Z"));
     const result = await call("whoami", {}, ["read"]);
     expect(result.structuredContent).toEqual({
       user: {

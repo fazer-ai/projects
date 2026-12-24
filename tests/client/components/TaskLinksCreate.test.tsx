@@ -50,8 +50,11 @@ import {
   reply,
 } from "../utils/fakeApi";
 import { UNPACED } from "../utils/livePace";
+import { holdMidday } from "../utils/middayClock";
 import { makeTask } from "../utils/taskFixture";
 import { raiseWaitCeiling } from "../utils/waitCeiling";
+
+holdMidday();
 
 // NOTE: fazer-ai/projects#1242. The Links section creates a task already linked to the open one,
 // in sequence, without leaving the panel: one `POST /tasks` with `links`, the project inherited and,

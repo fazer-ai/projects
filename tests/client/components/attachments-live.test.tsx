@@ -15,7 +15,10 @@ import { usePastedFiles } from "@/client/hooks/usePastedFiles";
 import { taskReadSettled, taskReadStarted } from "@/client/lib/taskParts";
 import { fakeCallsInFlight, installFakeApi, reply } from "../utils/fakeApi";
 import { fakeSockets } from "../utils/fakeSockets";
+import { holdMidday } from "../utils/middayClock";
 import { raiseWaitCeiling } from "../utils/waitCeiling";
+
+holdMidday();
 
 // NOTE: fazer-ai/projects#288. A change to a task's attachments reaches the panel's files section
 // and its activity feed, the two reads registered for that task's attachments, and nothing else.

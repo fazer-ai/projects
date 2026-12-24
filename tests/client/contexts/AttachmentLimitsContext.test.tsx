@@ -16,6 +16,9 @@ import {
 import { usePastedFiles } from "@/client/hooks/usePastedFiles";
 import { installFakeApi, reply } from "../utils/fakeApi";
 import { fakeSockets } from "../utils/fakeSockets";
+import { holdMidday } from "../utils/middayClock";
+
+holdMidday();
 
 // NOTE: fazer-ai/projects#288, verifier s6 on #293. Every task panel read the attachment limits three
 // times (its files section and the editors of its description and comments), 87 of the 236 requests

@@ -61,6 +61,7 @@ import { tick as partsTick } from "@/client/lib/taskParts";
 import type { Task } from "@/client/lib/tasks";
 import { installFakeApi, reply } from "../utils/fakeApi";
 import { UNPACED } from "../utils/livePace";
+import { fakeTimersAtMidday } from "../utils/middayClock";
 import { makeTask } from "../utils/taskFixture";
 
 // NOTE: fazer-ai/projects#259 on the screen: the mark a task under review carries on every row, the
@@ -2229,7 +2230,7 @@ describe("a notification about a request names its people and offers a nudge tha
   // NOTE: Codex r3 and r10 on #277. What a nudge answered holds the button until the instant it
   // named, whatever a read says meanwhile; past it, the reads decide again.
   test("the button a nudge disabled lets go at the instant its answer named, then follows the reads", async () => {
-    jest.useFakeTimers();
+    fakeTimersAtMidday();
     try {
       const at = new Date(Date.now() + 60_000).toISOString();
       let swap: (next: unknown) => void = () => {};
@@ -2361,7 +2362,7 @@ describe("Cobrar's availability does not go stale", () => {
   );
 
   test("the panel's button lets go at the start of the approver's next day, and reads the task", async () => {
-    jest.useFakeTimers();
+    fakeTimersAtMidday();
     try {
       let changed = 0;
       const mine = inReview({ id: "7", title: "Proposta" }, lucas, gabriel, 3);
@@ -2434,7 +2435,7 @@ describe("Cobrar's availability does not go stale", () => {
   }
 
   test("the notification's button lets go at the start of the approver's next day, and reads the Inbox", async () => {
-    jest.useFakeTimers();
+    fakeTimersAtMidday();
     try {
       const reads = { count: 0 };
       await show(
@@ -2513,7 +2514,7 @@ describe("Cobrar's availability does not go stale", () => {
   // same instant each read the Inbox again, every page of it. One schedule for the Inbox: the rows
   // that let go together read it once.
   test("rows that let go at the same instant read the Inbox once", async () => {
-    jest.useFakeTimers();
+    fakeTimersAtMidday();
     try {
       const reads = { count: 0 };
       const at = new Date(Date.now() + 60_000).toISOString();
@@ -2558,7 +2559,7 @@ describe("Cobrar's availability does not go stale", () => {
   });
 
   test("a nudge sent from the notification holds the button until the instant the API sent back", async () => {
-    jest.useFakeTimers();
+    fakeTimersAtMidday();
     try {
       const at = new Date(Date.now() + 60_000).toISOString();
       await show(
@@ -2835,7 +2836,7 @@ describe("Cobrar stays held for the request until the instant the server named",
   });
 
   test("a hold later than the read's instant keeps the button until the later one", async () => {
-    jest.useFakeTimers();
+    fakeTimersAtMidday();
     try {
       const mine = inReview({ id: "7", title: "Proposta" }, lucas, gabriel, 3);
       holdNudge("50", new Date(Date.now() + 120_000).toISOString());
@@ -2860,7 +2861,7 @@ describe("Cobrar stays held for the request until the instant the server named",
   });
 
   test("two panels of one task that read it the same way read it once when the hold lets go", async () => {
-    jest.useFakeTimers();
+    fakeTimersAtMidday();
     try {
       let reads = 0;
       const reread = () => {
@@ -2889,7 +2890,7 @@ describe("Cobrar stays held for the request until the instant the server named",
   });
 
   test("fifty rows whose hold is already over when shown read the Inbox once", async () => {
-    jest.useFakeTimers();
+    fakeTimersAtMidday();
     try {
       const reads = { count: 0 };
       function Probe() {

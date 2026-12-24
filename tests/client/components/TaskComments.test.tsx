@@ -15,6 +15,9 @@ import { MemoryRouter } from "react-router";
 import { reactI18nextMock } from "@/tests/utils/fake-t";
 import { stubModule } from "@/tests/utils/stub-module";
 import { installFakeApi, reply } from "../utils/fakeApi";
+import { holdMidday } from "../utils/middayClock";
+
+holdMidday();
 
 await stubModule("react-i18next", reactI18nextMock());
 

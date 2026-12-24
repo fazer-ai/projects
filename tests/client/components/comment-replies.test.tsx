@@ -17,6 +17,9 @@ import { reactI18nextMock } from "@/tests/utils/fake-t";
 import { stubModule } from "@/tests/utils/stub-module";
 import { reply as answer, deferred, installFakeApi } from "../utils/fakeApi";
 import { fakeSockets } from "../utils/fakeSockets";
+import { holdMidday } from "../utils/middayClock";
+
+holdMidday();
 
 await stubModule("react-i18next", reactI18nextMock());
 

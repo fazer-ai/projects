@@ -35,11 +35,14 @@ import { resetTaskMutationsForTests } from "@/client/lib/taskMutations";
 import type { Task } from "@/client/lib/tasks";
 import { type FakeCall, installFakeApi } from "../utils/fakeApi";
 import { UNPACED } from "../utils/livePace";
+import { holdMidday, MIDDAY } from "../utils/middayClock";
 import { makeTask } from "../utils/taskFixture";
+
+holdMidday();
 
 const TZ = "America/Sao_Paulo";
 const _DAY_MS = 24 * 60 * 60 * 1000;
-const today = todayIn(TZ);
+const today = todayIn(TZ, MIDDAY);
 const COUNTS = {
   overdue: 0,
   today: 2,

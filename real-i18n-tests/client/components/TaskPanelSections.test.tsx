@@ -32,8 +32,11 @@ import {
 import { taskReadSettled, taskReadStarted } from "@/client/lib/taskParts";
 import type { Me, Task } from "@/client/lib/tasks";
 import { deferred, installFakeApi } from "@/tests/client/utils/fakeApi";
+import { holdMidday } from "@/tests/client/utils/middayClock";
 import { makeTask } from "@/tests/client/utils/taskFixture";
 import { comesAfter, expectEmptyState } from "@/tests/utils/empty-state";
+
+holdMidday();
 
 const TZ = "America/Sao_Paulo";
 const ME = {
