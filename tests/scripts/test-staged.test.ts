@@ -17,8 +17,9 @@ import {
   TEST_ROOTS,
 } from "@/../scripts/lib/test-selection";
 import {
+  BATCH_FILES,
   COMMIT_INDEX,
-  commandFor,
+  commandsFor,
   envFor,
   filesToRun,
   readIndex,
@@ -1022,40 +1023,77 @@ describe("how a root runs", () => {
 
   test("under the memory guard, with paths Bun reads as paths, and the integration timeout", () => {
     expect(
-      commandFor(selection("unit", ["tests/b.test.ts", "tests/a.test.ts"])),
+      commandsFor(selection("unit", ["tests/b.test.ts", "tests/a.test.ts"])),
     ).toEqual([
-      "bun",
-      "scripts/test-memory-guard.ts",
-      "bun",
-      "test",
-      "./tests/a.test.ts",
-      "./tests/b.test.ts",
+      [
+        "bun",
+        "scripts/test-memory-guard.ts",
+        "bun",
+        "test",
+        "./tests/a.test.ts",
+        "./tests/b.test.ts",
+      ],
     ]);
     expect(
-      commandFor(selection("integration", ["integration-tests/a.test.ts"])),
+      commandsFor(selection("integration", ["integration-tests/a.test.ts"])),
     ).toEqual([
-      "bun",
-      "scripts/test-memory-guard.ts",
-      "bun",
-      "test",
-      "--timeout",
-      "30000",
-      "./integration-tests/a.test.ts",
+      [
+        "bun",
+        "scripts/test-memory-guard.ts",
+        "bun",
+        "test",
+        "--timeout",
+        "30000",
+        "./integration-tests/a.test.ts",
+      ],
     ]);
     expect(
-      commandFor(selection("layout", ["layout-tests/a.test.ts"])).slice(4),
+      commandsFor(selection("layout", ["layout-tests/a.test.ts"]))[0]?.slice(4),
     ).toEqual(["--timeout", "30000", "./layout-tests/a.test.ts"]);
     // NOTE: a whole root names its selected files, never the directory: what Bun would discover
     // there is the whole root, untracked files included, which is exactly what the hook leaves to CI.
     expect(
-      commandFor(
+      commandsFor(
         selection(
           "real-modules",
           ["real-module-tests/client/a.test.tsx"],
           "bunfig.toml",
         ),
-      ).slice(4),
+      )[0]?.slice(4),
     ).toEqual(["./real-module-tests/client/a.test.tsx"]);
+  });
+
+  // NOTE: neighbours in the sorted list go to different processes, which spreads the heavy screens. Only
+  // tests/ is split: the others are small, and integration-tests/ shares one database. No file, no command:
+  // a `bun test` with no path discovers the whole unit root.
+  test("tests/ past the batch size in several commands, neighbours apart, and no command for no file", () => {
+    const files = Array.from(
+      { length: BATCH_FILES + 1 },
+      (_, i) => `${100 + i}.test.ts`,
+    );
+    const batches = commandsFor(
+      selection(
+        "unit",
+        files.map((file) => `tests/${file}`),
+      ),
+    ).map((command) => command.slice(4));
+    expect(batches).toHaveLength(2);
+    expect(batches.flat().sort()).toEqual(
+      files.map((file) => `./tests/${file}`),
+    );
+    expect(batches.map(([first]) => first)).toEqual([
+      "./tests/100.test.ts",
+      "./tests/101.test.ts",
+    ]);
+    expect(
+      commandsFor(
+        selection(
+          "integration",
+          files.map((file) => `integration-tests/${file}`),
+        ),
+      ),
+    ).toHaveLength(1);
+    expect(commandsFor(selection("unit", []))).toEqual([]);
   });
 
   // NOTE: husky puts node_modules/.bin first, and its `bun` would run the tests past the machine's
@@ -1374,6 +1412,46 @@ describe("bun scripts/test-staged.ts", () => {
         .split("\n")
         .sort();
       expect(executed).toEqual(["tests/b.test.ts"]);
+    },
+    SPAWNS,
+  );
+
+  // NOTE: fazer-ai/projects#1371. One process for a large selection of tests/ passed the memory guard's
+  // limit with no failing test. Each test writes the process it ran in: every file runs once, no process
+  // holds more than a batch, and a failure in any batch, the last included, fails the commit.
+  test(
+    "a large selection of tests/ runs in several processes, each file once, and a failure in the last one fails",
+    async () => {
+      const names = Array.from({ length: 51 }, (_, i) => `t${100 + i}`);
+      const probe = (name: string) =>
+        `import { expect, test } from "bun:test";\nimport { appendFileSync, existsSync } from "node:fs";\nimport "../src/one";\ntest("${name}", () => {\n  appendFileSync("ran.txt", \`\${process.pid} ${name}\\n\`);\n  expect(existsSync("break-${name}")).toBe(false);\n});`;
+      const dir = await gitRepo({
+        "src/one.ts": "export const one = 1;",
+        "scripts/test-memory-guard.ts": await Bun.file(GUARD).text(),
+        ...Object.fromEntries(
+          names.map((name) => [`tests/${name}.test.ts`, probe(name)]),
+        ),
+      });
+      await Bun.write(path.join(dir, "src/one.ts"), "export const one = 2;");
+      sh(dir, "git", "add", "src/one.ts");
+
+      const ran = await cli(dir);
+      expect(ran.code).toBe(0);
+      const lines = (await Bun.file(path.join(dir, "ran.txt")).text())
+        .trim()
+        .split("\n")
+        .map((line) => line.split(" ") as [string, string]);
+      expect(lines.map(([, name]) => name).sort()).toEqual(names);
+      const perProcess = new Map<string, number>();
+      for (const [pid] of lines)
+        perProcess.set(pid, (perProcess.get(pid) ?? 0) + 1);
+      expect([...perProcess.values()].sort()).toEqual([25, 26]);
+
+      const lastBatch = lines.at(-1)?.[1];
+      await Bun.write(path.join(dir, `break-${lastBatch}`), "");
+      const broken = await cli(dir);
+      expect(broken.code).not.toBe(0);
+      expect(broken.stderr).toContain("tests/ (batch 2 of 2) failed");
     },
     SPAWNS,
   );

@@ -187,18 +187,36 @@ export function describe(
   return { total, lines };
 }
 
-export function commandFor(run: RootSelection): string[] {
+// NOTE: fazer-ai/projects#1371. A `bun test` process keeps part of what each file loaded, so a selection of
+// about 180 files of tests/ passed the memory guard's limit on a Mac with no failing test. The unit root runs
+// in processes of at most this many files, each under the guard's own limit. Measurements in docs/testing.md.
+export const BATCH_FILES = 50;
+
+// NOTE: dealt one by one, not cut in slices: the heavy screens sit together in the sorted list
+// (tests/client/components), and a slice of only those is the peak the batches are there to lower.
+function batchesOf(paths: string[]): string[][] {
+  const count = Math.ceil(paths.length / BATCH_FILES);
+  return Array.from({ length: count }, (_, batch) =>
+    paths.filter((_, index) => index % count === batch),
+  );
+}
+
+// NOTE: one command per process. No files, no command: a `bun test` with no path would discover the whole
+// unit root.
+export function commandsFor(run: RootSelection): string[][] {
   const { root } = run;
   const paths = filesToRun(run).map(([path]) => `./${path}`);
+  if (paths.length === 0) return [];
   const timeout = DATABASE_ROOTS.has(root.name) ? ["--timeout", "30000"] : [];
-  return [
+  const batches = root.name === "unit" ? batchesOf(paths) : [paths];
+  return batches.map((batch) => [
     "bun",
     "scripts/test-memory-guard.ts",
     "bun",
     "test",
     ...timeout,
-    ...paths,
-  ];
+    ...batch,
+  ]);
 }
 
 // NOTE: husky puts node_modules/.bin first on the PATH, and the `bun` there is the package's binary,
@@ -330,21 +348,27 @@ async function main() {
     versionOf,
   );
   for (const run of selection) {
-    // NOTE: never a `bun test` with no path: Bun would discover the whole unit root.
-    if (filesToRun(run).length === 0) continue;
     const env = { ...envFor(run, process.env), PATH: path };
-    const [bin = "bun", ...rest] = commandFor(run);
-    const command = [Bun.which(bin, { PATH: path }) ?? bin, ...rest];
-    console.log(`[test-staged] ${run.root.dir}/`);
-    const proc = Bun.spawn(command, {
-      stdout: "inherit",
-      stderr: "inherit",
-      env,
-    });
-    const code = await proc.exited;
-    if (code !== 0) {
-      console.error(`[test-staged] ${run.root.dir}/ failed (exit ${code})`);
-      process.exit(code || 1);
+    const commands = commandsFor(run);
+    for (const [index, [bin = "bun", ...rest]] of commands.entries()) {
+      const command = [Bun.which(bin, { PATH: path }) ?? bin, ...rest];
+      const batch =
+        commands.length > 1
+          ? ` (batch ${index + 1} of ${commands.length})`
+          : "";
+      console.log(`[test-staged] ${run.root.dir}/${batch}`);
+      const proc = Bun.spawn(command, {
+        stdout: "inherit",
+        stderr: "inherit",
+        env,
+      });
+      const code = await proc.exited;
+      if (code !== 0) {
+        console.error(
+          `[test-staged] ${run.root.dir}/${batch} failed (exit ${code})`,
+        );
+        process.exit(code || 1);
+      }
     }
   }
 }
