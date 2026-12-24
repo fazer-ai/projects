@@ -848,45 +848,6 @@ describe("TaskBoard", () => {
     expect(searchBodies()).toHaveLength(1);
   });
 
-  test("a list of 1001 tasks reads every page and shows all of them, with no truncation note", async () => {
-    // NOTE: fazer-ai/projects#106. The board stopped at 1000 (a fixed ceiling) and said it showed
-    // only the first 1000 of 1001.
-    const many = Array.from({ length: 1001 }, (_, index) =>
-      task(String(index + 100), `Tarefa ${index + 100}`),
-    );
-    const base = routes();
-    api.restore();
-    api = installFakeApi({
-      ...base,
-      "POST /api/v1/tasks/search": (call: FakeCall) => {
-        const { limit, offset } = call.body as {
-          limit: number;
-          offset: number;
-        };
-        return {
-          data: many.slice(offset, offset + limit),
-          total: many.length,
-          limit,
-          offset,
-        };
-      },
-    });
-    renderBoard("/p/8");
-    await waitFor(() =>
-      expect(
-        within(listHeader() as HTMLElement).getByText("1001 tasks"),
-      ).toBeInTheDocument(),
-    );
-    await waitFor(() => expect(columnTitles("Tasks")).toHaveLength(1001));
-    expect(screen.queryByText(/Showing the first/)).toBeNull();
-    const offsets = searchBodies().map(
-      (body) => (body as { offset: number }).offset,
-    );
-    expect(offsets.sort((a, b) => a - b)).toEqual([
-      0, 200, 400, 600, 800, 1000,
-    ]);
-  });
-
   // NOTE: verifier on #79 measured a 28px button beside a 32px field in the same row. The toolbar's
   // controls share the control height (h-8) so the row lines up (#81: fewer of them, same rule).
   test("the toolbar's buttons and fields share one height", async () => {

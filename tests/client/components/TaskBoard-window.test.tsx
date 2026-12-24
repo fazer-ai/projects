@@ -86,12 +86,15 @@ beforeEach(() => {
     "GET /api/v1/labels": () => ({ data: [] }),
     "GET /api/v1/people": () => ({ data: [] }),
     "GET /api/v1/saved-views": () => ({ data: [] }),
-    "POST /api/v1/tasks/search": (_call: FakeCall) => ({
-      data: server,
-      total: server.length,
-      limit: 200,
-      offset: 0,
-    }),
+    "POST /api/v1/tasks/search": (call: FakeCall) => {
+      const { limit, offset } = call.body as { limit: number; offset: number };
+      return {
+        data: server.slice(offset, offset + limit),
+        total: server.length,
+        limit,
+        offset,
+      };
+    },
     // NOTE: a recurring task rolls out of what the search lists (fazer-ai/projects#256).
     "POST /api/v1/tasks/:id/complete": (call: FakeCall) => {
       const id = call.path.split("/").at(-2) as string;
@@ -351,6 +354,39 @@ describe("the window of a long list", () => {
 
     await scrollTo(0);
     await waitFor(() => expect(mounted()).toEqual(titles(1, 18)));
+  });
+
+  // NOTE: fazer-ai/projects#106. The board stopped at 1000 (a fixed ceiling) and said it showed only
+  // the first 1000 of 1001. The list is laid out here because, with no layout, it mounts all 1001
+  // rows, which on a loaded machine takes longer than the 5 s a test has (#669).
+  test("a list of 1001 tasks reads every page and scrolls to its last task, with no truncation note", async () => {
+    server = Array.from({ length: 1001 }, (_, index) => ({
+      ...(TASKS[0] as Task),
+      id: String(index + 1),
+      title: `Task ${index + 1}`,
+      sortOrder: (index + 1) * 1024,
+    }));
+    layOut();
+    renderBoard();
+    await waitFor(() =>
+      expect(
+        within(
+          document.querySelector("[data-list-header]") as HTMLElement,
+        ).getByText("1001 tasks"),
+      ).toBeInTheDocument(),
+    );
+    await scrollTo(LIST_TOP + 1001 * 40 - VIEW);
+    await waitFor(() => expect(mounted().at(-1)).toBe("Task 1001"));
+    const rows = list().querySelectorAll("li[data-task-id]");
+    expect(rows[rows.length - 1]?.getAttribute("aria-posinset")).toBe("1001");
+    expect(gaps()).toEqual([`${(1001 - rows.length) * 40}px`]);
+    expect(screen.queryByText(/Showing the first/)).toBeNull();
+    const offsets = api.calls
+      .filter((call) => call.path === "/api/v1/tasks/search")
+      .map((call) => (call.body as { offset: number }).offset);
+    expect(offsets.sort((a, b) => a - b)).toEqual([
+      0, 200, 400, 600, 800, 1000,
+    ]);
   });
 
   test("a row measured taller than the estimate keeps its measured room", async () => {
