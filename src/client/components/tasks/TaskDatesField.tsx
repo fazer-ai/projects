@@ -12,6 +12,7 @@ import { useMe } from "@/client/contexts/MeContext";
 import { sameTaskId } from "@/client/lib/offlineQueue";
 import { calendarDateIn, wallTimeIn, zonedIso } from "@/client/lib/taskDates";
 import type { Task, TaskPatch } from "@/client/lib/tasks";
+import { cn } from "@/client/lib/utils";
 
 // Start and due date, with "whole day". The API keeps ONE `allDay` for both dates and refuses a
 // whole day next to an exact time, so every change here sends both dates together, in the same form.
@@ -171,6 +172,20 @@ function sameKey(a: DatesDraft, b: DatesDraft, key: DateKey): boolean {
     : samePart(a[key], b[key], a.allDay);
 }
 
+// NOTE: whether `sent` is the whole day saved in this date with only the time that switching "all day" off
+// gives it. Switched on, the two compare as equal already (`sameKey`).
+function savedAsWholeDay(
+  sent: DatesDraft,
+  saved: DatesDraft,
+  key: "start" | "due",
+): boolean {
+  return (
+    saved.allDay &&
+    sent[key].date === saved[key].date &&
+    sent[key].time === DEFAULT_TIME
+  );
+}
+
 // NOTE: fazer-ai/projects#1366. A draft on the dates saved `now`: what the person did not type follows.
 function rebased(
   draft: DatesDraft,
@@ -206,8 +221,10 @@ function DateRow({
 }) {
   const { t } = useTranslation();
   const id = useId();
-  const inputCls =
-    "h-8 rounded-md border border-border-hover bg-bg-tertiary px-2.5 text-sm text-text-primary transition-colors focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-accent-soft";
+  const inputCls = cn(
+    "h-8 rounded-md border border-border-hover bg-bg-tertiary px-2.5 text-sm text-text-primary transition-colors focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-accent-soft",
+    { "border-error": invalid },
+  );
   return (
     <div className="contents">
       <label htmlFor={id} className="pt-1.5 text-sm text-text-secondary">
@@ -230,6 +247,7 @@ function DateRow({
         />
         {!allDay && (
           <input
+            aria-invalid={invalid || undefined}
             type="time"
             aria-label={t("task.dates.timeOf", "Time of {{field}}", {
               field: label,
@@ -300,10 +318,14 @@ export function TaskDatesField({
   const lastSent = useRef<Partial<Record<DateKey, number>>>({});
   const seq = useRef(0);
   // NOTE: what failed stays in the field: leaving it unchanged does not send it again, and closing the
-  // panel asks first. The toast sends that date alone.
+  // panel asks first. The toast sends that date alone, unless "all day" goes too. `quiet`: it failed with
+  // a date that says so for both (fazer-ai/projects#1381).
   const [failed, setFailed] = useState<
-    Partial<Record<DateKey, { value: DatesDraft; why: string }>>
+    Partial<Record<DateKey, { value: DatesDraft; why: string; quiet: boolean }>>
   >({});
+  // NOTE: what is saved when an answer lands, not when its save was asked for.
+  const latest = useRef(saved);
+  latest.current = saved;
   // NOTE: bumped by an answer, so what it settled follows `saved` from then on.
   const [answers, setAnswers] = useState(0);
   // NOTE: switching to a DIFFERENT task always replaces the draft; a live update to THIS task's
@@ -352,12 +374,16 @@ export function TaskDatesField({
   const commit = async (next: DatesDraft = draft, again?: DateKey) => {
     const baseline = { ...saved, ...flying.current };
     const changed = DATE_KEYS.filter((key) => !sameKey(next, baseline, key));
+    const switched = changed.includes("allDay");
     const wanted = changed.filter((key) => {
+      if (key === again || key in flying.current) return true;
+      // NOTE: fazer-ai/projects#1381. A date nobody typed reads as changed next to "all day" (it got a
+      // time), and goes only because of it.
+      if (switched && key !== "allDay" && !typed.current.has(key)) return false;
       const before = failed[key];
       return (
-        key === again ||
-        key in flying.current ||
         !before ||
+        before.value.allDay !== next.allDay ||
         !sameKey(next, before.value, key)
       );
     });
@@ -371,11 +397,19 @@ export function TaskDatesField({
     }
     if (wanted.length === 0) return;
     // NOTE: switching "all day" sends both dates, in the new form.
-    const keys = changed.includes("allDay") ? DATE_KEYS : wanted;
+    const keys = switched ? DATE_KEYS : wanted;
     const target = { ...baseline };
     for (const key of keys) Object.assign(target, { [key]: next[key] });
     const patch = datesPatch(target, timezone, task, saved, baseline);
     if (!patch) return;
+    // NOTE: fazer-ai/projects#1381. Sent for its own sake, a date is the person's: a time typed before the
+    // switch went on and off reads as settled while the whole day hides it.
+    if (!switched) for (const key of keys) typed.current.add(key);
+    const picked = keys.filter((key) => typed.current.has(key));
+    // NOTE: with no date saved, "all day" is only the form of the date picked: that date is what was not
+    // saved.
+    const undated = saved.start.date === "" && saved.due.date === "";
+    const typedAt = { ...touches.current };
     const mine = ++seq.current;
     for (const key of keys) {
       seen(key);
@@ -393,13 +427,27 @@ export function TaskDatesField({
     }
     const { why } = answer;
     if (why === null) return;
-    const blamed =
-      own.includes("allDay") && changed.includes("allDay")
-        ? (["allDay"] as const)
-        : own;
+    // NOTE: fazer-ai/projects#1381. A date saved on its own while "all day" was switched is not lost: only
+    // its new form is.
+    const kept = own.filter(
+      (key) =>
+        key !== "allDay" &&
+        touches.current[key] === typedAt[key] &&
+        savedAsWholeDay(target, latest.current, key),
+    );
+    for (const key of kept) typed.current.delete(key);
+    const lost = own.filter(
+      (key) => picked.includes(key) && typed.current.has(key),
+    );
+    const quiet = undated && lost.some((key) => key !== "allDay");
     setFailed((now) => ({
-      ...now,
-      ...Object.fromEntries(blamed.map((key) => [key, { value: target, why }])),
+      ...without(now, kept),
+      ...Object.fromEntries(
+        lost.map((key) => [
+          key,
+          { value: target, why, quiet: quiet && key === "allDay" },
+        ]),
+      ),
     }));
   };
   useUnsavedToast(
@@ -414,7 +462,7 @@ export function TaskDatesField({
   );
   useUnsavedToast(
     t("task.unsaved.allDay", "“All day” not saved."),
-    failed.allDay,
+    failed.allDay?.quiet ? null : failed.allDay,
     () => void commit(draft, "allDay"),
   );
 

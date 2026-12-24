@@ -1552,7 +1552,13 @@ function TitleField({
       // the column's edge, and the border shown on hover and focus reaches past it, into the panel's
       // own padding, where it is neither clipped nor scrolled.
       className={cn(
-        "-mx-[calc(--spacing(2)+1px)] block field-sizing-content w-full min-w-0 flex-1 resize-none overflow-hidden rounded-md border border-transparent bg-transparent px-2 py-1 text-lg font-semibold text-text-primary transition-colors hover:border-border focus:border-border-focus focus:outline-none",
+        "-mx-[calc(--spacing(2)+1px)] block field-sizing-content w-full min-w-0 flex-1 resize-none overflow-hidden rounded-md border bg-transparent px-2 py-1 text-lg font-semibold text-text-primary transition-colors focus:border-border-focus focus:outline-none",
+        // NOTE: fazer-ai/projects#1381. Marked as every field in error, for who sees it too. One or the other:
+        // `cn` only joins, and of two borders on the field the transparent one wins in the stylesheet.
+        {
+          "border-error": !!failed,
+          "border-transparent hover:border-border": !failed,
+        },
         { "line-through opacity-70": task.doneAt !== null },
       )}
     />

@@ -6468,6 +6468,65 @@ describe("the offline write queue: a refused create", () => {
       expect(queue.queuedWritesNow()).toEqual([]);
     });
 
+  // NOTE: fazer-ai/projects#1381. A kept edit folded a second time was compared with what it had itself
+  // changed, so the create accepted at last failed it as someone else's change.
+  test("a repeating task completed on a refused create is completed after a second refusal", async () => {
+    const id = await made(refusal(422), DAILY);
+    const statusId = await doneStatus(id);
+    await retry(refusal(422));
+    await retry();
+    expect(sent.map((s) => [s.method, s.body.statusId === statusId])).toEqual([
+      ["POST", false],
+      ["PATCH", true],
+    ]);
+    expect(queue.queuedWritesNow()).toEqual([]);
+  });
+
+  test("a status changed twice on a create that may have landed goes behind it, with the title", async () => {
+    const id = await made(bare(422), { statusId: "1" });
+    const statusId = await doneStatus(id);
+    await tasks.patchTask(id, { statusId: "3" });
+    await tasks.patchTask(id, { statusId, title: "Corrigida" });
+    await retry();
+    expect(sent.map((s) => [s.method, s.body.title, s.body.statusId])).toEqual([
+      ["POST", "Nova", "1"],
+      ["PATCH", "Corrigida", statusId],
+    ]);
+    expect(queue.queuedWritesNow()).toEqual([]);
+  });
+
+  test("the kept edit still meets a change someone made on the task as a conflict", async () => {
+    const id = await made(bare(422), { statusId: "1" });
+    await tasks.patchTask(id, { title: "Corrigida" });
+    await tasks.patchTask(id, { title: "Corrigida de novo" });
+    await retry((req) =>
+      Response.json(
+        { ...TASK, ...req.body, id: "99", title: "Do colega" },
+        { status: 201 },
+      ),
+    );
+    expect(sent.map((s) => s.method)).toEqual(["POST"]);
+    expect(queue.queuedWritesNow().map((w) => w.failure?.status)).toEqual([
+      409,
+    ]);
+  });
+
+  test("a whole day kept for after the create is made on the dates that went into it", async () => {
+    const id = await made(refusal(422));
+    await tasks.patchTask(id, { allDay: false } as never);
+    await tasks.patchTask(id, { dueAt: "2027-01-12" });
+    await retry((req) =>
+      req.method === "POST"
+        ? Response.json(
+            { ...TASK, ...req.body, id: "99", allDay: true },
+            { status: 201 },
+          )
+        : accepts(req),
+    );
+    expect(sent.map((s) => s.method)).toEqual(["POST", "PATCH"]);
+    expect(queue.queuedWritesNow()).toEqual([]);
+  });
+
   test("a repeating task reopened before the create is sent again is not completed", async () => {
     const id = await made(refusal(422), DAILY);
     await tasks.completeTask(id, "kc");

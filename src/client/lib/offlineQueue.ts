@@ -1060,32 +1060,29 @@ async function withEdit(
     ? { body: create.body, rest: patch }
     : intoCreate(create.body, completes ? others : patch);
   if (completes) rest.statusId = statusId;
-  let before = create.edits;
-  if (before && "statusId" in body && "statusId" in patch && !completes) {
-    // NOTE: back out of it: the completion kept for after the create is the one taken back.
-    const { statusId: _taken, ...kept } = before.patch;
-    const { statusId: _seen, ...keptSeen } = before.seen;
-    before = { patch: kept, seen: keptSeen };
-  }
-  if (Object.keys(rest).length === 0) {
+  // NOTE: a new status takes the place of the one kept, also when it goes into the create.
+  const { statusId: earlier, ...before } = create.edits?.patch ?? {};
+  if (earlier !== undefined && !("statusId" in patch))
+    before.statusId = earlier;
+  const kept = mergedPatch(before, rest);
+  if (Object.keys(kept).length === 0) {
     const { edits: _edits, ...plain } = create;
-    return {
-      ...plain,
-      body,
-      local,
-      ...(before && Object.keys(before.patch).length > 0 && { edits: before }),
-    };
+    return { ...plain, body, local };
   }
-  const seen = { ...before?.seen };
-  for (const field of Object.keys(rest).map(taskFieldOf))
-    if (field !== null && !(field in seen))
-      seen[field] = create.local[field] ?? null;
-  return {
-    ...create,
-    body,
-    local,
-    edits: { patch: mergedPatch(before?.patch ?? {}, rest), seen },
-  };
+  // NOTE: fazer-ai/projects#1381. What is kept was made on the task as the create makes it: as it shows,
+  // less what another kept edit had already changed, which would read as someone else's change once the
+  // create is accepted.
+  const taken = Object.fromEntries(
+    Object.entries(patch).filter(([field]) => !(field in rest)),
+  );
+  const born = await applyPatch(
+    { ...create.local, ...create.edits?.seen },
+    taken,
+  );
+  const seen: Record<string, unknown> = {};
+  for (const field of Object.keys(kept).map(taskFieldOf))
+    if (field !== null) seen[field] = born[field] ?? null;
+  return { ...create, body, local, edits: { patch: kept, seen } };
 }
 
 // NOTE: under the replay's lock, on the queue as it is kept, as a redo: another tab may be sending the
@@ -2418,7 +2415,10 @@ async function fail(owner: string, write: QueuedWrite, failure: QueuedFailure) {
     if (failure.unused) next.sentAt = undefined;
     const { edits } = next;
     if (edits && next.sentAt === undefined)
-      next = await withEdit({ ...next, edits: undefined }, edits.patch);
+      next = await withEdit(
+        { ...next, edits: { patch: {}, seen: edits.seen } },
+        edits.patch,
+      );
     // NOTE: and what waited behind it goes with it, so sending it again sends all of it: the edits, and a
     // completion or a reopen, which on this task are changes of its status.
     const behind = new Set([write.id]);

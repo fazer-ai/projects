@@ -5930,6 +5930,8 @@ describe("a field whose save failed", () => {
       await edit(input, after);
       expect(input).toHaveValue(after);
       expect(input).toHaveAttribute("aria-invalid", "true");
+      expect(input).toHaveClass("border-error");
+      expect(input).not.toHaveClass("border-transparent");
       expect(said()).toEqual([expect.stringContaining(`${what} ${REFUSED}`)]);
       // NOTE: nothing of it inside the panel.
       expect(screen.getByRole("dialog")).not.toHaveTextContent(REFUSED);
@@ -5951,6 +5953,7 @@ describe("a field whose save failed", () => {
       expect(patches(api)).toEqual([sent, sent]);
       expect(input).toHaveValue(after);
       expect(input).not.toHaveAttribute("aria-invalid");
+      expect(input).not.toHaveClass("border-error");
       expect(before).not.toBe(after);
     });
 
@@ -6294,6 +6297,292 @@ describe("a field whose save failed", () => {
     expect((patches(api)[1] as Partial<Task>).dueAt).toBe(
       zonedIso("2026-10-20", "09:00", TZ),
     );
+  });
+
+  // NOTE: fazer-ai/projects#1381. "All day" takes both dates with it, and only the switch said it failed.
+  const type = (field: HTMLElement, value: string) => {
+    fireEvent.change(field, { target: { value } });
+    fireEvent.blur(field);
+  };
+  const leave = async (label: RegExp) => {
+    const input = screen.getByLabelText(label);
+    fireEvent.focus(input);
+    fireEvent.blur(input);
+    await act(async () => {});
+  };
+
+  test("dates: a date picked with All day off on a task with none is what was not saved", async () => {
+    const { api, refusing } = await openRefusing({
+      ...DATED,
+      startAt: null,
+      dueAt: null,
+      allDay: false,
+    });
+    const allDay = await screen.findByRole("switch", { name: /All day/ });
+    fireEvent.click(allDay);
+    const due = screen.getByLabelText(/^Due$/);
+    await edit(due, "2026-10-15");
+    expect(said()).toEqual([
+      expect.stringContaining(`Due not saved. ${REFUSED}`),
+    ]);
+    for (const field of [due, screen.getByLabelText(/Time of Due/)]) {
+      expect(field).toHaveAttribute("aria-invalid", "true");
+      expect(field).toHaveClass("border-error");
+    }
+    expect(screen.getByLabelText(/^Start$/)).not.toHaveAttribute(
+      "aria-invalid",
+    );
+    await leave(/^Due$/);
+    await leave(/^Start$/);
+    expect(patches(api)).toHaveLength(1);
+
+    refusing.on = false;
+    await press(AGAIN);
+    await waitFor(() =>
+      expect(screen.getByLabelText(/Time of Due/)).toHaveValue("09:00"),
+    );
+    expect(due).not.toHaveAttribute("aria-invalid");
+    expect(line()).toBeNull();
+    expect(patches(api)[1]).toEqual({
+      startAt: null,
+      dueAt: zonedIso("2026-10-15", "09:00", TZ),
+    });
+    await leave(/^Due$/);
+    expect(patches(api)).toHaveLength(2);
+  });
+
+  test("dates: leaving a date untouched does not send again an All day that failed", async () => {
+    const { api } = await openRefusing(DATED);
+    const allDay = await screen.findByRole("switch", { name: /All day/ });
+    fireEvent.click(allDay);
+    await waitFor(() =>
+      expect(said()).toEqual([
+        expect.stringContaining(`“All day” not saved. ${REFUSED}`),
+      ]),
+    );
+    expect(screen.getByLabelText(/^Due$/)).not.toHaveAttribute("aria-invalid");
+    await press("Dismiss");
+    await leave(/^Due$/);
+    await leave(/^Start$/);
+    await leave(/Time of Due/);
+    expect(patches(api)).toHaveLength(1);
+    expect(line()).toBeNull();
+
+    await edit(screen.getByLabelText(/^Due$/), "2026-10-15");
+    expect(patches(api)).toHaveLength(2);
+    expect(said()).toEqual([
+      expect.stringContaining("Due not saved."),
+      expect.stringContaining("“All day” not saved."),
+    ]);
+  });
+
+  test("dates: a date that failed goes in the new form when All day is switched, and back", async () => {
+    const { api } = await openRefusing(DATED);
+    await edit(await screen.findByLabelText(/^Due$/), "2026-10-15");
+    const allDay = screen.getByRole("switch", { name: /All day/ });
+    fireEvent.click(allDay);
+    await waitFor(() => expect(patches(api)).toHaveLength(2));
+    await waitFor(() => expect(lines()).toHaveLength(2));
+    fireEvent.click(allDay);
+    await waitFor(() => expect(patches(api)).toHaveLength(3));
+    expect(patches(api)[2]).toEqual({ dueAt: "2026-10-15" });
+    await waitFor(() => expect(lines()).toHaveLength(1));
+    expect(line()).toHaveTextContent("Due not saved.");
+  });
+
+  for (const [name, other, over] of [
+    ["Start", "Due", { startAt: null }],
+    ["Due", "Start", { dueAt: null }],
+  ] as const)
+    test(`dates: All day is still said when ${name} is picked on a task that has ${other}`, async () => {
+      await openRefusing({ ...DATED, ...over });
+      fireEvent.click(await screen.findByRole("switch", { name: /All day/ }));
+      await waitFor(() => expect(lines()).toHaveLength(1));
+      await edit(screen.getByLabelText(new RegExp(`^${name}$`)), "2026-10-05");
+      await waitFor(() => expect(lines()).toHaveLength(2));
+      expect(said().join()).toContain(`${name} not saved.`);
+      expect(said().join()).toContain("“All day” not saved.");
+    });
+
+  test("dates: with no date picked, All day is what was not saved", async () => {
+    await openRefusing({ startAt: null, dueAt: null, allDay: false });
+    fireEvent.click(await screen.findByRole("switch", { name: /All day/ }));
+    await leave(/^Due$/);
+    await waitFor(() => expect(lines()).toHaveLength(1));
+    expect(line()).toHaveTextContent("“All day” not saved.");
+  });
+
+  test("dates: a date on its way when All day is switched on is said too when both fail", async () => {
+    const out = deferred<void>();
+    await openRefusing(
+      { ...DATED, dueAt: null, allDay: false },
+      () => out.promise,
+    );
+    type(await screen.findByLabelText(/^Start$/), "2026-10-03");
+    fireEvent.click(screen.getByRole("switch", { name: /All day/ }));
+    await act(async () => out.resolve());
+    await waitFor(() => expect(lines()).toHaveLength(2));
+    expect(said().join()).toContain("Start not saved.");
+    expect(screen.getByLabelText(/^Start$/)).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+  });
+
+  test("dates: a date saved while All day was switched is not said when only the switch fails", async () => {
+    const out = deferred<void>();
+    const { api, refusing } = await openRefusing(DATED, (call) => {
+      if (!("startAt" in (call.body as object))) return out.promise;
+      refusing.on = true;
+    });
+    refusing.on = false;
+    const due = await screen.findByLabelText(/^Due$/);
+    type(due, "2026-10-15");
+    fireEvent.click(screen.getByRole("switch", { name: /All day/ }));
+    await act(async () => out.resolve());
+    await waitFor(() => expect(patches(api)).toHaveLength(2));
+    await waitFor(() => expect(lines()).toHaveLength(1));
+    expect(line()).toHaveTextContent("“All day” not saved.");
+    expect(due).toHaveValue("2026-10-15");
+    expect(due).not.toHaveAttribute("aria-invalid");
+    await leave(/^Due$/);
+    expect(patches(api)).toHaveLength(2);
+  });
+
+  test("dates: a date being typed while All day is out was not tried yet when it fails", async () => {
+    const out = deferred<void>();
+    const { api } = await openRefusing(DATED, () => out.promise);
+    fireEvent.click(await screen.findByRole("switch", { name: /All day/ }));
+    const due = screen.getByLabelText(/^Due$/);
+    fireEvent.change(due, { target: { value: "2026-10-15" } });
+    await act(async () => out.resolve());
+    await waitFor(() => expect(lines()).toHaveLength(1));
+    expect(line()).toHaveTextContent("“All day” not saved.");
+    expect(due).not.toHaveAttribute("aria-invalid");
+    fireEvent.blur(due);
+    await waitFor(() => expect(lines()).toHaveLength(2));
+    expect(patches(api)).toHaveLength(2);
+  });
+
+  test("dates: a date refused and then saved is not said unsaved when the switch after it fails", async () => {
+    const out = deferred<void>();
+    let calls = 0;
+    const { refusing } = await openRefusing(DATED, async () => {
+      calls += 1;
+      if (calls === 2) await out.promise;
+      refusing.on = calls !== 2;
+    });
+    const due = await screen.findByLabelText(/^Due$/);
+    await edit(due, "2026-10-15");
+    type(due, "2026-10-16");
+    fireEvent.click(screen.getByRole("switch", { name: /All day/ }));
+    await act(async () => out.resolve());
+    await waitFor(() => expect(calls).toBe(3));
+    await waitFor(() =>
+      expect(said()).toEqual([expect.stringContaining("“All day” not saved.")]),
+    );
+    expect(due).toHaveValue("2026-10-16");
+    expect(due).not.toHaveAttribute("aria-invalid");
+  });
+
+  test("dates: a time typed stays in the field while All day goes on and off around it", async () => {
+    const out = [deferred<void>(), deferred<void>(), deferred<void>()];
+    let calls = 0;
+    const { api, refusing } = await openRefusing(
+      { ...DATED, startAt: null, allDay: false },
+      () => out[calls++]?.promise,
+    );
+    refusing.on = false;
+    type(await screen.findByLabelText(/Time of Due/), "14:30");
+    const allDay = screen.getByRole("switch", { name: /All day/ });
+    fireEvent.click(allDay);
+    fireEvent.click(allDay);
+    await act(async () => out[0]?.resolve());
+    await act(async () => out[1]?.resolve());
+    await waitFor(() => expect(calls).toBe(3));
+    await act(async () => {});
+    expect(screen.getByLabelText(/Time of Due/)).toHaveValue("14:30");
+    refusing.on = true;
+    await act(async () => out[2]?.resolve());
+    await waitFor(() => expect(lines()).toHaveLength(2));
+    expect(said().join()).toContain("Due not saved.");
+    expect(screen.getByLabelText(/Time of Due/)).toHaveValue("14:30");
+    refusing.on = false;
+    await press(AGAIN);
+    await waitFor(() => expect(patches(api)).toHaveLength(4));
+    expect((patches(api)[3] as Partial<Task>).dueAt).toBe(
+      zonedIso("2026-10-10", "14:30", TZ),
+    );
+  });
+
+  test("dates: a date saved while All day was switched on is not said when only the switch fails", async () => {
+    const out = deferred<void>();
+    let calls = 0;
+    const { refusing } = await openRefusing(
+      { ...DATED, startAt: null, allDay: false },
+      async () => {
+        calls += 1;
+        if (calls === 1) await out.promise;
+        refusing.on = calls !== 1;
+      },
+    );
+    const due = await screen.findByLabelText(/^Due$/);
+    type(due, "2026-10-15");
+    fireEvent.click(screen.getByRole("switch", { name: /All day/ }));
+    await act(async () => out.resolve());
+    await waitFor(() => expect(calls).toBe(2));
+    await waitFor(() =>
+      expect(said()).toEqual([expect.stringContaining("“All day” not saved.")]),
+    );
+    expect(due).not.toHaveAttribute("aria-invalid");
+  });
+
+  test("dates: the time a whole day would get, typed over another one, is a time like any other", async () => {
+    await openRefusing({ ...DATED, startAt: null, allDay: false });
+    const time = await screen.findByLabelText(/Time of Due/);
+    expect(time).not.toHaveValue("09:00");
+    await edit(time, "09:00");
+    expect(line()).toHaveTextContent("Due not saved.");
+    expect(time).toHaveValue("09:00");
+  });
+
+  test("dates: a time refused is said again after All day goes on and off over it", async () => {
+    const { api } = await openRefusing({
+      ...DATED,
+      startAt: null,
+      allDay: false,
+    });
+    await edit(await screen.findByLabelText(/Time of Due/), "10:00");
+    const allDay = screen.getByRole("switch", { name: /All day/ });
+    fireEvent.click(allDay);
+    await waitFor(() =>
+      expect(said()).toEqual([expect.stringContaining("“All day” not saved.")]),
+    );
+    fireEvent.click(allDay);
+    await waitFor(() => expect(patches(api)).toHaveLength(3));
+    await waitFor(() =>
+      expect(said()).toEqual([expect.stringContaining("Due not saved.")]),
+    );
+    const time = screen.getByLabelText(/Time of Due/);
+    expect(time).toHaveValue("10:00");
+    expect(time).toHaveAttribute("aria-invalid", "true");
+    await leave(/Time of Due/);
+    expect(patches(api)).toHaveLength(3);
+  });
+
+  test("dates: a failure says nothing of a date already sent again", async () => {
+    const out = [deferred<void>(), deferred<void>()];
+    let calls = 0;
+    const { api } = await openRefusing(DATED, () => out[calls++]?.promise);
+    const due = await screen.findByLabelText(/^Due$/);
+    type(due, "2026-10-15");
+    type(due, "2026-10-16");
+    await act(async () => out[0]?.resolve());
+    await waitFor(() => expect(patches(api)).toHaveLength(2));
+    await act(async () => {});
+    expect(line()).toBeNull();
+    await act(async () => out[1]?.resolve());
+    await waitFor(() => expect(line()).toHaveTextContent("Due not saved."));
   });
 
   test("dates: one saved before follows someone else's change while the next is out", async () => {
