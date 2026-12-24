@@ -544,6 +544,45 @@ describe("TaskAttachments", () => {
     );
   });
 
+  // NOTE: fazer-ai/projects#1380. The gestures and the limits are in ImageStage.test.tsx.
+  test("an image in the viewer zooms by button and key, and the next file opens fitted, with the focus still on the button", async () => {
+    await mount({
+      "GET /api/v1/attachments/limits": () => LIMITS,
+      "GET /api/v1/tasks/:id/attachments": () => ({
+        data: [
+          attachment("1", "tela-1.png", "image/png"),
+          attachment("2", "tela-2.png", "image/png"),
+        ],
+      }),
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: /(Open|Abrir) tela-1\.png/ }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.load(within(dialog).getByRole("img"));
+    // NOTE: not on the first control, a zoom button, whose tooltip would open by itself.
+    expect(
+      within(dialog).getByRole("button", { name: /Close|Fechar/ }),
+    ).toHaveFocus();
+    const zoomIn = within(dialog).getByRole("button", {
+      name: /Zoom in|Ampliar/,
+    });
+    zoomIn.focus();
+    fireEvent.click(zoomIn);
+    fireEvent.keyDown(dialog, { key: "+" });
+    expect(within(dialog).getByRole("img").style.transform).toEndWith(
+      "scale(2.25)",
+    );
+
+    fireEvent.keyDown(dialog, { key: "ArrowRight" });
+    const next = within(dialog).getByRole("img");
+    expect(next).toHaveAttribute("src", "/api/v1/attachments/2/content");
+    fireEvent.load(next);
+    expect(next.style.transform).toBe("");
+    expect(zoomIn).toBeInTheDocument();
+    expect(zoomIn).toHaveFocus();
+  });
+
   test("a PDF opens in the viewer framed from the link the preview route gives, on the bucket's origin, never the app's URL", async () => {
     const api = await mount({
       "GET /api/v1/attachments/limits": () => LIMITS,

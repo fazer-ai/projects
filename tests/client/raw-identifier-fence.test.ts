@@ -227,11 +227,17 @@ function echoes(path: string, source: string): Finding[] {
   return found;
 }
 
-async function scan(): Promise<Finding[]> {
+// NOTE: fazer-ai/projects#669. Parsing the whole client is seconds of work and grows with it, close to
+// the 5 s one test has on a busy machine. Each file is parsed once, a share of them per test.
+const PARTS = 6;
+const FILES = [...new Bun.Glob("**/*.{ts,tsx}").scanSync("src/client")]
+  .filter((rel) => !rel.startsWith("locales/"))
+  .map((rel) => `src/client/${rel}`)
+  .sort();
+
+async function scan(paths: Iterable<string>): Promise<Finding[]> {
   const found: Finding[] = [];
-  for (const rel of new Bun.Glob("**/*.{ts,tsx}").scanSync("src/client")) {
-    if (rel.startsWith("locales/")) continue;
-    const path = `src/client/${rel}`;
+  for (const path of paths) {
     found.push(...echoes(path, await Bun.file(path).text()));
   }
   return found;
@@ -243,12 +249,15 @@ const exempted = (finding: Finding) =>
   );
 
 describe("no component shows an identifier where a label belongs", () => {
-  test("every echo of a raw value is a decision listed here", async () => {
-    const offenders = (await scan())
-      .filter((finding) => !exempted(finding))
-      .map((f) => `${f.path}:${f.line} ${f.shape}: ${f.text}`);
-    expect(offenders).toEqual([]);
-  });
+  for (let part = 0; part < PARTS; part++) {
+    test(`every echo of a raw value is a decision listed here (${part + 1} of ${PARTS})`, async () => {
+      const paths = FILES.filter((_, index) => index % PARTS === part);
+      const offenders = (await scan(paths))
+        .filter((finding) => !exempted(finding))
+        .map((f) => `${f.path}:${f.line} ${f.shape}: ${f.text}`);
+      expect(offenders).toEqual([]);
+    });
+  }
 
   test("an exemption covers its own occurrence, not the rest of its file", () => {
     const path = "src/client/components/TimezoneSelect.tsx";
@@ -259,7 +268,11 @@ describe("no component shows an identifier where a label belongs", () => {
   });
 
   test("every exemption still matches what it exempts", async () => {
-    const found = await scan();
+    // NOTE: taken from FILES, so a glob that finds nothing fails here instead of passing the fence.
+    const paths = FILES.filter((path) =>
+      EXEMPT.some((entry) => entry.path === path),
+    );
+    const found = await scan(paths);
     const stale = EXEMPT.filter(
       (entry) =>
         !found.some((f) => f.path === entry.path && f.text === entry.text),

@@ -8,6 +8,7 @@ import {
   expect,
   test,
 } from "bun:test";
+import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import {
   act,
   cleanup,
@@ -118,6 +119,7 @@ describe("an attachment image in a description or a comment", () => {
       <AttachmentViewerProvider>
         <MarkdownView markdown="![print.png](/api/v1/attachments/12/content)" />
       </AttachmentViewerProvider>,
+      { wrapper: TooltipPrimitive.Provider },
     );
     const opener = screen.getByRole("button", { name: /print\.png/ });
     expect(screen.queryByRole("link", { name: /print/ })).toBeNull();
@@ -139,6 +141,7 @@ describe("an attachment image in a description or a comment", () => {
         <AttachmentViewerProvider>
           <MarkdownView markdown={markdown} />
         </AttachmentViewerProvider>,
+        { wrapper: TooltipPrimitive.Provider },
       );
       const opener = screen.getByRole("button", {
         name: /^(Open|Abrir) (Untitled image|Imagem sem nome)$/,

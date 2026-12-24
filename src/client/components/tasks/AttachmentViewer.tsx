@@ -4,10 +4,13 @@ import {
   Download,
   ExternalLink,
   X,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import {
   type MouseEvent,
   type ReactNode,
+  type RefObject,
   useCallback,
   useId,
   useMemo,
@@ -24,7 +27,7 @@ import {
   useRequestClose,
 } from "@/client/components/Modal";
 import { PersonCard } from "@/client/components/people/PersonCard";
-import { Skeleton } from "@/client/components/Skeleton";
+import { Tooltip } from "@/client/components/Tooltip";
 import {
   EXPIRY_MARGIN_MS,
   MediaStage,
@@ -37,6 +40,12 @@ import {
   AttachmentViewerContext,
   type ViewerItem,
 } from "@/client/components/tasks/attachmentViewerContext";
+import {
+  ImageStage,
+  type ImageStageHandle,
+  NO_ZOOM,
+  type ZoomLimits,
+} from "@/client/components/tasks/ImageStage";
 import { useResource } from "@/client/hooks/useResource";
 import { useShortcut } from "@/client/hooks/useShortcut";
 import { FILE_KIND_ICONS } from "@/client/lib/attachmentIcons";
@@ -51,11 +60,10 @@ import {
   shownName,
   splitFileName,
 } from "@/client/lib/attachmentUrl";
-import { withOrganizationParam } from "@/client/lib/pageOrganization";
-import { cn, errorMessage, formatDate } from "@/client/lib/utils";
+import { errorMessage, formatDate } from "@/client/lib/utils";
 
 // The task panel's viewer (fazer-ai/projects#268, docs/attachments.md): an image at its natural size up
-// to the screen, a PDF framed from a link signed inline on the bucket's own origin
+// to the screen, with its zoom (#1380, `ImageStage.tsx`), a PDF framed from a link signed inline on the bucket's own origin
 // (`GET /attachments/:id/preview`), never from the app's, text, code, markdown, CSV/TSV and JSON from the
 // app's text route and audio and video in the browser's own controls (#294, `AttachmentPreviews.tsx`),
 // and every other type (SVG and HTML included, which are never rendered, Office files and archives) as a
@@ -150,19 +158,21 @@ function AttachmentViewer({
 }) {
   const item = modal.payload?.items[modal.payload.index];
   const name = useShownName(item);
+  const close = useRef<HTMLButtonElement>(null);
   return (
     <Modal
       modal={modal}
       size="xl"
       ariaLabel={name}
+      initialFocus={close}
       className="h-[calc(100dvh-2rem)] overflow-hidden"
     >
-      <ViewerBody />
+      <ViewerBody close={close} />
     </Modal>
   );
 }
 
-function ViewerBody() {
+function ViewerBody({ close }: { close: RefObject<HTMLButtonElement | null> }) {
   const { t } = useTranslation();
   const { payload, open } = useModal<ViewerPayload>();
   const requestClose = useRequestClose();
@@ -183,6 +193,8 @@ function ViewerBody() {
   const [refused, setRefused] = useState<string | null>(null);
   const itemId = item?.id;
   const refuse = useCallback(() => setRefused(itemId ?? null), [itemId]);
+  const image = useRef<ImageStageHandle>(null);
+  const [zoom, setZoom] = useState<ZoomLimits>(NO_ZOOM);
 
   if (!item) return null;
   const { stem, extension } = splitFileName(name);
@@ -194,6 +206,24 @@ function ViewerBody() {
           <span className="truncate">{stem}</span>
           <span className="shrink-0">{extension}</span>
         </p>
+        {kind === "image" && (
+          <div className="flex shrink-0 items-center gap-1">
+            <HeaderButton
+              label={t("task.attachments.viewer.zoomOut", "Zoom out")}
+              enabled={zoom.canZoomOut}
+              onClick={() => image.current?.zoomOut()}
+            >
+              <ZoomOut className="h-5 w-5" aria-hidden="true" />
+            </HeaderButton>
+            <HeaderButton
+              label={t("task.attachments.viewer.zoomIn", "Zoom in")}
+              enabled={zoom.canZoomIn}
+              onClick={() => image.current?.zoomIn()}
+            >
+              <ZoomIn className="h-5 w-5" aria-hidden="true" />
+            </HeaderButton>
+          </div>
+        )}
         {/* NOTE: the no-preview panel carries its own, prominent Download; one per dialog. */}
         {kind !== "file" && (
           <a
@@ -207,6 +237,7 @@ function ViewerBody() {
           </a>
         )}
         <button
+          ref={close}
           type="button"
           onClick={() => requestClose()}
           aria-label={t("common.close", "Close")}
@@ -218,7 +249,14 @@ function ViewerBody() {
 
       <div className="relative flex min-h-0 flex-1 items-center justify-center bg-bg-primary p-2 sm:p-4">
         {kind === "image" && (
-          <ImageStage key={item.id} item={item} name={name} />
+          <ImageStage
+            key={item.id}
+            item={item}
+            name={name}
+            scope={rootRef}
+            ref={image}
+            onLimits={setZoom}
+          />
         )}
         {kind === "pdf" && <PdfStage key={item.id} item={item} name={name} />}
         {(kind === "text" ||
@@ -276,38 +314,31 @@ function ViewerBody() {
   );
 }
 
-function ImageStage({ item, name }: { item: ViewerItem; name: string }) {
-  const { t } = useTranslation();
-  const [state, setState] = useState<"loading" | "loaded" | "failed">(
-    "loading",
-  );
+// NOTE: `aria-disabled` and not `disabled`, which would drop the keyboard's focus, and the shortcuts with
+// it, when a step reaches the limit.
+function HeaderButton({
+  label,
+  enabled,
+  onClick,
+  children,
+}: {
+  label: string;
+  enabled: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
   return (
-    <>
-      {state === "loading" && (
-        <div role="status" className="absolute inset-4">
-          <span className="sr-only">{t("common.loading", "Loading...")}</span>
-          <Skeleton className="h-full w-full" />
-        </div>
-      )}
-      {state === "failed" ? (
-        <StageMessage>
-          {t(
-            "task.attachments.viewer.imageFailed",
-            "Could not load this image. It may have been removed, or you may no longer see this task.",
-          )}
-        </StageMessage>
-      ) : (
-        <img
-          src={withOrganizationParam(item.url)}
-          alt={name}
-          onLoad={() => setState("loaded")}
-          onError={() => setState("failed")}
-          className={cn("relative max-h-full max-w-full object-contain", {
-            "opacity-0": state === "loading",
-          })}
-        />
-      )}
-    </>
+    <Tooltip content={label} side="bottom">
+      <button
+        type="button"
+        onClick={onClick}
+        aria-label={label}
+        aria-disabled={!enabled || undefined}
+        className="rounded-lg p-1 text-text-muted transition-colors hover:bg-bg-tertiary hover:text-text-primary aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-text-muted"
+      >
+        {children}
+      </button>
+    </Tooltip>
   );
 }
 

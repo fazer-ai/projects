@@ -2671,7 +2671,9 @@
         "truncated": "Showing the first {{shown}} of {{size}}. Download the file to see all of it.",
         "untitledFile": "Untitled file",
         "untitledImage": "Untitled image",
-        "wrap": "Wrap lines"
+        "wrap": "Wrap lines",
+        "zoomIn": "Zoom in",
+        "zoomOut": "Zoom out"
       }
     },
     "bulkMerge": {

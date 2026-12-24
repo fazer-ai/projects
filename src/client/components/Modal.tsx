@@ -4,6 +4,7 @@ import {
   type CSSProperties,
   createContext,
   type ReactNode,
+  type RefObject,
   useCallback,
   useContext,
   useEffect,
@@ -282,6 +283,9 @@ interface ModalProps {
   // Escape key still works. Use for flows where accidental dismiss is costly
   // (e.g. pricing/checkout modals).
   closeOnOutsideClick?: boolean;
+  // NOTE: what takes the focus on opening, when it should not be the first control (one with a tooltip would
+  // open it by itself). Not read when `headerActions` sends the focus to Close.
+  initialFocus?: RefObject<HTMLElement | null>;
   // NOTE: while true, every dismissal path is closed AND the header's X is
   // disabled. Use it for the "an action is running, do not dismiss this yet"
   // state: silencing the paths without disabling the button leaves a control
@@ -365,6 +369,7 @@ export function Modal({
   className,
   ariaLabel,
   closeOnOutsideClick = true,
+  initialFocus,
   closeDisabled,
   holdBackWhileCloseDisabled = false,
   onCloseRequest,
@@ -1164,7 +1169,11 @@ export function Modal({
                     // title) would hide where the title starts.
                     closeButton.current?.focus({ preventScroll: true });
                   }
-                : undefined
+                : (event) => {
+                    if (!initialFocus?.current) return;
+                    event.preventDefault();
+                    initialFocus.current.focus({ preventScroll: true });
+                  }
             }
             onPointerDownOutside={(e) => {
               if (!closeOnOutsideClick || releasedInsideRef.current) {

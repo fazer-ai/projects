@@ -2728,7 +2728,9 @@
         "truncated": "Mostrando os primeiros {{shown}} de {{size}}. Baixe o arquivo para ver tudo.",
         "untitledFile": "Arquivo sem nome",
         "untitledImage": "Imagem sem nome",
-        "wrap": "Quebrar linhas"
+        "wrap": "Quebrar linhas",
+        "zoomIn": "Ampliar",
+        "zoomOut": "Reduzir"
       }
     },
     "bulkMerge": {
