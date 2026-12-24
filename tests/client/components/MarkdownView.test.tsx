@@ -971,6 +971,25 @@ describe("MarkdownView: bare URLs", () => {
     expect(link).not.toHaveAttribute("target");
   });
 
+  // NOTE: fazer-ai/projects#1406.
+  test("the app's own address typed with no scheme opens in the app too", () => {
+    happyDom().setURL("https://projects.example.com/");
+    try {
+      render(
+        <MemoryRouter>
+          <MarkdownView markdown="ver projects.example.com/t/12 agora" />
+        </MemoryRouter>,
+      );
+      const link = screen.getByRole("link", {
+        name: "projects.example.com/t/12",
+      });
+      expect(link).toHaveAttribute("href", "/t/12");
+      expect(link).not.toHaveAttribute("target");
+    } finally {
+      happyDom().setURL("http://localhost:3000/");
+    }
+  });
+
   test("a mention next to a URL is still a mention, and an e-mail address is a mailto link, not a mention", () => {
     const { container } = renderMarkdown(
       "https://fazer.ai @lucas, (www.fazer.ai) @ana: e bia@example.com",
@@ -1158,9 +1177,20 @@ describe("MarkdownView: bare URLs", () => {
     ]);
   });
 
+  // NOTE: fazer-ai/projects#1406.
+  test("a domain typed with no scheme opens on https, and a file name stays text", () => {
+    const { container } = renderMarkdown(
+      "veja collab.fazer.ai/pagina, README.md e tipo.assim",
+    );
+    const links = [...container.querySelectorAll("a")];
+    expect(links.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["collab.fazer.ai/pagina", "https://collab.fazer.ai/pagina"],
+    ]);
+  });
+
   test("text that only looks like the start of an address is left alone", () => {
     const { container } = renderMarkdown(
-      "http:// e https://. e www. e awww.fazer.ai e xhttp://fazer.ai e www._x.com",
+      "http:// e https://. e www. e awww.fazer.assim e xhttp://fazer.ai e www._x.com",
     );
     expect(container.querySelector("a")).toBeNull();
   });

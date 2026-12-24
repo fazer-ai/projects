@@ -746,16 +746,14 @@ function SamePageLink({
 }
 
 // NOTE: fazer-ai/projects#571. The text of a bare address, which is what a pasted link is: the
-// author gave it no label of its own.
+// author gave it no label of its own. One typed with no scheme (#1406) links to `https://`.
 function bareAddressOf(children: ReactNode): string | null {
-  if (typeof children === "string") return children;
-  if (
-    Array.isArray(children) &&
-    children.length === 1 &&
-    typeof children[0] === "string"
-  )
-    return children[0];
-  return null;
+  const text =
+    Array.isArray(children) && children.length === 1 ? children[0] : children;
+  if (typeof text !== "string") return null;
+  return /^[a-z0-9-]+(?:\.[a-z0-9-]+)+[/:]/i.test(text)
+    ? `https://${text}`
+    : text;
 }
 
 function MarkdownLink(props: ComponentProps<"a"> & { node?: unknown }) {

@@ -267,13 +267,16 @@ function destination(
   }
   if (!span) return;
   const raw = markdown.slice(span.from, span.to);
-  const mapped = mapUrl(raw, context, labelOf(node));
+  // NOTE: fazer-ai/projects#1406. A domain typed with no scheme is read as the `https://` it links to.
+  const address =
+    span.from === start && node.url === `https://${raw}` ? node.url : raw;
+  const mapped = mapUrl(address, context, labelOf(node));
   if (mapped === null) return;
   if ("text" in mapped) {
     edits.push({ from: start, to: end, text: mapped.text });
     return;
   }
-  if (mapped.url !== raw)
+  if (mapped.url !== address)
     edits.push({ from: span.from, to: span.to, text: mapped.url });
 }
 

@@ -271,6 +271,11 @@ describe("extractMentionHandles", () => {
       "ops-bot",
       "a.b_c",
     ]);
+    // NOTE: `silva.dev` and `lima.com` alone would be addresses (fazer-ai/projects#1406).
+    expect(extractMentionHandles("@joao_silva.dev e @ana__lima.com")).toEqual([
+      "joao_silva.dev",
+      "ana__lima.com",
+    ]);
   });
 
   test("a handle that ends in a dash or underscore is not shortened, or dropped when short", () => {

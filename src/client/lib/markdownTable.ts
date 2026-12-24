@@ -62,7 +62,8 @@ const MARKDOWN_IN_TEXT = /[\\`*_[\]<>&~]/g;
 // and ends never drifts from what the preview links. A `|` in one goes in as `%7C`, the same
 // address: in a table cell it needs a backslash, which the autolink would read as part of it too.
 // Text past the preview's complexity guards is not parsed, and is escaped whole.
-const MAYBE_ADDRESS = /:\/\/|www\.|@/i;
+// NOTE: the last alternative is a domain typed with no scheme (fazer-ai/projects#1406).
+const MAYBE_ADDRESS = /:\/\/|www\.|@|[a-z0-9]\.[a-z]{2}/i;
 
 interface ParsedNode {
   type: string;
@@ -81,7 +82,7 @@ const isAddressSource = (source: string, shown: string) =>
 const CELL_OPEN = "| ";
 const PIPE_STAND_IN = "\ue000";
 
-function parseCell(text: string): ParsedNode | null {
+function parseCell(text: string, escapedPaths = false): ParsedNode | null {
   if (
     !MAYBE_ADDRESS.test(text) ||
     text.includes(PIPE_STAND_IN) ||
@@ -93,7 +94,7 @@ function parseCell(text: string): ParsedNode | null {
     const tree = fromMarkdown(
       `${CELL_OPEN}${text.replaceAll("|", PIPE_STAND_IN)} |\n| --- |`,
       {
-        extensions: [gfm(), autolinkLiteralSyntax()],
+        extensions: [gfm(), autolinkLiteralSyntax({ escapedPaths })],
         mdastExtensions: [...GFM_MDAST_EXTENSIONS, autolinkLiteralLinks()],
       },
     ) as ParsedNode;
@@ -122,8 +123,9 @@ const label = (node: ParsedNode): string =>
 function linkSpans(
   text: string,
   isAddress: (source: string, shown: string) => boolean,
+  escapedPaths = false,
 ): Array<[number, number]> {
-  const tree = parseCell(text);
+  const tree = parseCell(text, escapedPaths);
   if (!tree) return [];
   const spans: Array<[number, number]> = [];
   const walk = (node: ParsedNode) => {
@@ -174,6 +176,7 @@ function addressSpans(value: string): Array<[number, number]> {
   const fromEscaped = linkSpans(
     escaped,
     (source, shown) => source === shown,
+    true,
   ).map(([start, end]): [number, number] => {
     const at = firstAtOrPast(start);
     return [(starts[at] ?? 0) === start ? at : at - 1, firstAtOrPast(end)];
@@ -214,16 +217,16 @@ const escapeText = (text: string) =>
 // backslash is taken into the address, and `&#126;` is not left out of it. So the address is
 // written delimited, which ends its link where it ended as typed and lets the stretch after it be
 // escaped like any text: `<https://x.com/>` for one with a scheme, `[www.x.com/](<https://...>)`
-// for a www one, whose link the preview points at `https://`. An address with a `<`, a `>` or a
+// for a www one or a domain with no scheme, whose link the preview points at `https://`. An address with a `<`, a `>` or a
 // control character in it fits neither (Codex r3 on #534) and is written as typed. So is one with
 // an `@`, since a delimited link's text is read for mentions where a literal autolink's never is,
 // and a `www.` with no domain after it, which the preview draws unlinked (Codex r2 on #534).
 function delimitedAddress(address: string, after: string): string | null {
   if (!after.includes("~") || /[<>@\s\p{Cc}]/u.test(address)) return null;
-  if (/^[a-z][a-z0-9+.-]{1,31}:/i.test(address)) return `<${address}>`;
+  if (/^https?:/i.test(address)) return `<${address}>`;
   // NOTE: the destination is escaped like the label: a link's destination decodes `&copy;` and
   // backslash escapes, which the autolink keeps as typed (Codex r1 on #534).
-  if (/^www\./i.test(address) && !noDomainAfterWww(address)) {
+  if (!/^www\./i.test(address) || !noDomainAfterWww(address)) {
     const escaped = escapeText(address);
     return `[${escaped}](<https://${escaped}>)`;
   }

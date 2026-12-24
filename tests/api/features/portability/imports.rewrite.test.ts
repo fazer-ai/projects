@@ -55,6 +55,26 @@ describe("the rewrite of an imported markdown text (#948)", () => {
     );
   });
 
+  test("an app address typed with no scheme becomes the destination's, any other stays as typed", () => {
+    const md =
+      "old.example.com/time-a/t/40 e fazer.ai/time-a/t/40 ou **fazer.ai**";
+    const over = {
+      source: { ...context().source, origin: "https://old.example.com" },
+    };
+    expect(rewrite(md, over)).toBe(
+      "https://new.example/time-b/t/41 e fazer.ai/time-a/t/40 ou **fazer.ai**",
+    );
+    // NOTE: and one that already is the destination's row is left as written.
+    const here = "app.example.com/time-a/t/40";
+    expect(
+      rewrite(here, {
+        task: (n) => n,
+        source: { ...context().source, origin: "https://app.example.com" },
+        destination: { origin: "https://app.example.com", slug: "time-a" },
+      }),
+    ).toBe(here);
+  });
+
   test("a comment that did not come in drops its fragment, a task that did not stays a link to the source", () => {
     expect(
       rewrite(

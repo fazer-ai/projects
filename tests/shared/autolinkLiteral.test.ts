@@ -62,7 +62,9 @@ describe("autolink literals", () => {
     ["fim https://fazer.ai/a.", ["https://fazer.ai/a"]],
     ["fim https://fazer.ai/a...!?", ["https://fazer.ai/a"]],
     ['"https://fazer.ai/a"', ["https://fazer.ai/a"]],
-    ["'www.fazer.ai'", []],
+    // NOTE: not a www address (a quote before it), but a bare domain (fazer-ai/projects#1406), as the
+    // two below.
+    ["'www.fazer.ai'", ["www.fazer.ai"]],
     ["(www.fazer.ai)", ["www.fazer.ai"]],
     ["(https://fazer.ai/a_(b))", ["https://fazer.ai/a_(b)"]],
     ["https://fazer.ai/a)b", ["https://fazer.ai/a)b"]],
@@ -81,14 +83,14 @@ describe("autolink literals", () => {
     ["linha\nwww.fazer.ai\noutra", ["www.fazer.ai"]],
     ["xhttps://fazer.ai", []],
     ["1https://fazer.ai", ["https://fazer.ai"]],
-    ["awww.fazer.ai", []],
+    ["awww.fazer.ai", ["awww.fazer.ai"]],
     ["/www.fazer.ai", []],
     ["www.", []],
     ["www. e", []],
     ["www.@ana", []],
     ["http://", []],
     ["https://.", []],
-    ["https:// fazer.ai", []],
+    ["https:// fazer.ai", ["fazer.ai"]],
     ["https://-x", []],
     ["www.a_b.c", []],
     ["www.a.b_c", []],
@@ -129,6 +131,107 @@ describe("autolink literals", () => {
     expect(hasAutolinkLiteral("fale com bia@example.com")).toBe(true);
     expect(hasAutolinkLiteral("Contratos e propostas.")).toBe(false);
     expect(hasAutolinkLiteral("a/b: c (d)")).toBe(false);
+  });
+});
+
+// NOTE: fazer-ai/projects#1406. A domain typed with no scheme.
+describe("bare domains", () => {
+  const urls = (markdown: string) => ours(markdown).map((found) => found.url);
+
+  test("a domain with an ending of the list links to https, written as typed", () => {
+    expect(ours("veja Fazer.ai e collab.fazer.ai/pagina?x=1#y, ok")).toEqual([
+      { text: "Fazer.ai", url: "https://Fazer.ai" },
+      {
+        text: "collab.fazer.ai/pagina?x=1#y",
+        url: "https://collab.fazer.ai/pagina?x=1#y",
+      },
+    ]);
+  });
+
+  test.each([
+    ["fim fazer.ai.", ["https://fazer.ai"]],
+    ["fazer.ai...", ["https://fazer.ai"]],
+    ["fazer.ai/a.", ["https://fazer.ai/a"]],
+    ["(fazer.ai/a_(b))", ["https://fazer.ai/a_(b)"]],
+    ["fazer.ai? fazer.ai: sim", ["https://fazer.ai", "https://fazer.ai"]],
+    ["fazer.ai:3000/t/1", ["https://fazer.ai:3000/t/1"]],
+    ['(fazer.ai) "fazer.ai"', ["https://fazer.ai", "https://fazer.ai"]],
+    ["**fazer.ai** _fazer.ai_", ["https://fazer.ai", "https://fazer.ai"]],
+    ["~~fazer.ai~~", ["https://fazer.ai"]],
+    ["🚀fazer.ai🚀", ["https://fazer.ai"]],
+    ["loja.com.br", ["https://loja.com.br"]],
+    ["fazer.ai?x=1 fazer.ai#y", ["https://fazer.ai?x=1", "https://fazer.ai#y"]],
+    ["gov.br/saude gov.uk", ["https://gov.br/saude", "https://gov.uk"]],
+    ["__fazer.ai__ (_fazer.ai_)", ["https://fazer.ai", "https://fazer.ai"]],
+    // NOTE: a `_` inside a name opens nothing.
+    ["@joao_silva.dev src/my_app.dev foo\\_bar.com ação_x.com a__b.com", []],
+    // NOTE: a path with a markdown escape was written as text, by an importer or by hand.
+    ["fazer.ai/a\\_b fazer.ai:80/a\\_b fazer.ai/(x.com/a\\_b", []],
+    ["fazer.ai/a\\b", ["https://fazer.ai/a\\b"]],
+    ["data.store\\_id data.store_id", []],
+    ["\\*\\*fazer.ai\\*\\*", ["https://fazer.ai"]],
+    // NOTE: the backslash of a hard break, as the ClickUp import writes each line.
+    [
+      "fazer.ai/a\\\nfazer.ai/b.\\\nfazer.ai\\\nfim",
+      ["https://fazer.ai/a", "https://fazer.ai/b", "https://fazer.ai"],
+    ],
+    ["➡️fazer.ai 1️⃣fazer.ai", ["https://fazer.ai", "https://fazer.ai"]],
+    ["| a |\n|---|\n| fazer.ai |", ["https://fazer.ai"]],
+    ["fazer.ai,@ana", ["https://fazer.ai"]],
+    ["fazer.ai/@ana", ["https://fazer.ai/@ana"]],
+    [
+      "fazer.ai,collab.fazer.ai",
+      ["https://fazer.ai", "https://collab.fazer.ai"],
+    ],
+    ["wa.me/5511 youtu.be/abc", ["https://wa.me/5511", "https://youtu.be/abc"]],
+    ["isso.me ajuda, a.de, isso.me/ ajuda, isso.me.", []],
+    ["tipo.assim README.md install.sh Node.js clock.now", []],
+    ["M.Sc x.io v1.2.3 10.0.0.1 1.5", []],
+    ["com.br co.uk", []],
+    ["net.com registro.br", ["https://net.com", "https://registro.br"]],
+    ["fazer.aié maçãzinha.com", []],
+    ["fazer.ai:abc fazer.ai./x", ["https://fazer.ai", "https://fazer.ai"]],
+    [`${"ab.".repeat(90)}com`, []],
+    ["ana@example.com", ["mailto:ana@example.com"]],
+    ["fazer.ai@x", []],
+    ["@ana.dev /fazer.ai src/foo.app \\\\fazer.ai ..fazer.ai", []],
+    ["ação.com fazer.aí fazer.ain", []],
+    ["foo_bar.com a_fazer.ai_b -fazer.ai fazer-.ai", []],
+    ["`fazer.ai` <https://x.dev>", ["https://x.dev"]],
+    ["[fazer.ai](https://x.com)", ["https://x.com"]],
+    [
+      "www.fazer.ai https://fazer.assim",
+      ["https://www.fazer.ai", "https://fazer.assim"],
+    ],
+    [`${"a".repeat(64)}.com`, []],
+  ])("%p links %p", (input, expected) => {
+    expect(urls(input)).toEqual(expected);
+  });
+
+  // NOTE: `bun dev` serves micromark's development build, whose assertions a test never runs: a
+  // construct that consumed outside a token passed every case here and broke each page with markdown.
+  test("reads under micromark's development build too", async () => {
+    const script = `
+      import { hasAutolinkLiteral } from "@/shared/autolinkLiteral";
+      const lines = ["texto simples", "fazer.ai/a.", "fazer.ai:3000 a_b.com isso.me fazer.ai/a\\\\_b", "www.x.com ana@example.com https://x.com"];
+      console.log(JSON.stringify(lines.map(hasAutolinkLiteral)));
+    `;
+    const child = Bun.spawn(
+      [process.execPath, "--conditions=development", "-e", script],
+      { cwd: process.cwd(), stdout: "pipe", stderr: "pipe" },
+    );
+    const [out, err] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+    ]);
+    expect({ err, out: out.trim() }).toEqual({
+      err: "",
+      out: "[false,true,true,true]",
+    });
+  }, 30_000);
+
+  test("hasAutolinkLiteral sees one", () => {
+    expect(hasAutolinkLiteral("Docs em fazer.ai/docs")).toBe(true);
   });
 });
 
@@ -216,7 +319,7 @@ describe("the constructs agree with micromark's GFM tokenizer", () => {
   function construct(markdown: string) {
     return walkLinks(
       fromMarkdown(markdown, {
-        extensions: [gfm(), autolinkLiteralSyntax()],
+        extensions: [gfm(), autolinkLiteralSyntax({ bareDomains: false })],
         mdastExtensions: [gfmFromMarkdown(), autolinkLiteralLinks()]
           .flat()
           .map((extension) => ({ ...extension, transforms: [] })),
@@ -283,6 +386,18 @@ const PATHOLOGICAL: Record<string, (size: number) => string> = {
   "domains of underscores and www": (size) => "www.a_".repeat(size / 6),
   "e-mail domains of dots": (size) => `a@${"b.".repeat(size / 2)}1`,
   "addresses back to back": (size) => "www.a.b ".repeat(size / 8),
+  "bare domains back to back": (size) => "fazer.ai ".repeat(size / 9),
+  "bare domains joined by underscores": (size) => "fazer.ai_".repeat(size / 9),
+  "bare domains whose paths meet one escape": (size) =>
+    `${"fazer.ai/(".repeat(size / 10)}\\_`,
+  "a run of underscores before a bare domain": (size) =>
+    `${"_".repeat(size - 8)}fazer.ai`,
+  "underscores between short names": (size) => "a__".repeat(size / 3),
+  "a long run of labels": (size) => `${"a.".repeat(size / 2)}ai`,
+  "bare domains with a colon": (size) => "fazer.ai:".repeat(size / 9),
+  "a bare domain and a run of marks": (size) =>
+    `fazer.ai/${"!?,:;".repeat(size / 5)}x`,
+  "open brackets before bare domains": (size) => "[fazer.ai ".repeat(size / 10),
   "open brackets before addresses": (size) => "[www.a.b ".repeat(size / 9),
   "closed brackets between addresses": (size) =>
     "[a] www.a.b ".repeat(size / 12),

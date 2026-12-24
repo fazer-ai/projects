@@ -262,6 +262,14 @@ describe("MarkdownView task references", () => {
     ).toBe("/p/7");
   });
 
+  // NOTE: fazer-ai/projects#1406.
+  test("an address of the app with no scheme shows what it points to too", async () => {
+    happyDom().setURL("https://projects.example.com/");
+    view("ver projects.example.com/t/12");
+    const task = await screen.findByRole("link", { name: /Revisar contrato/ });
+    expect(task.getAttribute("href")).toBe("/t/12");
+  });
+
   // NOTE: #647 (S4c). The reader's organization decides what a pasted address names: its slug is a
   // reference, opened at the panel's route, and another organization's slug is an ordinary link
   // that is never asked about.

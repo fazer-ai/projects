@@ -242,8 +242,27 @@ describe("an address in a pasted cell", () => {
   });
 
   test("is kept only where the cell as written still links it", () => {
+    expect(escapeMarkdownText(">www.example.assim/_path_")).toBe(
+      "\\>www.example.assim/\\_path\\_",
+    );
+    // NOTE: a bare domain still links after the escaped mark (fazer-ai/projects#1406).
     expect(escapeMarkdownText(">www.example.com/_path_")).toBe(
-      "\\>www.example.com/\\_path\\_",
+      "\\>www.example.com/_path_",
+    );
+  });
+
+  test("with no scheme is kept like any other", () => {
+    expect(escapeMarkdownText("fazer.ai/a_b_c e _d_")).toBe(
+      "fazer.ai/a_b_c e \\_d\\_",
+    );
+    expect(escapeMarkdownText("fazer.ai/~.~")).toBe(
+      "[fazer.ai/](<https://fazer.ai/>)\\~.\\~",
+    );
+    expect(escapeMarkdownText("data.store_id")).toBe("data.store\\_id");
+    expect(escapeMarkdownText("nota_a.md")).toBe("nota\\_a.md");
+    expect(escapeMarkdownText("site|fazer.ai/a_b")).toBe("site|fazer.ai/a_b");
+    expect(escapeMarkdownText("fazer.ai:3000/~.~")).toBe(
+      "[fazer.ai:3000/](<https://fazer.ai:3000/>)\\~.\\~",
     );
   });
 

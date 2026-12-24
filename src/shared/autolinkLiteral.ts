@@ -22,6 +22,9 @@
 // The recognizing happens on the source, before emphasis, strikethrough and character references:
 // `https://fazer.ai/a~b~c` is one address, and `&amp;` at its end is trailing punctuation, which a
 // pass over the parsed text cannot see (Codex r1 on #298).
+//
+// One construct here is not micromark's: a domain typed with no scheme (`fazer.ai`), by a short list
+// of endings (`bareAutolinkFrom`, fazer-ai/projects#1406).
 import type { Link } from "mdast";
 import {
   type CompileContext,
@@ -33,6 +36,8 @@ import {
   asciiAlpha,
   asciiAlphanumeric,
   asciiControl,
+  asciiPunctuation,
+  markdownLineEnding,
   markdownLineEndingOrSpace,
   unicodePunctuation,
   unicodeWhitespace,
@@ -50,6 +55,7 @@ import type {
 declare module "micromark-util-types" {
   interface TokenTypeMap {
     literalAutolink: "literalAutolink";
+    literalAutolinkBare: "literalAutolinkBare";
     literalAutolinkEmail: "literalAutolinkEmail";
     literalAutolinkHttp: "literalAutolinkHttp";
     literalAutolinkWww: "literalAutolinkWww";
@@ -81,15 +87,35 @@ const TILDE = 126;
 const ASTERISK = 42;
 const AMPERSAND = 38;
 const PLUS = 43;
+const BACKSLASH = 92;
 
-// NOTE: per parse, the last trail check that failed and the last domain that failed, by source
-// offset. Keyed by the parser, which every tokenizer of one document shares.
+// NOTE: fazer-ai/projects#1406. The endings a domain typed with no scheme is linked by (`fazer.ai`).
+// A short list on purpose: over 1,834 issues of ours the whole IANA list added 42 links, all wrong
+// (`claude.md`, `install.sh`, `clock.now`), and in Portuguese `se`, `do`, `no`, `na` and `la` are
+// endings too, so a sentence missing the space after its period would become a link.
+const BARE_ENDINGS = new Set(
+  "com net org br ai io app dev co tech cloud online site store shop blog gov edu info biz tv us uk pt".split(
+    " ",
+  ),
+);
+// NOTE: words of a sentence as often as endings, so only with a path (`wa.me/5511`, `youtu.be/abc`).
+const BARE_ENDINGS_WITH_PATH = new Set(["me", "be", "de", "eu"]);
+// NOTE: `com.br` alone is an ending, not somebody's domain.
+const COUNTRY_ENDINGS = new Set(["br", "uk", "pt", "us"]);
+// NOTE: `gov` is not here: `gov.br` and `gov.uk` are sites.
+const SECOND_LEVEL = new Set(["com", "net", "org", "edu", "co"]);
+const DOMAIN_MAX = 253;
+
+// NOTE: per parse, the last trail check that failed, the last domain that failed and the last bare
+// domain whose path did, by source offset. Keyed by the parser, which every tokenizer of one document shares.
 type Memo = {
   trailFrom: number;
   trailAt: number;
   domainFrom: number;
   domainEnd: number;
   domainDecidedFrom: number;
+  bareFrom: number;
+  bareEnd: number;
 };
 const memos = new WeakMap<object, Memo>();
 
@@ -102,6 +128,8 @@ function memoOf(self: TokenizeContext): Memo {
       domainFrom: -1,
       domainEnd: -1,
       domainDecidedFrom: -1,
+      bareFrom: -1,
+      bareEnd: -1,
     };
     memos.set(self.parser, memo);
   }
@@ -118,6 +146,8 @@ const wwwPrefix: Construct = { tokenize: tokenizeWwwPrefix, partial: true };
 const domain: Construct = { tokenize: tokenizeDomain, partial: true };
 const path: Construct = { tokenize: tokenizePath, partial: true };
 const trail: Construct = { tokenize: tokenizeTrail, partial: true };
+const bareTrail: Construct = { tokenize: tokenizeBareTrail, partial: true };
+const hardBreak: Construct = { tokenize: tokenizeHardBreak, partial: true };
 const emailDomainDotTrail: Construct = {
   tokenize: tokenizeEmailDomainDotTrail,
   partial: true,
@@ -141,6 +171,15 @@ const emailAutolink: Construct = {
   previous: previousEmail,
 };
 
+const bareAutolink = (escapedPaths: boolean): Construct => ({
+  name: "linearBareAutolink",
+  tokenize: bareAutolinkTokenizer({
+    tokenize: escapedPaths ? tokenizePath : tokenizeBarePath,
+    partial: true,
+  }),
+  previous: previousBare,
+});
+
 // NOTE: micromark's own literal autolink constructs, by name, for `disable` (they come with `gfm()`).
 export const MICROMARK_LITERAL_AUTOLINKS = [
   "wwwAutolink",
@@ -148,25 +187,43 @@ export const MICROMARK_LITERAL_AUTOLINKS = [
   "emailAutolink",
 ];
 
-const text: Record<number, Construct | Construct[]> = {};
-for (let code = 48; code < 123; code++) {
-  if (code === 58) code = 65;
-  else if (code === 91) code = 97;
-  text[code] = emailAutolink;
+function constructs(bare: Construct[]): Record<number, Construct[]> {
+  const text: Record<number, Construct[]> = {};
+  for (let code = 48; code < 123; code++) {
+    if (code === 58) code = 65;
+    else if (code === 91) code = 97;
+    text[code] = [emailAutolink, ...bare];
+  }
+  text[PLUS] = [emailAutolink];
+  text[DASH] = [emailAutolink];
+  text[DOT] = [emailAutolink];
+  text[UNDERSCORE] = [emailAutolink];
+  text[72] = [emailAutolink, protocolAutolink, ...bare];
+  text[104] = [emailAutolink, protocolAutolink, ...bare];
+  text[87] = [emailAutolink, wwwAutolink, ...bare];
+  text[119] = [emailAutolink, wwwAutolink, ...bare];
+  return text;
 }
-text[PLUS] = emailAutolink;
-text[DASH] = emailAutolink;
-text[DOT] = emailAutolink;
-text[UNDERSCORE] = emailAutolink;
-text[72] = [emailAutolink, protocolAutolink];
-text[104] = [emailAutolink, protocolAutolink];
-text[87] = [emailAutolink, wwwAutolink];
-text[119] = [emailAutolink, wwwAutolink];
 
-// NOTE: the syntax extension, to go after `gfm()` and a `disable` of `MICROMARK_LITERAL_AUTOLINKS`.
-export function autolinkLiteralSyntax(): Extension {
+const WITH_BARE = constructs([bareAutolink(false)]);
+const WITH_ESCAPED_PATHS = constructs([bareAutolink(true)]);
+const WITHOUT_BARE = constructs([]);
+
+// NOTE: the syntax extension, to go after `gfm()`: it turns micromark's own constructs off by name.
+// `bareDomains: false` leaves out the one construct micromark has no counterpart of
+// (fazer-ai/projects#1406), so a test can compare the rest with micromark's own. `escapedPaths` takes a
+// backslash escape into such a domain's path, as the other addresses do, for the paste that looks for
+// the addresses of a text it escaped itself (markdownTable.ts).
+export function autolinkLiteralSyntax({
+  bareDomains = true,
+  escapedPaths = false,
+}: {
+  bareDomains?: boolean;
+  escapedPaths?: boolean;
+} = {}): Extension {
+  const withBare = escapedPaths ? WITH_ESCAPED_PATHS : WITH_BARE;
   return {
-    text,
+    text: bareDomains ? withBare : WITHOUT_BARE,
     disable: { null: MICROMARK_LITERAL_AUTOLINKS },
   } as Extension;
 }
@@ -362,6 +419,193 @@ function tokenizeProtocolAutolink(
   }
 }
 
+// NOTE: fazer-ai/projects#1406. How much of a run of letters, digits, `.`, `-`, `_` and `+` is a domain
+// to link with no scheme written, or 0. `next` is the character after the run and `afterNext` the one
+// after that. Trailing `.` and `_` (the end of a sentence or of an emphasis) are not of the domain.
+function bareDomainLength(run: string, next: Code, afterNext: Code): number {
+  if (next === AT || partOfAWord(next)) return 0;
+  // NOTE: `data.store\_id`, how an importer or a paste writes `data.store_id`.
+  if (next === BACKSLASH && afterNext === UNDERSCORE) return 0;
+  let length = run.length;
+  while (length > 0) {
+    const last = run.charCodeAt(length - 1);
+    if (last !== DOT && last !== UNDERSCORE) break;
+    length--;
+  }
+  if (length > DOMAIN_MAX) return 0;
+  const labels = run.slice(0, length).toLowerCase().split(".");
+  if (labels.length < 2) return 0;
+  for (const label of labels) {
+    if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) return 0;
+  }
+  const ending = labels[labels.length - 1] as string;
+  const name = labels[labels.length - 2] as string;
+  if (name.length < 2) return 0;
+  if (BARE_ENDINGS_WITH_PATH.has(ending)) {
+    return length === run.length && next === SLASH && startsAPath(afterNext)
+      ? length
+      : 0;
+  }
+  if (!BARE_ENDINGS.has(ending)) return 0;
+  if (
+    labels.length === 2 &&
+    COUNTRY_ENDINGS.has(ending) &&
+    SECOND_LEVEL.has(name)
+  )
+    return 0;
+  return length;
+}
+
+// NOTE: a letter outside ASCII goes on with the word (`fazer.aí`). An emoji does not, whole or its half
+// of a surrogate pair or its variation selector, nor does a private-use character (the one a pasted
+// cell's `|` is read as, markdownTable.ts).
+function partOfAWord(code: Code): boolean {
+  return (
+    code !== null &&
+    code > 127 &&
+    (code < 0xfe00 || code > 0xfe0f) &&
+    /[\p{L}\p{N}\p{Mn}\p{Mc}]/u.test(String.fromCharCode(code))
+  );
+}
+
+function startsAPath(code: Code): boolean {
+  return (
+    asciiAlphanumeric(code) ||
+    code === AT ||
+    code === PLUS ||
+    code === DASH ||
+    code === UNDERSCORE ||
+    code === TILDE ||
+    code === 35 ||
+    code === 37 ||
+    code === 63 ||
+    partOfAWord(code)
+  );
+}
+
+// NOTE: the run is read whole first (a check, which consumes nothing), since only its end tells
+// whether it is a domain, then consumed up to where the domain ends. The tokens are opened before that
+// check: micromark's development build, the one `bun dev` serves, throws on a character consumed
+// outside a token.
+function bareAutolinkTokenizer(barePath: Construct): Tokenizer {
+  return function (this: TokenizeContext, effects, ok, nok) {
+    return bareAutolinkFrom(this, barePath, effects, ok, nok);
+  };
+}
+
+function bareAutolinkFrom(
+  self: TokenizeContext,
+  barePath: Construct,
+  effects: Parameters<Tokenizer>[0],
+  ok: State,
+  nok: State,
+): State {
+  let end = 0;
+  return bareStart;
+
+  function bareStart(code: Code): State | undefined {
+    step();
+    const memo = memoOf(self);
+    const from = self.now().offset;
+    if (
+      !asciiAlphanumeric(code) ||
+      !previousBare.call(self, self.previous) ||
+      (from > memo.bareFrom && from < memo.bareEnd) ||
+      previousUnbalanced(self.events)
+    ) {
+      return nok(code);
+    }
+    effects.enter("literalAutolink");
+    effects.enter("literalAutolinkBare");
+    return effects.check(
+      { tokenize: tokenizeRun, partial: true },
+      inside,
+      nok,
+    )(code);
+  }
+
+  function tokenizeRun(
+    this: TokenizeContext,
+    inner: Parameters<Tokenizer>[0],
+    found: State,
+    missed: State,
+  ): State {
+    const from = self.now().offset;
+    let run = "";
+    let next: Code = null;
+    return inside;
+
+    function inside(code: Code): State | undefined {
+      step();
+      if (gfmAtext(code)) {
+        run += String.fromCharCode(code as number);
+        inner.consume(code);
+        return inside;
+      }
+      if (code === SLASH || code === BACKSLASH) {
+        next = code;
+        inner.consume(code);
+        return decide;
+      }
+      next = code;
+      return decide(code);
+    }
+
+    function decide(code: Code): State | undefined {
+      const length = bareDomainLength(run, next, code);
+      if (length === 0) return missed(code);
+      end = from + length;
+      return found(code);
+    }
+  }
+
+  function inside(code: Code): State | undefined {
+    step();
+    if (self.now().offset < end) {
+      effects.consume(code);
+      return inside;
+    }
+    // NOTE: a mark left out of the domain comes first when there is one, so these follow it directly.
+    if (code === SLASH || code === 35 || code === 63) {
+      return effects.attempt(barePath, after, nok)(code);
+    }
+    if (code === COLON) {
+      return effects.check(
+        { tokenize: tokenizePort, partial: true },
+        effects.attempt(barePath, after, nok),
+        after,
+      )(code);
+    }
+    return after(code);
+  }
+
+  function after(code: Code): State | undefined {
+    effects.exit("literalAutolinkBare");
+    effects.exit("literalAutolink");
+    return ok(code);
+  }
+}
+
+function tokenizePort(
+  this: TokenizeContext,
+  effects: Parameters<Tokenizer>[0],
+  ok: State,
+  nok: State,
+): State {
+  return colon;
+
+  function colon(code: Code): State | undefined {
+    step();
+    effects.consume(code);
+    return digit;
+  }
+
+  function digit(code: Code): State | undefined {
+    step();
+    return code !== null && code >= 48 && code <= 57 ? ok(code) : nok(code);
+  }
+}
+
 function tokenizeWwwPrefix(
   this: TokenizeContext,
   effects: Parameters<Tokenizer>[0],
@@ -455,8 +699,32 @@ function tokenizePath(
   this: TokenizeContext,
   effects: Parameters<Tokenizer>[0],
   ok: State,
+  nok: State,
 ): State {
-  const self = this;
+  return pathOf(this, effects, ok, nok, false);
+}
+
+function tokenizeBarePath(
+  this: TokenizeContext,
+  effects: Parameters<Tokenizer>[0],
+  ok: State,
+  nok: State,
+): State {
+  return pathOf(this, effects, ok, nok, true);
+}
+
+// NOTE: with `escapes`, a path holding a backslash escape (`fazer.ai/a\_b`) is not an address: the text
+// was written as text (every importer escapes it so), and it goes on reading as typed. A start
+// between a failed one and its escape would walk to the same escape, so it fails without walking. The
+// backslash of a hard break (the last of its line) ends the address.
+function pathOf(
+  self: TokenizeContext,
+  effects: Parameters<Tokenizer>[0],
+  ok: State,
+  nok: State,
+  escapes: boolean,
+): State {
+  const from = self.now().offset;
   let sizeOpen = 0;
   let sizeClose = 0;
   return pathInside;
@@ -489,7 +757,11 @@ function tokenizePath(
       code === TILDE
     ) {
       if (trailKnownToFail(self)) return pathAtPunctuation(code);
-      return effects.check(trail, ok, pathAtPunctuation)(code);
+      return effects.check(
+        escapes ? bareTrail : trail,
+        ok,
+        pathAtPunctuation,
+      )(code);
     }
     if (
       code === null ||
@@ -498,8 +770,23 @@ function tokenizePath(
     ) {
       return ok(code);
     }
+    if (escapes && code === BACKSLASH)
+      return effects.check(hardBreak, ok, pathBackslash)(code);
     effects.consume(code);
     return pathInside;
+  }
+
+  function pathBackslash(code: Code): State | undefined {
+    effects.consume(code);
+    return pathEscape;
+  }
+
+  function pathEscape(code: Code): State | undefined {
+    if (!asciiPunctuation(code)) return pathInside(code);
+    const memo = memoOf(self);
+    memo.bareFrom = from;
+    memo.bareEnd = self.now().offset;
+    return nok(code);
   }
 
   function pathAtPunctuation(code: Code): State | undefined {
@@ -509,13 +796,44 @@ function tokenizePath(
   }
 }
 
+function tokenizeHardBreak(
+  this: TokenizeContext,
+  effects: Parameters<Tokenizer>[0],
+  ok: State,
+  nok: State,
+): State {
+  return (code) => {
+    step();
+    effects.consume(code);
+    return (after) => (markdownLineEnding(after) ? ok(after) : nok(after));
+  };
+}
+
 function tokenizeTrail(
   this: TokenizeContext,
   effects: Parameters<Tokenizer>[0],
   ok: State,
   nok: State,
 ): State {
-  const self = this;
+  return trailOf(this, effects, ok, nok, false);
+}
+
+function tokenizeBareTrail(
+  this: TokenizeContext,
+  effects: Parameters<Tokenizer>[0],
+  ok: State,
+  nok: State,
+): State {
+  return trailOf(this, effects, ok, nok, true);
+}
+
+function trailOf(
+  self: TokenizeContext,
+  effects: Parameters<Tokenizer>[0],
+  ok: State,
+  nok: State,
+  escapes: boolean,
+): State {
   const from = self.now().offset;
   return trailState;
 
@@ -562,6 +880,8 @@ function tokenizeTrail(
     ) {
       return ok(code);
     }
+    if (escapes && code === BACKSLASH)
+      return effects.check(hardBreak, ok, fail)(code);
     return fail(code);
   }
 
@@ -635,6 +955,38 @@ function previousProtocol(code: Code): boolean {
   return !asciiAlpha(code);
 }
 
+// NOTE: not glued to a word, an address, an `@handle` or a path (`src/app.dev`, `C:\\x.com`).
+// After a `_` that opens an emphasis, but not after one inside a name (`@joao_silva.dev`, whose mention
+// would be lost, `src/my_app.dev`, `foo\_bar.com`).
+function previousBare(this: TokenizeContext, code: Code): boolean {
+  const before = code === UNDERSCORE ? beforeUnderscores(this) : code;
+  return (
+    before !== SLASH &&
+    before !== AT &&
+    before !== BACKSLASH &&
+    !gfmAtext(before) &&
+    !partOfAWord(before)
+  );
+}
+
+// NOTE: the character before the `_`s that end here, read back in slices that double, so a run of
+// them costs its own length. Null at the start of the line.
+function beforeUnderscores(self: TokenizeContext): Code {
+  const end = self.now();
+  for (let size = 2; ; size *= 2) {
+    const start = Math.max(0, end._bufferIndex - size);
+    const text = self.sliceSerialize({
+      start: { ...end, _bufferIndex: start },
+      end,
+    });
+    for (let k = text.length - 1; k >= 0; k--) {
+      step();
+      if (text.charCodeAt(k) !== UNDERSCORE) return text.charCodeAt(k);
+    }
+    if (start === 0) return null;
+  }
+}
+
 function previousEmail(code: Code): boolean {
   return !(code === SLASH || gfmAtext(code));
 }
@@ -692,12 +1044,14 @@ export function autolinkLiteralLinks(): FromMarkdownExtension {
   return {
     enter: {
       literalAutolink: enterLiteralAutolink,
+      literalAutolinkBare: enterLiteralAutolinkValue,
       literalAutolinkEmail: enterLiteralAutolinkValue,
       literalAutolinkHttp: enterLiteralAutolinkValue,
       literalAutolinkWww: enterLiteralAutolinkValue,
     },
     exit: {
       literalAutolink: exitLiteralAutolink,
+      literalAutolinkBare: exitLiteralAutolinkBare,
       literalAutolinkEmail: exitLiteralAutolinkEmail,
       literalAutolinkHttp: exitLiteralAutolinkHttp,
       literalAutolinkWww: exitLiteralAutolinkWww,
@@ -742,6 +1096,15 @@ function exitLiteralAutolinkWww(this: CompileContext, token: Token): undefined {
   if (noDomainAfterWww(raw)) {
     node.data = { ...node.data, hName: "span" };
   }
+}
+
+function exitLiteralAutolinkBare(
+  this: CompileContext,
+  token: Token,
+): undefined {
+  this.config.exit.data?.call(this, token);
+  const node = this.stack[this.stack.length - 1] as Link;
+  node.url = `https://${this.sliceSerialize(token)}`;
 }
 
 function exitLiteralAutolinkEmail(
