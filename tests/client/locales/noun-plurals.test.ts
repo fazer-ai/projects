@@ -32,6 +32,18 @@ for (const [lng, catalog] of Object.entries(catalogs)) {
   });
 }
 
+// NOTE: fazer-ai/projects#1080. Admin's Users link names its badge with this one.
+test("the pending accounts count reads 1 account and 1 conta", () => {
+  const pt = createTestI18n("pt-BR", { "pt-BR": { translation: ptBR } });
+  const english = createTestI18n("en", { en: { translation: en } });
+  const read = (i18n: typeof pt, count: number) =>
+    i18n.t("admin.pendingUsersCount", { count });
+  expect(read(english, 1)).toBe("1 account waiting for verification");
+  expect(read(english, 2)).toBe("2 accounts waiting for verification");
+  expect(read(pt, 1)).toBe("1 conta aguardando verificação");
+  expect(read(pt, 2)).toBe("2 contas aguardando verificação");
+});
+
 test("the bug reports count reads 1 relato and 1 report", () => {
   const pt = createTestI18n("pt-BR", { "pt-BR": { translation: ptBR } });
   const english = createTestI18n("en", { en: { translation: en } });

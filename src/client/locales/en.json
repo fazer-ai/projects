@@ -166,7 +166,7 @@
     "pendingFailed": "Could not update the account",
     "pendingFilter": "Waiting for verification",
     "pendingRejected": "{{email}} was refused",
-    "pendingUsersCount_one": "{{count}} accounts waiting for verification",
+    "pendingUsersCount_one": "{{count}} account waiting for verification",
     "pendingUsersCount_other": "{{count}} accounts waiting for verification",
     "pendingVerified": "{{email}} can sign in now",
     "promote": "Promote",
