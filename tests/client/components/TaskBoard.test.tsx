@@ -26,7 +26,10 @@ import {
   offerCommentsCount,
   resetCommentCountsForTests,
 } from "@/client/lib/commentCounts";
-import { resetTaskMutationsForTests } from "@/client/lib/taskMutations";
+import {
+  patchFields,
+  resetTaskMutationsForTests,
+} from "@/client/lib/taskMutations";
 import { tick as partsTick } from "@/client/lib/taskParts";
 import type { Status, Task } from "@/client/lib/tasks";
 import ptBR from "@/client/locales/pt-BR.json";
@@ -1997,10 +2000,13 @@ describe("TaskBoard", () => {
     fireEvent.keyDown(document, { code: "Space", key: " " });
     await tick(50);
     expect(writes()).toEqual(["POST /api/v1/tasks/reorder"]);
-    const said = await screen.findByText(
-      "Could not move Contadores. It stayed in A fazer.",
+    // NOTE: #1363. On the screen, and not said a second time by the board's region.
+    await screen.findByText(
+      "Could not move “Contadores”. Try again in a moment.",
     );
-    expect(said.closest('[aria-live="polite"]')).not.toBeNull();
+    expect(
+      screen.queryByText("Could not move Contadores. It stayed in A fazer."),
+    ).toBeNull();
     await act(async () => {
       reread.resolve();
     });
@@ -2012,6 +2018,53 @@ describe("TaskBoard", () => {
       ]),
     );
   });
+
+  // NOTE: #1363. The task began to be saved with its card already in the air.
+  for (const { keys, toast } of [
+    { keys: ["ArrowRight"], toast: true },
+    { keys: [], toast: false },
+  ]) {
+    test(`a card dropped ${toast ? "elsewhere" : "where it was"} while its task is being saved ${toast ? "says on the screen it was not moved" : "shows no toast"}`, async () => {
+      const gate = deferred<void>();
+      const base = routes();
+      const patch = base["PATCH /api/v1/tasks/:id"];
+      api.restore();
+      api = installFakeApi({
+        ...base,
+        "PATCH /api/v1/tasks/:id": async (call) => {
+          await gate.promise;
+          return patch?.(call);
+        },
+      });
+      renderBoard("/p/8?layout=kanban");
+      await waitFor(() => expect(columnTitles("A fazer")).toHaveLength(3));
+      const handle = screen.getByRole("button", { name: "Move Contadores" });
+      handle.focus();
+      fireEvent.keyDown(handle, { code: "Space", key: " " });
+      await tick();
+      for (const key of keys) {
+        fireEvent.keyDown(document, { code: key, key });
+        await tick();
+      }
+      let saving: Promise<unknown> = Promise.resolve();
+      act(() => {
+        saving = patchFields("2", { priority: 3 });
+      });
+      fireEvent.keyDown(document, { code: "Space", key: " " });
+      await tick(50);
+      expect(writes()).toEqual(["PATCH /api/v1/tasks/2"]);
+      expect(columnTitles("A fazer")).toContain("Contadores");
+      expect(
+        screen.queryAllByText(
+          "Could not move “Contadores”. Try again in a moment.",
+        ),
+      ).toHaveLength(toast ? 1 : 0);
+      await act(async () => {
+        gate.resolve();
+        await saving;
+      });
+    });
+  }
 
   // NOTE: #61, Codex r7. A live reread started during the reconciliation (a socket event, a focus)
   // aborts the reconciliation's own read, which then settles having applied nothing: the drag stays

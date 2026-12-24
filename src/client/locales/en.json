@@ -554,6 +554,7 @@
     "dragHandle": "Move {{title}}",
     "dropFailed": "Could not move “{{title}}”.",
     "dropFailedWithReason": "Could not move “{{title}}”: {{reason}}",
+    "dropRefused": "Could not move “{{title}}”. Try again in a moment.",
     "dropUnordered": "Moved “{{title}}”, but could not save its position.",
     "dropUnorderedWithReason": "Moved “{{title}}”, but could not save its position: {{reason}}",
     "empty": {

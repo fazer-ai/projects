@@ -892,16 +892,31 @@ function Board({
       const from = groups.find((group) => group.key === fromKey) ?? null;
       const to = groups.find((group) => group.key === toKey);
       if (!task || !to) return { kind: "failed" };
+      // NOTE: a drop refused before any write says so on the screen too, not only in the region a
+      // screen reader hears (fazer-ai/projects#1363). A card let go where it was asked for no move.
+      const refuse = (): DropOutcome => {
+        const inPlace =
+          from?.key === to.key && targetOrder.join() === to.taskIds.join();
+        if (inPlace) return { kind: "failed" };
+        showToast(
+          t(
+            "board.dropRefused",
+            "Could not move “{{title}}”. Try again in a moment.",
+            { title: task.title },
+          ),
+          "error",
+        );
+        return { kind: "toasted" };
+      };
       // NOTE: a drag that was under way when the board began to reconcile is dropped on an order the
-      // server did not take: nothing is written, nothing is drawn ahead, so it goes back, and the
-      // board's region says it could not move (Codex r8).
-      if (reconcilingRef.current) return { kind: "failed" };
+      // server did not take: nothing is written, nothing is drawn ahead, so it goes back (Codex r8).
+      if (reconcilingRef.current) return refuse();
       // NOTE: the drag handle disables itself for a busy row (`BoardGroupList.tsx`), but that is a
       // rendering choice, not a guarantee — a drag started just before the shared busy signal
       // appeared can still end here. The write below still goes through `taskMutations`'s own
       // per-task queue (`patchFields`), so a genuine race resolves in order rather than corrupting
       // anything; there is simply no reason to start a write already known to be superseded.
-      if (isTaskBusy(task.id)) return { kind: "failed" };
+      if (isTaskBusy(task.id)) return refuse();
       // NOTE: round 39 review, "adapt the board to taskMutations" — `reorderTasks` below never
       // carries a `statusId` (see `planDrop`), so a task `reorderBlock` sweeps in for repositioning
       // can only be repositioned, never re-statused. That structurally removes the whole family-sweep

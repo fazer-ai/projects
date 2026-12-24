@@ -564,6 +564,7 @@
     "dragHandle": "Mover {{title}}",
     "dropFailed": "Não foi possível mover “{{title}}”.",
     "dropFailedWithReason": "Não foi possível mover “{{title}}”: {{reason}}",
+    "dropRefused": "Não foi possível mover “{{title}}”. Tente de novo em instantes.",
     "dropUnordered": "A tarefa “{{title}}” foi movida, mas não foi possível salvar a posição.",
     "dropUnorderedWithReason": "A tarefa “{{title}}” foi movida, mas não foi possível salvar a posição: {{reason}}",
     "empty": {

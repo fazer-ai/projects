@@ -49,9 +49,9 @@ export interface BoardDrop {
 // `groupKey` is the group the server's answer puts the task in, which is not always the one it was
 // dropped in (a recurring task dropped in a DONE column rolls and stays open), or null when it is in
 // none on the board, and then no place is named. "failed" is a drop the board refused before any
-// write, which nothing else reports. "toasted" is one whose write failed in whole or in part: its
-// toast says so, with the reason, and a screen reader hears it once, from the toast, so the region
-// says nothing (#61, Codex r6).
+// write, which nothing else reports. "toasted" is one the board refused with a toast, or whose write
+// failed in whole or in part: its toast says so, and a screen reader hears it once, from the toast,
+// so the region says nothing (#61, Codex r6; fazer-ai/projects#1363).
 export type DropOutcome =
   | { kind: "failed" }
   | { kind: "moved"; groupKey: string | null }
