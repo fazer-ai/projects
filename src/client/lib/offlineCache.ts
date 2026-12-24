@@ -723,6 +723,10 @@ export function onOfflineIdentity(listener: () => void): () => void {
   return () => identityListeners.delete(listener);
 }
 
+export function identityListenersForTests(): number {
+  return identityListeners.size;
+}
+
 // NOTE: fazer-ai/projects#649. Told when this page's organization, unknown to the device until the
 // /auth/me answer named it (a slug it never saw, such as one just renamed), becomes known: its store
 // opens only then, and the write queue has to read and replay it (Codex r19 on #771).

@@ -4,6 +4,10 @@ import { useTranslation } from "react-i18next";
 import { blurredIntoDiscard } from "@/client/components/DiscardDialog";
 import { useUnsavedChanges } from "@/client/components/Modal";
 import { Switch } from "@/client/components/Switch";
+import {
+  type FieldSave,
+  useUnsavedToast,
+} from "@/client/components/tasks/unsavedToasts";
 import { useMe } from "@/client/contexts/MeContext";
 import { sameTaskId } from "@/client/lib/offlineQueue";
 import { calendarDateIn, wallTimeIn, zonedIso } from "@/client/lib/taskDates";
@@ -147,6 +151,41 @@ function sameDraft(a: DatesDraft, b: DatesDraft): boolean {
   return norm(a) === norm(b);
 }
 
+function without<T extends object>(map: T, keys: readonly (keyof T)[]): T {
+  if (!keys.some((key) => key in map)) return map;
+  const next = { ...map };
+  for (const key of keys) delete next[key];
+  return next;
+}
+
+function samePart(a: DatePart, b: DatePart, allDay: boolean): boolean {
+  return a.date === b.date && (allDay || a.time === b.time);
+}
+
+type DateKey = keyof DatesDraft;
+const DATE_KEYS = ["allDay", "start", "due"] as const satisfies DateKey[];
+
+function sameKey(a: DatesDraft, b: DatesDraft, key: DateKey): boolean {
+  return key === "allDay"
+    ? a.allDay === b.allDay
+    : samePart(a[key], b[key], a.allDay);
+}
+
+// NOTE: fazer-ai/projects#1366. A draft on the dates saved `now`: what the person did not type follows.
+function rebased(
+  draft: DatesDraft,
+  typed: ReadonlySet<keyof DatesDraft>,
+  now: DatesDraft,
+): DatesDraft {
+  const allDay = typed.has("allDay") ? draft.allDay : now.allDay;
+  const part = (key: "start" | "due"): DatePart => {
+    if (typed.has(key)) return draft[key];
+    const { date, time } = now[key];
+    return { date, time: date && !allDay ? time || DEFAULT_TIME : time };
+  };
+  return { allDay, start: part("start"), due: part("due") };
+}
+
 function DateRow({
   label,
   part,
@@ -154,6 +193,7 @@ function DateRow({
   onChange,
   onCommit,
   onClear,
+  invalid,
 }: {
   label: string;
   part: DatePart;
@@ -161,6 +201,8 @@ function DateRow({
   onChange: (part: DatePart) => void;
   onCommit: () => void;
   onClear: () => void;
+  // NOTE: what it holds was not saved; the toast says why (fazer-ai/projects#1366).
+  invalid: boolean;
 }) {
   const { t } = useTranslation();
   const id = useId();
@@ -174,6 +216,7 @@ function DateRow({
       <div className="flex flex-wrap items-center gap-2">
         <input
           id={id}
+          aria-invalid={invalid || undefined}
           type="date"
           value={part.date}
           onChange={(e) => onChange({ ...part, date: e.target.value })}
@@ -225,7 +268,7 @@ export function TaskDatesField({
   onPatch,
 }: {
   task: Task;
-  onPatch: (patch: TaskPatch) => Promise<boolean>;
+  onPatch: (patch: TaskPatch) => Promise<FieldSave>;
 }) {
   const { t } = useTranslation();
   const { timezone } = useMe();
@@ -236,26 +279,33 @@ export function TaskDatesField({
   );
   const [taskId, setTaskId] = useState(task.id);
   const [draft, setDraft] = useState(saved);
-  // NOTE: a ref, not state: it must never itself be a dependency of the effect below, or committing
-  // (which flips it to `false` synchronously, well before `onPatch` resolves and `saved` follows)
-  // re-runs that effect and resyncs `draft` from a `saved` that has not caught up yet. Measured in
-  // round 1 review: turning off "all day" right after setting a date read the still-dateless
-  // `saved`, so `hasDate` (computed from the now-reverted `draft`) was false and the exact-time
-  // patch was never sent.
-  const touchedRef = useRef(false);
-  // NOTE: the target of a write still in flight, or `null` between commits. `commit`'s "is this
-  // actually a change" check has to compare against whichever is more current: with nothing in
-  // flight, `saved` (the last CONFIRMED value); with one in flight, ITS target, since the server
-  // hasn't answered yet and `saved` still reflects the state from BEFORE it. Comparing against
-  // `saved` alone let a set-then-clear-before-the-response-lands sequence compare the clear against
-  // the still-stale, dateless `saved`, silently skip sending it as "no change", and then have the
-  // first write's late response reinstate the date the user had already cleared (round 19 review).
-  const pendingRef = useRef<DatesDraft | null>(null);
-  // NOTE: only the response of the MOST RECENTLY ISSUED commit is ever trusted to clear `pendingRef`
-  // or revert a failed draft; an earlier commit's response landing after a later one has already
-  // started must not touch state a newer write now owns (same shape as `TaskDetail.save`'s own
-  // `saveSeq`, round 19 review).
+  // NOTE: fazer-ai/projects#1366. Start, due and "all day" are told apart all the way: each is typed, sent,
+  // answered and refused on its own, so one that failed neither takes the other with it nor is sent
+  // again by it. Refs, not state: committing changes them well before the answer moves `saved`.
+  //
+  // What the person typed and is not saved yet. The rest follows the server, a save on its way
+  // included, so sending the draft does not take back what someone else changed. Kept apart from the
+  // values: a date set and then cleared equals the saved one until the first save lands.
+  const typed = useRef(new Set<DateKey>());
+  // NOTE: how many times each was typed, now and as of its last commit: one typed again while its save
+  // was out is not what that save's answer settles, whatever its value.
+  const touches = useRef({ allDay: 0, start: 0, due: 0 });
+  const committed = useRef({ allDay: 0, start: 0, due: 0 });
+  // NOTE: what is on its way, by date. A commit is compared with it, not with `saved`, which is still
+  // the state from before it: clearing a date whose save is out would read as no change, and the late
+  // answer would bring the date back (round 19 review).
+  const flying = useRef<Partial<DatesDraft>>({});
+  // NOTE: the last commit that sent each date: only its answer counts for it, and none once the panel is on
+  // another task.
+  const lastSent = useRef<Partial<Record<DateKey, number>>>({});
   const seq = useRef(0);
+  // NOTE: what failed stays in the field: leaving it unchanged does not send it again, and closing the
+  // panel asks first. The toast sends that date alone.
+  const [failed, setFailed] = useState<
+    Partial<Record<DateKey, { value: DatesDraft; why: string }>>
+  >({});
+  // NOTE: bumped by an answer, so what it settled follows `saved` from then on.
+  const [answers, setAnswers] = useState(0);
   // NOTE: switching to a DIFFERENT task always replaces the draft; a live update to THIS task's
   // dates (another tab, a teammate, an agent) must not clobber an uncommitted edit. Same pattern as
   // TitleField in TaskPanelBody.
@@ -263,54 +313,110 @@ export function TaskDatesField({
     setTaskId(task.id);
     if (!sameTaskId(task.id, taskId)) {
       setDraft(saved);
-      touchedRef.current = false;
-      pendingRef.current = null;
+      setFailed({});
+      typed.current = new Set();
+      flying.current = {};
+      lastSent.current = {};
     }
   }
+  const touch = (key: DateKey) => {
+    typed.current.add(key);
+    touches.current[key] += 1;
+  };
+  const settle = (key: DateKey) => {
+    if (touches.current[key] === committed.current[key])
+      typed.current.delete(key);
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `answers` says that `typed` changed
   useEffect(() => {
-    // NOTE: round 47 review. `touchedRef` alone is not enough: `commit()` clears it SYNCHRONOUSLY at
-    // call time, well before its own write resolves, so a second commit issued while the first is
-    // still in flight already reads `touchedRef.current === false` by the time the FIRST write's
-    // response lands and moves `saved` -- resyncing `draft` from that now-stale value would overwrite
-    // the second, still-pending commit's own draft. `pendingRef` already names whichever commit is
-    // the most recently issued one (or `null` once nothing is outstanding, cleared by `commit` itself
-    // right after its own response lands), so gating on it too skips every response except the LAST
-    // one issued, exactly the one `saved` is expected to catch up to.
-    if (!touchedRef.current && pendingRef.current === null) setDraft(saved);
-  }, [saved]);
+    const kept = new Set(typed.current);
+    setDraft((now) => rebased(now, kept, saved));
+  }, [saved, answers]);
   const switchId = useId();
   // NOTE: `saved` is memoized from the task's own dates, so a failed PATCH (which leaves `task`
   // untouched) never resyncs `draft` back on its own; without this the field kept showing the typed
   // dates as though the write had gone through, with no way to tell and nothing to warn about
   // closing over it (round 2 review).
-  const dirty = !sameDraft(draft, saved);
-  useUnsavedChanges(dirty);
+  useUnsavedChanges(!sameDraft(draft, saved));
+  // NOTE: a saved date caught up with the one that failed, as the title's.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `settle` only reads refs
+  useEffect(() => {
+    const landed = DATE_KEYS.filter(
+      (key) => failed[key] && sameKey(draft, saved, key),
+    );
+    if (landed.length === 0) return;
+    for (const key of landed) settle(key);
+    setFailed((now) => without(now, landed));
+  }, [draft, saved, failed]);
 
-  const commit = async (next: DatesDraft = draft) => {
-    touchedRef.current = false;
-    const baseline = pendingRef.current ?? saved;
-    if (sameDraft(next, baseline)) return;
-    const patch = datesPatch(next, timezone, task, saved, baseline);
+  const commit = async (next: DatesDraft = draft, again?: DateKey) => {
+    const baseline = { ...saved, ...flying.current };
+    const changed = DATE_KEYS.filter((key) => !sameKey(next, baseline, key));
+    const wanted = changed.filter((key) => {
+      const before = failed[key];
+      return (
+        key === again ||
+        key in flying.current ||
+        !before ||
+        !sameKey(next, before.value, key)
+      );
+    });
+    const seen = (key: DateKey) => {
+      committed.current[key] = touches.current[key];
+    };
+    for (const key of DATE_KEYS) {
+      if (wanted.includes(key)) continue;
+      seen(key);
+      if (!changed.includes(key) && !(key in flying.current)) settle(key);
+    }
+    if (wanted.length === 0) return;
+    // NOTE: switching "all day" sends both dates, in the new form.
+    const keys = changed.includes("allDay") ? DATE_KEYS : wanted;
+    const target = { ...baseline };
+    for (const key of keys) Object.assign(target, { [key]: next[key] });
+    const patch = datesPatch(target, timezone, task, saved, baseline);
     if (!patch) return;
     const mine = ++seq.current;
-    pendingRef.current = next;
-    const ok = await onPatch(patch);
-    if (mine !== seq.current) return;
-    pendingRef.current = null;
-    if (!ok) {
-      // NOTE: mirrors TitleField: a failed save discards the edit rather than leaving it stuck on
-      // screen, since `onPatch` (`TaskDetail.save`) already reported the error toast. But a
-      // failed save's response landing after the user has ALREADY typed a newer edit (the field
-      // stays enabled while this awaits) must not blow that newer edit away: only revert to
-      // `saved`, and only clear `touchedRef`, when the draft still matches what THIS call actually
-      // submitted (same stale-response race class as TaskComments' stopEdit, round 9 self-scan).
-      setDraft((current) => {
-        if (!sameDraft(current, next)) return current;
-        touchedRef.current = false;
-        return saved;
-      });
+    for (const key of keys) {
+      seen(key);
+      Object.assign(flying.current, { [key]: target[key] });
+      lastSent.current[key] = mine;
     }
+    const answer = await onPatch(patch);
+    const own = keys.filter((key) => lastSent.current[key] === mine);
+    for (const key of own) delete flying.current[key];
+    if (answer.saved) {
+      for (const key of own) settle(key);
+      setFailed((now) => without(now, own));
+      setAnswers((count) => count + 1);
+      return;
+    }
+    const { why } = answer;
+    if (why === null) return;
+    const blamed =
+      own.includes("allDay") && changed.includes("allDay")
+        ? (["allDay"] as const)
+        : own;
+    setFailed((now) => ({
+      ...now,
+      ...Object.fromEntries(blamed.map((key) => [key, { value: target, why }])),
+    }));
   };
+  useUnsavedToast(
+    t("task.unsaved.start", "Start not saved."),
+    failed.start,
+    () => void commit(draft, "start"),
+  );
+  useUnsavedToast(
+    t("task.unsaved.due", "Due not saved."),
+    failed.due,
+    () => void commit(draft, "due"),
+  );
+  useUnsavedToast(
+    t("task.unsaved.allDay", "“All day” not saved."),
+    failed.allDay,
+    () => void commit(draft, "allDay"),
+  );
 
   const hasDate = draft.start.date !== "" || draft.due.date !== "";
 
@@ -322,14 +428,16 @@ export function TaskDatesField({
         allDay={draft.allDay}
         onChange={(start) => {
           setDraft((d) => ({ ...d, start }));
-          touchedRef.current = true;
+          touch("start");
         }}
         onCommit={() => commit()}
         onClear={() => {
           const next = { ...draft, start: { date: "", time: "" } };
+          touch("start");
           setDraft(next);
           commit(next);
         }}
+        invalid={!!failed.start}
       />
       <DateRow
         label={t("task.dates.due", "Due")}
@@ -337,14 +445,16 @@ export function TaskDatesField({
         allDay={draft.allDay}
         onChange={(due) => {
           setDraft((d) => ({ ...d, due }));
-          touchedRef.current = true;
+          touch("due");
         }}
         onCommit={() => commit()}
         onClear={() => {
           const next = { ...draft, due: { date: "", time: "" } };
+          touch("due");
           setDraft(next);
           commit(next);
         }}
+        invalid={!!failed.due}
       />
       <label htmlFor={switchId} className="text-sm text-text-secondary">
         {t("task.dates.allDay", "All day")}
@@ -364,7 +474,7 @@ export function TaskDatesField({
               due: withTimes(draft.due),
             };
             setDraft(next);
-            touchedRef.current = true;
+            touch("allDay");
             if (hasDate) commit(next);
           }}
         />

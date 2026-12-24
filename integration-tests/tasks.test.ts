@@ -1747,6 +1747,26 @@ describeIntegration("tasks through the real app", () => {
       headers,
     );
     expect(different.status).toBe(422);
+    expect(different.headers.get("idempotency-key-unused")).toBeNull();
+  });
+
+  // NOTE: fazer-ai/projects#1366. The mark says nothing was saved under the key, so it goes only on the
+  // refusal that comes after the key is looked up.
+  test("a create refused by a rule says its key is unused, and one refused by the schema does not", async () => {
+    const { asGabriel } = await people();
+    const headers = { ...asGabriel, "Idempotency-Key": "task-refused" };
+    const post = (body: object) => json("/api/v1/tasks", "POST", body, headers);
+
+    const schema = await post({ title: "" });
+    expect(schema.status).toBe(422);
+    expect(schema.headers.get("idempotency-key-unused")).toBeNull();
+
+    const rule = await post({ title: "uma", statusId: "999999999" });
+    expect(rule.status).toBe(422);
+    expect(rule.headers.get("idempotency-key-unused")).toBe("true");
+    expect(await prisma.task.count()).toBe(0);
+
+    expect((await post({ title: "uma" })).status).toBe(201);
   });
 
   test("an Idempotency-Key replay is reauthorized for the credential asking now, not the one that recorded it", async () => {

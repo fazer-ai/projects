@@ -80,6 +80,13 @@ import { TaskRecurrence } from "@/client/components/tasks/TaskRecurrence";
 import { TaskReminders } from "@/client/components/tasks/TaskReminders";
 import { TaskReview } from "@/client/components/tasks/TaskReview";
 import { usePriorityLabel } from "@/client/components/tasks/TaskRow";
+import {
+  type FieldSave,
+  type Pick,
+  useFailedPicks,
+  useUnsavedToast,
+  useVisit,
+} from "@/client/components/tasks/unsavedToasts";
 import { useTaskActions } from "@/client/components/tasks/useTaskActions";
 import { useMe } from "@/client/contexts/MeContext";
 import { useStatuses } from "@/client/contexts/StatusesContext";
@@ -118,6 +125,7 @@ import {
   usePendingTick,
 } from "@/client/lib/pendingTicks";
 import { searchPeople } from "@/client/lib/people";
+import { occurrenceIdentity } from "@/client/lib/taskDates";
 import { matchTaskPath } from "@/client/lib/taskLinks";
 import {
   deleteTaskIntent,
@@ -130,6 +138,7 @@ import {
 } from "@/client/lib/taskMutations";
 import { taskReadSettled, taskReadStarted } from "@/client/lib/taskParts";
 import {
+  ApiError,
   ChecklistConflictError,
   createLabel,
   fetchLabels,
@@ -225,8 +234,10 @@ export function TaskPanelBody({ taskId }: { taskId: string }) {
   // NOTE: per task: a save of A answered after the panel moved to B is not B's (Codex r14 on #437).
   const confirmedRef = useRef(confirmedVersions);
   const session = confirmedSession();
-  // NOTE: the id the last failed read asked for, temporary or the server's.
-  const failedAs = useRef<string | null>(null);
+  // NOTE: the id each failed read asked for, temporary or the server's, by its error: a late answer the
+  // screen dropped (a newer read, another task) says nothing about the one shown
+  // (fazer-ai/projects#1366).
+  const failedAs = useRef(new WeakMap<object, string>());
   const resource = useLiveResource<ShownTask>(
     async () => {
       const askedAs = realIdOf(taskId);
@@ -300,7 +311,7 @@ export function TaskPanelBody({ taskId }: { taskId: string }) {
         if (!fromCopy) offerCommentsCount(taskId, task.commentsCount, asOf);
         return { task, asOf };
       } catch (error) {
-        failedAs.current = askedAs;
+        if (error instanceof ApiError) failedAs.current.set(error, askedAs);
         // NOTE: a failure voids the zeros, and the sections then read their parts, each once a 429's
         // hold is over (`useAfterHold`, Codex r5 on #312).
         taskReadSettled(taskId, asOf, false);
@@ -346,7 +357,10 @@ export function TaskPanelBody({ taskId }: { taskId: string }) {
     (write) => write.kind === "create" && write.taskId === taskId,
   );
   const realId = useRealIdOf(taskId);
-  const notFoundYet = createKept || failedAs.current !== realId;
+  const notFoundYet =
+    createKept ||
+    (resource.error !== null &&
+      failedAs.current.get(resource.error) !== realId);
   const missing =
     resource.error?.status === 404 && !(notFoundYet && resource.data);
 
@@ -705,38 +719,91 @@ function TaskDetail({
     return merged;
   };
 
+  const send = async (patch: TaskPatch, field: FieldGroup): Promise<void> => {
+    const response = await patchFields(
+      task.id,
+      patch,
+      undefined,
+      task.updatedAt,
+    );
+    onSaved(
+      response.id,
+      (current) => mergeKeys(current, response, FIELD_KEYS[field]),
+      response.updatedAt,
+      isQueuedResult(response),
+    );
+    void invalidate();
+  };
+
+  const toldUpdateFailed = (err: unknown) =>
+    showToast(
+      errorMessage(
+        t,
+        err,
+        t("task.actions.updateFailed", "Could not update the task"),
+      ),
+      "error",
+    );
+
   const save = async (
     patch: TaskPatch,
     field: FieldGroup,
-    idempotencyKey?: string,
   ): Promise<boolean> => {
     try {
-      const response = await patchFields(
-        task.id,
-        patch,
-        idempotencyKey,
-        task.updatedAt,
-      );
-      onSaved(
-        response.id,
-        (current) => mergeKeys(current, response, FIELD_KEYS[field]),
-        response.updatedAt,
-        isQueuedResult(response),
-      );
-      void invalidate();
+      await send(patch, field);
       return true;
     } catch (err) {
-      showToast(
-        errorMessage(
-          t,
-          err,
-          t("task.actions.updateFailed", "Could not update the task"),
-        ),
-        "error",
-      );
+      toldUpdateFailed(err);
       return false;
     }
   };
+
+  // NOTE: fazer-ai/projects#1366. A save whose failure its field tells, with a way to try again
+  // (unsavedToasts.ts). A plain toast is for a text whose field is gone by then: it was dropped.
+  const visit = useVisit(task.id);
+  const saveTyped = async (
+    patch: TaskPatch,
+    field: FieldGroup,
+  ): Promise<FieldSave> => {
+    const here = visit();
+    try {
+      await send(patch, field);
+      return { saved: true };
+    } catch (err) {
+      if (here()) return { saved: false, why: errorMessage(t, err, "") };
+      toldUpdateFailed(err);
+      return { saved: false, why: null };
+    }
+  };
+  // NOTE: a pick is sent again on the task it was made on, whatever the panel shows by then: as it is now
+  // while that task is still the one shown, or as it was last seen.
+  const latest = useRef({ task, send });
+  latest.current = { task, send };
+  const current = () =>
+    sameTaskId(latest.current.task.id, task.id)
+      ? latest.current
+      : { task, send };
+  const savePicked = async (
+    patch: TaskPatch,
+    field: FieldGroup,
+  ): Promise<FieldSave> => {
+    try {
+      await current().send(patch, field);
+      return { saved: true };
+    } catch (err) {
+      return { saved: false, why: errorMessage(t, err, "") };
+    }
+  };
+  const pickStatus = useFailedPicks(
+    task,
+    "status",
+    (pick) => pick.value === task.statusId,
+  );
+  const pickPriority = useFailedPicks(
+    task,
+    "priority",
+    (pick) => pick.value === String(task.priority),
+  );
 
   // NOTE: neither branch checks a completion lock anymore (round 35, team decision -- see
   // decisions[]): the server is what decides whether a reopen is eligible (a completion still on
@@ -777,18 +844,55 @@ function TaskDetail({
   // merged here like any field's.
   const changeStatus = async (statusId: string) => {
     const status = statuses.data?.find((item) => item.id === statusId);
-    await actions.changeStatus(
-      task,
-      { id: statusId, category: status?.category ?? "" },
-      (response) =>
-        onSaved(
-          response.id,
-          (current) => mergeKeys(current, response, FIELD_KEYS.status),
-          response.updatedAt,
-          isQueuedResult(response),
-        ),
+    const occurrence = occurrenceIdentity(task);
+    await pickStatus(
+      [
+        {
+          key: "status",
+          value: statusId,
+          what: t("task.unsaved.status", "Status not saved: {{value}}.", {
+            value: status?.name ?? "",
+          }),
+        },
+      ],
+      async () => {
+        let failure: FieldSave = { saved: true };
+        await actions.changeStatus(
+          current().task,
+          { id: statusId, category: status?.category ?? "" },
+          (response) =>
+            onSaved(
+              response.id,
+              (current) => mergeKeys(current, response, FIELD_KEYS.status),
+              response.updatedAt,
+              isQueuedResult(response),
+            ),
+          (err) => {
+            failure = { saved: false, why: errorMessage(t, err, "") };
+          },
+          // NOTE: the one it was picked on: a retry never completes the next date of a repeating task.
+          occurrence,
+        );
+        return failure;
+      },
     );
   };
+  const changePriority = (priority: number) =>
+    pickPriority(
+      [
+        {
+          key: "priority",
+          value: String(priority),
+          what: t("task.unsaved.priority", "Priority not saved: {{value}}.", {
+            value:
+              priority === 0
+                ? t("task.priority.none", "No priority")
+                : priorityLabel(priority),
+          }),
+        },
+      ],
+      () => savePicked({ priority }, "priority"),
+    );
 
   const remove = () =>
     confirm.open({
@@ -996,7 +1100,7 @@ function TaskDetail({
           <div className="flex items-start gap-3">
             <TitleField
               task={task}
-              onSave={(title) => save({ title }, "title")}
+              onSave={(title) => saveTyped({ title }, "title")}
             />
           </div>
           <CreatedLine task={task} />
@@ -1104,9 +1208,7 @@ function TaskDetail({
               <Select
                 id={priorityId}
                 value={String(task.priority)}
-                onChange={(e) =>
-                  void save({ priority: Number(e.target.value) }, "priority")
-                }
+                onChange={(e) => void changePriority(Number(e.target.value))}
               >
                 {PRIORITIES.map((p) => (
                   <option key={p} value={p}>
@@ -1120,18 +1222,18 @@ function TaskDetail({
           </Field>
           <TaskDatesField
             task={task}
-            onPatch={(patch) => save(patch, "dates")}
+            onPatch={(patch) => saveTyped(patch, "dates")}
           />
           <Field label={t("task.fields.assignees", "Assignees")}>
             <AssigneesField
               task={task}
-              onPatch={(patch) => save(patch, "assignees")}
+              onPatch={(patch) => savePicked(patch, "assignees")}
             />
           </Field>
           <Field label={t("task.fields.labels", "Labels")}>
             <LabelsField
               task={task}
-              onPatch={(patch) => save(patch, "labels")}
+              onPatch={(patch) => savePicked(patch, "labels")}
             />
           </Field>
         </div>
@@ -1343,7 +1445,7 @@ function TitleField({
   onSave,
 }: {
   task: Task;
-  onSave: (title: string) => Promise<boolean>;
+  onSave: (title: string) => Promise<FieldSave>;
 }) {
   const { t } = useTranslation();
   const [taskId, setTaskId] = useState(task.id);
@@ -1356,6 +1458,12 @@ function TitleField({
   const touchedRef = useRef(false);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const [saving, setSaving] = useState(false);
+  // NOTE: fazer-ai/projects#1366. The title whose save failed and why. It stays in the field: leaving the
+  // field unchanged does not send it again, and closing the panel asks first, as for any unsaved text.
+  const [failed, setFailed] = useState<{ title: string; why: string } | null>(
+    null,
+  );
+  const visit = useVisit(task.id);
   useAutoGrow(fieldRef, draft);
   // NOTE: switching to a DIFFERENT task always replaces the draft, touched or not (this is a fresh
   // entity, not an update to the one being edited). Reset happens during render, the same pattern
@@ -1364,6 +1472,7 @@ function TitleField({
     setTaskId(task.id);
     if (!sameTaskId(task.id, taskId)) {
       setDraft(task.title);
+      setFailed(null);
       touchedRef.current = false;
     }
   }
@@ -1373,21 +1482,41 @@ function TitleField({
     if (!touchedRef.current) setDraft(task.title);
   }, [task.title]);
   const dirty = draft !== task.title;
+  // NOTE: the saved title caught up with the one that failed (it landed though it was answered as failed,
+  // or someone typed the same): nothing is unsaved, and the next text is not said to have failed.
+  useEffect(() => {
+    if (dirty || !failed) return;
+    touchedRef.current = false;
+    setFailed(null);
+  }, [dirty, failed]);
   useUnsavedChanges(dirty);
 
-  const commit = async () => {
-    const title = draft.trim();
-    if (!title || title === task.title) {
-      setDraft(task.title);
-      touchedRef.current = false;
-      return;
-    }
-    setSaving(true);
-    const ok = await onSave(title);
-    setSaving(false);
+  const discard = () => {
+    setDraft(task.title);
+    setFailed(null);
     touchedRef.current = false;
-    if (!ok) setDraft(task.title);
   };
+  const commit = async (again = false) => {
+    const title = draft.trim();
+    if (!title || title === task.title) return discard();
+    if (!again && failed?.title === title) return;
+    // NOTE: pressing Try again leaves the field, which sends a newer text on its own: the two are the same
+    // write while it is out (`fuse` in taskMutations.ts).
+    setSaving(true);
+    const here = visit();
+    const answer = await onSave(title);
+    setSaving(false);
+    if (!here()) return;
+    if (answer.saved) touchedRef.current = false;
+    setFailed(
+      answer.saved || answer.why === null ? null : { title, why: answer.why },
+    );
+  };
+  useUnsavedToast(
+    t("task.unsaved.title", "Title not saved."),
+    failed,
+    () => void commit(true),
+  );
 
   // NOTE: fazer-ai/projects#456. A textarea as tall as the title, so a long one wraps where it is
   // read and is edited in place, with no read mode to switch out of. A title is still one line of
@@ -1413,10 +1542,10 @@ function TitleField({
           e.preventDefault();
           if (!e.shiftKey && !e.nativeEvent.isComposing) e.currentTarget.blur();
         } else if (e.key === "Escape" && dirty) {
-          setDraft(task.title);
-          touchedRef.current = false;
+          discard();
         }
       }}
+      aria-invalid={failed ? true : undefined}
       {...(dirty ? { [CAPTURES_ESCAPE_ATTR]: "true" } : {})}
       // NOTE: fazer-ai/projects#1258. The text, not the field's border, lines up with the panel's
       // blocks: a negative margin as wide as the padding plus the border puts the first character on
@@ -1640,15 +1769,52 @@ function AddButton({
   );
 }
 
+function pickedIds(
+  picks: readonly Pick[],
+  add: "addAssigneeIds" | "addLabelIds",
+  remove: "removeAssigneeIds" | "removeLabelIds",
+): TaskPatch {
+  const ids = (select: boolean) =>
+    picks.filter((pick) => pick.select === select).map((pick) => pick.key);
+  const [added, removed] = [ids(true), ids(false)];
+  return {
+    ...(added.length > 0 && { [add]: added }),
+    ...(removed.length > 0 && { [remove]: removed }),
+  };
+}
+
 function AssigneesField({
   task,
   onPatch,
 }: {
   task: Task;
-  onPatch: (patch: TaskPatch) => Promise<boolean>;
+  onPatch: (patch: TaskPatch) => Promise<FieldSave>;
 }) {
   const { t } = useTranslation();
   const selected = new Set(task.assignees.map((a) => a.id));
+  const run = useFailedPicks(
+    task,
+    "assignees",
+    (p) => p.select === selected.has(p.key),
+  );
+  const pick = (id: string, name: string, select: boolean) =>
+    run(
+      [
+        {
+          key: id,
+          select,
+          what: select
+            ? t("task.unsaved.assigneeAdd", "{{name}} was not assigned.", {
+                name,
+              })
+            : t("task.unsaved.assigneeRemove", "{{name}} was not removed.", {
+                name,
+              }),
+        },
+      ],
+      (picks) =>
+        onPatch(pickedIds(picks, "addAssigneeIds", "removeAssigneeIds")),
+    );
   const load = async (query: string): Promise<PickerOption[]> =>
     (await searchPeople(query)).map((person) => ({
       id: person.id,
@@ -1708,7 +1874,7 @@ function AssigneesField({
             label={t("task.assignees.remove", "Remove {{name}}", {
               name: a.name ?? a.handle,
             })}
-            onRemove={() => onPatch({ removeAssigneeIds: [a.id] })}
+            onRemove={() => pick(a.id, a.name ?? a.handle, false)}
           />
         </span>
       ))}
@@ -1717,13 +1883,7 @@ function AssigneesField({
         trigger={<AddButton label={t("task.assignees.add", "Assign")} />}
         selectedIds={selected}
         load={load}
-        onToggle={async (option, select) => {
-          await onPatch(
-            select
-              ? { addAssigneeIds: [option.id] }
-              : { removeAssigneeIds: [option.id] },
-          );
-        }}
+        onToggle={(option, select) => pick(option.id, option.label, select)}
       />
     </div>
   );
@@ -1745,11 +1905,37 @@ function LabelsField({
   onPatch,
 }: {
   task: Task;
-  onPatch: (patch: TaskPatch) => Promise<boolean>;
+  onPatch: (patch: TaskPatch) => Promise<FieldSave>;
 }) {
   const { t } = useTranslation();
   const { showToast } = useToast();
   const selected = new Set(task.labels.map((l) => l.id));
+  const run = useFailedPicks(
+    task,
+    "labels",
+    (p) => p.select === selected.has(p.key),
+  );
+  const pick = (id: string, label: string, select: boolean) =>
+    run(
+      [
+        {
+          key: id,
+          select,
+          what: select
+            ? t("task.unsaved.labelAdd", "Label “{{label}}” was not added.", {
+                label,
+              })
+            : t(
+                "task.unsaved.labelRemove",
+                "Label “{{label}}” was not removed.",
+                {
+                  label,
+                },
+              ),
+        },
+      ],
+      (picks) => onPatch(pickedIds(picks, "addLabelIds", "removeLabelIds")),
+    );
   const load = async (query: string): Promise<PickerOption[]> => {
     const needle = query.toLowerCase();
     return (await fetchLabels())
@@ -1774,7 +1960,7 @@ function LabelsField({
             label={t("task.labels.remove", "Remove {{label}}", {
               label: label.title,
             })}
-            onRemove={() => onPatch({ removeLabelIds: [label.id] })}
+            onRemove={() => pick(label.id, label.title, false)}
           />
         </span>
       ))}
@@ -1783,17 +1969,14 @@ function LabelsField({
         trigger={<AddButton label={t("task.labels.add", "Label")} />}
         selectedIds={selected}
         load={load}
-        onToggle={async (option, select) => {
-          await onPatch(
-            select
-              ? { addLabelIds: [option.id] }
-              : { removeLabelIds: [option.id] },
-          );
-        }}
+        onToggle={(option, select) => pick(option.id, option.label, select)}
         onCreate={async (title) => {
           try {
             const label = await createLabel(title);
-            await onPatch({ addLabelIds: [label.id] });
+            // NOTE: a task not on the server yet names its labels from the list kept on this device.
+            if (isTemporaryId(realIdOf(task.id)))
+              await fetchLabels().catch(() => undefined);
+            await pick(label.id, label.title, true);
           } catch (err) {
             showToast(
               errorMessage(

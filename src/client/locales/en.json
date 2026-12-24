@@ -3154,6 +3154,19 @@
       "custom": "Another date",
       "labelFor": "Set a date for {{title}}",
       "title": "Due date"
+    },
+    "unsaved": {
+      "allDay": "“All day” not saved.",
+      "assigneeAdd": "{{name}} was not assigned.",
+      "assigneeRemove": "{{name}} was not removed.",
+      "due": "Due not saved.",
+      "labelAdd": "Label “{{label}}” was not added.",
+      "labelRemove": "Label “{{label}}” was not removed.",
+      "priority": "Priority not saved: {{value}}.",
+      "retry": "Try again",
+      "start": "Start not saved.",
+      "status": "Status not saved: {{value}}.",
+      "title": "Title not saved."
     }
   },
   "theme": {

@@ -32,6 +32,7 @@ import {
   replayQueue,
   resetOfflineQueueForTests,
   resolveTemporaryIdForTests,
+  useTemporaryTaskGone,
 } from "@/client/lib/offlineQueue";
 import { resetPendingTicksForTests } from "@/client/lib/pendingTicks";
 import { resetTaskMutationsForTests } from "@/client/lib/taskMutations";
@@ -251,7 +252,14 @@ async function open(first: Task, linksRefused = false): Promise<Server> {
       if (refusal) {
         const { status, error, times } = refusal;
         refusal = times > 1 ? { status, error, times: times - 1 } : null;
-        return reply(status, { error });
+        // NOTE: a rule's 422 says its key is unused, as `taskWrite` answers it.
+        return Response.json(
+          { error },
+          {
+            status,
+            headers: status === 422 ? { "Idempotency-Key-Unused": "true" } : {},
+          },
+        );
       }
       const body = call.body as {
         title: string;
@@ -377,7 +385,9 @@ async function createInPicker(field: HTMLElement, title: string) {
   fireEvent.change(field, { target: { value: title } });
   fireEvent.click(
     await screen.findByRole("option", {
-      name: new RegExp(`(Create task|Criar tarefa) “${title}”`),
+      name: new RegExp(
+        `(Create task|Criar tarefa) “${title.replaceAll("$", "\\$")}”`,
+      ),
     }),
   );
   await act(async () => {});
@@ -390,6 +400,30 @@ async function typeAndEnter(field: HTMLElement, text: string) {
 }
 
 describe("creating a linked task from the panel", () => {
+  // NOTE: fazer-ai/projects#1366.
+  test("the notice of a long title closes its quote after the ellipsis, and is read aloud whole", async () => {
+    await open(makeTask());
+    await linksTab();
+    const field = await openPicker();
+    const long =
+      "Conferir com o fornecedor os prazos de entrega e o reajuste do contrato de manutenção predial";
+    await createInPicker(field, long);
+    const notice = await waitFor(() => {
+      const said = document.querySelector("p[role=status]");
+      expect(said).toHaveTextContent(/created and linked|criada e vinculada/);
+      return said as HTMLElement;
+    });
+    const drop = (selector: string) => {
+      const copy = notice.cloneNode(true) as HTMLElement;
+      for (const part of copy.querySelectorAll(selector)) part.remove();
+      return copy.textContent;
+    };
+    expect(drop(".sr-only")).toMatch(
+      /^“Conferir com o fornecedor os prazos de entrega e o reajuste do contrato de[^”]*…” (was|foi) /,
+    );
+    expect(drop("[aria-hidden]")).toContain(`“${long}” `);
+  });
+
   test("three subtasks in a row: Enter creates each and clears the field for the next, and each shows in the section", async () => {
     const server = await open(makeTask());
     await linksTab();
@@ -1239,7 +1273,7 @@ describe("a linked task created with no connection", () => {
       await act(async () => {});
     };
 
-    async function refused() {
+    async function refused(writing = true) {
       const server = await open(makeTask({ projectId: "10" }));
       server.setOffline(true);
       await act(async () => {
@@ -1251,15 +1285,19 @@ describe("a linked task created with no connection", () => {
       const created = queuedWritesNow()[0];
       cleanup();
       await mountPanel(created?.taskId as string);
-      fireEvent.click(
-        await screen.findByRole("button", {
-          name: /Add a description|Adicionar uma descrição/,
-        }),
-      );
-      const draft = screen.getByRole("textbox", {
-        name: /Description|Descrição/,
-      });
-      fireEvent.change(draft, { target: { value: "ainda" } });
+      const write = async () => {
+        fireEvent.click(
+          await screen.findByRole("button", {
+            name: /Add a description|Adicionar uma descrição/,
+          }),
+        );
+        const field = screen.getByRole("textbox", {
+          name: /Description|Descrição/,
+        });
+        fireEvent.change(field, { target: { value: "ainda" } });
+        return field;
+      };
+      const field = writing ? await write() : null;
 
       server.setOffline(false);
       server.refuseNext(422, "Não");
@@ -1268,11 +1306,72 @@ describe("a linked task created with no connection", () => {
       });
       await settled();
       expect(queuedWritesNow()[0]?.state).toBe("failed");
-      expect(draft).toBeInTheDocument();
-      expect(draft).toHaveValue("ainda");
-      fireEvent.change(draft, { target: { value: "ainda escrevendo" } });
-      return { server, draft, key: created?.key as string };
+      const draft = field ?? document.body;
+      if (field) {
+        expect(field).toBeInTheDocument();
+        expect(field).toHaveValue("ainda");
+        fireEvent.change(field, { target: { value: "ainda escrevendo" } });
+      }
+      return {
+        server,
+        draft,
+        key: created?.key as string,
+        id: created?.taskId as string,
+      };
     }
+
+    // NOTE: fazer-ai/projects#1366.
+    test("takes the title and the picks changed on it, which go when it is sent again", async () => {
+      const { server, key, id } = await refused(false);
+      const title = screen.getByRole("textbox", { name: /^(Title|Título)$/ });
+      fireEvent.change(title, { target: { value: "Corrigida" } });
+      fireEvent.blur(title);
+      await waitFor(() =>
+        expect(queuedWritesNow()[0]?.local.title).toBe("Corrigida"),
+      );
+      await waitFor(() => expect(title).toBeEnabled());
+      const priority = screen.getByRole("combobox", {
+        name: /^(Priority|Prioridade)$/,
+      });
+      fireEvent.change(priority, { target: { value: "3" } });
+      await waitFor(() => expect(priority).toHaveValue("3"));
+      expect(title).toHaveValue("Corrigida");
+      expect(
+        screen.queryByRole("button", { name: /Try again|Tentar de novo/ }),
+      ).toBeNull();
+      expect(server.patches()).toEqual([]);
+
+      // NOTE: closed and opened again, the task is still there with them. The panel leaving moves the
+      // address back to `about:blank`.
+      cleanup();
+      await mountPanel(id);
+      goTo("http://localhost/");
+      expect(
+        screen.getByRole("textbox", { name: /^(Title|Título)$/ }),
+      ).toHaveValue("Corrigida");
+
+      await act(async () => {
+        await redoWrite(key, "again");
+      });
+      expect(server.creates().at(-1)?.body).toMatchObject({
+        title: "Corrigida",
+        priority: 3,
+      });
+    });
+
+    test("once discarded, leaves a panel titled as not found", async () => {
+      const { key, id } = await refused(false);
+      cleanup();
+      const Title = () => (
+        <p>{useTemporaryTaskGone(id) ? "sumiu" : "esperando"}</p>
+      );
+      render(<Title />);
+      expect(screen.getByText("esperando")).toBeInTheDocument();
+      await act(async () => {
+        await dismissWrite(key);
+      });
+      expect(screen.getByText("sumiu")).toBeInTheDocument();
+    });
 
     test("keeps the text until the person discards the create", async () => {
       const { draft, key } = await refused();
@@ -1463,9 +1562,9 @@ describe("the link picker with nothing typed", () => {
 
     // NOTE: with no other task to list, the notice is not repeated by the hint.
     server.setRecent([makeTask()]);
-    await createInPicker(field, "Outra");
+    await createInPicker(field, "Pagar $$100");
     expect(
-      await screen.findByText(/“Outra” (was created|foi criada)/),
+      await screen.findByText(/“Pagar \$\$100” (was created|foi criada)/),
     ).toBeVisible();
     await waitFor(() => expect(optionIds()).toEqual([]));
     expect(screen.queryByText(/Type to find a task or create/)).toBeNull();

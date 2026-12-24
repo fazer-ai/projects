@@ -38,3 +38,8 @@ export const DELETION_REASON_MAX_LENGTH = 500;
 // long the ledger keeps a key, here so the OpenAPI helpers can name them without importing the ledger.
 export const IDEMPOTENCY_KEY_MAX_LENGTH = 128;
 export const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
+
+// NOTE: fazer-ai/projects#1366. Set on a 422 the task write itself answered: the key was looked up
+// first, no earlier attempt had landed under it, and this one was rolled back. A 422 without it (the
+// body's schema, a key reused with another body) says nothing about an earlier attempt.
+export const KEY_UNUSED_HEADER = "idempotency-key-unused";

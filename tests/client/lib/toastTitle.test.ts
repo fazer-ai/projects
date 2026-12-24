@@ -26,6 +26,14 @@ describe("toastTitle", () => {
     expect(shown.endsWith("…")).toBe(true);
   });
 
+  test("a caller with more room sets its own limit", () => {
+    const title = "a".repeat(TOAST_TITLE_MAX + 10);
+    expect(toastTitle(title, TOAST_TITLE_MAX + 10)).toBe(title);
+    expect(toastTitle(title, TOAST_TITLE_MAX + 9)).toHaveLength(
+      TOAST_TITLE_MAX + 9,
+    );
+  });
+
   test("the cut never splits an emoji", () => {
     const title = `${"a".repeat(TOAST_TITLE_MAX - 2)}👩‍💻👩‍💻👩‍💻`;
     expect(toastTitle(title)).toBe(`${"a".repeat(TOAST_TITLE_MAX - 2)}👩‍💻…`);

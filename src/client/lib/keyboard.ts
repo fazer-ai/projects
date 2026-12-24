@@ -94,16 +94,17 @@ export function ownsArrowKeys(
 // its result on its content gets that Escape back: the toast's own Escape handler asks
 // `passEscapeToDialog`, which picks the dialog and runs its `onEscape`, and the toast stays.
 // The dialog is the nearest Escape owner around the focus, or, with the focus outside every layer
-// (on <body>, once whatever held it unmounted), the topmost open dialog. Either way it must take the
-// key back, and no floating layer may be open inside it. Anywhere else the toast keeps the key, as
-// before: a menu, listbox or popover between the focus and the dialog is a layer of its own (each is
-// portaled into the dialog's content, see docs/modals.md), and a help popover or a tooltip keeps the
-// focus on its trigger, in the dialog itself, so focus alone cannot see it.
+// (on <body>, once whatever held it unmounted), the topmost open dialog. A floating layer open inside
+// it is above it and answers instead (each is portaled into the dialog's content, see
+// docs/modals.md): a help popover or a date picker keeps the focus on its trigger, in the dialog
+// itself, so focus alone cannot see it. Every popover takes the key back (`RadixPopover`, `Popover`),
+// so an open picker closes and the toast stays (fazer-ai/projects#1366). A menu, a tooltip or any
+// other layer that does not take it leaves the key with the toast.
 export const TAKES_ESCAPE_UNDER_TOAST_ATTR = "data-takes-escape-under-toast";
 
-// NOTE: the overlay roles, plus the wrapper Radix puts around every floating layer it positions
-// (dropdown, popover, select, hover card), whatever role that layer carries.
-const ESCAPE_OWNER_SELECTOR = `${OVERLAY_SELECTOR}, [data-radix-popper-content-wrapper]`;
+// NOTE: the wrapper Radix puts around every floating layer it positions (dropdown, popover, select,
+// hover card), whatever role that layer carries. The layer is its only child.
+const POPPER_SELECTOR = "[data-radix-popper-content-wrapper]";
 const DIALOG_SELECTOR = '[role="dialog"], [role="alertdialog"]';
 const escapeHandlers = new Map<string, (event: KeyboardEvent) => void>();
 
@@ -112,24 +113,28 @@ const escapeHandlers = new Map<string, (event: KeyboardEvent) => void>();
 // a layer stacked above the dialog, whether or not the focus went into it. Radix keeps its layer
 // stack to itself; the DOM is the stack we can read. A layer leaving on its exit animation is
 // `data-state="closed"` and no longer counts.
-function hasOpenLayerInside(dialog: Element): boolean {
-  return Array.from(
-    dialog.querySelectorAll("[data-radix-popper-content-wrapper]"),
-  ).some(
+// The last one in document order is the newest, so the topmost.
+function topmostLayerInside(owner: Element): Element | null {
+  const open = Array.from(owner.querySelectorAll(POPPER_SELECTOR)).filter(
     (wrapper) =>
       wrapper.firstElementChild?.getAttribute("data-state") !== "closed",
   );
+  return open.at(-1)?.firstElementChild ?? null;
 }
 
+// NOTE: a floating layer is the owner of everything in it, its own list of options (`role="listbox"`)
+// included, as it is for Radix. Outside one, it is the nearest dialog, menu or listbox.
 function nearestEscapeOwner(target: EventTarget | null): Element | null {
-  return target instanceof Element
-    ? target.closest(ESCAPE_OWNER_SELECTOR)
-    : null;
+  if (!(target instanceof Element)) return null;
+  return (
+    target.closest(POPPER_SELECTOR)?.firstElementChild ??
+    target.closest(OVERLAY_SELECTOR)
+  );
 }
 
 // NOTE: Radix portals each open dialog to the end of <body>, so the last open one in document order
-// is the topmost. A popover is a dialog too and comes after the dialog it is portaled into; it is
-// then the last one, takes no key back, and the toast keeps it.
+// is the topmost. A popover is a dialog too and comes after the dialog it is portaled into, so an
+// open one is the last.
 function topmostOpenDialog(): Element | null {
   const open = Array.from(document.querySelectorAll(DIALOG_SELECTOR)).filter(
     (dialog) => dialog.getAttribute("data-state") !== "closed",
@@ -152,11 +157,12 @@ export function topmostModalDialog(): HTMLElement | null {
 }
 
 export function passEscapeToDialog(event: KeyboardEvent): boolean {
-  const dialog = nearestEscapeOwner(event.target) ?? topmostOpenDialog();
+  const owner = nearestEscapeOwner(event.target) ?? topmostOpenDialog();
+  const top = owner && (topmostLayerInside(owner) ?? owner);
   const onEscape = escapeHandlers.get(
-    dialog?.getAttribute(TAKES_ESCAPE_UNDER_TOAST_ATTR) ?? "",
+    top?.getAttribute(TAKES_ESCAPE_UNDER_TOAST_ATTR) ?? "",
   );
-  if (!dialog || !onEscape || hasOpenLayerInside(dialog)) return false;
+  if (!onEscape) return false;
   onEscape(event);
   return true;
 }

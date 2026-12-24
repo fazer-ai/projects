@@ -31,6 +31,7 @@ import type { Comment, Task } from "@/client/lib/tasks";
 import { serverErrorString } from "@/client/lib/utils";
 import type { FilterNode } from "@/shared/filter-dsl";
 import { dayIn as dayInZone, taskDay } from "@/shared/task-day";
+import { KEY_UNUSED_HEADER } from "@/shared/text-limits";
 import {
   activeProjectFilter,
   mineFilter,
@@ -54,6 +55,8 @@ export interface QueuedFailure {
   current?: Record<string, unknown>;
   // NOTE: when the request that was refused was sent, by the wall clock the kept reads use.
   at?: number;
+  // NOTE: fazer-ai/projects#1366. Nothing was saved under the write's key, by this attempt or before.
+  unused?: true;
 }
 
 export interface QueuedWrite {
@@ -99,6 +102,11 @@ export interface QueuedWrite {
   // the tree kept when it was made: the personal views leave an archived project's tasks out, and a
   // task does not say (Codex r32 on #438).
   activeProject?: boolean;
+  // NOTE: fazer-ai/projects#1366. For a refused create, what was changed on the task since that its
+  // body cannot take, sent as an edit right after the create is accepted: a field the create route has
+  // none of, or any field while a lost answer leaves open whether the create landed, since its key
+  // only answers for the body it first went with. `seen` as an edit's.
+  edits?: { patch: Record<string, unknown>; seen: Record<string, unknown> };
 }
 
 interface QueueState {
@@ -535,6 +543,16 @@ export function useRealIdOf(id: string): string {
   );
 }
 
+// NOTE: fazer-ai/projects#1366. A temporary id nothing stands behind on this device: its create was
+// discarded, or was made on another one. False until the queue is read.
+export function useTemporaryTaskGone(id: string): boolean {
+  const gone = () =>
+    loadedFor !== null &&
+    isTemporaryId(realIdOf(id)) &&
+    !state.writes.some((w) => w.kind === "create" && w.taskId === id);
+  return useSyncExternalStore(subscribe, gone, gone);
+}
+
 export function queuedWritesNow(): readonly QueuedWrite[] {
   return state.writes;
 }
@@ -947,13 +965,184 @@ async function enqueue(
   return entry;
 }
 
+// NOTE: fazer-ai/projects#1366. The refused create a task still stands on: it has no other copy, so
+// what is changed on it goes with that create.
+function refusedCreateOf(taskId: string): QueuedWrite | undefined {
+  return state.writes.find(
+    (w) =>
+      w.kind === "create" && w.state === "failed" && sameTask(w.taskId, taskId),
+  );
+}
+
+const ID_SETS = [
+  ["labelIds", "LabelIds"],
+  ["assigneeIds", "AssigneeIds"],
+] as const;
+
+// NOTE: one edit after another, as one edit: a later value wins, and a set's additions and removals
+// add up, the later one's word on an id being the one that counts.
+function mergedPatch(
+  first: Record<string, unknown>,
+  then: Record<string, unknown>,
+): Record<string, unknown> {
+  const merged = { ...first, ...then };
+  for (const [replace, suffix] of ID_SETS) {
+    const [add, remove] = [`add${suffix}`, `remove${suffix}`];
+    if (Array.isArray(then[replace])) {
+      delete merged[add];
+      delete merged[remove];
+      continue;
+    }
+    if (Array.isArray(first[replace])) {
+      merged[replace] =
+        editedSet(first[replace], then, replace, suffix) ?? first[replace];
+      delete merged[add];
+      delete merged[remove];
+      continue;
+    }
+    const added = idsOf(then[add]) ?? [];
+    const removed = idsOf(then[remove]) ?? [];
+    for (const [key, now, against] of [
+      [add, added, removed],
+      [remove, removed, added],
+    ] as const) {
+      const before = (idsOf(first[key]) ?? []).filter(
+        (id) => !against.includes(id),
+      );
+      const all = [...new Set([...before, ...now])];
+      if (all.length > 0) merged[key] = all;
+      else delete merged[key];
+    }
+  }
+  return merged;
+}
+
+// NOTE: what a task's create takes of an edit, and the rest.
+function intoCreate(
+  body: Record<string, unknown>,
+  patch: Record<string, unknown>,
+): { body: Record<string, unknown>; rest: Record<string, unknown> } {
+  const next = { ...body };
+  const rest = { ...patch };
+  for (const field of ["title", ...CREATE_FIELDS])
+    if (field in rest && field !== "allDay") {
+      next[field] = rest[field];
+      delete rest[field];
+    }
+  for (const [replace, suffix] of ID_SETS) {
+    const ids = editedSet(next[replace] ?? [], patch, "", suffix);
+    if (!ids) continue;
+    next[replace] = ids;
+    delete rest[`add${suffix}`];
+    delete rest[`remove${suffix}`];
+  }
+  return { body: next, rest };
+}
+
+// NOTE: the refused create with an edit of its task in it.
+async function withEdit(
+  create: QueuedWrite,
+  {
+    ifUpdatedAt: _version,
+    occurrence: _occurrence,
+    ...patch
+  }: Record<string, unknown>,
+): Promise<QueuedWrite> {
+  const local = await applyPatch(create.local, patch);
+  const unsure = create.sentAt !== undefined;
+  // NOTE: fazer-ai/projects#1369. A repeating task made already done is born closed, with nothing recorded
+  // and its date where it was. Its completion goes after the create, where the server records the
+  // occurrence and moves the task to the next date.
+  const completes =
+    "statusId" in patch && local.doneAt !== null && !!create.body.recurrence;
+  const { statusId, ...others } = patch;
+  const { body, rest } = unsure
+    ? { body: create.body, rest: patch }
+    : intoCreate(create.body, completes ? others : patch);
+  if (completes) rest.statusId = statusId;
+  let before = create.edits;
+  if (before && "statusId" in body && "statusId" in patch && !completes) {
+    // NOTE: back out of it: the completion kept for after the create is the one taken back.
+    const { statusId: _taken, ...kept } = before.patch;
+    const { statusId: _seen, ...keptSeen } = before.seen;
+    before = { patch: kept, seen: keptSeen };
+  }
+  if (Object.keys(rest).length === 0) {
+    const { edits: _edits, ...plain } = create;
+    return {
+      ...plain,
+      body,
+      local,
+      ...(before && Object.keys(before.patch).length > 0 && { edits: before }),
+    };
+  }
+  const seen = { ...before?.seen };
+  for (const field of Object.keys(rest).map(taskFieldOf))
+    if (field !== null && !(field in seen))
+      seen[field] = create.local[field] ?? null;
+  return {
+    ...create,
+    body,
+    local,
+    edits: { patch: mergedPatch(before?.patch ?? {}, rest), seen },
+  };
+}
+
+// NOTE: under the replay's lock, on the queue as it is kept, as a redo: another tab may be sending the
+// create again. Null when it is no longer refused, and the edit goes behind it as any other.
+async function editRefusedCreate(
+  taskId: string,
+  patch: Record<string, unknown>,
+  madeIn: number,
+): Promise<Record<string, unknown> | null> {
+  const owner = loadedFor;
+  if (owner === null || identity !== madeIn) return null;
+  let local: Record<string, unknown> | null = null;
+  await exclusively(owner, () =>
+    serial(async () => {
+      if ((await load()) !== owner || unreadable || identity !== madeIn) return;
+      const create = refusedCreateOf(taskId);
+      if (!create) return;
+      const next = await withEdit(create, patch);
+      await persist(owner, next);
+      if (identity !== madeIn) return;
+      state = {
+        ...state,
+        writes: state.writes.map((w) => (w.id === create.id ? next : w)),
+      };
+      told();
+      local = next.local;
+    }),
+  );
+  return local;
+}
+
+export async function queuePatch(
+  ...args: Parameters<typeof queueEdit>
+): Promise<Record<string, unknown> | null> {
+  const [taskId, patch, , , owner] = args;
+  const madeIn = identity;
+  if (!(await serial(() => loadFor(owner)))) return null;
+  // NOTE: refused while the edit waited its turn, or sent again: each way is asked once more.
+  for (let pass = 0; pass < 2; pass++) {
+    if (refusedCreateOf(taskId)) {
+      const local = await editRefusedCreate(taskId, patch, madeIn);
+      if (local) return marked(local);
+    }
+    if (identity !== madeIn) return null;
+    const queued = await queueEdit(...args);
+    if (queued || !refusedCreateOf(taskId)) return queued;
+  }
+  return null;
+}
+
 // NOTE: a field PATCH with no connection, or behind writes to the same task still waiting. Answers
 // the task as changed here, or null when this task was never read on this device (nothing to show
 // it on, and nothing to compare against when it replays). `attempted`: the request already went out
 // once under `key`, and it may have landed; the queued one carries a precondition the first did not,
 // so it goes under a key of its own, and a 409 whose task already has these values is that first
 // request having landed (Codex r1 on #438).
-export function queuePatch(
+function queueEdit(
   taskId: string,
   patch: Record<string, unknown>,
   key: string,
@@ -1040,7 +1229,42 @@ export function queuePatch(
   });
 }
 
-export function queueComplete(
+// NOTE: fazer-ai/projects#1366. Completing or reopening a task whose create was refused is a change of its
+// status like any other, and goes with the create. Null when the create is not refused.
+async function statusIntoCreate(
+  taskId: string,
+  to: "done" | "initial",
+  key: string,
+  owner?: string | null,
+): Promise<Record<string, unknown> | null> {
+  if (!(await serial(() => loadFor(owner)))) return null;
+  const create = refusedCreateOf(taskId);
+  if (!create) return null;
+  const status = (await cachedStatuses(workflowOfTask(create.local)))[to];
+  return status
+    ? queuePatch(taskId, { statusId: status.id }, key, false, owner)
+    : null;
+}
+
+export async function queueComplete(
+  ...args: Parameters<typeof queueCompletion>
+): Promise<Record<string, unknown> | null> {
+  const [taskId, , key, owner] = args;
+  const task = await statusIntoCreate(taskId, "done", key, owner);
+  return task ? marked({ task, rolled: null }) : queueCompletion(...args);
+}
+
+export async function queueReopen(
+  ...args: Parameters<typeof queueReopening>
+): Promise<Record<string, unknown> | null> {
+  const [taskId, , key, owner] = args;
+  return (
+    (await statusIntoCreate(taskId, "initial", key, owner)) ??
+    queueReopening(...args)
+  );
+}
+
+function queueCompletion(
   taskId: string,
   body: Record<string, unknown>,
   key: string,
@@ -1093,7 +1317,7 @@ export function queueComplete(
   });
 }
 
-export function queueReopen(
+function queueReopening(
   taskId: string,
   body: Record<string, unknown>,
   key: string,
@@ -1862,6 +2086,9 @@ async function send(
         message: serverErrorString(answer),
         current,
         at: attemptAt,
+        ...(response.headers.get(KEY_UNUSED_HEADER) === "true" && {
+          unused: true as const,
+        }),
       }),
     );
     return "next";
@@ -2181,17 +2408,78 @@ function sameField(
 }
 
 async function fail(owner: string, write: QueuedWrite, failure: QueuedFailure) {
-  const next: QueuedWrite = { ...write, state: "failed", failure };
+  let next: QueuedWrite = { ...write, state: "failed", failure };
+  const folded = new Set<string>();
+  if (write.kind === "create") {
+    // NOTE: fazer-ai/projects#1366. An earlier attempt with no answer may have landed, and a refusal
+    // that comes before the key is looked up (a session that ended, a project no longer seen, a body
+    // the schema of a newer version refuses) does not say it did not. Only a 422 the server marks as
+    // answered after the lookup does (`KEY_UNUSED_HEADER`): the create is made anew.
+    if (failure.unused) next.sentAt = undefined;
+    const { edits } = next;
+    if (edits && next.sentAt === undefined)
+      next = await withEdit({ ...next, edits: undefined }, edits.patch);
+    // NOTE: and what waited behind it goes with it, so sending it again sends all of it: the edits, and a
+    // completion or a reopen, which on this task are changes of its status.
+    const behind = new Set([write.id]);
+    for (const edit of state.writes.filter(
+      (w) =>
+        w.id !== write.id &&
+        w.state === "pending" &&
+        w.kind !== "comment" &&
+        w.taskId === write.taskId,
+    )) {
+      if (!edit.after || !behind.has(edit.after)) break;
+      let patch = edit.body;
+      if (edit.kind !== "patch") {
+        // NOTE: with no list of statuses kept on this device there is no status to name.
+        const { statusId } = edit.local;
+        if (statusId === next.local.statusId) break;
+        patch = { statusId };
+      }
+      next = await withEdit(next, patch);
+      behind.add(edit.id);
+      folded.add(edit.id);
+    }
+  }
   await persist(owner, next);
+  for (const edit of state.writes)
+    if (folded.has(edit.id)) await forget(owner, edit);
   state = {
     ...state,
-    writes: state.writes.map((w) => (w.id === write.id ? next : w)),
+    writes: state.writes
+      .filter((w) => !folded.has(w.id))
+      .map((w) => (w.id === write.id ? next : w)),
   };
   told();
   // NOTE: the screens read the refused value back: the task the 409 carried, or a reread (Codex r5
   // on #438).
   if (write.kind !== "comment")
     tellServerTask(failure.current ?? null, "refused", undefined, write.taskId);
+}
+
+// NOTE: fazer-ai/projects#1369. The completion of a repeating task made by this create names the
+// occurrence the create gave it, never the one the answer shows: a create sent again after a lost
+// answer reads the task as it is by then, which may be on its next date.
+async function completingBorn(
+  create: QueuedWrite,
+  patch: Record<string, unknown>,
+  task: Record<string, unknown> | null,
+): Promise<Record<string, unknown>> {
+  if (
+    !create.body.recurrence ||
+    !("statusId" in patch) ||
+    create.local.doneAt === null
+  )
+    return patch;
+  const zone =
+    (typeof task?.timezone === "string" ? task.timezone : null) ??
+    (await myZone()) ??
+    "UTC";
+  const born = create.body.dueAt ?? create.body.startAt ?? task?.dueAt;
+  return typeof born === "string"
+    ? { ...patch, occurrence: dateValue(born, zone) }
+    : patch;
 }
 
 async function succeed(
@@ -2251,8 +2539,46 @@ async function succeed(
       keptAt: { ...state.keptAt, [write.id]: at },
     };
   }
+  // NOTE: fazer-ai/projects#1366. What the create could not take goes as an edit made behind it, kept
+  // before the create goes, under an id of its own so a pass cut in between does not keep it twice.
+  const edits: QueuedWrite | null = write.edits
+    ? {
+        id: `${write.id}-edits`,
+        key: freshId(),
+        kind: "patch",
+        method: "PATCH",
+        path: `/api/v1/tasks/${write.taskId}`,
+        body: await completingBorn(write, write.edits.patch, task),
+        taskId: write.taskId,
+        at: write.at,
+        state: "pending",
+        local: write.local,
+        after: write.id,
+        seen: write.edits.seen,
+        ...(write.tab && { tab: write.tab }),
+        ...(write.zone && { zone: write.zone }),
+        ...(write.activeProject && { activeProject: true }),
+      }
+    : null;
+  // NOTE: and what was changed after it, made behind the create, goes behind that edit: its answer is the
+  // version they were made on. The edit itself may be on disk already, when a pass was cut before the
+  // create went: this answer is a replay's, and it is written again.
+  const moved = new Map<string, QueuedWrite>();
+  if (edits)
+    for (const w of state.writes)
+      if (w.after === write.id && w.id !== edits.id)
+        moved.set(w.id, { ...w, after: edits.id });
+  if (edits) await persist(owner, edits);
+  for (const w of moved.values()) await persist(owner, w);
   await forget(owner, write);
-  state = { ...state, writes: state.writes.filter((w) => w.id !== write.id) };
+  state = {
+    ...state,
+    writes: state.writes
+      .filter((w) => w.id !== edits?.id)
+      .flatMap((w) =>
+        w.id === write.id ? (edits ? [edits] : []) : [moved.get(w.id) ?? w],
+      ),
+  };
   await pruneVersions(owner);
   told();
   if (write.kind !== "comment")
@@ -2370,14 +2696,21 @@ export async function redoWrite(key: string, newKey: string): Promise<void> {
       if ((await load()) !== owner || unreadable) return;
       const now = state.writes.find((w) => w.id === write.id);
       if (now?.state !== "failed" || now.key !== key) return;
+      // NOTE: fazer-ai/projects#1366. A create that may have landed goes out as it first did: under
+      // another key it would make the task twice. Past the key's horizon the person was told to check.
+      const again =
+        now.kind === "create" &&
+        now.sentAt !== undefined &&
+        now.failure?.status !== MAY_HAVE_LANDED;
       const next: QueuedWrite = {
         ...now,
-        key: newKey,
-        body,
+        key: again ? now.key : newKey,
+        // NOTE: a create's as it is kept, with what was changed on the task since.
+        body: now.kind === "create" ? now.body : body,
         after: null,
         state: "pending",
         failure: undefined,
-        sentAt: undefined,
+        sentAt: again ? now.sentAt : undefined,
         // NOTE: sent again from here, on what this tab shows.
         tab: TAB,
       };
@@ -2427,7 +2760,9 @@ async function localRoute(read: OverlaidRead) {
   if (real) return { path: `/api/v1/tasks/${real}${rest}` };
   if (read.method !== "GET") return null;
   if (rest === "") {
-    const local = lastPendingOn(temp)?.local;
+    // NOTE: fazer-ai/projects#1366. A refused create still holds its task, with what was changed on
+    // it, until it is sent again or discarded.
+    const local = (lastPendingOn(temp) ?? refusedCreateOf(temp))?.local;
     return local
       ? { status: 200, json: local }
       : { status: 404, json: { error: "Not Found" } };

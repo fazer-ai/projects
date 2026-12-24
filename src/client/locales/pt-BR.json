@@ -3242,6 +3242,19 @@
       "custom": "Outra data",
       "labelFor": "Dar data a {{title}}",
       "title": "Vencimento"
+    },
+    "unsaved": {
+      "allDay": "“Dia inteiro” não salvo.",
+      "assigneeAdd": "Não foi possível adicionar {{name}}.",
+      "assigneeRemove": "Não foi possível remover {{name}}.",
+      "due": "Vencimento não salvo.",
+      "labelAdd": "Não foi possível adicionar a etiqueta “{{label}}”.",
+      "labelRemove": "Não foi possível remover a etiqueta “{{label}}”.",
+      "priority": "Prioridade não salva: {{value}}.",
+      "retry": "Tentar de novo",
+      "start": "Início não salvo.",
+      "status": "Status não salvo: {{value}}.",
+      "title": "Título não salvo."
     }
   },
   "theme": {

@@ -22,6 +22,11 @@ import { useRequestClose, useUnsavedChanges } from "@/client/components/Modal";
 import { TaskPanelHost } from "@/client/components/TaskPanel";
 import { ToastProvider } from "@/client/components/Toast";
 import {
+  setAnswerStoreForTests,
+  setOfflineUser,
+} from "@/client/lib/offlineCache";
+import {
+  replayQueue,
   resetOfflineQueueForTests,
   resolveTemporaryIdForTests,
 } from "@/client/lib/offlineQueue";
@@ -165,6 +170,33 @@ describe("TaskPanelHost", () => {
     expect(screen.getByRole("dialog", PANEL)).toBeInTheDocument();
     expect(screen.queryByText("Task not synced yet")).toBeNull();
     resetOfflineQueueForTests();
+  });
+
+  // NOTE: fazer-ai/projects#1366. Its create was discarded, or was made on another device.
+  test("a temporary id nothing stands behind is titled as not found, as the panel says, once the queue is read", async () => {
+    setAnswerStoreForTests({
+      get: async () => undefined,
+      put: async () => {},
+      drop: async () => {},
+      list: async () => [],
+      remove: async () => {},
+    } as never);
+    try {
+      await setOfflineUser("7");
+      renderAt(["/t/offline-gone"]);
+      expect(
+        screen.getByRole("dialog", { name: "Task not synced yet" }),
+      ).toBeInTheDocument();
+      await act(async () => void (await replayQueue()));
+      expect(
+        screen.getByRole("dialog", { name: "Task not found" }),
+      ).toBeInTheDocument();
+    } finally {
+      cleanup();
+      setAnswerStoreForTests(null);
+      await setOfflineUser(null);
+      resetOfflineQueueForTests();
+    }
   });
 
   test("opened from a view, that view stays behind the panel", () => {

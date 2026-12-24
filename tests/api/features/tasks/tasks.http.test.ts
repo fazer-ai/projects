@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import * as realtimeService from "@/api/features/realtime/realtime.service";
 import { taskWrite } from "@/api/features/tasks/tasks/tasks.http";
-import { TaskNotFoundError } from "@/api/features/tasks/tasks/tasks.service";
+import {
+  TaskNotFoundError,
+  TaskRuleError,
+} from "@/api/features/tasks/tasks/tasks.service";
 import type { Principal } from "@/api/lib/auth";
 import * as idempotencyLib from "@/api/lib/idempotency";
 
@@ -109,5 +112,49 @@ describe("taskWrite", () => {
     expect(publishSpy).toHaveBeenCalledTimes(1);
     expect(result).toEqual({ id: "1", title: "fresh" });
     expect(ctx.set.status).toBe(201);
+  });
+
+  // NOTE: fazer-ai/projects#1366. The queue makes a refused create anew only on this mark, so it must
+  // never go out on a refusal that leaves an earlier attempt, or this one, possibly saved.
+  describe("Idempotency-Key-Unused", () => {
+    const refuse = () => {
+      throw new TaskRuleError("unknown_status");
+    };
+    const marked = async (
+      at: "prepare" | "run" | "reread",
+      headers: Record<string, string> = { "idempotency-key": "k" },
+      error: () => never = refuse,
+    ) => {
+      const ctx = { ...fakeCtx(), headers };
+      await taskWrite(
+        ctx,
+        201,
+        () => (at === "prepare" ? error() : {}),
+        async () => (at === "run" ? error() : { id: "1" }),
+        async (_prepared, body) => (at === "reread" ? error() : body),
+      );
+      return [ctx.set.status, ctx.set.headers["idempotency-key-unused"]];
+    };
+
+    test("marks a 422 of the work itself", async () => {
+      expect(await marked("run")).toEqual([422, "true"]);
+    });
+
+    test("does not mark one from before the key is looked up", async () => {
+      expect(await marked("prepare")).toEqual([422, undefined]);
+    });
+
+    test("does not mark one from after the write is saved", async () => {
+      expect(await marked("reread")).toEqual([422, undefined]);
+    });
+
+    test("does not mark a call with no key, nor a refusal that is not a 422", async () => {
+      expect(await marked("run", {})).toEqual([422, undefined]);
+      expect(
+        await marked("run", undefined, () => {
+          throw new TaskNotFoundError("task");
+        }),
+      ).toEqual([404, undefined]);
+    });
   });
 });

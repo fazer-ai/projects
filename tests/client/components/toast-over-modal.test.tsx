@@ -21,6 +21,8 @@ import {
   useModalController,
   useUnsavedChanges,
 } from "@/client/components/Modal";
+import { usePortalContainer } from "@/client/components/PortalContainer";
+import * as RadixPopover from "@/client/components/RadixPopover";
 import { ToastProvider, useToast } from "@/client/components/Toast";
 import { Tooltip } from "@/client/components/Tooltip";
 import { AttachmentViewerProvider } from "@/client/components/tasks/AttachmentViewer";
@@ -264,8 +266,8 @@ describe("a toast raised over an open modal", () => {
     expect(toast()).not.toBeNull();
   });
 
-  // NOTE: only a dialog that takes the key back gets it. Any other one (a popover is a Radix
-  // dialog too) leaves Escape with the toast, as before.
+  // NOTE: only a dialog that takes the key back gets it. Any other one leaves Escape with the toast,
+  // as before.
   test("a dialog that does not take Escape back leaves it with the toast", () => {
     render(
       <ToastProvider>
@@ -367,7 +369,8 @@ describe("Escape inside a modal with no toast", () => {
 // NOTE: the review on #309, round 2. Every kind of floating layer the app opens inside a dialog, as
 // the real component, with a toast raised after it opened. A layer stacked above the dialog decides
 // whatever the focus does: the help popover and the tooltip keep the focus on their trigger, which
-// sits in the dialog itself, and the dialog behind them must not close. The toast keeps the key, as
+// sits in the dialog itself, and the dialog behind them must not close. A popover takes the key back
+// from the toast and closes (fazer-ai/projects#1366). A tooltip does not, and the toast keeps it, as
 // it did before #302. The mention list, the other Escape owner a dialog can hold, is not a Radix
 // layer; its case is in MarkdownEditor.test.tsx. Dropdown menus are covered above (`Menu`) and the
 // project menu in the mobile drawer in ProjectTree.test.tsx.
@@ -378,11 +381,13 @@ const OPTIONS: PickerOption[] = Array.from({ length: 3 }, (_, index) => ({
 
 const LAYERS: {
   name: string;
+  popover: boolean;
   content: ReactNode;
   open: () => Promise<Element> | Element;
 }[] = [
   {
     name: "the help popover, focus left on its trigger",
+    popover: true,
     content: <HelpPopover content="How it works" label="Recurrence" />,
     open: async () => {
       const trigger = screen.getByRole("button", {
@@ -396,6 +401,7 @@ const LAYERS: {
   },
   {
     name: "a tooltip, focus on the control it names",
+    popover: false,
     content: (
       <Tooltip content="Archive the task">
         <button type="button">archive</button>
@@ -411,6 +417,7 @@ const LAYERS: {
   },
   {
     name: "the label picker, focus in its search field",
+    popover: true,
     content: (
       <PickerPopover
         title="Labels"
@@ -428,6 +435,7 @@ const LAYERS: {
   },
   {
     name: "the date picker, focus left on its trigger",
+    popover: true,
     content: <SetDateButton taskTitle="Report" onPick={() => {}} />,
     open: async () => {
       const trigger = screen.getByRole("button", {
@@ -443,7 +451,10 @@ const LAYERS: {
 
 describe("a floating layer open inside the modal, a toast raised after it", () => {
   for (const layer of LAYERS) {
-    test(`Escape with ${layer.name} does not close the modal`, async () => {
+    const closes = layer.popover
+      ? "closes it alone, and the next one the modal"
+      : "closes the toast and not the modal";
+    test(`Escape with ${layer.name} ${closes}`, async () => {
       render(
         <TooltipPrimitive.Provider delayDuration={0}>
           <ToastProvider>
@@ -452,19 +463,174 @@ describe("a floating layer open inside the modal, a toast raised after it", () =
         </TooltipPrimitive.Provider>,
       );
       const target = await layer.open();
-      expect(
+      const open = () =>
         dialogTitled("Panel")?.querySelector(
           "[data-radix-popper-content-wrapper]",
-        ),
-      ).not.toBeNull();
+        );
+      expect(open()).not.toBeNull();
       raise();
 
       fireEvent.keyDown(target, { key: "Escape" });
 
       expect(dialogTitled("Panel")).toBeDefined();
-      expect(toast()).toBeNull();
+      if (!layer.popover) {
+        expect(toast()).toBeNull();
+        return;
+      }
+      expect(open()).toBeNull();
+      expect(toast()).not.toBeNull();
+
+      fireEvent.keyDown(screen.getByLabelText("Panel field"), {
+        key: "Escape",
+      });
+      expect(dialogTitled("Panel")).toBeUndefined();
+      expect(toast()).not.toBeNull();
     });
   }
+
+  function LabelPicker() {
+    return (
+      <PickerPopover
+        title="Labels"
+        trigger={<button type="button">Add</button>}
+        selectedIds={new Set()}
+        load={async () => OPTIONS}
+        onToggle={async () => {}}
+        revealLoadingAfterMs={0}
+      />
+    );
+  }
+
+  test("Escape from an option of the picker's list closes the picker", async () => {
+    render(
+      <ToastProvider>
+        <OpenModal>
+          <LabelPicker />
+        </OpenModal>
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    const option = await screen.findByRole("option", { name: "label 1" });
+    raise();
+
+    fireEvent.keyDown(option, { key: "Escape" });
+
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(dialogTitled("Panel")).toBeDefined();
+    expect(toast()).not.toBeNull();
+  });
+
+  test("Escape in the toast closes the toast and leaves the picker", async () => {
+    render(
+      <ToastProvider>
+        <OpenModal>
+          <LabelPicker />
+        </OpenModal>
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await screen.findByRole("combobox");
+    raise();
+    const dismiss = toast()?.querySelector('button[aria-label="Dismiss"]');
+    if (!dismiss) throw new Error("the toast has no Dismiss button");
+
+    fireEvent.keyDown(dismiss, { key: "Escape" });
+
+    expect(toast()).toBeNull();
+    expect(screen.getByRole("combobox")).toBeInTheDocument();
+  });
+
+  for (const from of ["its search field", "<body>"]) {
+    test(`with no modal, Escape from ${from} closes the picker and leaves the toast`, async () => {
+      render(
+        <ToastProvider>
+          <Raise />
+          <LabelPicker />
+        </ToastProvider>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Add" }));
+      const field = await screen.findByRole("combobox");
+      act(() => screen.getByText("raise").click());
+      expect(toast()).not.toBeNull();
+
+      fireEvent.keyDown(from === "<body>" ? document.body : field, {
+        key: "Escape",
+      });
+
+      expect(screen.queryByRole("combobox")).toBeNull();
+      expect(toast()).not.toBeNull();
+    });
+  }
+
+  test("with a popover open from inside another, Escape closes the newest first", () => {
+    function Box({ name, children }: { name: string; children?: ReactNode }) {
+      const container = usePortalContainer();
+      return (
+        <RadixPopover.Root>
+          <RadixPopover.Trigger>{`open ${name}`}</RadixPopover.Trigger>
+          <RadixPopover.Portal container={container}>
+            <RadixPopover.Content>
+              <p>{name}</p>
+              {children}
+            </RadixPopover.Content>
+          </RadixPopover.Portal>
+        </RadixPopover.Root>
+      );
+    }
+    render(
+      <ToastProvider>
+        <OpenModal>
+          <Box name="older">
+            <Box name="newer" />
+          </Box>
+        </OpenModal>
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByText("open older"));
+    fireEvent.click(screen.getByText("open newer"));
+    raise();
+    expect(screen.queryByText("older")).not.toBeNull();
+    expect(screen.queryByText("newer")).not.toBeNull();
+
+    fireEvent.keyDown(screen.getByLabelText("Panel field"), { key: "Escape" });
+    expect(screen.queryByText("newer")).toBeNull();
+    expect(screen.queryByText("older")).not.toBeNull();
+
+    fireEvent.keyDown(screen.getByLabelText("Panel field"), { key: "Escape" });
+    expect(screen.queryByText("older")).toBeNull();
+    expect(dialogTitled("Panel")).toBeDefined();
+    expect(toast()).not.toBeNull();
+  });
+
+  // NOTE: the search popover keeps its own rule: Escape closes its results first.
+  test("a popover that keeps an Escape for itself stays open, and so does the toast", () => {
+    let keeps = true;
+    render(
+      <ToastProvider>
+        <Raise />
+        <RadixPopover.Root defaultOpen>
+          <RadixPopover.Trigger>search</RadixPopover.Trigger>
+          <RadixPopover.Content
+            onEscapeKeyDown={(event) => {
+              if (keeps) event.preventDefault();
+            }}
+          >
+            <input aria-label="search field" />
+          </RadixPopover.Content>
+        </RadixPopover.Root>
+      </ToastProvider>,
+    );
+    act(() => screen.getByText("raise").click());
+
+    fireEvent.keyDown(screen.getByLabelText("search field"), { key: "Escape" });
+    expect(screen.queryByLabelText("search field")).not.toBeNull();
+    expect(toast()).not.toBeNull();
+
+    keeps = false;
+    fireEvent.keyDown(screen.getByLabelText("search field"), { key: "Escape" });
+    expect(screen.queryByLabelText("search field")).toBeNull();
+    expect(toast()).not.toBeNull();
+  });
 });
 
 // NOTE: what counts as a layer above the modal, pinned on bare markup since happy-dom never runs
@@ -583,7 +749,7 @@ describe("Escape with the focus on <body> and a toast raised over the modal", ()
     expect(toast()).toBeNull();
   });
 
-  test("leaves the modal while a floating layer is open inside it", async () => {
+  test("closes a popover open inside the modal and leaves the modal and the toast", async () => {
     render(
       <ToastProvider>
         <OpenModal>
@@ -599,8 +765,9 @@ describe("Escape with the focus on <body> and a toast raised over the modal", ()
 
     pressOnBody();
 
+    expect(screen.queryByText("How it works")).toBeNull();
     expect(dialogTitled("Panel")).toBeDefined();
-    expect(toast()).toBeNull();
+    expect(toast()).not.toBeNull();
   });
 
   test("skips a dialog leaving on its exit animation above the modal", () => {

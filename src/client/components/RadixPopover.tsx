@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { useTriggerShown } from "@/client/hooks/useTriggerShown";
+import { useTakesEscapeUnderToast } from "@/client/lib/keyboard";
 
 // NOTE: fazer-ai/projects#1252. Radix's popover, for a component that builds its own instead of
 // using `<Popover>` (the notification bell, the pickers, the person card): the same parts, with
@@ -22,6 +23,7 @@ export * from "@radix-ui/react-popover";
 interface Watch {
   trigger: (el: HTMLElement | null) => void;
   box: RefObject<HTMLDivElement | null>;
+  close: () => void;
 }
 
 const WatchContext = createContext<Watch | null>(null);
@@ -51,9 +53,11 @@ export function Root({
     [controlled],
   );
   const box = useRef<HTMLDivElement>(null);
-  const trigger = useTriggerShown(shown, () => setOpen(false), box);
-  const watch = useRef<Watch>({ trigger, box });
+  const close = () => setOpen(false);
+  const trigger = useTriggerShown(shown, close, box);
+  const watch = useRef<Watch>({ trigger, box, close });
   watch.current.trigger = trigger;
+  watch.current.close = close;
   return (
     <WatchContext.Provider value={watch.current}>
       <Radix.Root {...props} open={shown} onOpenChange={setOpen} />
@@ -90,11 +94,27 @@ export function Anchor({ ref, ...props }: ComponentProps<typeof Radix.Anchor>) {
   return <Radix.Anchor {...props} ref={useWatched(ref, "trigger")} />;
 }
 
+// NOTE: fazer-ai/projects#1366. A toast raised while the popover is open is the layer above it and
+// took its Escape: the toast closed, with its "Try again", and the picker stayed. The popover takes
+// the key back and answers it as Radix would, `onEscapeKeyDown` first. See docs/modals.md.
 export function Content({
   ref,
+  onEscapeKeyDown,
   ...props
 }: ComponentProps<typeof Radix.Content>) {
-  return <Radix.Content {...props} ref={useWatched(ref, "box")} />;
+  const watch = useContext(WatchContext);
+  const escapeUnderToast = useTakesEscapeUnderToast((event) => {
+    onEscapeKeyDown?.(event);
+    if (!event.defaultPrevented) watch?.close();
+  });
+  return (
+    <Radix.Content
+      {...props}
+      {...escapeUnderToast}
+      onEscapeKeyDown={onEscapeKeyDown}
+      ref={useWatched(ref, "box")}
+    />
+  );
 }
 
 // NOTE: Radix also exports each part under a second name (`Popover`, `PopoverTrigger`...). Those

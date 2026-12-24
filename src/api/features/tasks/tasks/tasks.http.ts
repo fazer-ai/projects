@@ -84,6 +84,7 @@ import {
   RecurrenceSpecError,
   type RecurrenceSpecErrorCode,
 } from "@/shared/recurrence/shorthand";
+import { KEY_UNUSED_HEADER } from "@/shared/text-limits";
 
 // NOTE: What the task, label and status routes share: the id schema, the refusal of every error
 // the three services raise, and the write wrapper (idempotency ledger, then the realtime publish
@@ -1048,6 +1049,9 @@ export async function taskWrite<T, P>(
   outside?: (prepared: P) => Promise<void>,
 ) {
   const changes: TaskChange[] = [];
+  // NOTE: the ledger runs the work only for a key it holds no answer for, so a refusal thrown in there
+  // proves the key saved nothing. One thrown after it (the reread) comes from a committed write.
+  let running = false;
   try {
     const prepared = await prepare();
     const result = await withRequestIdempotency({
@@ -1062,6 +1066,7 @@ export async function taskWrite<T, P>(
       translate,
       outside: outside ? () => outside(prepared) : undefined,
       run: async (tx) => {
+        running = true;
         changes.length = 0;
         const result = await run(tx, prepared, changes);
         return result instanceof Responded
@@ -1069,6 +1074,7 @@ export async function taskWrite<T, P>(
           : { status, body: result };
       },
     });
+    running = false;
     ctx.set.status = result.status;
     if (result.replayed) {
       ctx.set.headers["idempotent-replayed"] = "true";
@@ -1109,6 +1115,8 @@ export async function taskWrite<T, P>(
     const refusal = tasksRefusal(error);
     if (!refusal) throw error;
     ctx.set.status = refusal.status;
+    if (running && refusal.status === 422 && ctx.headers["idempotency-key"])
+      ctx.set.headers[KEY_UNUSED_HEADER] = "true";
     // NOTE: typed as the plain error body every route declares; a route that documents its extra
     // fields (the nudge's 409) declares them in its own `response`.
     return { ...refusal.extra, error: refusal.error } as { error: string };

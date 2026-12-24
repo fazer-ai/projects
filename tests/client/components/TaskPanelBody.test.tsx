@@ -34,7 +34,10 @@ import {
   type TasksSocket,
   useTasksLive,
 } from "@/client/contexts/TasksLiveContext";
-import { OFFLINE_CACHED_HEADER } from "@/client/lib/offlineCache";
+import {
+  OFFLINE_CACHED_HEADER,
+  setOfflineUser,
+} from "@/client/lib/offlineCache";
 import {
   resetOfflineQueueForTests,
   resolveTemporaryIdForTests,
@@ -129,10 +132,17 @@ function asServerDates(body: Partial<Task>): Partial<Task> {
 
 // NOTE: lets a test close the panel (unmount it) while the provider and the fake API stay.
 let closePanel: () => void = () => {};
+// NOTE: or move it to another task.
+let showTask: (id: string) => void = () => {};
+// NOTE: or draw it again with nothing changed.
+let redrawPanel: () => void = () => {};
 function PanelSlot({ id }: { id: string }) {
-  const [shown, setShown] = useState(true);
-  closePanel = () => setShown(false);
-  return shown ? <TaskPanelBody taskId={id} /> : null;
+  const [shown, setShown] = useState<string | null>(id);
+  closePanel = () => setShown(null);
+  showTask = setShown;
+  const [, redraw] = useState(0);
+  redrawPanel = () => redraw((n) => n + 1);
+  return shown === null ? null : <TaskPanelBody taskId={shown} />;
 }
 
 function LocationProbe() {
@@ -1249,21 +1259,6 @@ describe("TaskPanelBody", () => {
     setServerTask({ ...task, dueAt: "2026-11-01T12:00:00-03:00" });
     await triggerLiveReload();
     expect(due).toHaveValue("2026-10-15");
-  });
-
-  test("a failed date save reverts the draft instead of leaving it looking saved", async () => {
-    // NOTE: `commit` used to fire the PATCH and forget it; a failure left the typed date on screen
-    // with nothing to say it never reached the server, which reads as saved until the next reload
-    // happens to prove otherwise (round 2 review).
-    await open(makeTask({ dueAt: "2026-10-02T12:00:00-03:00" }), {
-      "PATCH /api/v1/tasks/:id": () =>
-        reply(422, { error: "could not update the task" }),
-    });
-    const due = await screen.findByLabelText(/^(Due|Vencimento)$/);
-    fireEvent.change(due, { target: { value: "2026-10-15" } });
-    fireEvent.blur(due);
-    await act(async () => {});
-    expect(due).toHaveValue("2026-10-02");
   });
 
   test("a newer date edit made while a failed save is in flight is not discarded by that failure", async () => {
@@ -3448,7 +3443,7 @@ describe("the single write queue invariant (family 1)", () => {
     const secondPatch = deferred<Task>();
     const task = makeTask({ dueAt: null });
     let secondCalls = 0;
-    await open(task, {
+    const { setServerTask } = await open(task, {
       "PATCH /api/v1/tasks/:id": (call) => {
         const body = call.body as Partial<Task>;
         if (body.dueAt?.startsWith("2026-10-15")) return firstPatch.promise;
@@ -3469,6 +3464,8 @@ describe("the single write queue invariant (family 1)", () => {
     // The FIRST commit's own (now stale) response lands while the second is still pending. It must
     // not resync the field back to the date it named: October 20 is the more recent, still
     // outstanding draft.
+    // NOTE: the server reads back what it saved, as the reread behind each save asks it.
+    setServerTask({ ...task, dueAt: "2026-10-15T09:00:00-03:00" });
     await act(async () => {
       firstPatch.resolve({ ...task, dueAt: "2026-10-15T09:00:00-03:00" });
     });
@@ -3476,6 +3473,7 @@ describe("the single write queue invariant (family 1)", () => {
 
     // Resolving the first is what unblocks the queue and lets the second's own PATCH finally go out.
     await waitFor(() => expect(secondCalls).toBe(1));
+    setServerTask({ ...task, dueAt: "2026-10-20T09:00:00-03:00" });
     await act(async () => {
       secondPatch.resolve({ ...task, dueAt: "2026-10-20T09:00:00-03:00" });
     });
@@ -5824,6 +5822,945 @@ describe("an edited title the discard dialog asks about (#447)", () => {
     fireEvent.keyDown(title, { key: "Enter" });
     await waitFor(() => expect(patchesOf(api)).toBe(1));
   });
+});
+
+// NOTE: fazer-ai/projects#1366. A field whose save failed says so under itself, with a way to try again,
+// in place of a toast. What was typed stays; a pick goes back to the saved value.
+describe("a field whose save failed", () => {
+  const REFUSED = "O servidor não quis";
+  const AGAIN = "Try again";
+  const DONES = ["8", "9"].map((id) => ({
+    ...STATUSES[0],
+    id,
+    name: `Pronto ${id}`,
+    category: "DONE",
+    sortOrder: Number(id),
+    isDefault: false,
+  }));
+  const patches = (api: { calls: FakeCall[] }) =>
+    api.calls.filter((c) => c.method === "PATCH").map((c) => c.body);
+  // NOTE: refuses while `on`, then saves as the server does.
+  async function openRefusing(
+    over: Partial<Task> = {},
+    before: (call: FakeCall) => unknown = () => {},
+  ) {
+    let task = makeTask(over);
+    const refusing = { on: true };
+    const opened = await open(task, {
+      "GET /api/v1/tasks/:id": () => task,
+      "GET /api/v1/statuses": () => ({ data: [...STATUSES, ...DONES] }),
+      "PATCH /api/v1/tasks/:id": async (call) => {
+        await before(call);
+        if (refusing.on) return reply(422, { error: REFUSED });
+        const { addAssigneeIds, removeAssigneeIds, ...rest } =
+          call.body as Record<string, string[]>;
+        task = { ...task, ...asServerDates(rest as Partial<Task>) };
+        if (addAssigneeIds)
+          task.assignees = [
+            ...task.assignees,
+            ...(PEOPLE.filter((p) => addAssigneeIds.includes(p.id)) as never[]),
+          ];
+        if (removeAssigneeIds)
+          task.assignees = task.assignees.filter(
+            (a) => !removeAssigneeIds.includes(a.id),
+          );
+        return task;
+      },
+    });
+    return {
+      ...opened,
+      refusing,
+      change: (next: Partial<Task>) => {
+        task = { ...task, ...next };
+      },
+    };
+  }
+  const lines = () =>
+    [
+      ...document.querySelectorAll<HTMLElement>(
+        "[data-toast-key][data-state=open]",
+      ),
+    ].filter((toast) => within(toast).queryByRole("button", { name: AGAIN }));
+  const line = () => lines()[0] ?? null;
+  const press = async (name: string, toast = lines()[0]) =>
+    fireEvent.click(within(toast as HTMLElement).getByRole("button", { name }));
+  const said = () => lines().map((toast) => toast.textContent ?? "");
+  const edit = async (field: HTMLElement, value: string) => {
+    fireEvent.change(field, { target: { value } });
+    fireEvent.blur(field);
+    await waitFor(() => expect(line()).toHaveTextContent(REFUSED));
+  };
+  const typed = [
+    {
+      name: "title",
+      what: "Title not saved.",
+      field: () => screen.findByRole("textbox", { name: /^Title$/ }),
+      before: "Antes",
+      after: "Depois",
+      sent: { title: "Depois" },
+    },
+    {
+      name: "start",
+      what: "Start not saved.",
+      field: () => screen.findByLabelText(/^Start$/),
+      before: "2026-10-01",
+      after: "2026-10-03",
+      sent: { startAt: "2026-10-03" },
+    },
+    {
+      name: "due",
+      what: "Due not saved.",
+      field: () => screen.findByLabelText(/^Due$/),
+      before: "2026-10-10",
+      after: "2026-10-15",
+      sent: { dueAt: "2026-10-15" },
+    },
+  ];
+  const DATED = {
+    title: "Antes",
+    startAt: "2026-10-01T12:00:00-03:00",
+    dueAt: "2026-10-10T12:00:00-03:00",
+    allDay: true,
+  };
+
+  for (const { name, what, field, before, after, sent } of typed)
+    test(`${name}: what was typed stays, is not sent again by leaving it, and Try again saves it`, async () => {
+      const { api, refusing } = await openRefusing(DATED);
+      const input = await field();
+      await edit(input, after);
+      expect(input).toHaveValue(after);
+      expect(input).toHaveAttribute("aria-invalid", "true");
+      expect(said()).toEqual([expect.stringContaining(`${what} ${REFUSED}`)]);
+      // NOTE: nothing of it inside the panel.
+      expect(screen.getByRole("dialog")).not.toHaveTextContent(REFUSED);
+      fireEvent.focus(input);
+      fireEvent.blur(input);
+      await act(async () => {});
+      expect(patches(api)).toEqual([sent]);
+      await triggerLiveReload();
+      expect(input).toHaveValue(after);
+
+      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Tab" });
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      await screen.findByText("Discard changes?");
+      fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+
+      refusing.on = false;
+      await press(AGAIN);
+      await waitFor(() => expect(line()).toBeNull());
+      expect(patches(api)).toEqual([sent, sent]);
+      expect(input).toHaveValue(after);
+      expect(input).not.toHaveAttribute("aria-invalid");
+      expect(before).not.toBe(after);
+    });
+
+  for (const { name, field, before, after, sent } of typed)
+    test(`${name}: closing the toast keeps what was typed, and discarding on the way out takes the toast with it`, async () => {
+      const { api, refusing, onClose } = await openRefusing(DATED);
+      const input = await field();
+      await edit(input, after);
+      await press("Dismiss");
+      expect(line()).toBeNull();
+      expect(input).toHaveValue(after);
+      fireEvent.focus(input);
+      fireEvent.blur(input);
+      await act(async () => {});
+      expect(patches(api)).toEqual([sent]);
+      // NOTE: another value is tried on leaving the field, and says so if it fails too.
+      await edit(input, before === "Antes" ? "Outra" : "2026-10-07");
+      expect(patches(api)).toHaveLength(2);
+      expect(lines()).toHaveLength(1);
+
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      await screen.findByText("Discard changes?");
+      fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      await act(async () => closePanel());
+      expect(line()).toBeNull();
+      expect(refusing.on).toBe(true);
+      expect(patches(api)).toHaveLength(2);
+    });
+
+  test("Try again sends what is in the field when it is pressed, once", async () => {
+    let out: Promise<void> | null = null;
+    const landed = deferred<void>();
+    const { api, refusing } = await openRefusing(DATED, () => out);
+    const title = await screen.findByRole("textbox", { name: /^Title$/ });
+    await edit(title, "Depois");
+    refusing.on = false;
+    out = landed.promise;
+    fireEvent.focus(title);
+    fireEvent.change(title, { target: { value: "Agora" } });
+    // NOTE: pressing the button leaves the field first.
+    const again = within(line() as HTMLElement).getByRole("button", {
+      name: AGAIN,
+    });
+    fireEvent.blur(title);
+    await waitFor(() => expect(patches(api)).toHaveLength(2));
+    fireEvent.click(again);
+    await act(async () => landed.resolve());
+    await waitFor(() => expect(line()).toBeNull());
+    await waitFor(() => expect(title).toBeEnabled());
+    await act(async () => {});
+    await waitFor(() => expect(fakeCallsInFlight()).toBe(0));
+    expect(patches(api)).toEqual([{ title: "Depois" }, { title: "Agora" }]);
+  });
+
+  test("Try again pressed on a newer text that is refused too sends it once", async () => {
+    let out: Promise<void> | null = null;
+    const answered = deferred<void>();
+    const { api } = await openRefusing(DATED, () => out);
+    const title = await screen.findByRole("textbox", { name: /^Title$/ });
+    await edit(title, "Depois");
+    out = answered.promise;
+    fireEvent.change(title, { target: { value: "Agora" } });
+    const again = within(line() as HTMLElement).getByRole("button", {
+      name: AGAIN,
+    });
+    fireEvent.blur(title);
+    await waitFor(() => expect(patches(api)).toHaveLength(2));
+    fireEvent.click(again);
+    await act(async () => answered.resolve());
+    await waitFor(() => expect(title).toBeEnabled());
+    await waitFor(() => expect(fakeCallsInFlight()).toBe(0));
+    await waitFor(() => expect(lines()).toHaveLength(1));
+    expect(patches(api)).toEqual([{ title: "Depois" }, { title: "Agora" }]);
+  });
+
+  test("two fields that failed have a toast each, and one's Try again leaves the other's alone", async () => {
+    const out = deferred<void>();
+    const { api, refusing } = await openRefusing(DATED, () => out.promise);
+    const title = await screen.findByRole("textbox", { name: /^Title$/ });
+    const start = screen.getByLabelText(/^Start$/);
+    const due = screen.getByLabelText(/^Due$/);
+    fireEvent.change(title, { target: { value: "Depois" } });
+    fireEvent.blur(title);
+    fireEvent.change(start, { target: { value: "2026-10-03" } });
+    fireEvent.blur(start);
+    fireEvent.change(due, { target: { value: "2026-10-15" } });
+    fireEvent.blur(due);
+    await act(async () => out.resolve());
+    await waitFor(() => expect(lines()).toHaveLength(3));
+    expect(said()).toEqual([
+      expect.stringContaining("Title not saved."),
+      expect.stringContaining("Start not saved."),
+      expect.stringContaining("Due not saved."),
+    ]);
+    expect(
+      [title, start, due].map((f) => (f as HTMLInputElement).value),
+    ).toEqual(["Depois", "2026-10-03", "2026-10-15"]);
+    refusing.on = false;
+    await press(AGAIN, lines()[1]);
+    await waitFor(() => expect(patches(api)).toHaveLength(4));
+    await waitFor(() => expect(start).not.toHaveAttribute("aria-invalid"));
+    expect(patches(api)[3]).toEqual({ startAt: "2026-10-03" });
+    expect(said()).toEqual([
+      expect.stringContaining("Title not saved."),
+      expect.stringContaining("Due not saved."),
+    ]);
+    expect(due).toHaveValue("2026-10-15");
+    expect(due).toHaveAttribute("aria-invalid", "true");
+  });
+
+  for (const [first, second] of [
+    ["Start", "Due"],
+    ["Due", "Start"],
+  ] as const)
+    test(`dates: only ${first} fails, with ${second} changed before the answer: it alone is told and sent again`, async () => {
+      const keys = { Start: "startAt", Due: "dueAt" } as const;
+      const out = deferred<void>();
+      let refuse = true;
+      const { api, refusing } = await openRefusing(DATED, async (call) => {
+        const own = keys[first] in (call.body as object);
+        if (own && refuse) await out.promise;
+        refusing.on = own && refuse;
+      });
+      const [a, b] = [
+        await screen.findByLabelText(new RegExp(`^${first}$`)),
+        screen.getByLabelText(new RegExp(`^${second}$`)),
+      ];
+      fireEvent.change(a, { target: { value: "2026-10-05" } });
+      fireEvent.blur(a);
+      fireEvent.change(b, { target: { value: "2026-10-06" } });
+      fireEvent.blur(b);
+      await act(async () => out.resolve());
+      await waitFor(() => expect(patches(api)).toHaveLength(2));
+      await waitFor(() => expect(fakeCallsInFlight()).toBe(0));
+      expect(said()).toEqual([expect.stringContaining(`${first} not saved.`)]);
+      expect(a).toHaveValue("2026-10-05");
+      expect(b).toHaveValue("2026-10-06");
+      // NOTE: changing the other again does not send this one along.
+      refuse = false;
+      fireEvent.change(b, { target: { value: "2026-10-07" } });
+      fireEvent.blur(b);
+      await waitFor(() => expect(patches(api)).toHaveLength(3));
+      await waitFor(() => expect(fakeCallsInFlight()).toBe(0));
+      expect(lines()).toHaveLength(1);
+      await press(AGAIN);
+      await waitFor(() => expect(patches(api)).toHaveLength(4));
+      expect(patches(api)).toEqual([
+        { [keys[first]]: "2026-10-05" },
+        { [keys[second]]: "2026-10-06" },
+        { [keys[second]]: "2026-10-07" },
+        { [keys[first]]: "2026-10-05" },
+      ]);
+      await waitFor(() => expect(a).not.toHaveAttribute("aria-invalid"));
+    });
+
+  test("dates: one typed back to the old value while its save is out stays, and is sent on leaving", async () => {
+    const out = deferred<void>();
+    const { api, refusing } = await openRefusing(DATED, () => out.promise);
+    refusing.on = false;
+    const due = await screen.findByLabelText(/^Due$/);
+    fireEvent.change(due, { target: { value: "2026-10-15" } });
+    fireEvent.blur(due);
+    await waitFor(() => expect(patches(api)).toHaveLength(1));
+    fireEvent.change(due, { target: { value: "2026-10-10" } });
+    await act(async () => out.resolve());
+    await waitFor(() => expect(fakeCallsInFlight()).toBe(0));
+    await triggerLiveReload();
+    expect(due).toHaveValue("2026-10-10");
+    fireEvent.blur(due);
+    await waitFor(() =>
+      expect(patches(api)).toEqual([
+        { dueAt: "2026-10-15" },
+        { dueAt: "2026-10-10" },
+      ]),
+    );
+  });
+
+  test("dates: a date whose save failed under a newer one is kept and said, and sent again alone", async () => {
+    const first = deferred<void>();
+    const again = deferred<void>();
+    const { api, refusing } = await openRefusing(DATED, async (call) => {
+      if (!("startAt" in (call.body as object))) refusing.on = false;
+      else await (refusing.on ? first : again).promise;
+    });
+    const start = await screen.findByLabelText(/^Start$/);
+    const due = screen.getByLabelText(/^Due$/);
+    fireEvent.change(start, { target: { value: "2026-10-03" } });
+    fireEvent.blur(start);
+    fireEvent.change(due, { target: { value: "2026-10-15" } });
+    fireEvent.blur(due);
+    await act(async () => first.resolve());
+    await waitFor(() => expect(line()).toHaveTextContent(REFUSED));
+    expect(start).toHaveValue("2026-10-03");
+    expect(start).toHaveAttribute("aria-invalid", "true");
+    expect(due).toHaveValue("2026-10-15");
+    await press(AGAIN);
+    // NOTE: a date typed while it goes is not said to have failed once it lands.
+    fireEvent.change(due, { target: { value: "2026-10-16" } });
+    await act(async () => again.resolve());
+    await waitFor(() => expect(line()).toBeNull());
+    expect(patches(api)).toEqual([
+      { startAt: "2026-10-03" },
+      { dueAt: "2026-10-15" },
+      { startAt: "2026-10-03" },
+    ]);
+    expect(start).toHaveValue("2026-10-03");
+    expect(due).toHaveValue("2026-10-16");
+  });
+
+  test("dates: a date corrected while its first save failed is not said to have failed", async () => {
+    const first = deferred<void>();
+    const { refusing } = await openRefusing(DATED, async (call) => {
+      const { startAt } = call.body as Partial<Task>;
+      if (startAt === "2026-10-03") await first.promise;
+      else refusing.on = false;
+    });
+    const start = await screen.findByLabelText(/^Start$/);
+    for (const value of ["2026-10-03", "2026-10-05"]) {
+      fireEvent.change(start, { target: { value } });
+      fireEvent.blur(start);
+    }
+    await act(async () => first.resolve());
+    await act(async () => {});
+    await waitFor(() => expect(fakeCallsInFlight()).toBe(0));
+    fireEvent.change(screen.getByLabelText(/^Due$/), {
+      target: { value: "2026-10-16" },
+    });
+    expect(line()).toBeNull();
+    expect(start).toHaveValue("2026-10-05");
+  });
+
+  test("a failed text the server ends up with holds nothing unsaved, and follows the next change", async () => {
+    const { change } = await openRefusing(DATED);
+    const title = await screen.findByRole("textbox", { name: /^Title$/ });
+    await edit(title, "Depois");
+    change({ title: "Depois" });
+    await triggerLiveReload();
+    expect(line()).toBeNull();
+    const due = screen.getByLabelText(/^Due$/);
+    await edit(due, "2026-10-15");
+    change({ title: "De outra pessoa", dueAt: "2026-10-15T12:00:00-03:00" });
+    await triggerLiveReload();
+    expect(title).toHaveValue("De outra pessoa");
+    change({ dueAt: "2026-10-20T12:00:00-03:00" });
+    await triggerLiveReload();
+    expect(due).toHaveValue("2026-10-20");
+    fireEvent.change(due, { target: { value: "2026-10-21" } });
+    fireEvent.change(title, { target: { value: "Depois 2" } });
+    expect(line()).toBeNull();
+  });
+
+  test("title: Escape drops it, and another text is sent on leaving", async () => {
+    const { api } = await openRefusing(DATED);
+    const title = await screen.findByRole("textbox", { name: /^Title$/ });
+    await edit(title, "Depois");
+    fireEvent.change(title, { target: { value: "Depois 2" } });
+    fireEvent.blur(title);
+    await waitFor(() =>
+      expect(patches(api)).toEqual([
+        { title: "Depois" },
+        { title: "Depois 2" },
+      ]),
+    );
+    await waitFor(() => expect(title).toBeEnabled());
+    fireEvent.keyDown(title, { key: "Escape" });
+    expect(title).toHaveValue("Antes");
+    expect(line()).toBeNull();
+  });
+
+  test("dates: one changed by someone else while the save is out is followed, and Try again leaves it alone", async () => {
+    const out = deferred<void>();
+    const { api, refusing, change } = await openRefusing(DATED, () =>
+      refusing.on ? out.promise : undefined,
+    );
+    const start = await screen.findByLabelText(/^Start$/);
+    const due = screen.getByLabelText(/^Due$/);
+    fireEvent.change(start, { target: { value: "2026-10-03" } });
+    fireEvent.blur(start);
+    await waitFor(() => expect(patches(api)).toHaveLength(1));
+    change({ dueAt: "2026-10-20T12:00:00-03:00" });
+    await triggerLiveReload();
+    expect(due).toHaveValue("2026-10-20");
+    await act(async () => out.resolve());
+    await waitFor(() => expect(line()).toHaveTextContent(REFUSED));
+    expect(start).toHaveValue("2026-10-03");
+    expect(start).toHaveAttribute("aria-invalid", "true");
+    expect(due).toHaveValue("2026-10-20");
+    fireEvent.focus(start);
+    fireEvent.blur(start);
+    await act(async () => {});
+    expect(patches(api)).toHaveLength(1);
+    refusing.on = false;
+    await press(AGAIN);
+    await waitFor(() => expect(line()).toBeNull());
+    expect(patches(api)).toEqual([
+      { startAt: "2026-10-03" },
+      { startAt: "2026-10-03" },
+    ]);
+  });
+
+  test("dates: one that was saved follows again while the other still has not", async () => {
+    const first = deferred<void>();
+    const { api, refusing, change } = await openRefusing(
+      DATED,
+      async (call) => {
+        if ("startAt" in (call.body as object)) await first.promise;
+        else refusing.on = false;
+      },
+    );
+    const start = await screen.findByLabelText(/^Start$/);
+    const due = screen.getByLabelText(/^Due$/);
+    fireEvent.change(start, { target: { value: "2026-10-03" } });
+    fireEvent.blur(start);
+    fireEvent.change(due, { target: { value: "2026-10-15" } });
+    fireEvent.blur(due);
+    await act(async () => first.resolve());
+    await waitFor(() => expect(line()).toHaveTextContent(REFUSED));
+    change({ dueAt: "2026-10-20T12:00:00-03:00" });
+    await triggerLiveReload();
+    expect(due).toHaveValue("2026-10-20");
+    expect(start).toHaveValue("2026-10-03");
+    await press(AGAIN);
+    await waitFor(() => expect(line()).toBeNull());
+    expect(patches(api).at(-1)).toEqual({ startAt: "2026-10-03" });
+  });
+
+  test("dates: a whole-day switch that failed keeps to it, over dates someone else changed", async () => {
+    const { api, refusing, change } = await openRefusing(DATED);
+    const allDay = await screen.findByRole("switch", { name: /All day/ });
+    fireEvent.click(allDay);
+    await waitFor(() => expect(line()).toHaveTextContent(REFUSED));
+    change({ dueAt: "2026-10-20T12:00:00-03:00" });
+    await triggerLiveReload();
+    expect(allDay).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByLabelText(/^Due$/)).toHaveValue("2026-10-20");
+    expect(screen.getByLabelText(/Time of Due/)).toHaveValue("09:00");
+    refusing.on = false;
+    await press(AGAIN);
+    await waitFor(() => expect(patches(api)).toHaveLength(2));
+    expect((patches(api)[1] as Partial<Task>).dueAt).toBe(
+      zonedIso("2026-10-20", "09:00", TZ),
+    );
+  });
+
+  test("dates: one saved before follows someone else's change while the next is out", async () => {
+    const out = deferred<void>();
+    const { api, refusing, change } = await openRefusing(DATED, (call) =>
+      "dueAt" in (call.body as object) ? out.promise : undefined,
+    );
+    refusing.on = false;
+    const start = await screen.findByLabelText(/^Start$/);
+    const due = screen.getByLabelText(/^Due$/);
+    fireEvent.change(start, { target: { value: "2026-10-03" } });
+    fireEvent.blur(start);
+    await waitFor(() => expect(patches(api)).toHaveLength(1));
+    await waitFor(() => expect(fakeCallsInFlight()).toBe(0));
+    refusing.on = true;
+    fireEvent.change(due, { target: { value: "2026-10-15" } });
+    fireEvent.blur(due);
+    await waitFor(() => expect(patches(api)).toHaveLength(2));
+    change({ startAt: "2026-10-05T12:00:00-03:00" });
+    await triggerLiveReload();
+    expect(start).toHaveValue("2026-10-05");
+    await act(async () => out.resolve());
+    await waitFor(() => expect(line()).toHaveTextContent(REFUSED));
+    expect(start).toHaveValue("2026-10-05");
+    expect(due).toHaveAttribute("aria-invalid", "true");
+  });
+
+  test("dates: the whole-day switch follows someone else's change when it was not the one that failed", async () => {
+    const { change } = await openRefusing(DATED);
+    await edit(await screen.findByLabelText(/^Start$/), "2026-10-03");
+    change({ allDay: false });
+    await triggerLiveReload();
+    expect(screen.getByRole("switch", { name: /All day/ })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+  });
+
+  test("dates: a whole-day switch that was saved follows again while a date is being typed", async () => {
+    const out = deferred<void>();
+    const { api, refusing, change } = await openRefusing(
+      DATED,
+      () => out.promise,
+    );
+    refusing.on = false;
+    const allDay = await screen.findByRole("switch", { name: /All day/ });
+    fireEvent.click(allDay);
+    await waitFor(() => expect(patches(api)).toHaveLength(1));
+    const due = screen.getByLabelText(/^Due$/);
+    fireEvent.change(due, { target: { value: "2026-10-15" } });
+    change({ allDay: false });
+    await act(async () => out.resolve());
+    await waitFor(() => expect(fakeCallsInFlight()).toBe(0));
+    await triggerLiveReload();
+    expect(allDay).toHaveAttribute("aria-checked", "false");
+    change({ ...DATED });
+    await triggerLiveReload();
+    expect(allDay).toHaveAttribute("aria-checked", "true");
+    expect(due).toHaveValue("2026-10-15");
+  });
+
+  for (const [name, key] of [
+    ["Start", "startAt"],
+    ["Due", "dueAt"],
+  ] as const)
+    test(`dates: ${name} cleared while the save that set it is out stays cleared when only the clear fails`, async () => {
+      const set = deferred<void>();
+      const { api, refusing } = await openRefusing(
+        { ...DATED, [key]: null },
+        async (call) => {
+          const value = (call.body as Partial<Task>)[key];
+          if (value !== null) await set.promise;
+          refusing.on = value === null;
+        },
+      );
+      const field = await screen.findByLabelText(new RegExp(`^${name}$`));
+      fireEvent.change(field, { target: { value: "2026-10-05" } });
+      fireEvent.blur(field);
+      await waitFor(() => expect(patches(api)).toHaveLength(1));
+      fireEvent.click(
+        screen.getByRole("button", { name: new RegExp(`Clear ${name}`) }),
+      );
+      await act(async () => set.resolve());
+      await waitFor(() => expect(line()).toHaveTextContent(REFUSED));
+      expect(field).toHaveValue("");
+      expect(field).toHaveAttribute("aria-invalid", "true");
+      expect(patches(api)).toEqual([{ [key]: "2026-10-05" }, { [key]: null }]);
+    });
+
+  for (const [name, key, other] of [
+    ["Start", "startAt", "dueAt"],
+    ["Due", "dueAt", "startAt"],
+  ] as const)
+    test(`dates: ${name} cleared stays cleared when someone else changes the other date while it goes and it fails`, async () => {
+      const out = deferred<void>();
+      const { api, change } = await openRefusing(DATED, () => out.promise);
+      const field = await screen.findByLabelText(new RegExp(`^${name}$`));
+      fireEvent.click(
+        screen.getByRole("button", { name: new RegExp(`Clear ${name}`) }),
+      );
+      await waitFor(() => expect(patches(api)).toEqual([{ [key]: null }]));
+      change({ [other]: "2026-10-07T12:00:00-03:00" });
+      await triggerLiveReload();
+      expect(field).toHaveValue("");
+      await act(async () => out.resolve());
+      await waitFor(() => expect(line()).toHaveTextContent(REFUSED));
+      expect(field).toHaveValue("");
+    });
+
+  test("dates: the date that failed, put back while a newer one is out, is sent", async () => {
+    const newer = deferred<void>();
+    const { api, refusing } = await openRefusing(DATED, async (call) => {
+      if ((call.body as Partial<Task>).startAt === "2026-10-05")
+        await newer.promise;
+    });
+    const start = await screen.findByLabelText(/^Start$/);
+    await edit(start, "2026-10-03");
+    refusing.on = false;
+    for (const value of ["2026-10-05", "2026-10-03"]) {
+      fireEvent.change(start, { target: { value } });
+      fireEvent.blur(start);
+    }
+    await act(async () => newer.resolve());
+    await waitFor(() =>
+      expect(patches(api)).toEqual([
+        { startAt: "2026-10-03" },
+        { startAt: "2026-10-05" },
+        { startAt: "2026-10-03" },
+      ]),
+    );
+    expect(start).toHaveValue("2026-10-03");
+  });
+
+  for (const [name, doneAt] of [
+    ["an open task", null],
+    ["a task already done", "2026-10-01T10:00:00.000Z"],
+  ] as const)
+    test(`status: Try again on ${name} completes the occurrence it was picked on, not the one the task is on by then`, async () => {
+      const { api, refusing, change } = await openRefusing({
+        ...DATED,
+        ...(doneAt && { doneAt, statusId: "8" }),
+      });
+      const select = await screen.findByRole("combobox", { name: /^Status$/ });
+      await waitFor(() => expect(select).toBeEnabled());
+      fireEvent.change(select, { target: { value: "9" } });
+      await waitFor(() => expect(line()).toHaveTextContent(REFUSED));
+      change({ dueAt: "2026-10-11T12:00:00-03:00" });
+      await triggerLiveReload();
+      refusing.on = false;
+      await press(AGAIN);
+      await waitFor(() => expect(patches(api)).toHaveLength(2));
+      const sent = { statusId: "9", occurrence: DATED.dueAt };
+      expect(patches(api)).toEqual([sent, sent]);
+    });
+
+  test("dates: a retry sends the date that failed alone, and the other follows what someone else saved", async () => {
+    const { api, refusing, change } = await openRefusing(DATED);
+    const start = await screen.findByLabelText(/^Start$/);
+    await edit(start, "2026-10-03");
+    change({ dueAt: "2026-10-20T12:00:00-03:00" });
+    await triggerLiveReload();
+    expect(screen.getByLabelText(/^Due$/)).toHaveValue("2026-10-20");
+    expect(start).toHaveValue("2026-10-03");
+    fireEvent.focus(start);
+    fireEvent.blur(start);
+    await act(async () => {});
+    expect(patches(api)).toHaveLength(1);
+    refusing.on = false;
+    await press(AGAIN);
+    await waitFor(() => expect(line()).toBeNull());
+    expect(patches(api).at(-1)).toEqual({ startAt: "2026-10-03" });
+  });
+
+  for (const { label, pick, back, said, sent } of [
+    {
+      label: /^Status$/,
+      pick: "4",
+      back: "2",
+      said: `Status not saved: Em progresso. ${REFUSED}`,
+      sent: { statusId: "4" },
+    },
+    {
+      label: /^Priority$/,
+      pick: "3",
+      back: "0",
+      said: REFUSED,
+      sent: { priority: 3 },
+    },
+  ])
+    test(`${label.source}: goes back to the saved value, says what was not saved, and Try again sends it`, async () => {
+      const { api, refusing, onClose } = await openRefusing();
+      const select = await screen.findByRole("combobox", { name: label });
+      await waitFor(() => expect(select).toBeEnabled());
+      fireEvent.change(select, { target: { value: pick } });
+      await waitFor(() => expect(line()).toHaveTextContent(said));
+      expect(select).toHaveValue(back);
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      await act(async () => {});
+      expect(onClose).toHaveBeenCalled();
+
+      refusing.on = false;
+      await press(AGAIN);
+      await waitFor(() => expect(line()).toBeNull());
+      expect(patches(api)).toEqual([sent, sent]);
+    });
+
+  test("a pick someone else made meanwhile is no longer said to be unsaved, and another pick replaces the line", async () => {
+    const { change } = await openRefusing();
+    const priority = await screen.findByRole("combobox", {
+      name: /^Priority$/,
+    });
+    fireEvent.change(priority, { target: { value: "3" } });
+    await waitFor(() => expect(line()).toBeInTheDocument());
+    fireEvent.change(priority, { target: { value: "4" } });
+    await waitFor(() => expect(lines()).toHaveLength(1));
+    change({ priority: 4 });
+    await triggerLiveReload();
+    expect(line()).toBeNull();
+    // NOTE: settled for good: a later change does not bring the line back.
+    change({ priority: 1 });
+    await triggerLiveReload();
+    expect(line()).toBeNull();
+  });
+
+  test("a status someone else set meanwhile is no longer said to be unsaved", async () => {
+    const { change } = await openRefusing();
+    const select = await screen.findByRole("combobox", { name: /^Status$/ });
+    await waitFor(() => expect(select).toBeEnabled());
+    fireEvent.change(select, { target: { value: "4" } });
+    await waitFor(() => expect(line()).toBeInTheDocument());
+    change({ statusId: "4" });
+    await triggerLiveReload();
+    expect(line()).toBeNull();
+  });
+
+  test("another pick that saves drops the line of the one that failed", async () => {
+    const { refusing } = await openRefusing();
+    const priority = await screen.findByRole("combobox", {
+      name: /^Priority$/,
+    });
+    fireEvent.change(priority, { target: { value: "3" } });
+    await waitFor(() => expect(line()).toBeInTheDocument());
+    await waitFor(() => expect(priority).toBeEnabled());
+    refusing.on = false;
+    fireEvent.change(priority, { target: { value: "4" } });
+    await waitFor(() => expect(priority).toHaveValue("4"));
+    await waitFor(() => expect(line()).toBeNull());
+  });
+
+  test("people: the toast says who was not assigned, and Try again sends that one alone", async () => {
+    const { api, refusing, change } = await openRefusing();
+    fireEvent.click(await screen.findByRole("button", { name: /^Assign$/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /Lucas/ }));
+    await waitFor(() =>
+      expect(line()).toHaveTextContent(
+        `Lucas Moreira was not assigned. ${REFUSED}`,
+      ),
+    );
+    change({ assignees: [PEOPLE[1]] as never });
+    await triggerLiveReload();
+    refusing.on = false;
+    await press(AGAIN);
+    await waitFor(() => expect(line()).toBeNull());
+    expect(patches(api)).toEqual([
+      { addAssigneeIds: ["2"] },
+      { addAssigneeIds: ["2"] },
+    ]);
+    expect(
+      screen.getByRole("button", { name: "Remove Lúcia Andrade" }),
+    ).toBeInTheDocument();
+  });
+
+  test("people: two that failed share the field's toast, are sent together, and a closed toast forgets them", async () => {
+    const { api, refusing } = await openRefusing({
+      assignees: [
+        { ...PEOPLE[0], id: "7", handle: "bia", name: "Bia" },
+      ] as never,
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /^Assign$/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /Lucas/ }));
+    await waitFor(() => expect(lines()).toHaveLength(1));
+    fireEvent.click(await screen.findByRole("option", { name: /Lúcia/ }));
+    const both = `Lucas Moreira was not assigned. Lúcia Andrade was not assigned. ${REFUSED}`;
+    await waitFor(() => expect(line()).toHaveTextContent(both));
+    expect(lines()).toHaveLength(1);
+    // NOTE: one that goes in on its own leaves the other to be sent.
+    await press(AGAIN);
+    await waitFor(() => expect(patches(api)).toHaveLength(3));
+    await waitFor(() => expect(line()).toHaveTextContent(both));
+    refusing.on = false;
+    fireEvent.click(await screen.findByRole("option", { name: /Lucas/ }));
+    await waitFor(() =>
+      expect(line()).not.toHaveTextContent("Lucas Moreira was not assigned."),
+    );
+    expect(line()).toHaveTextContent("Lúcia Andrade was not assigned.");
+    await press("Dismiss");
+    refusing.on = true;
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove Bia", hidden: true }),
+    );
+    await waitFor(() => expect(line()).toHaveTextContent("was not removed."));
+    expect(line()).not.toHaveTextContent("Lúcia Andrade was not assigned.");
+    refusing.on = false;
+    await press(AGAIN);
+    await waitFor(() => expect(line()).toBeNull());
+    expect(patches(api)).toEqual([
+      { addAssigneeIds: ["2"] },
+      { addAssigneeIds: ["3"] },
+      { addAssigneeIds: ["2", "3"] },
+      { addAssigneeIds: ["2"] },
+      { removeAssigneeIds: ["7"] },
+      { removeAssigneeIds: ["7"] },
+    ]);
+  });
+
+  test("labels: a removal that failed keeps the label and says so", async () => {
+    await openRefusing({
+      labels: [{ id: "5", title: "fiscal", color: null }] as never,
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Remove fiscal" }),
+    );
+    await waitFor(() =>
+      expect(line()).toHaveTextContent(
+        `Label “fiscal” was not removed. ${REFUSED}`,
+      ),
+    );
+    expect(
+      screen.getByRole("button", { name: "Remove fiscal" }),
+    ).toBeInTheDocument();
+  });
+
+  // NOTE: two tasks, each refusing until told otherwise, the first one's saves held.
+  async function openTwo() {
+    const tasks: Record<string, Task> = {
+      "1": makeTask({ id: "1", title: "A primeira" }),
+      "2": makeTask({ id: "2", title: "A segunda" }),
+    };
+    const refusing = { on: true };
+    const held: Record<string, Promise<void> | undefined> = {};
+    const idOf = (call: FakeCall) => call.path.split("/").at(-1) as string;
+    const opened = await open(tasks["1"] as Task, {
+      "GET /api/v1/tasks/:id": (call) => tasks[idOf(call)],
+      "PATCH /api/v1/tasks/:id": async (call) => {
+        const refused = refusing.on;
+        await held[idOf(call)];
+        if (refused) return reply(422, { error: REFUSED });
+        const next = { ...tasks[idOf(call)], ...(call.body as object) } as Task;
+        tasks[idOf(call)] = next;
+        return next;
+      },
+    });
+    const writes = () =>
+      opened.api.calls
+        .filter((c) => c.method === "PATCH")
+        .map((c) => [idOf(c), c.body]);
+    const priority = () =>
+      screen.findByRole("combobox", { name: /^Priority$/ });
+    return { ...opened, refusing, held, writes, priority };
+  }
+
+  for (const [where, leave] of [
+    ["closed", async () => closePanel()],
+    ["on another task", async () => showTask("2")],
+  ] as const)
+    test(`a pick that fails, or is tried again, with the panel ${where} is of the task it was made on`, async () => {
+      const { refusing, held, writes, priority } = await openTwo();
+      const gate = deferred<void>();
+      held["1"] = gate.promise;
+      fireEvent.change(await priority(), { target: { value: "3" } });
+      await act(leave);
+      await act(async () => gate.resolve());
+      await waitFor(() => expect(line()).toHaveTextContent(REFUSED));
+      expect(line()).toHaveTextContent("#1 · Priority not saved: High.");
+      refusing.on = false;
+      await press(AGAIN);
+      await waitFor(() =>
+        expect(writes()).toEqual([
+          ["1", { priority: 3 }],
+          ["1", { priority: 3 }],
+        ]),
+      );
+      await act(async () => {});
+      expect(line()).toBeNull();
+      if (where === "on another task")
+        expect(await priority()).toHaveValue("0");
+    });
+
+  test("a slow save of one task neither closes nor changes the toast of the same field on another", async () => {
+    const { refusing, held, writes, priority } = await openTwo();
+    const gate = deferred<void>();
+    held["1"] = gate.promise;
+    refusing.on = false;
+    fireEvent.change(await priority(), { target: { value: "3" } });
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    await act(async () => showTask("2"));
+    await screen.findByDisplayValue("A segunda");
+    refusing.on = true;
+    fireEvent.change(await priority(), { target: { value: "4" } });
+    await waitFor(() => expect(line()).toHaveTextContent("#2 · "));
+    await act(async () => gate.resolve());
+    await waitFor(() => expect(fakeCallsInFlight()).toBe(0));
+    expect(said()).toEqual([expect.stringContaining("#2 · ")]);
+  });
+
+  for (const where of ["open", "closed"] as const)
+    test(`signing out with the panel ${where} takes the toast along: it would act as whoever comes next`, async () => {
+      const { priority } = await openTwo();
+      fireEvent.change(await priority(), { target: { value: "3" } });
+      await waitFor(() => expect(lines()).toHaveLength(1));
+      if (where === "closed") {
+        await act(async () => closePanel());
+        expect(
+          screen.queryByRole("combobox", { name: /^Priority$/ }),
+        ).toBeNull();
+        expect(lines()).toHaveLength(1);
+      }
+      try {
+        await act(async () => setOfflineUser("9"));
+        expect(line()).toBeNull();
+      } finally {
+        await setOfflineUser(null);
+      }
+    });
+
+  test("a text dropped while its save was out, and refused after, is told with nothing to try again", async () => {
+    const { refusing, held } = await openTwo();
+    const gate = deferred<void>();
+    held["1"] = gate.promise;
+    const title = await screen.findByRole("textbox", { name: /^Title$/ });
+    fireEvent.change(title, { target: { value: "Outro" } });
+    fireEvent.blur(title);
+    await act(async () => showTask("2"));
+    await screen.findByDisplayValue("A segunda");
+    // NOTE: back on the task: the field is another visit's.
+    await act(async () => showTask("1"));
+    await screen.findByDisplayValue("A primeira");
+    await act(async () => gate.resolve());
+    expect(await screen.findByText(REFUSED)).toBeInTheDocument();
+    expect(line()).toBeNull();
+    expect(refusing.on).toBe(true);
+    expect(screen.getByDisplayValue("A primeira")).toBeInTheDocument();
+  });
+});
+
+// NOTE: fazer-ai/projects#1366 (Codex r6 on #1359). Which id a failed read asked for goes with the error
+// the screen took: the late answer of a task the panel left is not one of the task it shows.
+test("a late 404 of the task the panel left does not bring back the one that was deleted", async () => {
+  const late = deferred<ReturnType<typeof reply>>();
+  let deleted = false;
+  await open(makeTask({ id: "1" }), {
+    "GET /api/v1/tasks/:id": (call) => {
+      if (call.path.endsWith("/1")) return late.promise;
+      return deleted
+        ? reply(404, { error: "Task not found" })
+        : makeTask({ id: "2", title: "A segunda" });
+    },
+  });
+  await act(async () => showTask("2"));
+  await screen.findByDisplayValue("A segunda");
+  deleted = true;
+  await triggerLiveReload();
+  expect(await screen.findByText("Task not found")).toBeInTheDocument();
+  await act(async () => late.resolve(reply(404, { error: "Task not found" })));
+  await act(async () => redrawPanel());
+  expect(screen.getByText("Task not found")).toBeInTheDocument();
+  expect(screen.queryByDisplayValue("A segunda")).toBeNull();
 });
 
 // NOTE: fazer-ai/projects#738, Codex r8 on #827. The panel moved to another task shows that task's

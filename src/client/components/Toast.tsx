@@ -14,6 +14,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { useToastsReachableFromDialogs } from "@/client/lib/focusToasts";
 import { passEscapeToDialog } from "@/client/lib/keyboard";
+import { onOfflineIdentity } from "@/client/lib/offlineCache";
 import { TOAST_VIEWPORT_ATTR } from "@/client/lib/pageBehindDialog";
 import { claimRequestSuggestion } from "@/client/lib/reportSuggestion";
 import { cn, generateId } from "@/client/lib/utils";
@@ -45,6 +46,12 @@ export interface ToastOptions {
   persistent?: boolean;
   // NOTE: Shown beside an open toast with the same message instead of replacing it (#535).
   stack?: boolean;
+  // NOTE: fazer-ai/projects#1366. The person closed it, by the button, Escape or a swipe (its action
+  // closes it too, and runs first), or signing out did (`ofIdentity`). Not called when the app does, by
+  // `dismissToast` or a replacement.
+  onDismiss?: () => void;
+  // NOTE: fazer-ai/projects#1366. It belongs to whoever is signed in, and closes when that changes.
+  ofIdentity?: boolean;
 }
 
 interface ToastItem {
@@ -58,6 +65,8 @@ interface ToastItem {
   // NOTE: fazer-ai/projects#654. The action is the report suggestion the bug report provider attached
   // (reportSuggestion.ts), not the caller's.
   suggested?: boolean;
+  onDismiss?: () => void;
+  ofIdentity?: boolean;
 }
 
 // NOTE: fazer-ai/projects#535, a port of fazer-ai/bunfire#380. A toast raised again while open
@@ -308,6 +317,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const handleOpenChange = useCallback(
     (internalId: string, open: boolean) => {
       if (open) return;
+      toastsRef.current
+        .find((toast) => toast.internalId === internalId)
+        ?.onDismiss?.();
       // NOTE: only when this toast holds the focus: another one closing (swiped, expired) leaves
       // a focus in the list where it is (Codex r4 on #346).
       const node = viewportRef.current?.querySelector(
@@ -326,6 +338,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       pendingTimeoutsRef.current.add(timeoutId);
     },
     [leaveToast],
+  );
+
+  // NOTE: here, not where such a toast is raised: it outlives what raised it, and never this provider.
+  useEffect(
+    () =>
+      onOfflineIdentity(() => {
+        for (const toast of toastsRef.current)
+          if (toast.ofIdentity && toast.open)
+            handleOpenChange(toast.internalId, false);
+      }),
+    [handleOpenChange],
   );
 
   const dismissToast = useCallback(
@@ -371,7 +394,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       // save collapses into the toast that carries the suggestion and keeps its action.
       const suggestion =
         type === "error" && !requested.action ? claimRequestSuggestion() : null;
-      const { persistent } = requested;
+      const { persistent, onDismiss, ofIdentity } = requested;
       const id = slotOf(message, type, requested);
       // NOTE: the toast holding the focus, if any, read before the replacement below unmounts it.
       const focusedKey = (
@@ -414,6 +437,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                       !!suggestion ||
                       (!requested.action && !!t.suggested && type === "error"),
                     persistent,
+                    onDismiss,
+                    ofIdentity,
                   }
                 : t,
             );
@@ -431,6 +456,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             action: requested.action ?? suggestion ?? undefined,
             suggested: !!suggestion,
             persistent,
+            onDismiss,
+            ofIdentity,
           },
         ];
       });

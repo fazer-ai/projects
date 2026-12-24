@@ -259,11 +259,12 @@ export function useTaskActions() {
       task: Task,
       statusId: string,
       onAnswered?: (task: Task) => void,
+      occurrence: string | null = occurrenceIdentity(task),
     ): Promise<Task> => {
       const result = await completeWithStatus(
         task.id,
         statusId,
-        occurrenceIdentity(task),
+        occurrence,
         task.updatedAt,
       );
       onAnswered?.(result.task);
@@ -288,11 +289,15 @@ export function useTaskActions() {
   // does for the checkbox. The panel's field and the board's drop (fazer-ai/projects#378) both write
   // a status this way.
   const patchStatus = useCallback(
-    (task: Task, status: { id: string; category: string }): Promise<Task> =>
+    (
+      task: Task,
+      status: { id: string; category: string },
+      occurrence: string | null = occurrenceIdentity(task),
+    ): Promise<Task> =>
       patchFields(
         task.id,
         status.category === "DONE"
-          ? { statusId: status.id, occurrence: occurrenceIdentity(task) }
+          ? { statusId: status.id, occurrence }
           : { statusId: status.id },
         undefined,
         task.updatedAt,
@@ -311,6 +316,11 @@ export function useTaskActions() {
       task: Task,
       status: { id: string; category: string },
       onAnswered?: (task: Task) => void,
+      // NOTE: fazer-ai/projects#1366. For a caller that says the failure in its own place: no toast.
+      onFailed?: (error: unknown) => void,
+      // NOTE: the one the status was picked on, for a retry: the task may be on its next date by then,
+      // and completing that one would record what nobody did.
+      occurrence?: string | null,
     ): Promise<boolean> => {
       const failed = t(
         "task.actions.updateFailed",
@@ -318,22 +328,26 @@ export function useTaskActions() {
       );
       if (task.doneAt === null && status.category === "DONE") {
         try {
-          await completeIntoStatus(task, status.id, onAnswered);
+          await completeIntoStatus(task, status.id, onAnswered, occurrence);
           return true;
         } catch (err) {
-          notCompleted(err, failed);
+          if (onFailed) {
+            onFailed(err);
+            void invalidate();
+          } else notCompleted(err, failed);
           return false;
         }
       }
       try {
-        const answered = await patchStatus(task, status);
+        const answered = await patchStatus(task, status, occurrence);
         // NOTE: Codex r1 on #377. Awaited apart from `onAnswered`: an optional call skips evaluating
         // its arguments, so `onAnswered?.(await write())` wrote nothing for a caller with none.
         onAnswered?.(answered);
         void invalidate();
         return true;
       } catch (err) {
-        showToast(errorMessage(t, err, failed), "error");
+        if (onFailed) onFailed(err);
+        else showToast(errorMessage(t, err, failed), "error");
         void invalidate();
         return false;
       }

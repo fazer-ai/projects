@@ -21,7 +21,11 @@ import {
   TaskPanelBody,
 } from "@/client/components/tasks/TaskPanelBody";
 import { useCopyLink } from "@/client/hooks/useCopyLink";
-import { isTemporaryId, useRealIdOf } from "@/client/lib/offlineQueue";
+import {
+  isTemporaryId,
+  useRealIdOf,
+  useTemporaryTaskGone,
+} from "@/client/lib/offlineQueue";
 import {
   backgroundLocationOf,
   matchTaskPath,
@@ -138,6 +142,8 @@ export function TaskPanelHost({
   // NOTE: fazer-ai/projects#1361. The number the task goes by now: the panel stays on the temporary id
   // after the queue sends the task.
   const titleId = useRealIdOf(shownId ?? "");
+  // NOTE: fazer-ai/projects#1366. The body then says the same.
+  const titleGone = useTemporaryTaskGone(titleId);
   if (taskId !== null && taskId !== shownId) setShownId(taskId);
 
   // NOTE: a close the user asked for, pending until the navigation that performs it. Keyed by id so
@@ -252,9 +258,11 @@ export function TaskPanelHost({
       onBackClose={closeByBack}
       onDiscard={discardBody}
       title={
-        isTemporaryId(titleId)
-          ? t("task.panel.titleQueued", "Task not synced yet")
-          : t("task.panel.title", "Task #{{id}}", { id: titleId })
+        titleGone
+          ? t("task.panel.notFound", "Task not found")
+          : isTemporaryId(titleId)
+            ? t("task.panel.titleQueued", "Task not synced yet")
+            : t("task.panel.title", "Task #{{id}}", { id: titleId })
       }
     >
       {shownId !== null && (

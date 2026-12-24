@@ -3,6 +3,7 @@ import { CheckCircle2, Link2, ListTree, Plus, X } from "lucide-react";
 import {
   type ComponentPropsWithRef,
   type MouseEvent,
+  type ReactNode,
   useCallback,
   useEffect,
   useId,
@@ -58,6 +59,7 @@ import {
   type TaskCreate,
   type TaskLink,
 } from "@/client/lib/tasks";
+import { toastTitle } from "@/client/lib/toastTitle";
 import { cn, errorMessage } from "@/client/lib/utils";
 import { FILTER_TEXT_MAX_LENGTH } from "@/shared/filter-dsl";
 import { TASK_TITLE_MAX_LENGTH } from "@/shared/text-limits";
@@ -504,6 +506,29 @@ export function useQueuedLinks(
   });
 }
 
+const TITLE_SLOT = "\u2063";
+
+// NOTE: two lines of the picker at most.
+const NOTICE_TITLE_MAX = 76;
+
+// NOTE: fazer-ai/projects#1366. The sentence whole, whatever the length of the title it is about. The
+// title is cut in the text, not by a style, so its closing quote comes after the ellipsis and the
+// sentence goes on in the same line. Read aloud, the title is whole. The sentence is translated whole
+// and cut at the title.
+function withShortTitle(sentence: string, title: string): ReactNode {
+  const short = toastTitle(title, NOTICE_TITLE_MAX);
+  const [before = "", after = ""] = sentence.split(TITLE_SLOT);
+  if (short === title) return `${before}${title}${after}`;
+  return (
+    <>
+      {before}
+      <span aria-hidden="true">{short}</span>
+      <span className="sr-only">{title}</span>
+      {after}
+    </>
+  );
+}
+
 // The task's links: what it blocks, what it is part of, what it relates to, each written from this
 // task's side ("Bloqueada por #12"). "Add link" takes a kind and a text, and either finds the task or
 // creates it already linked; "New subtask" opens a row that creates them in sequence, whatever the
@@ -720,16 +745,22 @@ export function TaskLinks({
     void onCreated().catch(() => undefined);
     // NOTE: the picker stays, ready for the next one, and says what it made: near the panel's bottom
     // it covers the end of the list.
-    const made = t(
-      "task.links.createdNotice",
-      "“{{title}}” was created and linked. Type the next one.",
-      { title },
+    const made = withShortTitle(
+      t(
+        "task.links.createdNotice",
+        "“{{title}}” was created and linked. Type the next one.",
+        { title: TITLE_SLOT },
+      ),
+      title,
     );
     if (!isQueuedResult(created)) return { notice: made };
-    const waiting = t(
-      "task.links.queuedNotice",
-      "“{{title}}” is waiting for the connection to be created and linked. Type the next one.",
-      { title },
+    const waiting = withShortTitle(
+      t(
+        "task.links.queuedNotice",
+        "“{{title}}” is waiting for the connection to be created and linked. Type the next one.",
+        { title: TITLE_SLOT },
+      ),
+      title,
     );
     // NOTE: the queue sends it, or has it refused, with the picker still open: `useQueuedLinks` renders
     // this section again then. A refusal is the banner's to say.

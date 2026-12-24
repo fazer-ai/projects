@@ -6162,6 +6162,555 @@ describe("the offline write queue", () => {
 
 // NOTE: fazer-ai/projects#458. A reply written offline queues like a comment, filed under its root,
 // and one answering a comment that is itself still waiting goes with that comment's server id.
+// NOTE: fazer-ai/projects#1366. What is changed on a task whose create was refused goes with that
+// create: into its body when nothing of it can have landed, and as an edit right behind it otherwise.
+describe("the offline write queue: a refused create", () => {
+  const create = () => queue.queuedWritesNow().find((w) => w.kind === "create");
+  // NOTE: a rule's 422 is marked by the server, which looked the key up and found it free. `bare`: one
+  // from before that lookup.
+  const bare = (status: number) => () =>
+    Response.json({ error: "não" }, { status });
+  const refusal = (status: number) => () =>
+    Response.json(
+      { error: "não" },
+      {
+        status,
+        headers: status === 422 ? { "Idempotency-Key-Unused": "true" } : {},
+      },
+    );
+  const accepts = (req: Sent) =>
+    req.method === "POST"
+      ? Response.json(
+          {
+            ...TASK,
+            ...req.body,
+            id: "99",
+            updatedAt: "2026-10-15T13:00:00.000Z",
+          },
+          { status: 201 },
+        )
+      : Response.json({ ...TASK, ...req.body, id: "99" });
+  const made = async (answer: typeof server, body: object = {}) => {
+    offline.on = true;
+    const task = await tasks.createTask(
+      { title: "Nova", ...body } as never,
+      "kn",
+    );
+    offline.on = false;
+    server = answer;
+    await queue.replayQueue();
+    return task.id;
+  };
+  const retry = async (answer: typeof server = accepts) => {
+    sent.length = 0;
+    server = answer;
+    await queue.redoWrite(String(create()?.key), "kn2");
+  };
+
+  beforeEach(() => {
+    seed("/api/v1/labels", {
+      data: [
+        { id: "3", title: "Urgente", color: null },
+        { id: "4", title: "Cliente", color: null },
+      ],
+    });
+  });
+
+  test("every field changed goes in the create sent again, under a new key", async () => {
+    const id = await made(refusal(422), { labelIds: ["3"] });
+    const edits = [
+      { title: "Corrigida" },
+      { startAt: "2026-10-20" },
+      { dueAt: "2026-10-21" },
+      { statusId: "2" },
+      { priority: 3 },
+      { addAssigneeIds: ["7"] },
+      { addLabelIds: ["4"] },
+      { removeLabelIds: ["3"] },
+    ];
+    for (const edit of edits) await tasks.patchTask(id, edit as never);
+    expect(create()?.state).toBe("failed");
+    expect(create()?.local).toMatchObject({
+      title: "Corrigida",
+      priority: 3,
+      statusId: "2",
+      labels: [{ id: "4" }],
+      assignees: [{ id: "7" }],
+    });
+    await retry();
+    expect(sent.map((s) => [s.method, s.key, s.body])).toEqual([
+      [
+        "POST",
+        "kn2",
+        {
+          title: "Corrigida",
+          startAt: "2026-10-20",
+          dueAt: "2026-10-21",
+          statusId: "2",
+          priority: 3,
+          assigneeIds: ["7"],
+          labelIds: ["4"],
+        },
+      ],
+    ]);
+    expect(queue.queuedWritesNow()).toEqual([]);
+  });
+
+  test("the change is on disk, and the task reads with it after a reload", async () => {
+    const id = await made(refusal(422));
+    await tasks.patchTask(id, { title: "Corrigida" });
+    queue.resetOfflineQueueForTests();
+    const read = await cache.offlineCaching((async () =>
+      Response.json({}, { status: 404 })) as unknown as typeof fetch)(
+      `http://localhost/api/v1/tasks/${id}`,
+    );
+    expect((await read.json()).title).toBe("Corrigida");
+  });
+
+  test("discarding the create drops the change with it", async () => {
+    const id = await made(refusal(422));
+    await tasks.patchTask(id, { title: "Corrigida" });
+    await queue.dismissWrite(String(create()?.key));
+    expect(queue.queuedWritesNow()).toEqual([]);
+  });
+
+  test("a create that may have landed is sent again as it was, and the changes follow as one edit", async () => {
+    let attempts = 0;
+    const id = await made(() =>
+      ++attempts === 1 ? "offline" : refusal(404)(),
+    );
+    await queue.replayQueue();
+    expect(create()?.state).toBe("failed");
+    await tasks.patchTask(id, { title: "Corrigida" });
+    await tasks.patchTask(id, { addLabelIds: ["3"] } as never);
+    await tasks.patchTask(id, { addLabelIds: ["4"] } as never);
+    await tasks.patchTask(id, { removeLabelIds: ["3"] } as never);
+    await retry();
+    expect(sent.map((s) => [s.method, s.path, s.body])).toEqual([
+      ["POST", "/api/v1/tasks", { title: "Nova" }],
+      [
+        "PATCH",
+        "/api/v1/tasks/99",
+        {
+          title: "Corrigida",
+          addLabelIds: ["4"],
+          removeLabelIds: ["3"],
+          ifUpdatedAt: "2026-10-15T13:00:00.000Z",
+        },
+      ],
+    ]);
+    expect(sent[0]?.key).toBe("kn");
+    expect(queue.queuedWritesNow()).toEqual([]);
+  });
+
+  test("a create that turns out refused by its body takes the changes kept for after it", async () => {
+    let attempts = 0;
+    const id = await made(() =>
+      ++attempts === 1 ? "offline" : refusal(404)(),
+    );
+    await queue.replayQueue();
+    await tasks.patchTask(id, { title: "Corrigida" });
+    await retry(refusal(422));
+    await retry();
+    expect(sent.map((s) => [s.key, s.body])).toEqual([
+      ["kn2", { title: "Corrigida" }],
+    ]);
+  });
+
+  // NOTE: a version published between the two attempts may refuse the body before the key is looked up,
+  // and a key found taken by another body is a 422 as well. The first attempt may have made the task.
+  test("a 422 that does not prove the first attempt saved nothing keeps the key and the body", async () => {
+    const id = await made(bare(422));
+    expect(create()?.state).toBe("failed");
+    await tasks.patchTask(id, { title: "Corrigida" });
+    await retry();
+    expect(sent.map((s) => [s.method, s.key, s.body.title])).toEqual([
+      ["POST", "kn", "Nova"],
+      ["PATCH", expect.any(String), "Corrigida"],
+    ]);
+    expect(queue.queuedWritesNow()).toEqual([]);
+  });
+
+  test("past the key's horizon the retry the person asked for goes under a new key", async () => {
+    let attempts = 0;
+    await made(() => (++attempts === 1 ? "offline" : refusal(404)()));
+    const now = Date.now();
+    const clock = spyOn(Date, "now").mockReturnValue(
+      now + queue.KEY_HORIZON_MS + 1000,
+    );
+    try {
+      await queue.replayQueue();
+      expect(create()?.failure?.status).toBe(queue.MAY_HAVE_LANDED);
+      await retry();
+    } finally {
+      clock.mockRestore();
+    }
+    expect(sent.map((s) => s.key)).toEqual(["kn2"]);
+  });
+
+  test("a change made while the create is out again reaches the task", async () => {
+    const id = await made(refusal(422));
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let out = () => {};
+    const started = new Promise<void>((resolve) => {
+      out = resolve;
+    });
+    const retrying = retry(async (req) => {
+      if (req.method === "POST") {
+        out();
+        await held;
+      }
+      return accepts(req);
+    });
+    await started;
+    await tasks.patchTask(id, { title: "Durante" });
+    release();
+    await retrying;
+    await queue.replayQueue();
+    expect(sent.map((s) => [s.method, s.body.title])).toEqual([
+      ["POST", "Nova"],
+      ["PATCH", "Durante"],
+    ]);
+    expect(queue.queuedWritesNow()).toEqual([]);
+  });
+
+  test("and stays with the create when that is refused again", async () => {
+    offline.on = true;
+    const { id } = await tasks.createTask({ title: "Nova" }, "kn");
+    await tasks.patchTask(id, { title: "Durante" });
+    offline.on = false;
+    server = refusal(422);
+    await queue.replayQueue();
+    expect(queue.queuedWritesNow()).toHaveLength(1);
+    expect(create()?.local.title).toBe("Durante");
+    await retry();
+    expect(sent.map((s) => s.body)).toEqual([{ title: "Durante" }]);
+  });
+
+  test("a completion and the edit that waited behind it go into the create refused before them", async () => {
+    offline.on = true;
+    const { id } = await tasks.createTask({ title: "Nova" }, "kn");
+    const done = await tasks.completeTask(id, "kc");
+    await tasks.patchTask(id, { title: "Depois" }, "kp");
+    offline.on = false;
+    server = refusal(422);
+    await queue.replayQueue();
+    expect(queue.queuedWritesNow().map((w) => [w.kind, w.state])).toEqual([
+      ["create", "failed"],
+    ]);
+    await retry();
+    expect(sent.map((s) => s.body)).toEqual([
+      { title: "Depois", statusId: done.task.statusId },
+    ]);
+  });
+
+  // NOTE: fazer-ai/projects#1369. A repeating task created already done records nothing and stays on its date.
+  const NOON = "2027-01-10T12:00:00.000Z";
+  const DAILY = { dueAt: "2027-01-10", recurrence: "daily" };
+  const doneStatus = async (id: string) =>
+    String((await tasks.completeTask(id, "kc")).task.statusId);
+  for (const [name, complete] of [
+    ["the button", async (id: string) => doneStatus(id)],
+    [
+      "a done status",
+      async (id: string) => {
+        const statusId = await doneStatus(id);
+        await tasks.reopenTask(id, "kr");
+        await tasks.patchTask(id, { statusId, occurrence: NOON } as never);
+        return statusId;
+      },
+    ],
+  ] as const)
+    test(`a repeating task completed by ${name} while its create is refused is completed after it, on the date it was made on`, async () => {
+      const id = await made(refusal(422), DAILY);
+      const statusId = await complete(id);
+      await tasks.patchTask(id, { dueAt: "2027-01-12" });
+      expect(create()?.local.doneAt).not.toBeNull();
+      await retry();
+      const [post, patch] = sent;
+      expect(sent).toHaveLength(2);
+      expect(post?.body).toMatchObject({
+        dueAt: "2027-01-12",
+        recurrence: "daily",
+      });
+      expect(post?.body.statusId).not.toBe(statusId);
+      expect(patch?.body).toMatchObject({
+        statusId,
+        occurrence: "2027-01-12T12:00:00.000Z",
+      });
+      expect(queue.queuedWritesNow()).toEqual([]);
+    });
+
+  for (const how of ["complete", "patch"] as const)
+    test(`a repeating task completed offline (${how}) is completed after its refused create is sent again`, async () => {
+      offline.on = true;
+      const { id } = await tasks.createTask(
+        { title: "Nova", ...DAILY } as never,
+        "kn",
+      );
+      const statusId = await doneStatus(id);
+      if (how === "patch") {
+        await tasks.reopenTask(id, "kr");
+        await tasks.patchTask(id, { statusId, occurrence: NOON } as never);
+      }
+      offline.on = false;
+      server = refusal(422);
+      await queue.replayQueue();
+      await retry();
+      expect(sent.map((s) => s.body.statusId === statusId)).toEqual([
+        false,
+        true,
+      ]);
+      expect(sent[1]?.body.occurrence).toBe(NOON);
+      expect(queue.queuedWritesNow()).toEqual([]);
+    });
+
+  test("a repeating task reopened before the create is sent again is not completed", async () => {
+    const id = await made(refusal(422), DAILY);
+    await tasks.completeTask(id, "kc");
+    const open = await tasks.reopenTask(id, "kr");
+    await retry();
+    expect(sent.map((s) => [s.method, s.body.statusId])).toEqual([
+      ["POST", open.statusId],
+    ]);
+  });
+
+  test("a repeating task whose create had landed is completed on the date it was made on, not the one it is on by then", async () => {
+    let attempts = 0;
+    const id = await made(
+      () => (++attempts === 1 ? "offline" : refusal(404)()),
+      DAILY,
+    );
+    await queue.replayQueue();
+    await tasks.completeTask(id, "kc");
+    await retry((req) =>
+      req.method === "POST"
+        ? Response.json(
+            {
+              ...TASK,
+              id: "99",
+              dueAt: "2027-01-11T12:00:00.000Z",
+              updatedAt: "2026-10-15T13:00:00.000Z",
+            },
+            { status: 201 },
+          )
+        : Response.json({ ...TASK, ...req.body, id: "99" }),
+    );
+    expect(sent.map((s) => s.body.occurrence)).toEqual([undefined, NOON]);
+  });
+
+  test("a repeating task with a start and no due date is completed on its start, at noon in its own time zone", async () => {
+    const id = await made(refusal(422), {
+      startAt: "2027-01-10",
+      recurrence: "daily",
+    });
+    await tasks.completeTask(id, "kc");
+    await retry((req) =>
+      Response.json(
+        {
+          ...TASK,
+          id: "99",
+          startAt: "2027-01-10T15:00:00.000Z",
+          timezone: "America/Sao_Paulo",
+        },
+        { status: req.method === "POST" ? 201 : 200 },
+      ),
+    );
+    expect(sent.map((s) => s.body.occurrence)).toEqual([
+      undefined,
+      "2027-01-10T15:00:00.000Z",
+    ]);
+  });
+
+  test("changes made during the retry go behind the one kept for after the create, with no conflict of its own", async () => {
+    let attempts = 0;
+    const id = await made(() =>
+      ++attempts === 1 ? "offline" : refusal(404)(),
+    );
+    await queue.replayQueue();
+    await tasks.patchTask(id, { title: "Corrigida" });
+    let version = 0;
+    let cut = true;
+    let during: Promise<unknown> | null = null;
+    let now: Record<string, unknown> = { ...TASK, id: "99" };
+    await retry(async (req) => {
+      if (req.method === "POST")
+        during = tasks.patchTask(id, { title: "Durante" });
+      await during;
+      if (req.method === "PATCH" && cut) throw new TypeError("Failed to fetch");
+      if (req.method === "PATCH" && req.body.ifUpdatedAt !== now.updatedAt)
+        return Response.json(
+          { error: "Conflict", current: now },
+          { status: 409 },
+        );
+      const { ifUpdatedAt: _, ...fields } = req.body;
+      now = {
+        ...now,
+        ...fields,
+        updatedAt: `2026-10-15T13:00:0${version++}.000Z`,
+      };
+      return Response.json(now, { status: req.method === "POST" ? 201 : 200 });
+    });
+    // NOTE: the pass the edit asked for while the retry ran ends on its own.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // NOTE: and so after a reload between them.
+    queue.resetOfflineQueueForTests();
+    cut = false;
+    sent.length = 0;
+    await queue.replayQueue();
+    expect(sent.map((s) => [s.method, s.body.title])).toEqual([
+      ["PATCH", "Corrigida"],
+      ["PATCH", "Durante"],
+    ]);
+    expect(queue.queuedWritesNow()).toEqual([]);
+  });
+
+  test("a pass cut after the kept change was written and before the create went sends it once", async () => {
+    let attempts = 0;
+    const id = await made(() =>
+      ++attempts === 1 ? "offline" : refusal(404)(),
+    );
+    await queue.replayQueue();
+    await tasks.patchTask(id, { title: "Corrigida" });
+    const store = users.get("7") as Map<string, { body: string }>;
+    const [entry, kept] = [...store].find(([k]) => k.startsWith("#q/")) as [
+      string,
+      { body: string },
+    ];
+    const write = JSON.parse(kept.body);
+    store.set(entry, {
+      ...kept,
+      body: JSON.stringify({ ...write, state: "pending", failure: undefined }),
+    });
+    store.set(`${entry}-edits`, {
+      ...kept,
+      body: JSON.stringify({
+        ...write,
+        id: `${write.id}-edits`,
+        key: "antes",
+        kind: "patch",
+        method: "PATCH",
+        path: `/api/v1/tasks/${id}`,
+        body: write.edits.patch,
+        seen: write.edits.seen,
+        edits: undefined,
+        failure: undefined,
+        state: "pending",
+        after: write.id,
+      }),
+    });
+    queue.resetOfflineQueueForTests();
+    sent.length = 0;
+    // NOTE: the edit gets no answer the first time, so what a reload finds is the entry on disk. It is read
+    // before the next pass, which would never end on one waiting for itself.
+    server = (req) => (req.method === "PATCH" ? "offline" : accepts(req));
+    await queue.replayQueue();
+    const left = [...store].flatMap(([k, v]) =>
+      k.startsWith("#q/") ? [JSON.parse(v.body)] : [],
+    );
+    expect(left.map((w) => [w.id, w.after])).toEqual([
+      [`${write.id}-edits`, write.id],
+    ]);
+    expect(queue.queuedWritesNow()).toHaveLength(1);
+    queue.resetOfflineQueueForTests();
+    server = accepts;
+    await queue.replayQueue();
+    expect(sent.map((s) => [s.method, s.body.title])).toEqual([
+      ["POST", "Nova"],
+      ["PATCH", "Corrigida"],
+    ]);
+    expect(queue.queuedWritesNow()).toEqual([]);
+    expect([...store.keys()].filter((k) => k.startsWith("#q/"))).toEqual([]);
+  });
+
+  test("completing and reopening the task go with the create", async () => {
+    const id = await made(refusal(422));
+    const done = await tasks.completeTask(id, "kc");
+    expect(done.task.doneAt).not.toBeNull();
+    expect(create()?.body.statusId).toBe(done.task.statusId);
+    const open = await tasks.reopenTask(id, "kr");
+    expect(open.doneAt).toBeNull();
+    expect(open.statusId).not.toBe(done.task.statusId);
+    await retry();
+    expect(sent.map((s) => [s.path, s.body])).toEqual([
+      ["/api/v1/tasks", { title: "Nova", statusId: open.statusId }],
+    ]);
+  });
+
+  test("what went into the create is no longer an edit of its own on disk", async () => {
+    offline.on = true;
+    const { id } = await tasks.createTask({ title: "Nova" }, "kn");
+    await tasks.patchTask(id, { title: "Durante" });
+    offline.on = false;
+    server = refusal(422);
+    await queue.replayQueue();
+    queue.resetOfflineQueueForTests();
+    await queue.replayQueue();
+    expect(queue.queuedWritesNow().map((w) => [w.kind, w.state])).toEqual([
+      ["create", "failed"],
+    ]);
+  });
+
+  test("a change kept for after the create survives a reload between the two", async () => {
+    let attempts = 0;
+    const id = await made(() =>
+      ++attempts === 1 ? "offline" : refusal(404)(),
+    );
+    await queue.replayQueue();
+    await tasks.patchTask(id, { title: "Corrigida" });
+    await retry((req) => (req.method === "POST" ? accepts(req) : "offline"));
+    queue.resetOfflineQueueForTests();
+    sent.length = 0;
+    server = accepts;
+    await queue.replayQueue();
+    expect(sent.map((s) => [s.method, s.path, s.body.title])).toEqual([
+      ["PATCH", "/api/v1/tasks/99", "Corrigida"],
+    ]);
+  });
+
+  test("a change made in another tab goes with the retry of this one", async () => {
+    await made(refusal(422));
+    const [entry, kept] = [...(users.get("7") ?? [])].find(([k]) =>
+      k.startsWith("#q/"),
+    ) as [string, { body: string }];
+    const write = JSON.parse(kept.body);
+    users.get("7")?.set(entry, {
+      ...kept,
+      body: JSON.stringify({ ...write, body: { title: "Da outra aba" } }),
+    } as never);
+    await retry();
+    expect(sent.map((s) => s.body)).toEqual([{ title: "Da outra aba" }]);
+  });
+
+  test("a change another tab's retry overtook goes behind that create", async () => {
+    const id = await made(refusal(422));
+    const entry = [...(users.get("7")?.keys() ?? [])].find((k) =>
+      k.startsWith("#q/"),
+    ) as string;
+    const kept = users.get("7")?.get(entry) as { body: string };
+    users.get("7")?.set(entry, {
+      ...kept,
+      body: JSON.stringify({
+        ...JSON.parse(kept.body),
+        key: "outra",
+        state: "pending",
+        failure: undefined,
+      }),
+    });
+    server = accepts;
+    sent.length = 0;
+    await tasks.patchTask(id, { title: "Daqui" });
+    await queue.replayQueue();
+    expect(sent.map((s) => [s.method, s.body.title])).toEqual([
+      ["POST", "Nova"],
+      ["PATCH", "Daqui"],
+    ]);
+  });
+});
+
 describe("the offline write queue: replies", () => {
   const offlineRead = () =>
     cache.offlineCaching((async () => {

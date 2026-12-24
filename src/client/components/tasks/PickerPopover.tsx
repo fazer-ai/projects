@@ -30,7 +30,7 @@ export interface PickerOption {
   section?: string;
 }
 
-export type PickerNotice = string | (() => string | null);
+export type PickerNotice = ReactNode | (() => ReactNode);
 type AfterCreate = "keep" | { notice: PickerNotice };
 
 interface OptionRun {
@@ -324,10 +324,8 @@ export function PickerPopover({
           {said && (
             <p
               role="status"
-              // NOTE: it carries a whole title, so it scrolls instead of pushing the field and the
-              // list out of a short window.
               className={cn(
-                "max-h-20 overflow-y-auto px-3 py-1.5 text-xs wrap-break-word text-text-muted",
+                "px-3 py-1.5 text-xs wrap-break-word text-text-muted",
                 { "border-b border-border": !saidAlone },
               )}
             >

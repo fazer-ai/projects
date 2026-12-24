@@ -2,7 +2,14 @@
 
 import { afterEach, describe, expect, test } from "bun:test";
 import * as Dialog from "@radix-ui/react-dialog";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import type { ReactNode } from "react";
 import { ToastProvider, useToast } from "@/client/components/Toast";
 import i18n from "@/client/lib/i18n";
@@ -323,6 +330,44 @@ describe("Toast", () => {
       return null;
     }
     expect(() => render(<Consumer />)).toThrow(/ToastProvider/);
+  });
+
+  // NOTE: fazer-ai/projects#1366.
+  test("onDismiss is told when the person closes the toast, not when the app does", async () => {
+    let toast: ReturnType<typeof useToast> | null = null;
+    const Grab = () => {
+      toast = useToast();
+      return null;
+    };
+    render(
+      <ToastProvider>
+        <Grab />
+      </ToastProvider>,
+    );
+    const closed: string[] = [];
+    const raise = (name: string) =>
+      act(() =>
+        toast?.showToast(name, "error", {
+          id: "one",
+          persistent: true,
+          onDismiss: () => closed.push(name),
+        }),
+      );
+    await raise("A");
+    await raise("B");
+    await act(async () => toast?.dismissToast("one"));
+    expect(closed).toEqual([]);
+    await raise("C");
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Dismiss" }).at(-1) as HTMLElement,
+    );
+    expect(closed).toEqual(["C"]);
+    await raise("D");
+    await raise("E");
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Dismiss" }).at(-1) as HTMLElement,
+    );
+    expect(closed).toEqual(["C", "E"]);
   });
 
   // NOTE: fazer-ai/projects#263. A board raises a persistent toast while its list may be out of

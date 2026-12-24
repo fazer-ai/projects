@@ -7,15 +7,15 @@ import { taskNumber } from "@/client/lib/offlineQueue";
 // never split in half).
 export const TOAST_TITLE_MAX = 60;
 
-export function toastTitle(title: string): string {
+export function toastTitle(title: string, max = TOAST_TITLE_MAX): string {
   const shown = title.trim().replace(/\s+/g, " ");
   const chars = Array.from(
     new Intl.Segmenter().segment(shown),
     (part) => part.segment,
   );
-  if (chars.length <= TOAST_TITLE_MAX) return shown;
+  if (chars.length <= max) return shown;
   return `${chars
-    .slice(0, TOAST_TITLE_MAX - 1)
+    .slice(0, max - 1)
     .join("")
     .trimEnd()}…`;
 }

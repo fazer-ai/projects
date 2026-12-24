@@ -12,6 +12,7 @@ import {
 import { usePortalContainer } from "@/client/components/PortalContainer";
 import { useOutsideCloseFocus } from "@/client/hooks/useOutsideCloseFocus";
 import { useTriggerShown } from "@/client/hooks/useTriggerShown";
+import { useTakesEscapeUnderToast } from "@/client/lib/keyboard";
 import { cn } from "@/client/lib/utils";
 
 interface PopoverProps {
@@ -138,15 +139,14 @@ export function Popover({
   // would sit in the top left corner; the trigger that comes back finds it closed and unpinned. A
   // trigger still shown but scrolled out of view by a scroller of its own is #1005's, below.
   const box = useRef<HTMLDivElement>(null);
-  const watched = useTriggerShown(
-    open,
-    () => {
-      cancelClose();
-      pinned.current = false;
-      setOpen(false);
-    },
-    box,
-  );
+  const dismiss = () => {
+    cancelClose();
+    pinned.current = false;
+    setOpen(false);
+  };
+  const watched = useTriggerShown(open, dismiss, box);
+  // NOTE: fazer-ai/projects#1366. Escape closes the box, not a toast raised over it.
+  const escapeUnderToast = useTakesEscapeUnderToast(dismiss);
   const trigger = useCallback(
     (node: HTMLButtonElement | null) => {
       triggerRef.current = node;
@@ -289,6 +289,7 @@ export function Popover({
             sideOffset={sideOffset}
             collisionPadding={8}
             aria-label={label}
+            {...escapeUnderToast}
             onPointerEnter={cancelClose}
             onPointerLeave={closeOnLeave}
             // NOTE: only a box opened deliberately records the press: one a hover opened never had
