@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 
 import { afterEach, describe, expect, test } from "bun:test";
+import { TooltipProvider } from "@radix-ui/react-tooltip";
 import {
   act,
   cleanup,
@@ -111,16 +112,21 @@ function renderAt(
   const body = withDraft ? () => <DraftBody /> : () => <p>task body</p>;
   // NOTE: the toast of the header's Copy link (fazer-ai/projects#463), as the app's shell provides.
   return render(
-    <ToastProvider>
-      <MemoryRouter initialEntries={entries} initialIndex={entries.length - 1}>
-        <Views />
-        <TaskPanelHost
-          enabled={enabled}
-          {...(!realBody && { renderBody: body })}
-        />
-        <LocationProbe />
-      </MemoryRouter>
-    </ToastProvider>,
+    <TooltipProvider>
+      <ToastProvider>
+        <MemoryRouter
+          initialEntries={entries}
+          initialIndex={entries.length - 1}
+        >
+          <Views />
+          <TaskPanelHost
+            enabled={enabled}
+            {...(!realBody && { renderBody: body })}
+          />
+          <LocationProbe />
+        </MemoryRouter>
+      </ToastProvider>
+    </TooltipProvider>,
   );
 }
 
@@ -157,6 +163,70 @@ describe("TaskPanelHost", () => {
     renderAt(["/t/42"]);
     expect(screen.getByRole("dialog", PANEL)).toBeInTheDocument();
     expect(screen.getByText("today view")).toBeInTheDocument();
+  });
+
+  // NOTE: fazer-ai/projects#1410.
+  describe("expanded", () => {
+    const OPEN = { name: "Expand task" };
+    const BACK = { name: "Collapse task" };
+    const isSheet = () =>
+      !screen.getByRole("dialog", PANEL).className.includes("lg:w-full");
+
+    test("the button covers the window and goes back, on the same address, keeping the draft and the focus", () => {
+      renderAt(FROM_UPCOMING, { withDraft: true });
+      const draft = screen.getByLabelText("Draft");
+      fireEvent.change(draft, { target: { value: "half a comment" } });
+      expect(isSheet()).toBe(true);
+      const button = screen.getByRole("button", OPEN);
+      button.focus();
+      fireEvent.click(button);
+      expect(isSheet()).toBe(false);
+      expect(currentLocation?.pathname).toBe("/t/42");
+      expect(screen.getByRole("button", BACK)).toHaveFocus();
+      expect(screen.getByLabelText("Draft")).toBe(draft);
+      fireEvent.click(screen.getByRole("button", BACK));
+      expect(isSheet()).toBe(true);
+      expect(screen.getByLabelText("Draft")).toBe(draft);
+      expect(draft).toHaveValue("half a comment");
+    });
+
+    test("a link to another task stays expanded, and the next task opened from a view starts on the side", async () => {
+      let go: ReturnType<typeof useNavigate> = () => {};
+      let at: Location | null = null;
+      function Opener() {
+        go = useNavigate();
+        at = useLocation();
+        return null;
+      }
+      render(
+        <TooltipProvider>
+          <ToastProvider>
+            <MemoryRouter initialEntries={["/proximas"]}>
+              <Views />
+              <TaskPanelHost
+                enabled
+                renderBody={(id) => <LinkBody taskId={id} />}
+              />
+              <Opener />
+              <LocationProbe />
+            </MemoryRouter>
+          </ToastProvider>
+        </TooltipProvider>,
+      );
+      const open = (id: string) =>
+        act(async () => openTaskAt(at as Location, go, id));
+      await open("42");
+      fireEvent.click(screen.getByRole("button", OPEN));
+      fireEvent.click(screen.getByText("Go to linked task"));
+      await flush();
+      expect(currentLocation?.pathname).toBe("/t/99");
+      expect(isSheet()).toBe(false);
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      await flush();
+      expect(currentLocation?.pathname).toBe("/proximas");
+      await open("42");
+      expect(isSheet()).toBe(true);
+    });
   });
 
   // NOTE: fazer-ai/projects#1361.
@@ -272,19 +342,21 @@ describe("TaskPanelHost", () => {
     // Closing 99 then walked back into that leftover sentinel, which read as task 42, and reopened
     // it instead of returning to /proximas (round 3 review, TaskLinks.tsx via Modal's suppressGuard).
     render(
-      <ToastProvider>
-        <MemoryRouter
-          initialEntries={FROM_UPCOMING}
-          initialIndex={FROM_UPCOMING.length - 1}
-        >
-          <Views />
-          <TaskPanelHost
-            renderBody={(id) => <LinkBody key={id} taskId={id} />}
-            enabled
-          />
-          <LocationProbe />
-        </MemoryRouter>
-      </ToastProvider>,
+      <TooltipProvider>
+        <ToastProvider>
+          <MemoryRouter
+            initialEntries={FROM_UPCOMING}
+            initialIndex={FROM_UPCOMING.length - 1}
+          >
+            <Views />
+            <TaskPanelHost
+              renderBody={(id) => <LinkBody key={id} taskId={id} />}
+              enabled
+            />
+            <LocationProbe />
+          </MemoryRouter>
+        </ToastProvider>
+      </TooltipProvider>,
     );
 
     fireEvent.change(screen.getByRole("textbox", { name: "Draft" }), {
@@ -321,19 +393,21 @@ describe("TaskPanelHost", () => {
         );
       }
       render(
-        <ToastProvider>
-          <MemoryRouter
-            initialEntries={FROM_UPCOMING}
-            initialIndex={FROM_UPCOMING.length - 1}
-          >
-            <Views />
-            <TaskPanelHost
-              renderBody={(id) => <MarkdownBody key={id} taskId={id} />}
-              enabled
-            />
-            <LocationProbe />
-          </MemoryRouter>
-        </ToastProvider>,
+        <TooltipProvider>
+          <ToastProvider>
+            <MemoryRouter
+              initialEntries={FROM_UPCOMING}
+              initialIndex={FROM_UPCOMING.length - 1}
+            >
+              <Views />
+              <TaskPanelHost
+                renderBody={(id) => <MarkdownBody key={id} taskId={id} />}
+                enabled
+              />
+              <LocationProbe />
+            </MemoryRouter>
+          </ToastProvider>
+        </TooltipProvider>,
       );
 
       fireEvent.click(screen.getByRole("link", { name: "tarefa relacionada" }));
@@ -365,22 +439,24 @@ describe("TaskPanelHost: onGuardChange publishes this panel's own guarded close"
   test("the published guard defers an action while the panel is dirty, and runs it once discarded", async () => {
     let guard: ((action: () => void) => void) | null = null;
     render(
-      <ToastProvider>
-        <MemoryRouter
-          initialEntries={FROM_UPCOMING}
-          initialIndex={FROM_UPCOMING.length - 1}
-        >
-          <Views />
-          <TaskPanelHost
-            renderBody={() => <DraftBody />}
-            enabled
-            onGuardChange={(g) => {
-              guard = g;
-            }}
-          />
-          <LocationProbe />
-        </MemoryRouter>
-      </ToastProvider>,
+      <TooltipProvider>
+        <ToastProvider>
+          <MemoryRouter
+            initialEntries={FROM_UPCOMING}
+            initialIndex={FROM_UPCOMING.length - 1}
+          >
+            <Views />
+            <TaskPanelHost
+              renderBody={() => <DraftBody />}
+              enabled
+              onGuardChange={(g) => {
+                guard = g;
+              }}
+            />
+            <LocationProbe />
+          </MemoryRouter>
+        </ToastProvider>
+      </TooltipProvider>,
     );
 
     fireEvent.change(screen.getByRole("textbox", { name: "Draft" }), {
@@ -406,18 +482,20 @@ describe("TaskPanelHost: onGuardChange publishes this panel's own guarded close"
   test("the published guard falls back to running immediately once no panel is open", async () => {
     let guard: ((action: () => void) => void) | null = null;
     render(
-      <ToastProvider>
-        <MemoryRouter initialEntries={["/t/42"]}>
-          <Views />
-          <TaskPanelHost
-            enabled
-            onGuardChange={(g) => {
-              guard = g ?? ((action) => action());
-            }}
-          />
-          <LocationProbe />
-        </MemoryRouter>
-      </ToastProvider>,
+      <TooltipProvider>
+        <ToastProvider>
+          <MemoryRouter initialEntries={["/t/42"]}>
+            <Views />
+            <TaskPanelHost
+              enabled
+              onGuardChange={(g) => {
+                guard = g ?? ((action) => action());
+              }}
+            />
+            <LocationProbe />
+          </MemoryRouter>
+        </ToastProvider>
+      </TooltipProvider>,
     );
 
     fireEvent.keyDown(screen.getByRole("dialog", PANEL), { key: "Escape" });

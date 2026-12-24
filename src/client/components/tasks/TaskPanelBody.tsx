@@ -1091,264 +1091,290 @@ function TaskDetail({
     <AttachmentViewerProvider>
       {/* NOTE: which task the panel finished loading, for the layout check to wait on instead of a
           fixed ceiling per open (fazer-ai/projects#316). */}
-      <div
-        ref={detailRef}
-        className="flex flex-col gap-6"
-        data-task-loaded={task.id}
-      >
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-start gap-3">
-            <TitleField
-              task={task}
-              onSave={(title) => saveTyped({ title }, "title")}
-            />
-          </div>
-          <CreatedLine task={task} />
-        </div>
+      {/* NOTE: fazer-ai/projects#1410. Two columns by the room this body has, not by a prop: expanded on
+          a wide window gives it, the side panel never does. One DOM for both, so nothing typed is
+          remounted by the switch. */}
+      <div className="@container">
+        <div
+          ref={detailRef}
+          className="mx-auto flex max-w-[100rem] flex-col gap-6 @6xl:grid @6xl:grid-cols-[minmax(0,1fr)_24rem] @6xl:grid-rows-[auto_1fr] @6xl:gap-x-8"
+          data-task-loaded={task.id}
+        >
+          <div className="flex min-w-0 flex-col gap-6">
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-start gap-3">
+                <TitleField
+                  task={task}
+                  onSave={(title) => saveTyped({ title }, "title")}
+                />
+              </div>
+              <CreatedLine task={task} />
+            </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            size="sm"
-            variant={task.doneAt ? "secondary" : "primary"}
-            loading={busy}
-            onClick={() => void toggleDone()}
-          >
-            {task.doneAt ? (
-              <>
-                <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                {t("task.panel.reopen", "Reopen")}
-              </>
-            ) : (
-              <>
-                <Check className="h-4 w-4" aria-hidden="true" />
-                {t("task.panel.complete", "Complete")}
-              </>
-            )}
-          </Button>
-          <Button size="sm" variant="secondary" onClick={() => move.open(task)}>
-            <ArrowRightLeft className="h-4 w-4" aria-hidden="true" />
-            {t("task.row.move", "Move to…")}
-          </Button>
-          {/* NOTE: fazer-ai/projects#1361. A merge goes by the tasks' numbers, and this one has none
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant={task.doneAt ? "secondary" : "primary"}
+                loading={busy}
+                onClick={() => void toggleDone()}
+              >
+                {task.doneAt ? (
+                  <>
+                    <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                    {t("task.panel.reopen", "Reopen")}
+                  </>
+                ) : (
+                  <>
+                    <Check className="h-4 w-4" aria-hidden="true" />
+                    {t("task.panel.complete", "Complete")}
+                  </>
+                )}
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => move.open(task)}
+              >
+                <ArrowRightLeft className="h-4 w-4" aria-hidden="true" />
+                {t("task.row.move", "Move to…")}
+              </Button>
+              {/* NOTE: fazer-ai/projects#1361. A merge goes by the tasks' numbers, and this one has none
               until it reaches the server. */}
-          {!isTemporaryId(realId) && (
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() =>
-                mergeInto.open({
-                  id: realId,
-                  title: task.title,
-                  projectId: task.projectId,
-                })
-              }
-            >
-              <GitMerge className="h-4 w-4" aria-hidden="true" />
-              {t("task.panel.mergeInto", "Merge into…")}
-            </Button>
-          )}
-          <Button size="sm" variant="danger" onClick={remove}>
-            <Trash2 className="h-4 w-4" aria-hidden="true" />
-            {t("task.delete.confirm", "Delete")}
-          </Button>
-        </div>
+              {!isTemporaryId(realId) && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() =>
+                    mergeInto.open({
+                      id: realId,
+                      title: task.title,
+                      projectId: task.projectId,
+                    })
+                  }
+                >
+                  <GitMerge className="h-4 w-4" aria-hidden="true" />
+                  {t("task.panel.mergeInto", "Merge into…")}
+                </Button>
+              )}
+              <Button size="sm" variant="danger" onClick={remove}>
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                {t("task.delete.confirm", "Delete")}
+              </Button>
+            </div>
+          </div>
 
-        <div className="grid grid-cols-[7.5rem_1fr] items-start gap-x-4 gap-y-3">
-          <Field label={t("task.fields.project", "Project")}>
-            {/* NOTE: react-router's own navigation never runs through the modal's discard guard (it
+          <div className="flex min-w-0 flex-col gap-6 @6xl:col-start-2 @6xl:row-span-2 @6xl:row-start-1 @6xl:border-l @6xl:border-border @6xl:pl-8">
+            <div className="grid grid-cols-[7.5rem_1fr] items-start gap-x-4 gap-y-3">
+              <Field label={t("task.fields.project", "Project")}>
+                {/* NOTE: react-router's own navigation never runs through the modal's discard guard (it
               has no route awareness), so an in-app click here would otherwise unmount an unsaved
               edit (description, recurrence, a comment draft) with no confirmation, even though the
               panel reports it dirty for every other exit. Same funnel as TaskLinks.tsx's own linked
               task and MarkdownView.tsx's internal links: guard the ordinary click, but let a
               modified one (new tab, new window) through untouched (round 4 review). */}
-            <Link
-              to={`/p/${task.project.id}`}
-              onClick={(event) => {
-                if (
-                  event.defaultPrevented ||
-                  event.button !== 0 ||
-                  event.metaKey ||
-                  event.ctrlKey ||
-                  event.shiftKey ||
-                  event.altKey
-                ) {
-                  return;
-                }
-                event.preventDefault();
-                requestClose(() => navigate(`/p/${task.project.id}`));
-              }}
-              className="inline-block pt-1.5 text-sm text-text-primary hover:underline"
-            >
-              {projectTitle(task.project)}
-            </Link>
-          </Field>
-          <Field label={t("task.fields.status", "Status")} htmlFor={statusId}>
-            <div className="max-w-64">
-              <Select
-                id={statusId}
-                value={task.statusId}
-                disabled={!statuses.data || busy}
-                onChange={(e) => void changeStatus(e.target.value)}
+                <Link
+                  to={`/p/${task.project.id}`}
+                  onClick={(event) => {
+                    if (
+                      event.defaultPrevented ||
+                      event.button !== 0 ||
+                      event.metaKey ||
+                      event.ctrlKey ||
+                      event.shiftKey ||
+                      event.altKey
+                    ) {
+                      return;
+                    }
+                    event.preventDefault();
+                    requestClose(() => navigate(`/p/${task.project.id}`));
+                  }}
+                  className="inline-block pt-1.5 text-sm text-text-primary hover:underline"
+                >
+                  {projectTitle(task.project)}
+                </Link>
+              </Field>
+              <Field
+                label={t("task.fields.status", "Status")}
+                htmlFor={statusId}
               >
-                {(ownStatuses.length > 0 ? ownStatuses : [task.status]).map(
-                  (status) => (
-                    <option key={status.id} value={status.id}>
-                      {status.name}
-                    </option>
-                  ),
-                )}
-              </Select>
-            </div>
-          </Field>
-          <Field
-            label={t("task.fields.priority", "Priority")}
-            htmlFor={priorityId}
-          >
-            <div className="max-w-64">
-              <Select
-                id={priorityId}
-                value={String(task.priority)}
-                onChange={(e) => void changePriority(Number(e.target.value))}
+                <div className="max-w-64">
+                  <Select
+                    id={statusId}
+                    value={task.statusId}
+                    disabled={!statuses.data || busy}
+                    onChange={(e) => void changeStatus(e.target.value)}
+                  >
+                    {(ownStatuses.length > 0 ? ownStatuses : [task.status]).map(
+                      (status) => (
+                        <option key={status.id} value={status.id}>
+                          {status.name}
+                        </option>
+                      ),
+                    )}
+                  </Select>
+                </div>
+              </Field>
+              <Field
+                label={t("task.fields.priority", "Priority")}
+                htmlFor={priorityId}
               >
-                {PRIORITIES.map((p) => (
-                  <option key={p} value={p}>
-                    {p === 0
-                      ? t("task.priority.none", "No priority")
-                      : priorityLabel(p)}
-                  </option>
-                ))}
-              </Select>
+                <div className="max-w-64">
+                  <Select
+                    id={priorityId}
+                    value={String(task.priority)}
+                    onChange={(e) =>
+                      void changePriority(Number(e.target.value))
+                    }
+                  >
+                    {PRIORITIES.map((p) => (
+                      <option key={p} value={p}>
+                        {p === 0
+                          ? t("task.priority.none", "No priority")
+                          : priorityLabel(p)}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              </Field>
+              <TaskDatesField
+                task={task}
+                onPatch={(patch) => saveTyped(patch, "dates")}
+              />
+              <Field label={t("task.fields.assignees", "Assignees")}>
+                <AssigneesField
+                  task={task}
+                  onPatch={(patch) => savePicked(patch, "assignees")}
+                />
+              </Field>
+              <Field label={t("task.fields.labels", "Labels")}>
+                <LabelsField
+                  task={task}
+                  onPatch={(patch) => savePicked(patch, "labels")}
+                />
+              </Field>
             </div>
-          </Field>
-          <TaskDatesField
-            task={task}
-            onPatch={(patch) => saveTyped(patch, "dates")}
-          />
-          <Field label={t("task.fields.assignees", "Assignees")}>
-            <AssigneesField
+
+            <TaskReview task={task} onChanged={invalidate} />
+
+            <TaskRecurrence
               task={task}
-              onPatch={(patch) => savePicked(patch, "assignees")}
+              onChanged={invalidate}
+              countAsOf={countsAsOf}
             />
-          </Field>
-          <Field label={t("task.fields.labels", "Labels")}>
-            <LabelsField
-              task={task}
-              onPatch={(patch) => savePicked(patch, "labels")}
-            />
-          </Field>
-        </div>
 
-        <TaskReview task={task} onChanged={invalidate} />
-
-        <TaskRecurrence
-          task={task}
-          onChanged={invalidate}
-          countAsOf={countsAsOf}
-        />
-
-        {/* NOTE: keyed by the task (Codex r2 on #827): the panel outlives a switch between tasks, and
+            {/* NOTE: keyed by the task (Codex r2 on #827): the panel outlives a switch between tasks, and
             a form opened on one must not save onto the next. */}
-        <TaskReminders
-          key={`reminders:${task.id}`}
-          task={task}
-          confirm={confirm}
-        />
+            <TaskReminders
+              key={`reminders:${task.id}`}
+              task={task}
+              confirm={confirm}
+            />
+          </div>
 
-        {/* NOTE: keyed by the task (Codex r1 on #459): the panel outlives a switch between tasks, and a
+          <div className="flex min-w-0 flex-col gap-6">
+            {/* NOTE: keyed by the task (Codex r1 on #459): the panel outlives a switch between tasks, and a
             tick still on the wire for one must not show its description on the next. */}
-        <DescriptionField
-          key={descriptionKey}
-          task={task}
-          onSave={(description) => save({ description }, "description")}
-          onToggled={(response) => {
-            onSaved(response.id, (current) =>
-              mergeKeys(current, response, FIELD_KEYS.description),
-            );
-            void invalidate();
-          }}
-          onToggleFailed={() => void invalidate()}
-        />
+            <DescriptionField
+              key={descriptionKey}
+              task={task}
+              onSave={(description) => save({ description }, "description")}
+              onToggled={(response) => {
+                onSaved(response.id, (current) =>
+                  mergeKeys(current, response, FIELD_KEYS.description),
+                );
+                void invalidate();
+              }}
+              onToggleFailed={() => void invalidate()}
+            />
 
-        <TaskAttachments
-          taskId={task.id}
-          count={task.attachmentsCount}
-          countAsOf={countsAsOf}
-        />
+            <TaskAttachments
+              taskId={task.id}
+              count={task.attachmentsCount}
+              countAsOf={countsAsOf}
+            />
 
-        {/* NOTE: fazer-ai/projects#1033. Keyed by the task, like the reminders: a removal confirmed
+            {/* NOTE: fazer-ai/projects#1033. Keyed by the task, like the reminders: a removal confirmed
             on one task must not reach the next one's list. */}
-        <TaskAgentSessions
-          key={`agent-sessions:${task.id}`}
-          taskId={task.id}
-          confirm={confirm}
-        />
+            <TaskAgentSessions
+              key={`agent-sessions:${task.id}`}
+              taskId={task.id}
+              confirm={confirm}
+            />
 
-        {/* NOTE: fazer-ai/projects#1337. One block: `<Tabs>` renders the tab list and the panel as
+            {/* NOTE: fazer-ai/projects#1337. One block: `<Tabs>` renders the tab list and the panel as
             siblings, and this column's gap between sections would land between them, on top of the
             panel's own padding. */}
-        <div>
-          <Tabs
-            aria-label={t("task.panel.sections", "Conversation and history")}
-            value={tab}
-            onChange={setTab}
-            items={[
-              {
-                key: "comments",
-                label: t("task.comments.title", "Comments"),
-                icon: MessageSquare,
-                badge: task.commentsCount,
-              },
-              {
-                key: "links",
-                label: t("task.links.title", "Links"),
-                icon: Link2,
-                badge: task.linksCount + queuedLinks.length,
-              },
-              {
-                key: "activity",
-                label: t("task.activity.title", "Activity"),
-                icon: History,
-              },
-            ]}
-            panelClassName="pt-4"
-          >
-            {tab === "comments" && (
-              <TaskComments
-                taskId={task.id}
-                count={task.commentsCount}
-                countAsOf={countsAsOf}
-                draft={newCommentDraft}
-                onDraftChange={setNewCommentDraft}
-                editingDrafts={editingCommentDrafts}
-                onEditingDraftsChange={updateEditingCommentDrafts}
-                posting={postingComment}
-                onPostingChange={setPostingComment}
-                pendingKey={pendingCommentKey}
-                onPendingKeyChange={setPendingCommentKey}
-                editQueueRef={commentEditQueueRef}
-                editKeysRef={commentEditKeysRef}
-                reveal={commentReveal}
-                onRevealed={onCommentRevealed}
-              />
-            )}
-            {tab === "links" && (
-              <TaskLinks
-                taskId={task.id}
-                task={task}
-                draft={linkedTaskDraft}
-                subtaskRequested={subtaskRequested}
-                onSubtaskStarted={onSubtaskStarted}
-              />
-            )}
-            {tab === "activity" && (
-              <TaskActivityFeed taskId={task.id} taskTimezone={task.timezone} />
-            )}
-          </Tabs>
-        </div>
+            <div>
+              <Tabs
+                aria-label={t(
+                  "task.panel.sections",
+                  "Conversation and history",
+                )}
+                value={tab}
+                onChange={setTab}
+                items={[
+                  {
+                    key: "comments",
+                    label: t("task.comments.title", "Comments"),
+                    icon: MessageSquare,
+                    badge: task.commentsCount,
+                  },
+                  {
+                    key: "links",
+                    label: t("task.links.title", "Links"),
+                    icon: Link2,
+                    badge: task.linksCount + queuedLinks.length,
+                  },
+                  {
+                    key: "activity",
+                    label: t("task.activity.title", "Activity"),
+                    icon: History,
+                  },
+                ]}
+                panelClassName="pt-4"
+              >
+                {tab === "comments" && (
+                  <TaskComments
+                    taskId={task.id}
+                    count={task.commentsCount}
+                    countAsOf={countsAsOf}
+                    draft={newCommentDraft}
+                    onDraftChange={setNewCommentDraft}
+                    editingDrafts={editingCommentDrafts}
+                    onEditingDraftsChange={updateEditingCommentDrafts}
+                    posting={postingComment}
+                    onPostingChange={setPostingComment}
+                    pendingKey={pendingCommentKey}
+                    onPendingKeyChange={setPendingCommentKey}
+                    editQueueRef={commentEditQueueRef}
+                    editKeysRef={commentEditKeysRef}
+                    reveal={commentReveal}
+                    onRevealed={onCommentRevealed}
+                  />
+                )}
+                {tab === "links" && (
+                  <TaskLinks
+                    taskId={task.id}
+                    task={task}
+                    draft={linkedTaskDraft}
+                    subtaskRequested={subtaskRequested}
+                    onSubtaskStarted={onSubtaskStarted}
+                  />
+                )}
+                {tab === "activity" && (
+                  <TaskActivityFeed
+                    taskId={task.id}
+                    taskTimezone={task.timezone}
+                  />
+                )}
+              </Tabs>
+            </div>
+          </div>
 
-        <MoveTaskDialog modal={move} />
-        <MergeTaskDialog modal={mergeInto} />
-        <ConfirmDialog modal={confirm} />
+          <MoveTaskDialog modal={move} />
+          <MergeTaskDialog modal={mergeInto} />
+          <ConfirmDialog modal={confirm} />
+        </div>
       </div>
     </AttachmentViewerProvider>
   );

@@ -275,6 +275,9 @@ interface ModalProps {
   // NOTE: "side" is a sheet on the right edge (the task panel): full screen on a phone, a column
   // beside the page from `md` up. `size` only applies to "center".
   variant?: "center" | "side";
+  // NOTE: fazer-ai/projects#1410. The side sheet over the whole window from `lg` up. The dialog is the same one, so
+  // switching keeps what its body holds.
+  fullWidth?: boolean;
   className?: string;
   // NOTE: accessible name for the dialog when `title` is not rendered.
   // Assistive tech otherwise sees an unnamed dialog.
@@ -366,6 +369,7 @@ export function Modal({
   footer,
   size = "md",
   variant = "center",
+  fullWidth = false,
   className,
   ariaLabel,
   closeOnOutsideClick = true,
@@ -1216,8 +1220,12 @@ export function Modal({
                 // NOTE: the sheet is portaled outside <Layout>, so it pads the safe areas itself (the notch
                 // in landscape and the home indicator, non-zero only with viewport-fit=cover, see
                 // docs/pwa.md). From md it starts beside the page, away from the left edge.
-                "inset-0 h-dvh w-full pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] data-[state=closed]:slide-out-to-right-full data-[state=open]:slide-in-from-right-full md:left-auto md:w-[min(44rem,calc(100vw-4rem))] md:border-l md:border-border md:pl-0 md:shadow-xl":
+                "inset-0 h-dvh w-full pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] data-[state=closed]:slide-out-to-right-full data-[state=open]:slide-in-from-right-full":
                   variant === "side",
+                "md:left-auto md:w-[min(44rem,calc(100vw-4rem))] md:border-l md:border-border md:pl-0 md:shadow-xl":
+                  variant === "side",
+                "lg:left-0 lg:w-full lg:border-l-0":
+                  variant === "side" && fullWidth,
               },
               // NOTE: fazer-ai/projects#1252 (fullstack-master#867). Below 30rem of height (a short
               // landscape screen, a high zoom) the title, the description and the footer may not fit

@@ -3003,11 +3003,13 @@
       "title": "Mover tarefa"
     },
     "panel": {
+      "collapse": "Recolher tarefa",
       "complete": "Concluir",
       "createdAt": "Criada em",
       "createdBy": "Criada por {{name}}",
       "createdByImported": "Criada por {{name}}, importada de {{source}}",
       "createdByImportedNoSource": "Criada por {{name}}, importada",
+      "expand": "Expandir tarefa",
       "loading": "Carregando tarefa",
       "mergeInto": "Mesclar em…",
       "notFound": "Tarefa não encontrada",

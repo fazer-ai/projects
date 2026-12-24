@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 
 import { afterEach, describe, expect, test } from "bun:test";
+import { TooltipProvider } from "@radix-ui/react-tooltip";
 import {
   act,
   cleanup,
@@ -100,16 +101,18 @@ const FROM_UPCOMING = [
 
 function renderPanel() {
   return render(
-    <ToastProvider>
-      <MemoryRouter initialEntries={FROM_UPCOMING} initialIndex={1}>
-        <Views />
-        <TaskPanelHost
-          renderBody={(id) => <Body key={id} taskId={id} />}
-          enabled
-        />
-        <Probe />
-      </MemoryRouter>
-    </ToastProvider>,
+    <TooltipProvider>
+      <ToastProvider>
+        <MemoryRouter initialEntries={FROM_UPCOMING} initialIndex={1}>
+          <Views />
+          <TaskPanelHost
+            renderBody={(id) => <Body key={id} taskId={id} />}
+            enabled
+          />
+          <Probe />
+        </MemoryRouter>
+      </ToastProvider>
+    </TooltipProvider>,
   );
 }
 

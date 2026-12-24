@@ -1,4 +1,4 @@
-import { Check, Link2 } from "lucide-react";
+import { Check, FoldHorizontal, Link2, UnfoldHorizontal } from "lucide-react";
 import {
   Fragment,
   type ReactNode,
@@ -16,6 +16,7 @@ import {
   useRequestClose,
 } from "@/client/components/Modal";
 import { OfflineBanner } from "@/client/components/OfflineBanner";
+import { Tooltip } from "@/client/components/Tooltip";
 import {
   CommentSaveQueues,
   TaskPanelBody,
@@ -86,6 +87,35 @@ function CopyTaskLink({ taskId }: { taskId: string }) {
   );
 }
 
+// NOTE: fazer-ai/projects#1410. From `lg` up only: below it there is little to gain, and it is wider than the
+// collab's side panel gets (960px). The collab's own header, right above, has a "Full screen" with
+// diagonal arrows, so this one names the task and its arrows are horizontal.
+function ExpandToggle({
+  expanded,
+  onToggle,
+}: {
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  const { t } = useTranslation();
+  const label = expanded
+    ? t("task.panel.collapse", "Collapse task")
+    : t("task.panel.expand", "Expand task");
+  const Icon = expanded ? FoldHorizontal : UnfoldHorizontal;
+  return (
+    <Tooltip content={label}>
+      <button
+        type="button"
+        aria-label={label}
+        onClick={onToggle}
+        className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border-hover bg-bg-tertiary text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary lg:inline-flex"
+      >
+        <Icon className="h-4 w-4" aria-hidden="true" />
+      </button>
+    </Tooltip>
+  );
+}
+
 // The task panel: a sheet on the right edge over the current view (full screen on a phone), whose
 // open state IS the URL. Opening is navigating to `/t/:id`; closing is navigating back to the view.
 
@@ -145,6 +175,16 @@ export function TaskPanelHost({
   // NOTE: fazer-ai/projects#1366. The body then says the same.
   const titleGone = useTemporaryTaskGone(titleId);
   if (taskId !== null && taskId !== shownId) setShownId(taskId);
+
+  // NOTE: fazer-ai/projects#1410. Expanded belongs to the panel while it goes from task to task (a link,
+  // Back), and the next one opened from a view starts on the side. Reset on opening and not on closing,
+  // so the sheet does not shrink while it slides out.
+  const [expanded, setExpanded] = useState(false);
+  const [onTask, setOnTask] = useState(taskId !== null);
+  if (onTask !== (taskId !== null)) {
+    setOnTask(taskId !== null);
+    if (taskId !== null) setExpanded(false);
+  }
 
   // NOTE: a close the user asked for, pending until the navigation that performs it. Keyed by id so
   // moving to another task while it is pending reopens instead of staying shut.
@@ -248,11 +288,16 @@ export function TaskPanelHost({
     <Modal
       modal={panel}
       variant="side"
+      fullWidth={expanded}
       routed
       headerActions={
         <>
           {shownId !== null && <CopyTaskLink taskId={shownId} />}
           {headerActions}
+          <ExpandToggle
+            expanded={expanded}
+            onToggle={() => setExpanded((full) => !full)}
+          />
         </>
       }
       onBackClose={closeByBack}

@@ -2930,11 +2930,13 @@
       "title": "Move task"
     },
     "panel": {
+      "collapse": "Collapse task",
       "complete": "Complete",
       "createdAt": "Created at",
       "createdBy": "Created by {{name}}",
       "createdByImported": "Created by {{name}}, imported from {{source}}",
       "createdByImportedNoSource": "Created by {{name}}, imported",
+      "expand": "Expand task",
       "loading": "Loading task",
       "mergeInto": "Merge into…",
       "notFound": "Task not found",
