@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 
-import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, expect, jest, mock, test } from "bun:test";
 import { TooltipProvider } from "@radix-ui/react-tooltip";
 import {
   act,
@@ -585,16 +585,29 @@ test("members that could not be read are said so, with a retry, and a restore sa
   ).toBeNull();
 });
 
+// NOTE: fazer-ai/projects#1313. The list's next read is 3 s away, and the views are read again by an effect
+// that runs after "Imported" is on screen. Waiting for the text alone could check the count before the effect
+// ran, on a busy machine. Here the read's timer is fired by hand, inside `act`, which ends with the effects run.
 test("an apply that ends reads the live views again once, the sidebar's tree among them", async () => {
-  mockInvalidate.mockClear();
-  listed = [run({ status: "APPLYING" })];
-  renderSection();
-  await screen.findByText(/rows written so far/);
-  expect(mockInvalidate).not.toHaveBeenCalled();
-  listed = [run({ status: "DONE", report: { created: { tasks: 3 } } })];
-  await screen.findByText("Imported", undefined, { timeout: 6000 });
-  expect(mockInvalidate).toHaveBeenCalledTimes(1);
-}, 10_000);
+  jest.useFakeTimers();
+  try {
+    mockInvalidate.mockClear();
+    listed = [run({ status: "APPLYING" })];
+    await act(async () => {
+      renderSection();
+    });
+    expect(screen.getByText(/rows written so far/)).toBeTruthy();
+    expect(mockInvalidate).not.toHaveBeenCalled();
+    listed = [run({ status: "DONE", report: { created: { tasks: 3 } } })];
+    await act(async () => {
+      jest.advanceTimersByTime(3000);
+    });
+    expect(screen.getByText("Imported")).toBeTruthy();
+    expect(mockInvalidate).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+  }
+});
 
 test("a mapping save that failed reads the run again, so the review shows what the apply would take", async () => {
   listed = [run()];
