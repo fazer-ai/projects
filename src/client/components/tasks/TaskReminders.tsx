@@ -13,7 +13,7 @@ import {
   PickerPopover,
 } from "@/client/components/tasks/PickerPopover";
 import { useMe } from "@/client/contexts/MeContext";
-import { useTasksLive } from "@/client/contexts/TasksLiveContext";
+import { useAfterHold, useTasksLive } from "@/client/contexts/TasksLiveContext";
 import { useResource } from "@/client/hooks/useResource";
 import { ApiError } from "@/client/lib/apiError";
 import {
@@ -144,16 +144,29 @@ export function TaskReminders({
   const nextAt = list
     .map((r) => (r.nextFireAt ? new Date(r.nextFireAt).getTime() : Infinity))
     .reduce((a, b) => Math.min(a, b), Infinity);
-  const { reload } = reminders;
+  const { reload, settled } = reminders;
+  // NOTE: #828. Armed again after every read (`settled`), one that failed included: a server whose
+  // clock is behind this one's answers the same moment. Past it, each wait is as long as the moment
+  // is overdue, from 1 s to 1 min, so a clock far ahead does not ask every second. After a 429 it
+  // waits the hold out, like every read made outside a live round.
+  const afterHold = useAfterHold();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `settled` is what arms it again
   useEffect(() => {
     if (!Number.isFinite(nextAt)) return;
-    const wait = Math.min(
-      Math.max(nextAt - Date.now() + 1000, 1000),
-      2 ** 31 - 1,
-    );
-    const timer = setTimeout(() => void reload(), wait);
-    return () => clearTimeout(timer);
-  }, [nextAt, reload]);
+    const left = nextAt - Date.now();
+    const wait =
+      left > 0
+        ? Math.min(left + 1000, 2 ** 31 - 1)
+        : Math.min(Math.max(-left, 1000), 60_000);
+    let cancel = () => {};
+    const timer = setTimeout(() => {
+      cancel = afterHold(() => void reload());
+    }, wait);
+    return () => {
+      clearTimeout(timer);
+      cancel();
+    };
+  }, [nextAt, reload, settled, afterHold]);
   const full = list.length >= REMINDERS_MAX;
 
   const anchorDate = (anchor: Anchor) =>

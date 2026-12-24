@@ -590,6 +590,73 @@ describe("TaskReminders", () => {
     expect(reads).toBe(2);
   });
 
+  // NOTE: #828. The reread that found the same moment, or failed, was the last one.
+  for (const [what, second] of [
+    [
+      "still holds the passed moment (the server's clock is behind)",
+      (soon: string) => ({ data: [reminder({ nextFireAt: soon })] }),
+    ],
+    ["fails", () => reply(503, { error: "Service unavailable" })],
+  ] as const) {
+    test(`a reread that ${what} is followed by another one`, async () => {
+      let reads = 0;
+      const soon = new Date().toISOString();
+      const api = installFakeApi({
+        "GET /api/v1/views/counts": () => ({}),
+        "GET /api/v1/tasks/:id/reminders": () => {
+          reads += 1;
+          if (reads === 2) return second(soon);
+          return {
+            data: [reminder({ nextFireAt: reads === 1 ? soon : null })],
+          };
+        },
+      });
+      restore = api.restore;
+      mount(TASK);
+      expect(await screen.findByText(/^Fires /)).toBeInTheDocument();
+      expect(
+        await screen.findByText(
+          "Will not fire: its moment has passed",
+          {},
+          { timeout: 4000 },
+        ),
+      ).toBeInTheDocument();
+      expect(reads).toBe(3);
+    });
+  }
+
+  // NOTE: asked again inside the limiter's window, the server refuses again, and each refusal warns
+  // the person and holds every other view for longer.
+  test("a reread refused by the rate limit is asked again only after its window", async () => {
+    const reads: number[] = [];
+    const soon = new Date().toISOString();
+    const api = installFakeApi({
+      "GET /api/v1/views/counts": () => ({}),
+      "GET /api/v1/tasks/:id/reminders": () => {
+        reads.push(performance.now());
+        if (reads.length === 2)
+          return Response.json(
+            { error: "Too many requests" },
+            { status: 429, headers: { "RateLimit-Reset": "2" } },
+          );
+        return {
+          data: [reminder({ nextFireAt: reads.length === 1 ? soon : null })],
+        };
+      },
+    });
+    restore = api.restore;
+    mount(TASK);
+    expect(
+      await screen.findByText(
+        "Will not fire: its moment has passed",
+        {},
+        { timeout: 4500 },
+      ),
+    ).toBeInTheDocument();
+    expect(reads).toHaveLength(3);
+    expect((reads[2] as number) - (reads[1] as number)).toBeGreaterThan(1900);
+  });
+
   test("at 20 reminders the add is off, and says why", async () => {
     serve(
       Array.from({ length: 20 }, (_, i) => reminder({ id: String(i + 1) })),
