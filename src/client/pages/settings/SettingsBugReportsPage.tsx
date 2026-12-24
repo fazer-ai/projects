@@ -1,7 +1,13 @@
 import { Bug, MessageSquare, Paperclip, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
-import { Navigate, useSearchParams } from "react-router";
+import { Navigate, useLocation, useSearchParams } from "react-router";
 import {
   Button,
   Card,
@@ -33,6 +39,7 @@ import { useOptionalBugReport } from "@/client/contexts/BugReportContext";
 import { api } from "@/client/lib/api";
 import { refreshMyBugReportUpdates } from "@/client/lib/myBugReportUpdates";
 import { settled } from "@/client/lib/settled";
+import { hasUnsavedWork } from "@/client/lib/unsavedGuard";
 import {
   cn,
   formatDateTime,
@@ -123,10 +130,13 @@ function SettingsBugReportsHistory() {
   // neither frees the button nor reports a failure for a page no longer wanted (Codex r4 on #687).
   const [olderCursor, setOlderCursor] = useState<string | null>(null);
   const detail = useModalController<BugReportView>();
+  const openReport = useRef<string | null>(null);
+  openReport.current = detail.isOpen ? (detail.payload?.id ?? null) : null;
   const confirm = useModalController<ConfirmPayload>();
   // NOTE: counts the reports opened from the list; a ?report= link whose answer lands after one never
   // opens over it.
   const listOpens = useRef(0);
+  const arrived = useRef<BugReportMessage[]>([]);
   // NOTE: one per reload of the first page; a response from an earlier reload (or a "show older"
   // started before it) is dropped, so a slow first GET never overwrites the list with the report
   // just sent missing from it.
@@ -234,11 +244,14 @@ function SettingsBugReportsHistory() {
   // person opened from the list meanwhile is never replaced by the late answer (docs/modals.md).
   const [searchParams, setSearchParams] = useSearchParams();
   const linked = searchParams.get("report");
+  // NOTE: #1378. One per navigation: a notice may lead to the address a failed link left in place.
+  const { key: visit } = useLocation();
   const [linkFailed, setLinkFailed] = useState<string | null>(null);
   const [linkAttempt, setLinkAttempt] = useState(0);
   useEffect(() => {
     if (!bugReportsEnabled || !linked) return;
     void linkAttempt;
+    void visit;
     let cancelled = false;
     const opensBefore = listOpens.current;
     const dropLink = () =>
@@ -264,6 +277,14 @@ function SettingsBugReportsHistory() {
       if (data && "report" in data) {
         setLinkFailed(null);
         dropLink();
+        // NOTE: #1378. Another report starts the open modal over, which drops the reply being written:
+        // with one unsent the report on screen stays. Asked now, not on the click, so what was typed
+        // while the link loaded counts too.
+        const over = openReport.current;
+        if (over && over !== data.report.id && hasUnsavedWork()) return;
+        // NOTE: #1378. The conversation goes along: over the same report already open it is what the
+        // notice announced, shown even when the read that follows fails.
+        arrived.current = data.messages ?? [];
         detail.open(withActivity(data.report));
         return;
       }
@@ -272,6 +293,19 @@ function SettingsBugReportsHistory() {
         dropLink();
         showToast(
           t("myBugReports.linkGone", "That report is not available."),
+          "error",
+        );
+        return;
+      }
+      // NOTE: #1378. The page's error and its retry are behind a report already open: said over it, and
+      // the notice clicked again tries again.
+      if (openReport.current) {
+        setLinkFailed(null);
+        dropLink();
+        showToast(
+          t("myBugReports.linkFailed", "Could not open report #{{id}}.", {
+            id: linked,
+          }),
           "error",
         );
         return;
@@ -285,6 +319,7 @@ function SettingsBugReportsHistory() {
     bugReportsEnabled,
     linked,
     linkAttempt,
+    visit,
     setSearchParams,
     detail.open,
     showToast,
@@ -517,7 +552,12 @@ function SettingsBugReportsHistory() {
         )}
       </DataBoundary>
 
-      <MyReportModal modal={detail} onDelete={askDelete} onChange={onChange} />
+      <MyReportModal
+        modal={detail}
+        onDelete={askDelete}
+        onChange={onChange}
+        arrived={arrived}
+      />
       <ConfirmDialog modal={confirm} />
     </div>
   );
@@ -527,10 +567,12 @@ function MyReportModal({
   modal,
   onDelete,
   onChange,
+  arrived,
 }: {
   modal: ModalController<BugReportView>;
   onDelete: (report: BugReportView) => void;
   onChange: (update: RowUpdate) => void;
+  arrived: { readonly current: BugReportMessage[] };
 }) {
   const { t } = useTranslation();
   return (
@@ -546,7 +588,7 @@ function MyReportModal({
       )}
       footer={<DeleteFooter onDelete={onDelete} />}
     >
-      <MyReportBody onChange={onChange} />
+      <MyReportBody onChange={onChange} arrived={arrived} />
     </Modal>
   );
 }
@@ -619,7 +661,13 @@ function loadedUpTo(loaded: {
   return times.sort((a, b) => Date.parse(b) - Date.parse(a))[0];
 }
 
-function MyReportBody({ onChange }: { onChange: (update: RowUpdate) => void }) {
+function MyReportBody({
+  onChange,
+  arrived,
+}: {
+  onChange: (update: RowUpdate) => void;
+  arrived: { readonly current: BugReportMessage[] };
+}) {
   const { t } = useTranslation();
   const { showToast } = useToast();
   const modal = useModal<BugReportView>();
@@ -648,6 +696,7 @@ function MyReportBody({ onChange }: { onChange: (update: RowUpdate) => void }) {
     // never acknowledged as read: nobody saw it.
     return () => {
       opening.current += 1;
+      openedWith.current = null;
     };
   });
 
@@ -660,13 +709,19 @@ function MyReportBody({ onChange }: { onChange: (update: RowUpdate) => void }) {
   latestMessages.current = messages;
   // NOTE: #1374. A notice clicked with a report on screen opens its link over the open modal, which is
   // no new opening for `useOnModalOpen`. The same report is read again, under a reply being written;
-  // another one starts over.
-  useEffect(() => {
+  // another one starts over, before the screen is painted: the title is already the new one's (#1378).
+  useLayoutEffect(() => {
     const before = openedWith.current;
     if (!payload || !before || before === payload) return;
     openedWith.current = payload;
     ackFailures.current = 0;
     if (before.id === payload.id) {
+      setMessages((list) => mergeMessages(arrived.current, list));
+      setShown((c) =>
+        c && newerThan(c, payload)
+          ? { ...payload, activity: c.activity }
+          : payload,
+      );
       setAttempt((n) => n + 1);
       return;
     }
@@ -675,7 +730,7 @@ function MyReportBody({ onChange }: { onChange: (update: RowUpdate) => void }) {
     setFailed(null);
     setShown(payload);
     setOpenings((n) => n + 1);
-  }, [payload]);
+  }, [payload, arrived]);
   useEffect(() => {
     // NOTE: once the opening registered, so each opening reads it exactly once.
     if (!reportId || openings === 0) return;

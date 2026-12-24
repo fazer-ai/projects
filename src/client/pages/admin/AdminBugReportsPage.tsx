@@ -1,7 +1,7 @@
 import { Bug, MessageSquare, Paperclip } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Navigate, useSearchParams } from "react-router";
+import { Navigate, useLocation, useSearchParams } from "react-router";
 import {
   Button,
   Card,
@@ -50,6 +50,7 @@ import {
 import { api } from "@/client/lib/api";
 import { triagePatch } from "@/client/lib/bugReportTriage";
 import { settled } from "@/client/lib/settled";
+import { hasUnsavedWork } from "@/client/lib/unsavedGuard";
 import { cn, formatDateTime, formatRelativeTime } from "@/client/lib/utils";
 import { ADMIN_BUG_REPORTS_PAGE_SIZE } from "@/shared/page-limits";
 
@@ -95,6 +96,8 @@ export function AdminBugReportsPage() {
   const [organizationFilter, setOrganizationFilter] =
     useState<BugReportOrganization | null>(null);
   const detail = useModalController<AdminReport>();
+  const openReport = useRef<string | null>(null);
+  openReport.current = detail.isOpen ? (detail.payload?.id ?? null) : null;
   const { showToast } = useToast();
   // NOTE: bumped when the admin opens a report from the list: a linked report answering after that
   // is dropped instead of replacing the one on screen (docs/modals.md, stale responses).
@@ -174,6 +177,8 @@ export function AdminBugReportsPage() {
   // its own, wherever it sits in the list; the parameter is then dropped from the address.
   const [searchParams, setSearchParams] = useSearchParams();
   const linked = searchParams.get("report");
+  // NOTE: #1378. One per navigation: a notice may lead to the address a failed link left in place.
+  const { key: visit } = useLocation();
   // NOTE: a linked report that failed to load for a reason that may pass (network, 5xx, 429) keeps
   // the parameter and shows a retry; only an open, a 404 or the admin moving on drops it.
   const [linkFailed, setLinkFailed] = useState<string | null>(null);
@@ -181,6 +186,7 @@ export function AdminBugReportsPage() {
   useEffect(() => {
     if (!bugReportsEnabled || !linked) return;
     void linkAttempt;
+    void visit;
     let cancelled = false;
     const opensBefore = listOpens.current;
     const dropLink = () =>
@@ -206,6 +212,11 @@ export function AdminBugReportsPage() {
       if (data && "report" in data) {
         setLinkFailed(null);
         dropLink();
+        // NOTE: #1378. Another report starts the open modal over, which drops the reply, the note and the
+        // triage being written: with anything unsaved the report on screen stays as it is. Asked now, not
+        // on the click, so what was typed while the link loaded counts too.
+        const over = openReport.current;
+        if (over && over !== data.report.id && hasUnsavedWork()) return;
         detail.open(withActivity(data.report));
         return;
       }
@@ -214,6 +225,19 @@ export function AdminBugReportsPage() {
         dropLink();
         showToast(
           t("adminBugReports.linkGone", "That report no longer exists."),
+          "error",
+        );
+        return;
+      }
+      // NOTE: #1378. The page's error and its retry are behind a report already open: said over it, and
+      // the notice clicked again tries again.
+      if (openReport.current) {
+        setLinkFailed(null);
+        dropLink();
+        showToast(
+          t("adminBugReports.linkFailed", "Could not open report #{{id}}.", {
+            id: linked,
+          }),
           "error",
         );
         return;
@@ -227,6 +251,7 @@ export function AdminBugReportsPage() {
     bugReportsEnabled,
     linked,
     linkAttempt,
+    visit,
     setSearchParams,
     detail.open,
     showToast,
@@ -627,7 +652,7 @@ function AdminReportBody({
   // link, and the later answer would put back the value the other replaced.
   const [issueBusy, setIssueBusy] = useState(false);
   // NOTE: bumped after every issue attempt, failed ones included (each is a delivery record), and
-  // after every reply, so the deliveries and the conversation are read again.
+  // after every reply or notice about this report, so the deliveries and the conversation are read again.
   const [issueAttempts, setIssueAttempts] = useState(0);
   const [replies, setReplies] = useState(0);
   // NOTE: one per opening, so reopening the same report reads its conversation again.
@@ -692,17 +717,35 @@ function AdminReportBody({
     }
   };
 
-  useOnModalOpen(modal, () => {
+  const start = (opened: AdminReport | undefined) => {
     session.current += 1;
     setOpenings((n) => n + 1);
-    if (!modal.payload) return;
-    const opened = modal.payload;
+    if (!opened) return;
     fill(opened);
     setError(null);
     setSaving(false);
     // NOTE: an issue attempt of the previous opening clears only its own opening's busy state.
     setIssueBusy(false);
     setReleaseBusy(false);
+  };
+  const openedWith = useRef<AdminReport | null>(null);
+  useOnModalOpen(modal, () => {
+    openedWith.current = modal.payload ?? null;
+    start(modal.payload);
+    return () => {
+      openedWith.current = null;
+    };
+  });
+  // NOTE: #1378. A notice clicked with a report on screen opens its link over the open modal, which is
+  // no new opening for `useOnModalOpen`. The same report is read again; another one starts over, before
+  // the screen is painted: the title is already the new one's, and the reply, the note and the triage
+  // are sent to the report this body holds.
+  useLayoutEffect(() => {
+    const before = openedWith.current;
+    if (!report || !before || before === report) return;
+    openedWith.current = report;
+    if (before.id === report.id) setReplies((n) => n + 1);
+    else start(report);
   });
 
   const shown = current ?? report;

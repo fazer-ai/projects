@@ -9,7 +9,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { MemoryRouter, useLocation } from "react-router";
+import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import { expectEmptyState } from "@/tests/utils/empty-state";
 import { i18nWrapper } from "@/tests/utils/i18n";
 import { stubModule } from "@/tests/utils/stub-module";
@@ -67,6 +67,8 @@ let replyAnswer: () => Promise<unknown> = async () => ({
   data: null,
   error: { status: 503 },
 });
+// NOTE: `<report id>: <text>`, in the order they were sent.
+const replyPosts: string[] = [];
 const patches: unknown[] = [];
 let patchAnswer: (body: unknown) => unknown = () => ({
   data: null,
@@ -122,7 +124,10 @@ const apiStub = {
                 return patchAnswer(body);
               },
               messages: {
-                post: () => replyAnswer(),
+                post: ({ body }: { body: string }) => {
+                  replyPosts.push(`${id}: ${body}`);
+                  return replyAnswer();
+                },
               },
               deliveries: {
                 get: async () => ({ data: { deliveries: [], messages: [] } }),
@@ -261,6 +266,7 @@ afterEach(() => {
   readPosts.length = 0;
   replyAnswer = async () => ({ data: null, error: { status: 503 } });
   readAnswer = async () => ({ data: { read: true } });
+  replyPosts.length = 0;
   patches.length = 0;
   patchAnswer = () => ({ data: null, error: { status: 503, value: {} } });
   issueFails = false;
@@ -571,6 +577,397 @@ test("a linked report that answers after another was opened from the list does n
   expect(screen.getByText("Report #7")).toBeTruthy();
   expect(screen.queryByText("Report #42")).toBeNull();
   await waitFor(() => expect(screen.getByTestId("where").textContent).toBe(""));
+});
+
+// NOTE: #1378. A notice clicked while a report is open leads to the same page, whose modal is open.
+function openWithNotices(first: string) {
+  active = true;
+  let go: (id: string) => void = () => {};
+  function Notice() {
+    const navigate = useNavigate();
+    go = (id) => navigate(`/admin/bug-reports?report=${id}`);
+    return null;
+  }
+  render(
+    <ToastProvider>
+      <MemoryRouter initialEntries={[`/admin/bug-reports?report=${first}`]}>
+        <AdminBugReportsPage />
+        <Notice />
+        <Where />
+      </MemoryRouter>
+    </ToastProvider>,
+    { wrapper: i18nWrapper() },
+  );
+  return (id: string) => act(async () => go(id));
+}
+
+const said = (id: string, body: string, minute = 1, role = "reporter") => ({
+  id,
+  role,
+  author: { id: "1", email: "ana@example.com", name: null },
+  body,
+  attachments: [],
+  createdAt: `2026-11-06T13:0${minute}:00.000Z`,
+});
+
+const serve = (
+  id: string,
+  own: { status?: string; note?: string; issueUrl?: string } = {},
+  messages: unknown[] = [said(`9${id}`, `Message ${id}`)],
+) => {
+  const report = {
+    ...REPORT,
+    id,
+    description: `Text ${id}`,
+    server: { ...REPORT.server, status: own.status ?? "new" },
+    activity: { ...REPORT.activity, messages: messages.length, newReply: true },
+    admin: {
+      ...REPORT.admin,
+      internalNote: own.note ?? null,
+      issueUrl: own.issueUrl ?? null,
+    },
+  };
+  answersById.set(id, async () => ({
+    data: { report: { ...report }, deliveries: [], messages: [...messages] },
+    error: null,
+  }));
+  return report;
+};
+
+const field = (label: string | RegExp) =>
+  screen.getByLabelText(label) as HTMLInputElement;
+const replyBox = () => field("Reply to the reporter");
+const write = (body: string) =>
+  fireEvent.change(replyBox(), { target: { value: body } });
+const send = () =>
+  act(async () => {
+    fireEvent.click(screen.getByText("Send to the reporter"));
+  });
+const stored = (body: string) => async () => ({
+  data: { message: said("500", body, 5, "admin"), notice: "sent" },
+  error: null,
+});
+
+test("a notice about another report opens it whole over the one on screen, and the reply goes to it", async () => {
+  serve("42", { note: "Note 42" });
+  serve("43", {
+    status: "accepted",
+    note: "Note 43",
+    issueUrl: "https://git.example.com/acme/app/issues/43",
+  });
+  const notice = openWithNotices("42");
+  expect(await screen.findByText("Message 42")).toBeTruthy();
+
+  await notice("43");
+  expect(await screen.findByText("Message 43")).toBeTruthy();
+  expect(screen.getByText("Report #43")).toBeTruthy();
+  expect(screen.queryByText("Message 42")).toBeNull();
+  expect([
+    field(/^Internal note/).value,
+    field("Status").value,
+    field("Issue link").value,
+  ]).toEqual([
+    "Note 43",
+    "accepted",
+    "https://git.example.com/acme/app/issues/43",
+  ]);
+
+  write("For 43");
+  await send();
+  expect(replyPosts).toEqual(["43: For 43"]);
+});
+
+test("a reply being written stays with its report when another one's notice is clicked, and goes to nobody else", async () => {
+  serve("42");
+  serve("43");
+  const notice = openWithNotices("42");
+  expect(await screen.findByText("Message 42")).toBeTruthy();
+  write("Only for 42");
+
+  await notice("43");
+  await waitFor(() => expect(screen.getByTestId("where").textContent).toBe(""));
+  expect(screen.getByText("Report #42")).toBeTruthy();
+  expect(screen.getByText("Message 42")).toBeTruthy();
+  expect(screen.queryByText("Message 43")).toBeNull();
+  expect(replyBox().value).toBe("Only for 42");
+
+  // NOTE: back to the first report through its own notice: the draft is where it was left.
+  await notice("42");
+  expect(replyBox().value).toBe("Only for 42");
+
+  await send();
+  expect(replyPosts).toEqual(["42: Only for 42"]);
+});
+
+test("once the reply is sent the other report's notice opens it, and the text is in neither box", async () => {
+  serve("42");
+  serve("43");
+  const notice = openWithNotices("42");
+  expect(await screen.findByText("Message 42")).toBeTruthy();
+  replyAnswer = stored("Only for 42");
+  write("Only for 42");
+  await send();
+  await waitFor(() => expect(replyBox().value).toBe(""));
+  await notice("43");
+  expect(await screen.findByText("Message 43")).toBeTruthy();
+  expect(replyBox().value).toBe("");
+  await notice("42");
+  expect(await screen.findByText("Message 42")).toBeTruthy();
+  expect(replyBox().value).toBe("");
+});
+
+for (const [what, label] of [
+  ["note", /^Internal note/],
+  ["triage", "Issue link"],
+] as const) {
+  test(`an unsaved ${what} keeps the open report on screen when another one's notice is clicked`, async () => {
+    serve("42");
+    serve("43");
+    const notice = openWithNotices("42");
+    expect(await screen.findByText("Message 42")).toBeTruthy();
+    const input = field(label);
+    fireEvent.change(input, { target: { value: "Edited" } });
+    await notice("43");
+    expect(screen.getByText("Report #42")).toBeTruthy();
+    expect(field(label).value).toBe("Edited");
+
+    // NOTE: undone by hand, so nothing is unsaved any more.
+    fireEvent.change(input, { target: { value: "" } });
+    await notice("43");
+    expect(await screen.findByText("Message 43")).toBeTruthy();
+  });
+}
+
+const replyHeld = () => {
+  let settle: (answer: unknown) => void = () => {};
+  replyAnswer = () =>
+    new Promise((resolve) => {
+      settle = resolve;
+    });
+  return (answer: unknown) => act(async () => settle(answer));
+};
+
+test("a reply on its way when another report's notice is clicked, and then refused, is still in its own box", async () => {
+  serve("42");
+  serve("43");
+  const notice = openWithNotices("42");
+  expect(await screen.findByText("Message 42")).toBeTruthy();
+  const settle = replyHeld();
+  write("On its way");
+  await send();
+  await notice("43");
+  expect(screen.getByText("Report #42")).toBeTruthy();
+  await settle({ data: null, error: { status: 503 } });
+  expect(screen.getByText("Report #42")).toBeTruthy();
+  expect(replyBox().value).toBe("On its way");
+});
+
+test("a reply on its way when another report's notice is clicked lands in its own conversation", async () => {
+  serve("42");
+  serve("43");
+  const notice = openWithNotices("42");
+  expect(await screen.findByText("Message 42")).toBeTruthy();
+  const settle = replyHeld();
+  write("On its way");
+  await send();
+  await notice("43");
+  expect(screen.getByText("Report #42")).toBeTruthy();
+  serve("42", {}, [
+    said("942", "Message 42"),
+    said("500", "On its way", 5, "admin"),
+  ]);
+  await settle(await stored("On its way")());
+  expect(await screen.findByText("On its way")).toBeTruthy();
+  expect(replyBox().value).toBe("");
+  expect(replyPosts).toEqual(["42: On its way"]);
+
+  await notice("43");
+  expect(await screen.findByText("Message 43")).toBeTruthy();
+  expect(screen.queryByText("On its way")).toBeNull();
+});
+
+const form = () => [
+  field(/^Internal note/).value,
+  field("Status").value,
+  field("Status").closest("fieldset")?.disabled,
+];
+const patchHeld = () => {
+  let settle: (answer: unknown) => void = () => {};
+  patchAnswer = () =>
+    new Promise((resolve) => {
+      settle = resolve;
+    });
+  return (answer: unknown) => act(async () => settle(answer));
+};
+
+// NOTE: in both, nothing is unsaved while the save is in flight, so the notice is followed.
+test("a fix marked for the next version answers after another report's notice, and never fills that report's form", async () => {
+  const first = serve("42", { note: "Note 42" });
+  serve("43", { status: "accepted", note: "Note 43" });
+  const notice = openWithNotices("42");
+  expect(await screen.findByText("Message 42")).toBeTruthy();
+  const settle = patchHeld();
+  fireEvent.click(screen.getByText("Fixed in the next version"));
+  fireEvent.click(screen.getByText("Mark fixed"));
+  expect(patches).toHaveLength(1);
+  await notice("43");
+  expect(await screen.findByText("Message 43")).toBeTruthy();
+  expect(form()).toEqual(["Note 43", "accepted", false]);
+  await settle({
+    data: {
+      report: {
+        ...first,
+        server: { ...first.server, status: "awaiting_release" },
+      },
+    },
+    error: null,
+  });
+  expect(form()).toEqual(["Note 43", "accepted", false]);
+});
+
+test("a triage save answers after another report's notice, and never fills that report's form", async () => {
+  const first = serve("42", { status: "accepted", note: "Note 42" });
+  serve("43", { note: "Note 43" });
+  const notice = openWithNotices("42");
+  expect(await screen.findByText("Message 42")).toBeTruthy();
+  const settle = patchHeld();
+  fireEvent.click(screen.getByText("Save"));
+  expect(patches).toHaveLength(1);
+  await notice("43");
+  expect(await screen.findByText("Message 43")).toBeTruthy();
+  expect(form()).toEqual(["Note 43", "new", false]);
+  await settle({ data: { report: first }, error: null });
+  expect(form()).toEqual(["Note 43", "new", false]);
+});
+
+test("what a failed save said stays with its report when another one's notice is clicked", async () => {
+  serve("42");
+  serve("43");
+  const notice = openWithNotices("42");
+  expect(await screen.findByText("Message 42")).toBeTruthy();
+  patchAnswer = () => ({ data: null, error: { status: 503, value: {} } });
+  await act(async () => {
+    fireEvent.click(screen.getByText("Save"));
+  });
+  expect(screen.getByText("Could not save.")).toBeTruthy();
+  await notice("43");
+  expect(await screen.findByText("Message 43")).toBeTruthy();
+  expect(screen.queryByText("Could not save.")).toBeNull();
+});
+
+test("a notice about the report already open brings the new message, which counts as read, and says a failed link over it", async () => {
+  const messages = [said("101", "First")];
+  serve("42", {}, messages);
+  const notice = openWithNotices("42");
+  expect(await screen.findByText("First")).toBeTruthy();
+  await waitFor(() => expect(readPosts).toEqual(["42"]));
+  write("Half written");
+
+  messages.push(said("102", "News", 2));
+  await notice("42");
+  expect(await screen.findByText("News")).toBeTruthy();
+  await waitFor(() => expect(readPosts).toEqual(["42", "42"]));
+  expect(replyBox().value).toBe("Half written");
+
+  const fine = answersById.get("42") as () => Promise<unknown>;
+  answersById.set("42", async () => ({ data: null, error: { status: 503 } }));
+  await notice("42");
+  expect(await screen.findByText("Could not open report #42.")).toBeTruthy();
+  expect(screen.queryByText("Retry")).toBeNull();
+  expect(screen.getByTestId("where").textContent).toBe("");
+  expect(screen.getByText("News")).toBeTruthy();
+
+  answersById.set("42", fine);
+  messages.push(said("103", "More news", 3));
+  await notice("42");
+  expect(await screen.findByText("More news")).toBeTruthy();
+  expect(replyBox().value).toBe("Half written");
+});
+
+test("a reply started while the notice's report loads keeps the open report on screen", async () => {
+  serve("42");
+  serve("43");
+  const notice = openWithNotices("42");
+  expect(await screen.findByText("Message 42")).toBeTruthy();
+  const loaded = answersById.get("43") as () => Promise<unknown>;
+  let settle: () => void = () => {};
+  answersById.set(
+    "43",
+    () =>
+      new Promise((resolve) => {
+        settle = () => resolve(loaded());
+      }),
+  );
+  await notice("43");
+  write("Half written");
+  await act(async () => settle());
+  await waitFor(() => expect(screen.getByTestId("where").textContent).toBe(""));
+  expect(screen.getByText("Report #42")).toBeTruthy();
+  expect(replyBox().value).toBe("Half written");
+});
+
+// NOTE: #1378. A failed link stays in the address, and the notice that follows leads to that same one.
+test("a notice for the report whose link had failed is read again", async () => {
+  answersById.set("42", async () => ({ data: null, error: { status: 503 } }));
+  const notice = openWithNotices("42");
+  expect(await screen.findByText("Could not open report #42.")).toBeTruthy();
+  serve("42");
+  await notice("42");
+  expect(await screen.findByText("Message 42")).toBeTruthy();
+});
+
+// NOTE: #1378. The title follows the modal's payload at once, so the body has to change in the same
+// paint. The observer reads the page after each commit, which `act` would hide.
+test("the report a notice opens never shows its title over the previous one", async () => {
+  serve("42", { note: "Note 42" });
+  serve("43", { note: "Note 43" });
+  active = true;
+  let go: () => void = () => {};
+  function Notice() {
+    const navigate = useNavigate();
+    go = () => navigate("/admin/bug-reports?report=43");
+    return null;
+  }
+  render(
+    <ToastProvider>
+      <MemoryRouter initialEntries={["/admin/bug-reports?report=42"]}>
+        <AdminBugReportsPage />
+        <Notice />
+      </MemoryRouter>
+    </ToastProvider>,
+    { wrapper: i18nWrapper() },
+  );
+  expect(await screen.findByText("Message 42")).toBeTruthy();
+  const seen: string[] = [];
+  const observer = new MutationObserver(() => {
+    const text = document.body.textContent ?? "";
+    if (!text.includes("Report #43")) return;
+    const mixed =
+      /Text 42|Message 42/.test(text) ||
+      field(/^Internal note/).value === "Note 42";
+    seen.push(mixed ? "mixed" : "whole");
+  });
+  observer.observe(document.body, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+  });
+  const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  const before = env.IS_REACT_ACT_ENVIRONMENT;
+  env.IS_REACT_ACT_ENVIRONMENT = false;
+  try {
+    go();
+    const deadline = Date.now() + 3000;
+    while (!screen.queryByText("Message 43") && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  } finally {
+    env.IS_REACT_ACT_ENVIRONMENT = before;
+    observer.disconnect();
+  }
+  expect(screen.getByText("Message 43")).toBeTruthy();
+  expect(seen).toContain("whole");
+  expect(seen).not.toContain("mixed");
 });
 
 test("a linked report that fails for a passing reason keeps the link and offers a retry", async () => {

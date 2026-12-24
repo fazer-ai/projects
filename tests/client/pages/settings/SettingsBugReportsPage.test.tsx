@@ -709,9 +709,125 @@ test("a notice clicked over an open report brings what it announced, and another
     (screen.getByLabelText("Answer the team") as HTMLTextAreaElement).value,
   ).toBe("half written");
 
+  // NOTE: #1378. With a reply unsent, another report's notice leaves this one, and the reply, in place.
+  await act(async () => go("32"));
+  await act(async () => {});
+  expect(screen.getByText("Report #31")).toBeTruthy();
+  expect(screen.queryByText("About the other one")).toBeNull();
+  const box = screen.getByLabelText("Answer the team") as HTMLTextAreaElement;
+  expect(box.value).toBe("half written");
+
+  fireEvent.change(box, { target: { value: "" } });
   await act(async () => go("32"));
   expect(await screen.findByText("About the other one")).toBeTruthy();
   expect(screen.queryByText("First answer")).toBeNull();
+});
+
+const teamSaid = (id: string, body: string) => ({
+  id,
+  role: "admin",
+  author: { id: "2", email: "op@example.com", name: "Op" },
+  body,
+  attachments: [],
+  createdAt: `2026-11-06T13:0${id.at(-1)}:00.000Z`,
+});
+
+function openWithNotices(first: string) {
+  active = true;
+  let go: (id: string) => void = () => {};
+  function Notice() {
+    const navigate = useNavigate();
+    go = (id) => navigate(`/settings/bug-reports?report=${id}`);
+    return null;
+  }
+  render(
+    <ToastProvider>
+      <MemoryRouter initialEntries={[`/settings/bug-reports?report=${first}`]}>
+        <SettingsBugReportsPage />
+        <Notice />
+      </MemoryRouter>
+    </ToastProvider>,
+    { wrapper: i18nWrapper() },
+  );
+  return (id: string) => go(id);
+}
+
+// NOTE: #1378. What a notice's link read is shown at once, so a reread that fails hides nothing, and a
+// link that fails says so over the open report.
+test("a notice about the open report shows its news even when the reread fails, and a failed link is said over it", async () => {
+  const thread = [teamSaid("101", "First answer")];
+  const fine = async (id: string) => ({
+    data: { report: report(id, `Text ${id}`), messages: [...thread] },
+  });
+  detailAnswer = fine;
+  const go = openWithNotices("31");
+  expect(await screen.findByText("First answer")).toBeTruthy();
+
+  detailAnswer = async () => ({ data: null, error: { status: 503 } });
+  await act(async () => go("31"));
+  expect(await screen.findByText("Could not open report #31.")).toBeTruthy();
+  expect(screen.queryByText("Retry")).toBeNull();
+  expect(screen.getByText("First answer")).toBeTruthy();
+
+  thread.push(teamSaid("103", "News"));
+  let answered = 0;
+  detailAnswer = async (id) =>
+    ++answered > 1 ? { data: null, error: { status: 503 } } : fine(id);
+  await act(async () => go("31"));
+  expect(await screen.findByText("News")).toBeTruthy();
+  expect(answered).toBe(2);
+});
+
+// NOTE: #1378. A failed link stays in the address, and the notice that follows leads to that same one.
+test("a notice for the report whose link had failed is read again", async () => {
+  detailAnswer = async () => ({ data: null, error: { status: 503 } });
+  const go = openWithNotices("31");
+  expect(await screen.findByText("Could not open report #31.")).toBeTruthy();
+  detailAnswer = async (id) => ({
+    data: { report: report(id, "Text"), messages: [teamSaid("101", "News")] },
+  });
+  await act(async () => go("31"));
+  expect(await screen.findByText("News")).toBeTruthy();
+});
+
+// NOTE: #1378. The title follows the modal's payload at once, so the body has to change in the same
+// paint. The observer reads the page after each commit, which `act` would hide.
+test("the report a notice opens never shows its title over the previous conversation", async () => {
+  detailAnswer = async (id) => ({
+    data: {
+      report: report(id, `Text ${id}`),
+      messages: [teamSaid("101", `Answer ${id}`)],
+    },
+  });
+  const go = openWithNotices("31");
+  expect(await screen.findByText("Answer 31")).toBeTruthy();
+  const seen: string[] = [];
+  const observer = new MutationObserver(() => {
+    const text = document.body.textContent ?? "";
+    if (!text.includes("Report #32")) return;
+    seen.push(/Text 31|Answer 31/.test(text) ? "mixed" : "whole");
+  });
+  observer.observe(document.body, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+  });
+  const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  const before = env.IS_REACT_ACT_ENVIRONMENT;
+  env.IS_REACT_ACT_ENVIRONMENT = false;
+  try {
+    go("32");
+    const deadline = Date.now() + 3000;
+    while (!screen.queryByText("Answer 32") && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  } finally {
+    env.IS_REACT_ACT_ENVIRONMENT = before;
+    observer.disconnect();
+  }
+  expect(screen.getByText("Answer 32")).toBeTruthy();
+  expect(seen).toContain("whole");
+  expect(seen).not.toContain("mixed");
 });
 
 test("opening a report acknowledges the reply the detail loaded, even when the row did not show it yet", async () => {
