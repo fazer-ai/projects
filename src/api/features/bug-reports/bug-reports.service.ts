@@ -1038,7 +1038,7 @@ function issueUrlValue(value: string | undefined) {
 export type ResolvedNotice =
   | "sent"
   | "skipped"
-  // NOTE: fazer-ai/projects#1374, the reporter turned these emails off in Settings → Notifications.
+  // NOTE: fazer-ai/projects#1374, the reporter does not have these emails on in Settings → Notifications.
   | "opted_out"
   | "failed"
   | null;
@@ -1082,7 +1082,7 @@ export function bugReportMailKey(
 // NOTE: fazer-ai/projects#654 (Codex r7 on #1015). Read at the mail handoff: a reporter who left the
 // report's organization, or whose account was deactivated, since filing it gets no email with the
 // reply or the report's excerpt. The operator's update stands, and the notice says skipped.
-// NOTE: fazer-ai/projects#1374. Nor does one who turned these emails off in their preferences, read at
+// NOTE: fazer-ai/projects#1374. Nor does one who does not have these emails on in their preferences, read at
 // the same moment (`opted_out`).
 // NOTE: Codex r8 on #1015. A lookup that fails is an email that did not go (`failed`), never an error
 // of the request: the reply or the resolution is already committed, and a retry would store it again.

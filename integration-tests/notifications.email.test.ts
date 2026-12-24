@@ -115,7 +115,7 @@ describeIntegration("notification emails", () => {
       Object.entries(before.channels)
         .filter(([, each]) => each.email)
         .map(([kind]) => kind),
-    ).toEqual(["bug_report_update"].filter((kind) => kind in before.channels));
+    ).toEqual([]);
     expect(before.channels.mention).toEqual({
       web: true,
       push: false,

@@ -2196,7 +2196,7 @@ test("the New replies chip shows no count of another filter while the organizati
 
 // NOTE: fazer-ai/projects#1374. Whoever answers learns that the reporter turned the emails off, so they
 // do not take silence for an email read.
-test("the operator is told when the reporter turned off the emails about their reports", async () => {
+test("the operator is told when the reporter does not get emails about their reports", async () => {
   active = true;
   answersById.set("42", async () => ({
     data: { report: REPORT, deliveries: [], messages: [] },
@@ -2230,6 +2230,6 @@ test("the operator is told when the reporter turned off the emails about their r
     fireEvent.click(screen.getByText("Send to the reporter"));
   });
   expect(
-    await screen.findByText(/^Sent\. The reporter turned off the emails/),
+    await screen.findByText(/^Sent\. The reporter does not get emails/),
   ).toBeInTheDocument();
 });

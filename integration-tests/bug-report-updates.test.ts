@@ -195,6 +195,8 @@ describeIntegration("news on a bug report (fazer-ai/projects#1374)", () => {
     setReports(true);
     op = await person("op@example.com", "ADMIN");
     ana = await person("ana@example.com");
+    // NOTE: fazer-ai/projects#1419: off until the person turns it on.
+    await choose({ email: true });
     id = await file(ana);
     clearMailOutbox();
     pushed.length = 0;
@@ -551,6 +553,41 @@ describeIntegration("news on a bug report (fazer-ai/projects#1374)", () => {
     expect([...row.webKinds, ...row.pushKinds]).not.toContain(
       "bug_report_update",
     );
+  });
+
+  // NOTE: fazer-ai/projects#1419. Both with no row of preferences and with one created by a change to
+  // something else, which takes the column's default.
+  test("whoever never turned the email on is told in the app and gets no email", async () => {
+    const bia = await person("bia@example.com");
+    const report = await file(bia);
+    clearMailOutbox();
+    const email = async () => {
+      const res = await api("/api/v1/me/notification-preferences", {
+        headers: withCookie(bia.cookie),
+      });
+      const { channels } = (await res.json()) as {
+        channels: { bug_report_update: unknown };
+      };
+      return channels.bug_report_update;
+    };
+    const untouched = { web: true, push: false, email: false };
+    expect(await email()).toEqual(untouched);
+    expect((await reply("Which browser?", { to: report })).notice).toBe(
+      "opted_out",
+    );
+    await json(
+      "/api/v1/me/notification-preferences",
+      "PATCH",
+      { channels: { mention: { web: false } } },
+      withCookie(bia.cookie),
+    );
+    expect(await email()).toEqual(untouched);
+    expect((await patch({ status: "resolved" }, { to: report })).notice).toBe(
+      "opted_out",
+    );
+    await backgroundSettled();
+    expect(mailOutbox.filter((m) => m.to === "bia@example.com")).toEqual([]);
+    expect((await inbox(bia.cookie)).unread).toBe(1);
   });
 
   test("with the email off, no reply nor fix is emailed, the operator is told so, and turning it on sends nothing old", async () => {

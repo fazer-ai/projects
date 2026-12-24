@@ -115,13 +115,24 @@ function server({
   enabled = true,
   subscribed = false,
   putHeld = null as Promise<void> | null,
+  // NOTE: fazer-ai/projects#1419. What the server says of email; undefined, a version that says nothing.
+  mail = undefined as boolean | undefined,
+  // NOTE: what the person saved for each event before opening the screen.
+  saved = {} as { push?: boolean; email?: boolean },
   testResults = [] as unknown[],
 } = {}) {
+  const available = mail === undefined ? {} : { available: { email: mail } };
   let prefs = {
+    ...available,
     channels: Object.fromEntries(
       NOTIFICATION_EVENT_KINDS.map((kind) => [
         kind,
-        { web: true, push: false },
+        {
+          web: true,
+          push: false,
+          ...(mail === undefined ? {} : { email: false }),
+          ...saved,
+        },
       ]),
     ),
   };
@@ -133,6 +144,7 @@ function server({
         channels: Record<string, { web?: boolean; push?: boolean }>;
       };
       prefs = {
+        ...available,
         channels: Object.fromEntries(
           Object.entries(prefs.channels).map(([kind, value]) => [
             kind,
@@ -542,12 +554,19 @@ describe("Settings → Notifications with Web Push", () => {
     expect(screen.getByText(/Home Screen/)).toBeInTheDocument();
   });
 
-  test("without Web Push on the server there is no Push column and the tab notifications stay", async () => {
+  test("without Web Push on the server the Push column is disabled, the note says so and the tab notifications stay", async () => {
     pushBrowser();
-    server({ enabled: false });
+    server({ enabled: false, saved: { push: true } });
     await screen.findByRole("switch", { name: "Notify me in this browser" });
+    const mentions = screen.getByRole("switch", { name: "Mentions by push" });
+    expect(mentions).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(mentions);
+    expect(mentions).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByRole("note")).toHaveTextContent(
+      "Push notifications are turned off on this instance.",
+    );
     expect(
-      screen.queryByRole("switch", { name: "Mentions by push" }),
+      screen.queryByRole("switch", { name: "Mentions by email" }),
     ).toBeNull();
     expect(
       screen.queryByRole("switch", {
@@ -555,6 +574,35 @@ describe("Settings → Notifications with Web Push", () => {
       }),
     ).toBeNull();
     expect(screen.queryByRole("button", { name: /Send test/ })).toBeNull();
+  });
+
+  test("one note names both channels when the server has neither, and there is none when it has both", async () => {
+    pushBrowser();
+    server({ enabled: false, mail: false });
+    expect(await screen.findByRole("note")).toHaveTextContent(
+      "Push notifications and email are turned off on this instance.",
+    );
+    cleanup();
+    server({ mail: true });
+    const mentions = await screen.findByRole("switch", {
+      name: "Mentions by push",
+    });
+    expect(mentions).not.toHaveAttribute("aria-disabled");
+    expect(
+      screen.getByRole("switch", { name: "Mentions by email" }),
+    ).not.toHaveAttribute("aria-disabled");
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+
+  // NOTE: up to v1.41.0 the server answers an email choice and nothing about having email.
+  test("a server that does not say whether it sends email gets no Email column and no note", async () => {
+    pushBrowser();
+    server({ saved: { email: true } });
+    await screen.findByRole("switch", { name: "Mentions by push" });
+    expect(
+      screen.queryByRole("switch", { name: "Mentions by email" }),
+    ).toBeNull();
+    expect(screen.queryByRole("note")).toBeNull();
   });
 
   // NOTE: fazer-ai/projects#1129. The test separates "the server did not send" from "the device did

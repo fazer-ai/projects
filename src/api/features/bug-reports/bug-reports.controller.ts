@@ -609,7 +609,7 @@ export const adminBugReportsController = new Elysia({
           201: jsonResponse(
             docText(
               "openapi.bugReports.answerTheReporterAdmin.response",
-              "Returns the saved `message` and the email delivery result in `notice`: `sent`, `skipped` (mail is off here, or they left the organization), `opted_out` (the reporter turned these emails off) or `failed`.",
+              "Returns the saved `message` and the email delivery result in `notice`: `sent`, `skipped` (mail is off here, or they left the organization), `opted_out` (the reporter does not have these emails on) or `failed`.",
             ),
           ),
         }),
@@ -682,14 +682,14 @@ export const adminBugReportsController = new Elysia({
           ),
           docText(
             "openapi.bugReports.triageAReportAdmin.description",
-            "Updates a report's triage details, and a status change notifies the reporter in the app. Moving it to `resolved` emails the reporter. Moving it to `awaiting_release` defers resolution and email until a later version starts.",
+            "Updates a report's triage details, and a status change notifies the reporter in the app. Moving it to `resolved` emails the reporter, if they turned these emails on. Moving it to `awaiting_release` defers resolution and email until a later version starts.",
           ),
         ),
         ...successResponses({
           200: jsonResponse(
             docText(
               "openapi.bugReports.triageAReportAdmin.response",
-              "Returns the updated report. When the report moves to `resolved`, `notice` indicates whether the resolution email was `sent`, `skipped` (mail is off here, or they left the organization), `opted_out` (the reporter turned these emails off) or `failed`. The update is saved in every case.",
+              "Returns the updated report. When the report moves to `resolved`, `notice` indicates whether the resolution email was `sent`, `skipped` (mail is off here, or they left the organization), `opted_out` (the reporter does not have these emails on) or `failed`. The update is saved in every case.",
             ),
           ),
         }),

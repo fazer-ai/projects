@@ -196,7 +196,7 @@ const NOTIFICATIONS_ARCHIVE = defineTool({
 });
 
 const PREFERENCES_SHAPE =
-  "{ locale, channels: { <event>: { web, push, email } }, available: { email } }: per event, whether it reaches the web notifications, Web Push (only the browsers where the person turned it on, on a server with Web Push configured) and email (only on a server that sends email, available.email; bug_report has none). News on one task within five minutes goes in one email, without what was already read; a reminder goes at once. locale is the language of the emails";
+  "{ locale, channels: { <event>: { web, push, email } }, available: { email } }: per event, whether it reaches the web notifications, Web Push (only the browsers where the person turned it on, on a server with Web Push configured) and email (off by default, and only on a server that sends email, available.email; bug_report has none). News on one task within five minutes goes in one email, without what was already read; a reminder goes at once. locale is the language of the emails";
 
 const NOTIFICATION_PREFERENCES_GET = defineTool({
   name: "notification_preferences_get",

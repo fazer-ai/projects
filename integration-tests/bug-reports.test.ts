@@ -95,6 +95,10 @@ type Stored = {
 async function person(email: string, role: "USER" | "ADMIN" = "USER") {
   const handle = email.split("@")[0] as string;
   const user = await createHuman({ email, handle, name: handle, role });
+  // NOTE: fazer-ai/projects#1419: the emails about one's own reports are off until turned on.
+  await prisma.notificationPreference.create({
+    data: { userId: user.id, bugReportUpdateEmail: true },
+  });
   return { user, cookie: await sessionCookieFor({ ...user, googleId: null }) };
 }
 

@@ -46719,7 +46719,7 @@
           "Notifications"
         ],
         "summary": "Read my notification preferences",
-        "description": "Reads notification preferences for each event. By default, all events generate web notifications. Web Push is off by default and requires both server configuration and activation in the receiving browser (`GET /me/push`), and email is off by default except for `bug_report_update`.",
+        "description": "Reads notification preferences for each event. By default, all events generate web notifications. Web Push is off by default and requires both server configuration and activation in the receiving browser (`GET /me/push`), and email is off by default.",
         "responses": {
           "200": {
             "description": "Returns `{ locale, channels: { <kind>: { web, push, email } }, available: { email } }`, with a flag for each delivery channel of each event kind (`bug_report` has no `email`). `locale` is the language of the emails, and `available.email` tells whether this server sends email."
@@ -56774,7 +56774,7 @@
           "Bug reports"
         ],
         "summary": "Triage a report (operator)",
-        "description": "Updates a report's triage details, and a status change notifies the reporter in the app. Moving it to `resolved` emails the reporter. Moving it to `awaiting_release` defers resolution and email until a later version starts.",
+        "description": "Updates a report's triage details, and a status change notifies the reporter in the app. Moving it to `resolved` emails the reporter, if they turned these emails on. Moving it to `awaiting_release` defers resolution and email until a later version starts.",
         "security": [
           {
             "sessionCookie": []
@@ -56908,7 +56908,7 @@
         },
         "responses": {
           "200": {
-            "description": "Returns the updated report. When the report moves to `resolved`, `notice` indicates whether the resolution email was `sent`, `skipped` (mail is off here, or they left the organization), `opted_out` (the reporter turned these emails off) or `failed`. The update is saved in every case."
+            "description": "Returns the updated report. When the report moves to `resolved`, `notice` indicates whether the resolution email was `sent`, `skipped` (mail is off here, or they left the organization), `opted_out` (the reporter does not have these emails on) or `failed`. The update is saved in every case."
           },
           "400": {
             "description": "Bad request: validation failed or the input was malformed.",
@@ -57370,7 +57370,7 @@
         },
         "responses": {
           "201": {
-            "description": "Returns the saved `message` and the email delivery result in `notice`: `sent`, `skipped` (mail is off here, or they left the organization), `opted_out` (the reporter turned these emails off) or `failed`."
+            "description": "Returns the saved `message` and the email delivery result in `notice`: `sent`, `skipped` (mail is off here, or they left the organization), `opted_out` (the reporter does not have these emails on) or `failed`."
           },
           "400": {
             "description": "Bad request: validation failed or the input was malformed.",

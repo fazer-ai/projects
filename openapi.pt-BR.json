@@ -46719,7 +46719,7 @@
           "Notifications"
         ],
         "summary": "Consultar minhas preferências de notificação",
-        "description": "Consulta as preferências de notificação de cada evento. Por padrão, todos os eventos geram notificações web. O Web Push fica desativado por padrão e exige configuração no servidor e ativação no navegador que recebe as notificações (`GET /me/push`), e o e-mail fica desativado por padrão, exceto para `bug_report_update`.",
+        "description": "Consulta as preferências de notificação de cada evento. Por padrão, todos os eventos geram notificações web. O Web Push fica desativado por padrão e exige configuração no servidor e ativação no navegador que recebe as notificações (`GET /me/push`), e o e-mail fica desativado por padrão.",
         "responses": {
           "200": {
             "description": "Retorna `{ locale, channels: { <kind>: { web, push, email } }, available: { email } }`, com um indicador para cada canal de entrega de cada tipo de evento (`bug_report` não tem `email`). `locale` é o idioma dos e-mails, e `available.email` diz se este servidor envia e-mail."
@@ -56774,7 +56774,7 @@
           "Bug reports"
         ],
         "summary": "Fazer a triagem de um relato (operador)",
-        "description": "Atualiza os dados de triagem de um relato, e mudar o estado avisa quem o enviou no app. Mover o relato para `resolved` envia um e-mail a quem o enviou. Mover para `awaiting_release` adia a resolução e o e-mail até que uma versão posterior entre em execução.",
+        "description": "Atualiza os dados de triagem de um relato, e mudar o estado avisa quem o enviou no app. Mover o relato para `resolved` envia um e-mail a quem o enviou, se a pessoa tiver ligado esses e-mails. Mover para `awaiting_release` adia a resolução e o e-mail até que uma versão posterior entre em execução.",
         "security": [
           {
             "sessionCookie": []
@@ -56908,7 +56908,7 @@
         },
         "responses": {
           "200": {
-            "description": "Retorna o relato atualizado. Quando o relato passa para `resolved`, `notice` indica se o e-mail de resolução foi enviado (`sent`), não se aplica porque o e-mail está desligado aqui ou a pessoa saiu da organização (`skipped`), foi desligado por quem relatou (`opted_out`) ou falhou (`failed`). A atualização é salva em todos os casos."
+            "description": "Retorna o relato atualizado. Quando o relato passa para `resolved`, `notice` indica se o e-mail de resolução foi enviado (`sent`), não se aplica porque o e-mail está desligado aqui ou a pessoa saiu da organização (`skipped`), quem relatou não tem esses e-mails ligados (`opted_out`) ou falhou (`failed`). A atualização é salva em todos os casos."
           },
           "400": {
             "description": "Requisição inválida. A validação falhou ou a entrada está malformada.",
@@ -57370,7 +57370,7 @@
         },
         "responses": {
           "201": {
-            "description": "Retorna a `message` salva e o resultado do envio do e-mail em `notice`: `sent`, `skipped` (o e-mail está desligado aqui, ou a pessoa saiu da organização), `opted_out` (quem relatou desligou esses e-mails) ou `failed`."
+            "description": "Retorna a `message` salva e o resultado do envio do e-mail em `notice`: `sent`, `skipped` (o e-mail está desligado aqui, ou a pessoa saiu da organização), `opted_out` (quem relatou não tem esses e-mails ligados) ou `failed`."
           },
           "400": {
             "description": "Requisição inválida. A validação falhou ou a entrada está malformada.",

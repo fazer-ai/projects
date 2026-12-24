@@ -865,7 +865,7 @@
       },
       "answerTheReporterAdmin": {
         "description": "Publica uma resposta na conversa do relato, a marca como nova para quem o enviou e avisa essa pessoa no app. A resposta é salva mesmo se o envio por e-mail falhar ou estiver desativado. Quando há imagens, o e-mail direciona a pessoa ao relato para vê-las.",
-        "response": "Retorna a `message` salva e o resultado do envio do e-mail em `notice`: `sent`, `skipped` (o e-mail está desligado aqui, ou a pessoa saiu da organização), `opted_out` (quem relatou desligou esses e-mails) ou `failed`.",
+        "response": "Retorna a `message` salva e o resultado do envio do e-mail em `notice`: `sent`, `skipped` (o e-mail está desligado aqui, ou a pessoa saiu da organização), `opted_out` (quem relatou não tem esses e-mails ligados) ou `failed`.",
         "summary": "Responder a quem relatou (operador)"
       },
       "aPageOfReports": "Uma página de relatos. Quando a página solicitada ultrapassa a última, a resposta traz a última página. Dentro do filtro de organização, `counts` informa os totais por status e `newReplies` conta os relatos com nova resposta. Cada relato inclui sua organização em `server.organization` e o número de mensagens, a última atividade e o indicador de nova resposta em `activity`.",
@@ -951,9 +951,9 @@
       "theImageBase64AData": "A imagem, em base64 (um prefixo de data: URL é aceito).",
       "theReplyMayBeEmpty": "A resposta. Pode vir vazia quando traz imagens.",
       "triageAReportAdmin": {
-        "description": "Atualiza os dados de triagem de um relato, e mudar o estado avisa quem o enviou no app. Mover o relato para `resolved` envia um e-mail a quem o enviou. Mover para `awaiting_release` adia a resolução e o e-mail até que uma versão posterior entre em execução.",
+        "description": "Atualiza os dados de triagem de um relato, e mudar o estado avisa quem o enviou no app. Mover o relato para `resolved` envia um e-mail a quem o enviou, se a pessoa tiver ligado esses e-mails. Mover para `awaiting_release` adia a resolução e o e-mail até que uma versão posterior entre em execução.",
         "releaseNote": "Use apenas ao mover o relato para `awaiting_release`. Quem enviou o relato vê a resposta imediatamente, e o e-mail de resolução a cita.",
-        "response": "Retorna o relato atualizado. Quando o relato passa para `resolved`, `notice` indica se o e-mail de resolução foi enviado (`sent`), não se aplica porque o e-mail está desligado aqui ou a pessoa saiu da organização (`skipped`), foi desligado por quem relatou (`opted_out`) ou falhou (`failed`). A atualização é salva em todos os casos.",
+        "response": "Retorna o relato atualizado. Quando o relato passa para `resolved`, `notice` indica se o e-mail de resolução foi enviado (`sent`), não se aplica porque o e-mail está desligado aqui ou a pessoa saiu da organização (`skipped`), quem relatou não tem esses e-mails ligados (`opted_out`) ou falhou (`failed`). A atualização é salva em todos os casos.",
         "summary": "Fazer a triagem de um relato (operador)"
       },
       "whetherAnyOfMyReportsHas": {
@@ -1511,7 +1511,7 @@
         "summary": "Marcar notificações como lidas"
       },
       "readMyNotificationPreferences": {
-        "description": "Consulta as preferências de notificação de cada evento. Por padrão, todos os eventos geram notificações web. O Web Push fica desativado por padrão e exige configuração no servidor e ativação no navegador que recebe as notificações (`GET /me/push`), e o e-mail fica desativado por padrão, exceto para `bug_report_update`.",
+        "description": "Consulta as preferências de notificação de cada evento. Por padrão, todos os eventos geram notificações web. O Web Push fica desativado por padrão e exige configuração no servidor e ativação no navegador que recebe as notificações (`GET /me/push`), e o e-mail fica desativado por padrão.",
         "summary": "Consultar minhas preferências de notificação"
       },
       "thePreferences": "Retorna `{ locale, channels: { <kind>: { web, push, email } }, available: { email } }`, com um indicador para cada canal de entrega de cada tipo de evento (`bug_report` não tem `email`). `locale` é o idioma dos e-mails, e `available.email` diz se este servidor envia e-mail.",

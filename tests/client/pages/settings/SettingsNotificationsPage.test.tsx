@@ -38,6 +38,7 @@ afterEach(() => {
   restore = null;
   operator = false;
   mail = false;
+  chosen = [];
 });
 
 // NOTE: the server answers only the kinds this person is offered: a member's, unless `operator`
@@ -45,6 +46,8 @@ afterEach(() => {
 let operator = false;
 // NOTE: fazer-ai/projects#1374: whether the server sends email, which is when the screen offers it.
 let mail = false;
+// NOTE: the kinds this person turned on for email.
+let chosen: string[] = [];
 function prefs() {
   return {
     available: { email: mail },
@@ -55,7 +58,7 @@ function prefs() {
         kind,
         kind === "bug_report"
           ? { web: true }
-          : { web: true, email: kind === "bug_report_update" },
+          : { web: true, email: chosen.includes(kind) },
       ]),
     ),
   };
@@ -123,17 +126,18 @@ describe("SettingsNotificationsPage", () => {
     );
   });
 
-  // NOTE: fazer-ai/projects#622. Without Web Push on the server (here GET /me/push is not answered,
-  // which reads as off), the web is the only channel: one switch per event and nothing else to set,
-  // so a control that reaches no channel cannot linger on the page. With it, fazer-ai/projects#705
-  // adds the Push column (SettingsNotificationsPush.test.tsx).
-  test("offers one switch per event, on the web, and nothing else", async () => {
+  // NOTE: fazer-ai/projects#1419. Here GET /me/push is not answered: a read that failed says nothing
+  // about the server, so there is no Push column and no word about push being off.
+  test("a push read that failed leaves no Push column and does not call push off", async () => {
+    mail = true;
     setup();
     await screen.findByRole("switch", { name: "Mentions on the web" });
     const names = screen
       .getAllByRole("switch")
       .map((node) => node.getAttribute("aria-label"));
-    expect(names.slice(0, NOTIFICATION_EVENT_KINDS.length - 1)).toEqual([
+    expect(names.filter((name) => name?.endsWith(" by push"))).toEqual([]);
+    expect(screen.queryByRole("note")).toBeNull();
+    expect(names.filter((name) => name?.endsWith(" on the web"))).toEqual([
       "Mentions on the web",
       "Assigned to me on the web",
       "Created for me by an agent on the web",
@@ -169,6 +173,7 @@ describe("SettingsNotificationsPage", () => {
   test("every event but new bug reports has an email switch, where the server sends email", async () => {
     mail = true;
     operator = true;
+    chosen = ["bug_report_update"];
     const api = setup();
     const toggle = await screen.findByRole("switch", {
       name: "Updates on my reports by email",
@@ -185,6 +190,40 @@ describe("SettingsNotificationsPage", () => {
     await waitFor(() =>
       expect(api.writes().map((c) => c.body)).toEqual([
         { channels: { bug_report_update: { email: false } }, locale: "en" },
+      ]),
+    );
+  });
+
+  // NOTE: fazer-ai/projects#1419. The stored choice (reports, on) is not shown as if it had an effect.
+  test("where the server sends no email the switches stay, off and disabled, with the reason above them and on focus", async () => {
+    chosen = ["bug_report_update"];
+    const api = setup();
+    const toggle = await screen.findByRole("switch", {
+      name: "Updates on my reports by email",
+    });
+    expect(screen.getByRole("note")).toHaveTextContent(
+      "Email is turned off on this instance.",
+    );
+    const email = screen.getAllByRole("switch", { name: / by email$/ });
+    expect(email).toHaveLength(NOTIFICATION_EVENT_KINDS.length - 1);
+    for (const each of email) {
+      expect(each).toHaveAttribute("aria-disabled", "true");
+      expect(each).toHaveAttribute("aria-checked", "false");
+    }
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    act(() => toggle.focus());
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Email is turned off on this instance.",
+    );
+    const web = screen.getByRole("switch", {
+      name: "Updates on my reports on the web",
+    });
+    expect(web).not.toHaveAttribute("aria-disabled");
+    fireEvent.click(web);
+    await waitFor(() =>
+      expect(api.writes().map((c) => c.body)).toEqual([
+        { channels: { bug_report_update: { web: false } }, locale: "en" },
       ]),
     );
   });

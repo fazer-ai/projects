@@ -9,12 +9,15 @@ import { cn } from "@/client/lib/utils";
 export function SettingsSection({
   title,
   description,
+  notice,
   children,
   footer,
   ref,
 }: {
   title: string;
   description?: string;
+  // NOTE: something about the whole section to know before its rows, between the title and them.
+  notice?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
   // NOTE: the section a table measures to fit its page on screen (`useFitPageSize`).
@@ -41,6 +44,14 @@ export function SettingsSection({
           <p className="mt-0.5 text-sm text-text-muted">{description}</p>
         )}
       </div>
+      {notice && (
+        <p
+          role="note"
+          className="rounded-md border border-border bg-bg-tertiary px-3 py-2 text-sm text-text-primary"
+        >
+          {notice}
+        </p>
+      )}
       <div className="overflow-hidden rounded-lg border border-border bg-bg-secondary">
         <div className="divide-y divide-border">{children}</div>
         {footer && (

@@ -388,10 +388,13 @@ async function unsubscribe(): Promise<void> {
 export function useBrowserPush(userId: string | null): {
   state: BrowserPushState;
   loaded: boolean;
+  // NOTE: fazer-ai/projects#1419. The last read failed, so `state` is not what the server has.
+  failed: boolean;
   reload: () => void;
 } {
   const [state, setState] = useState<BrowserPushState>(UNKNOWN);
   const [loaded, setLoaded] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [generation, setGeneration] = useState(0);
   const reload = useCallback(() => setGeneration((g) => g + 1), []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `generation` is the reread trigger
@@ -406,11 +409,13 @@ export function useBrowserPush(userId: string | null): {
       .then((next) => {
         if (cancelled) return;
         setState(next);
+        setFailed(false);
         setLoaded(true);
       })
       .catch(() => {
         if (cancelled) return;
         setState(UNKNOWN);
+        setFailed(true);
         setLoaded(true);
       });
     return () => {
@@ -429,5 +434,5 @@ export function useBrowserPush(userId: string | null): {
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [reload]);
-  return { state, loaded, reload };
+  return { state, loaded, failed, reload };
 }

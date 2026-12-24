@@ -1,9 +1,14 @@
+import { Tooltip } from "@/client/components/Tooltip";
 import { cn } from "@/client/lib/utils";
 
 interface SwitchProps {
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
   disabled?: boolean;
+  // NOTE: fazer-ai/projects#1419. Why the switch cannot be used here, shown on hover and on focus. It
+  // stays in the tab order (`aria-disabled`, not `disabled`), or the keyboard would never reach the
+  // reason.
+  unavailable?: string;
   id?: string;
   "aria-label"?: string;
   "aria-labelledby"?: string;
@@ -18,10 +23,11 @@ export function Switch({
   checked,
   onCheckedChange,
   disabled,
+  unavailable,
   id,
   ...aria
 }: SwitchProps) {
-  return (
+  const button = (
     <button
       type="button"
       role="switch"
@@ -30,9 +36,12 @@ export function Switch({
       aria-label={aria["aria-label"]}
       aria-labelledby={aria["aria-labelledby"]}
       disabled={disabled}
-      onClick={() => onCheckedChange(!checked)}
+      aria-disabled={unavailable ? true : undefined}
+      onClick={() => {
+        if (!unavailable) onCheckedChange(!checked);
+      }}
       className={cn(
-        "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus disabled:cursor-not-allowed disabled:opacity-50",
+        "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-border-focus disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50",
         checked ? "bg-accent-solid" : "bg-bg-hover",
       )}
     >
@@ -46,5 +55,10 @@ export function Switch({
         )}
       />
     </button>
+  );
+  return unavailable ? (
+    <Tooltip content={unavailable}>{button}</Tooltip>
+  ) : (
+    button
   );
 }

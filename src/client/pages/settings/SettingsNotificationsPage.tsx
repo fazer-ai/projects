@@ -154,6 +154,7 @@ export function SettingsNotificationsPage() {
           prefs={prefs.data}
           save={save}
           push={push.loaded ? push.state : null}
+          pushFailed={push.failed}
           onPushChanged={push.reload}
           beginPreferencesWrite={beginPreferencesWrite}
         />
@@ -166,6 +167,7 @@ function PreferencesForm({
   prefs,
   save,
   push,
+  pushFailed,
   onPushChanged,
   beginPreferencesWrite,
 }: {
@@ -175,23 +177,41 @@ function PreferencesForm({
     optimistic: (current: NotificationPreferences) => NotificationPreferences,
   ) => Promise<void>;
   push: BrowserPushState | null;
+  pushFailed: boolean;
   onPushChanged: () => void;
   beginPreferencesWrite: () => (preferences: NotificationPreferences) => void;
 }) {
   const { t } = useTranslation();
   const { user } = useAuth();
   const tabPrefs = useBrowserNotificationPrefs(user?.id ?? null);
-  // NOTE: the Push column is there whenever the server has Web Push, so the events can be chosen
-  // from any browser; the browser section offers push where this browser can take it, and the tab
-  // notifications of fazer-ai/projects#186 where it cannot (and, while they are on, to turn them off).
-  const pushColumn = push?.enabled === true;
-  const pushHere = pushColumn && push?.support !== "unsupported";
-  // NOTE: fazer-ai/projects#1374. The email column the same: there when this server sends email and some
-  // event this person is offered has one.
+  // NOTE: the events can be chosen for push from any browser; the browser section offers push where
+  // this browser can take it, and the tab notifications of fazer-ai/projects#186 where it cannot (and,
+  // while they are on, to turn them off).
+  const pushOn = push?.enabled === true;
+  const pushHere = pushOn && push?.support !== "unsupported";
+  // NOTE: fazer-ai/projects#1419. A channel this server does not have keeps its column, with the
+  // switches off, disabled and saying why. A column is missing only when the server did not say
+  // whether it has the channel (the read failed, or a version from before the field answered).
+  const pushColumn = push !== null && !pushFailed;
+  const emailOn = prefs.available?.email === true;
   const emailColumn =
-    prefs.available?.email === true &&
+    prefs.available !== undefined &&
     Object.values(prefs.channels).some((each) => each?.email !== undefined);
   const columns = COLUMNS[(pushColumn ? 1 : 0) + (emailColumn ? 1 : 0)];
+  const pushOff =
+    pushColumn && !pushOn
+      ? t(
+          "notificationSettings.pushOff",
+          "Push notifications are turned off on this instance.",
+        )
+      : undefined;
+  const emailOff =
+    emailColumn && !emailOn
+      ? t(
+          "notificationSettings.emailOff",
+          "Email is turned off on this instance.",
+        )
+      : undefined;
   const tabSection = push !== null && (!pushHere || tabPrefs.enabled);
   const toggleChannel = (
     kind: NotificationEventKind,
@@ -229,6 +249,14 @@ function PreferencesForm({
           "notificationSettings.channelsDescription",
           "Where each event reaches you. You are never notified of what you did yourself, or of what your default agent did for you.",
         )}
+        notice={
+          pushOff && emailOff
+            ? t(
+                "notificationSettings.pushAndEmailOff",
+                "Push notifications and email are turned off on this instance.",
+              )
+            : (pushOff ?? emailOff)
+        }
       >
         <div
           className={cn(
@@ -263,6 +291,8 @@ function PreferencesForm({
               web={channels.web}
               push={pushColumn ? channels.push : null}
               email={emailColumn ? (channels.email ?? "none") : null}
+              pushOff={pushOff}
+              emailOff={emailOff}
               columns={columns}
               onToggle={toggleChannel}
             />
@@ -297,15 +327,21 @@ function ChannelRow({
   web,
   push,
   email,
+  pushOff,
+  emailOff,
   columns,
   onToggle,
 }: {
   kind: NotificationEventKind;
   web: boolean;
-  // NOTE: null when the server has no Web Push: no column.
+  // NOTE: null with no Push column.
   push: boolean | null;
   // NOTE: fazer-ai/projects#1374. null with no email column, "none" for an event with no email.
   email: boolean | "none" | null;
+  // NOTE: fazer-ai/projects#1419. Why the channel cannot be used here. What the person chose stays
+  // saved and is shown again once the server has the channel.
+  pushOff: string | undefined;
+  emailOff: string | undefined;
   columns: string | undefined;
   onToggle: (
     kind: NotificationEventKind,
@@ -341,7 +377,8 @@ function ChannelRow({
             aria-label={t("notificationSettings.byPush", "{{event}} by push", {
               event: label,
             })}
-            checked={push}
+            checked={push && !pushOff}
+            unavailable={pushOff}
             onCheckedChange={(on) => onToggle(kind, "push", on)}
           />
         </span>
@@ -355,7 +392,8 @@ function ChannelRow({
                 "{{event}} by email",
                 { event: label },
               )}
-              checked={email}
+              checked={email && !emailOff}
+              unavailable={emailOff}
               onCheckedChange={(on) => onToggle(kind, "email", on)}
             />
           )}

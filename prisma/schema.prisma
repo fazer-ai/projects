@@ -1654,7 +1654,7 @@ model NotificationPreference {
   // reason `bugReportWeb` is. The only kind with an email of its own: the one the reports send.
   bugReportUpdateWeb   Boolean            @default(true) @map("bug_report_update_web")
   bugReportUpdatePush  Boolean            @default(false) @map("bug_report_update_push")
-  bugReportUpdateEmail Boolean            @default(true) @map("bug_report_update_email")
+  bugReportUpdateEmail Boolean            @default(false) @map("bug_report_update_email")
   // NOTE: fazer-ai/projects#1377. The kinds the person turned on for email, each with the instant it
   // was turned on: `{ "mention": "2026-12-24T12:00:00.000Z" }`. Off is absent, the default. The
   // instant keeps a notification from before it out of any email, so turning a kind off cancels what

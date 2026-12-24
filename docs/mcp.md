@@ -1573,10 +1573,10 @@ They leave the list, read on the way; `notifications_list` with `archived: true`
 ```
 
 ```json
-{ "channels": { "mention": { "web": true, "push": false, "email": false }, "bug_report_update": { "web": true, "push": false, "email": true }, "...": "..." }, "available": { "email": true }, "locale": null }
+{ "channels": { "mention": { "web": true, "push": false, "email": false }, "bug_report_update": { "web": true, "push": false, "email": false }, "...": "..." }, "available": { "email": true }, "locale": null }
 ```
 
-The key's person's preferences (an agent reads its owner's, the ones Settings shows). With no change every event reaches the web notifications and none goes by push. Every event but `bug_report` has `email`, off by default except for `bug_report_update` (news on the person's own bug reports), and `available.email` tells whether this server sends email. `locale` is the language of those emails (null: Portuguese).
+The key's person's preferences (an agent reads its owner's, the ones Settings shows). With no change every event reaches the web notifications and none goes by push. Every event but `bug_report` has `email`, off by default, and `available.email` tells whether this server sends email. `locale` is the language of those emails (null: Portuguese).
 
 ### `notification_preferences_update`
 
@@ -1862,7 +1862,7 @@ A report whatever organization it was filed in, with the triage fields, each del
 { "message": { "id": "5", "role": "admin", "body": "Fixed in the next version", "attachments": [], "createdAt": "2026-11-30T13:00:00.000Z" }, "notice": "queued" }
 ```
 
-Answers the reporter in the report's conversation and by e-mail. The reply commits with the call's idempotency record, and the e-mail goes after that commit, so `notice` is `queued` (mail is on and the reporter has an address), `skipped` or `opted_out` (the reporter turned these e-mails off). The REST route, which has no ledger, waits for the e-mail and answers `sent`, `skipped`, `opted_out` or `failed`. The reporter is also told in the app. Without `confirm: true` the answer is the message as it would go and `emailTo` (null when the reporter gets no e-mail), and nothing is recorded.
+Answers the reporter in the report's conversation and by e-mail. The reply commits with the call's idempotency record, and the e-mail goes after that commit, so `notice` is `queued` (mail is on and the reporter has an address), `skipped` or `opted_out` (the reporter does not have these e-mails on). The REST route, which has no ledger, waits for the e-mail and answers `sent`, `skipped`, `opted_out` or `failed`. The reporter is also told in the app. Without `confirm: true` the answer is the message as it would go and `emailTo` (null when the reporter gets no e-mail), and nothing is recorded.
 
 ### `bug_report_admin_update`
 
@@ -1874,7 +1874,7 @@ Answers the reporter in the report's conversation and by e-mail. The reply commi
 { "report": { "id": "13", "server": { "status": "awaiting_release", "...": "..." }, "...": "..." }, "notice": null }
 ```
 
-Triages a report. Into `resolved` it e-mails the reporter "fixed in version X", after the save commits with the call's idempotency record, so `notice` is `queued`, `skipped` or `opted_out` (null for a save that did not resolve). Any status change also tells the reporter in the app. Into `awaiting_release` it records the running version, and the first boot of a later version resolves it.
+Triages a report. Into `resolved` it e-mails the reporter "fixed in version X", if they turned these emails on, after the save commits with the call's idempotency record, so `notice` is `queued`, `skipped` or `opted_out` (null for a save that did not resolve). Any status change also tells the reporter in the app. Into `awaiting_release` it records the running version, and the first boot of a later version resolves it.
 
 ### `bug_report_destination_list`
 

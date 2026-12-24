@@ -513,7 +513,7 @@ export const notificationsController = new Elysia({
           ),
           docText(
             "openapi.notifications.readMyNotificationPreferences.description",
-            "Reads notification preferences for each event. By default, all events generate web notifications. Web Push is off by default and requires both server configuration and activation in the receiving browser (`GET /me/push`), and email is off by default except for `bug_report_update`.",
+            "Reads notification preferences for each event. By default, all events generate web notifications. Web Push is off by default and requires both server configuration and activation in the receiving browser (`GET /me/push`), and email is off by default.",
           ),
         ),
         ...successResponses({

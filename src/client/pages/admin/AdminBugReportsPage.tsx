@@ -934,7 +934,7 @@ function AdminReportBody({
             : notice === "opted_out"
               ? t(
                   "adminBugReports.savedMailOptedOut",
-                  "Saved. The reporter turned off the emails about their reports, so none was sent.",
+                  "Saved. The reporter does not get emails about their reports, so they see the update in the app only.",
                 )
               : notice === "failed"
                 ? t(
@@ -1001,7 +1001,7 @@ function AdminReportBody({
           : data.notice === "opted_out"
             ? t(
                 "adminBugReports.replyMailOptedOut",
-                "Sent. The reporter turned off the emails about their reports, so they see it in the app only.",
+                "Sent. The reporter does not get emails about their reports, so they see it in the app only.",
               )
             : t(
                 "adminBugReports.replyMailFailed",

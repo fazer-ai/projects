@@ -15,11 +15,11 @@ type Db = TransactionClient | typeof prisma;
 
 // NOTE: What a person chose, with the defaults filled in: a person who never opened the preferences
 // has no row, and reads exactly like one created with the column defaults (every event on the web,
-// none by push, fazer-ai/projects#705).
+// none by push, fazer-ai/projects#705, nor by email, fazer-ai/projects#1419).
 export interface Preferences {
   webKinds: NotificationEventKind[];
   pushKinds: NotificationEventKind[];
-  // NOTE: fazer-ai/projects#1374. Of the kinds with an email (`EMAIL_KINDS`), the ones left on.
+  // NOTE: fazer-ai/projects#1374. Of the kinds with an email (`EMAIL_KINDS`), the ones turned on.
   emailKinds: EmailKind[];
   // NOTE: fazer-ai/projects#1377. Since when each kind emailed from a notification is on.
   emailSince: EmailSince;
@@ -54,7 +54,7 @@ function emailKindsOf(since: EmailSince, bugReportUpdate: boolean) {
 const DEFAULTS: Preferences = {
   webKinds: [...NOTIFICATION_EVENT_KINDS],
   pushKinds: [],
-  emailKinds: ["bug_report_update"],
+  emailKinds: [],
   emailSince: {},
   emailLocale: null,
 };
