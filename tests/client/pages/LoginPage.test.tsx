@@ -1261,6 +1261,100 @@ describe("LoginPage with a passkey or a second factor", () => {
       expect(mockLogin).not.toHaveBeenCalled();
     });
 
+    // NOTE: #692. An authenticator that answers on its own hands over the same removed passkey on every
+    // request, and each refusal started the next one until the server answered 429.
+    test("a passkey refused again is not asked for once more, and another one still can be picked", async () => {
+      const calls = stubAutofill();
+      const refused = async () => ({
+        data: null,
+        error: { status: 401, value: { error: "Not linked to any account" } },
+      });
+      mockPasskeyLogin
+        .mockImplementationOnce(refused)
+        .mockImplementationOnce(refused)
+        .mockImplementationOnce(refused);
+      const pick = (at: number, id: string) =>
+        act(async () => {
+          conditional(calls)[at]?.resolve({ ...(await assertion()), id });
+        });
+      renderAt("/login");
+      await waitFor(() => expect(conditional(calls)).toHaveLength(1));
+      await pick(0, "removed");
+      await waitFor(() => expect(conditional(calls)).toHaveLength(2));
+      await pick(1, "another");
+      await waitFor(() => expect(conditional(calls)).toHaveLength(3));
+      await pick(2, "removed");
+      await waitFor(() => expect(mockPasskeyLogin).toHaveBeenCalledTimes(3));
+      expect(
+        await screen.findByText("Not linked to any account"),
+      ).toBeDefined();
+      const button = screen.getByRole("button", {
+        name: "Sign in with a passkey",
+      });
+      await waitFor(() => expect(button).toHaveProperty("disabled", false));
+      await act(async () => {});
+      expect(conditional(calls)).toHaveLength(3);
+      expect(mockPasskeyOptions).toHaveBeenCalledTimes(3);
+    });
+
+    // NOTE: #692. The wrong password arms the autofill again, and an authenticator that answers on its
+    // own had the passkey's refusal take the place of what the person had just been told.
+    test("a passkey refused in the autofill leaves the wrong password's message on the screen", async () => {
+      const calls = stubAutofill();
+      const refused = async () => ({
+        data: null,
+        error: { status: 401, value: { error: "Not linked to any account" } },
+      });
+      mockPasskeyLogin
+        .mockImplementationOnce(refused)
+        .mockImplementationOnce(refused);
+      mockLoginPost.mockImplementationOnce(async () => ({
+        data: null,
+        error: { value: { error: "Invalid email or password" } },
+      }));
+      const pick = (at: number) =>
+        act(async () => {
+          conditional(calls)[at]?.resolve(await assertion());
+        });
+      renderAt("/login");
+      await waitFor(() => expect(conditional(calls)).toHaveLength(1));
+      await pick(0);
+      await screen.findByText("Not linked to any account");
+      await waitFor(() => expect(conditional(calls)).toHaveLength(2));
+      await submitLogin();
+      await screen.findByText("Invalid email or password");
+      await waitFor(() => expect(conditional(calls)).toHaveLength(3));
+      await pick(2);
+      await waitFor(() => expect(mockPasskeyLogin).toHaveBeenCalledTimes(2));
+      await act(async () => {});
+      expect(screen.getByText("Invalid email or password")).toBeDefined();
+      expect(screen.queryByText("Not linked to any account")).toBeNull();
+    });
+
+    test("a passkey picked after a wrong password says why it failed", async () => {
+      const calls = stubAutofill();
+      mockPasskeyLogin.mockImplementationOnce(async () => ({
+        data: null,
+        error: { status: 401, value: { error: "Not linked to any account" } },
+      }));
+      mockLoginPost.mockImplementationOnce(async () => ({
+        data: null,
+        error: { value: { error: "Invalid email or password" } },
+      }));
+      renderAt("/login");
+      await waitFor(() => expect(conditional(calls)).toHaveLength(1));
+      await submitLogin();
+      await screen.findByText("Invalid email or password");
+      await waitFor(() => expect(conditional(calls)).toHaveLength(2));
+      await act(async () => {
+        conditional(calls)[1]?.resolve(await assertion());
+      });
+      expect(
+        await screen.findByText("Not linked to any account"),
+      ).toBeDefined();
+      expect(screen.queryByText("Invalid email or password")).toBeNull();
+    });
+
     test("a browser without conditional mediation keeps only the button", async () => {
       stubWebAuthn(assertion);
       renderAt("/login");

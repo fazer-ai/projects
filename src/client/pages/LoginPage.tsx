@@ -169,6 +169,12 @@ export function LoginPage() {
     autofillRef.current = null;
   };
   const startAutofillRef = useRef<() => void>(() => {});
+  // NOTE: #692. The passkeys picked in the autofill whose sign-in failed on this page.
+  const failedPasskeysRef = useRef(new Set<string>());
+  // NOTE: #692. What the autofill last put on the screen. A passkey that had already failed here
+  // replaces only that: a wrong password arms the autofill again, and its message stays for the person
+  // to read when an authenticator answers on its own. Any other passkey says why it failed.
+  const autofillErrorRef = useRef("");
   // NOTE: set once the browser says it has conditional mediation; until then, and in a browser
   // without it, nothing starts the request.
   const autofillSupportedRef = useRef(false);
@@ -291,15 +297,17 @@ export function LoginPage() {
     }
     const autofill = passkeyAutofill();
     autofillRef.current = autofill;
-    let picked = false;
+    let picked: string | null = null;
     let succeeded = false;
     void autofill
-      .run(() => {
+      .run((credentialId) => {
         if (authInFlightRef.current) return false;
-        picked = true;
+        picked = credentialId;
         authInFlightRef.current = true;
         passkeyInFlightRef.current = true;
-        setError("");
+        const own = autofillErrorRef.current;
+        const failedBefore = failedPasskeysRef.current.has(credentialId);
+        setError((shown) => (failedBefore && shown !== own ? shown : ""));
         setPasskeyPending(true);
         return true;
       }, login)
@@ -312,14 +320,23 @@ export function LoginPage() {
         // failed before the person picked a passkey (fazer-ai/projects#875): the request runs on
         // load with nothing on screen, and on a host the passkeys are not for (an alias of
         // PUBLIC_URL) the browser refuses it at once, which showed a sign-in error nobody asked for.
-        if (e instanceof PasskeyCancelled || !picked || !mountedRef.current) {
+        if (
+          e instanceof PasskeyCancelled ||
+          picked === null ||
+          !mountedRef.current
+        ) {
           return;
         }
-        setError(passkeyError(e));
+        const message = passkeyError(e);
+        const failedBefore = failedPasskeysRef.current.has(picked);
+        autofillErrorRef.current = message;
+        setError((shown) => (failedBefore && shown ? shown : message));
       })
       .finally(() => {
         if (autofillRef.current === autofill) autofillRef.current = null;
-        if (!picked) return;
+        if (picked === null) return;
+        const failedBefore = failedPasskeysRef.current.has(picked);
+        if (!succeeded) failedPasskeysRef.current.add(picked);
         authInFlightRef.current = false;
         passkeyInFlightRef.current = false;
         if (mountedRef.current) setPasskeyPending(false);
@@ -328,7 +345,9 @@ export function LoginPage() {
         if (queued && !succeeded && mountedRef.current) queued();
         // NOTE: a passkey the server refused leaves the suggestions armed for the next try. Only
         // after a pick: a request the browser ended on its own is not restarted, or it could loop.
-        else if (!succeeded) startAutofillRef.current();
+        // Nor is one whose passkey had already failed here (#692): an authenticator that answers on
+        // its own would hand it over until the server answers 429. The button stays.
+        else if (!succeeded && !failedBefore) startAutofillRef.current();
       });
   };
 

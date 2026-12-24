@@ -206,7 +206,8 @@ function toAuthenticationJSON(
 // stays outside the library's ceremony slot, so `stop` reaches it at any
 // point (options in flight, request pending) and can never abort a ceremony
 // that is not its own. `onPicked` runs once the browser answers and before
-// the answer is sent; returning false drops it (another way in started).
+// the answer is sent, with the id of the passkey; returning false drops it
+// (another way in started).
 // `schedule` is the timer a test injects.
 export function passkeyAutofill({
   refreshMs = AUTOFILL_REFRESH_MS,
@@ -266,10 +267,14 @@ export function passkeyAutofill({
   };
   // NOTE: `commit` runs under the session lock with the verify (`verifyUnderLock`); the page's
   // navigation happens after `run` resolves, and not at all when it was stopped meanwhile.
-  const run = async (onPicked: () => boolean, commit: (user: User) => void) => {
+  const run = async (
+    onPicked: (credentialId: string) => boolean,
+    commit: (user: User) => void,
+  ) => {
     let picked: Awaited<ReturnType<typeof attempt>> = null;
     while (!picked) picked = await attempt();
-    if (stopped || !onPicked()) throw new PasskeyCancelled();
+    if (stopped || !onPicked(picked.credential.id))
+      throw new PasskeyCancelled();
     const user = await verifyUnderLock(
       picked.challengeId,
       toAuthenticationJSON(picked.credential),
