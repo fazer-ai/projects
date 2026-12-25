@@ -1944,48 +1944,6 @@
                   }
                 }
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "email",
-                  "password"
-                ],
-                "properties": {
-                  "email": {
-                    "format": "email",
-                    "maxLength": 254,
-                    "type": "string"
-                  },
-                  "password": {
-                    "minLength": 1,
-                    "maxLength": 256,
-                    "type": "string"
-                  }
-                }
-              }
-            },
-            "multipart/form-data": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "email",
-                  "password"
-                ],
-                "properties": {
-                  "email": {
-                    "format": "email",
-                    "maxLength": 254,
-                    "type": "string"
-                  },
-                  "password": {
-                    "minLength": 1,
-                    "maxLength": 256,
-                    "type": "string"
-                  }
-                }
-              }
             }
           }
         },
@@ -2140,84 +2098,6 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "email",
-                  "password"
-                ],
-                "properties": {
-                  "email": {
-                    "format": "email",
-                    "maxLength": 254,
-                    "type": "string"
-                  },
-                  "password": {
-                    "minLength": 8,
-                    "maxLength": 256,
-                    "type": "string"
-                  },
-                  "setupToken": {
-                    "maxLength": 256,
-                    "description": "Token de configuração de uso único exibido no log do servidor. É obrigatório, exceto com `SETUP_TOKEN_REQUIRED=false`.",
-                    "type": "string"
-                  },
-                  "organization": {
-                    "type": "object",
-                    "properties": {
-                      "name": {
-                        "maxLength": 80,
-                        "type": "string"
-                      },
-                      "slug": {
-                        "maxLength": 64,
-                        "type": "string"
-                      }
-                    }
-                  }
-                }
-              }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "email",
-                  "password"
-                ],
-                "properties": {
-                  "email": {
-                    "format": "email",
-                    "maxLength": 254,
-                    "type": "string"
-                  },
-                  "password": {
-                    "minLength": 8,
-                    "maxLength": 256,
-                    "type": "string"
-                  },
-                  "setupToken": {
-                    "maxLength": 256,
-                    "description": "Token de configuração de uso único exibido no log do servidor. É obrigatório, exceto com `SETUP_TOKEN_REQUIRED=false`.",
-                    "type": "string"
-                  },
-                  "organization": {
-                    "type": "object",
-                    "properties": {
-                      "name": {
-                        "maxLength": 80,
-                        "type": "string"
-                      },
-                      "slug": {
-                        "maxLength": 64,
-                        "type": "string"
-                      }
-                    }
-                  }
-                }
-              }
-            },
-            "multipart/form-data": {
               "schema": {
                 "type": "object",
                 "required": [
@@ -2479,44 +2359,6 @@
                   }
                 }
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "email"
-                ],
-                "properties": {
-                  "email": {
-                    "format": "email",
-                    "maxLength": 254,
-                    "type": "string"
-                  },
-                  "inviteToken": {
-                    "maxLength": 128,
-                    "type": "string"
-                  }
-                }
-              }
-            },
-            "multipart/form-data": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "email"
-                ],
-                "properties": {
-                  "email": {
-                    "format": "email",
-                    "maxLength": 254,
-                    "type": "string"
-                  },
-                  "inviteToken": {
-                    "maxLength": 128,
-                    "type": "string"
-                  }
-                }
-              }
             }
           }
         },
@@ -2633,66 +2475,6 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "email",
-                  "password"
-                ],
-                "properties": {
-                  "email": {
-                    "format": "email",
-                    "maxLength": 254,
-                    "type": "string"
-                  },
-                  "code": {
-                    "pattern": "^[0-9]{6}$",
-                    "description": "Código de verificação de `POST /auth/signup/start`. É obrigatório com `ACCOUNT_VERIFICATION=email`.",
-                    "type": "string"
-                  },
-                  "password": {
-                    "minLength": 8,
-                    "maxLength": 256,
-                    "type": "string"
-                  },
-                  "inviteToken": {
-                    "maxLength": 128,
-                    "type": "string"
-                  }
-                }
-              }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "email",
-                  "password"
-                ],
-                "properties": {
-                  "email": {
-                    "format": "email",
-                    "maxLength": 254,
-                    "type": "string"
-                  },
-                  "code": {
-                    "pattern": "^[0-9]{6}$",
-                    "description": "Código de verificação de `POST /auth/signup/start`. É obrigatório com `ACCOUNT_VERIFICATION=email`.",
-                    "type": "string"
-                  },
-                  "password": {
-                    "minLength": 8,
-                    "maxLength": 256,
-                    "type": "string"
-                  },
-                  "inviteToken": {
-                    "maxLength": 128,
-                    "type": "string"
-                  }
-                }
-              }
-            },
-            "multipart/form-data": {
               "schema": {
                 "type": "object",
                 "required": [
@@ -2892,44 +2674,6 @@
                   }
                 }
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "email"
-                ],
-                "properties": {
-                  "email": {
-                    "format": "email",
-                    "maxLength": 254,
-                    "type": "string"
-                  },
-                  "inviteToken": {
-                    "maxLength": 128,
-                    "type": "string"
-                  }
-                }
-              }
-            },
-            "multipart/form-data": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "email"
-                ],
-                "properties": {
-                  "email": {
-                    "format": "email",
-                    "maxLength": 254,
-                    "type": "string"
-                  },
-                  "inviteToken": {
-                    "maxLength": 128,
-                    "type": "string"
-                  }
-                }
-              }
             }
           }
         },
@@ -3084,56 +2828,6 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "email",
-                  "code"
-                ],
-                "properties": {
-                  "email": {
-                    "format": "email",
-                    "maxLength": 254,
-                    "type": "string"
-                  },
-                  "code": {
-                    "pattern": "^[0-9]{6}$",
-                    "description": "Código de login enviado por `POST /auth/code`.",
-                    "type": "string"
-                  },
-                  "inviteToken": {
-                    "maxLength": 128,
-                    "type": "string"
-                  }
-                }
-              }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "email",
-                  "code"
-                ],
-                "properties": {
-                  "email": {
-                    "format": "email",
-                    "maxLength": 254,
-                    "type": "string"
-                  },
-                  "code": {
-                    "pattern": "^[0-9]{6}$",
-                    "description": "Código de login enviado por `POST /auth/code`.",
-                    "type": "string"
-                  },
-                  "inviteToken": {
-                    "maxLength": 128,
-                    "type": "string"
-                  }
-                }
-              }
-            },
-            "multipart/form-data": {
               "schema": {
                 "type": "object",
                 "required": [
@@ -3378,36 +3072,6 @@
                   }
                 }
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "email"
-                ],
-                "properties": {
-                  "email": {
-                    "format": "email",
-                    "maxLength": 254,
-                    "type": "string"
-                  }
-                }
-              }
-            },
-            "multipart/form-data": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "email"
-                ],
-                "properties": {
-                  "email": {
-                    "format": "email",
-                    "maxLength": 254,
-                    "type": "string"
-                  }
-                }
-              }
             }
           }
         },
@@ -3523,46 +3187,6 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "email",
-                  "code"
-                ],
-                "properties": {
-                  "email": {
-                    "format": "email",
-                    "maxLength": 254,
-                    "type": "string"
-                  },
-                  "code": {
-                    "pattern": "^[0-9]{6}$",
-                    "type": "string"
-                  }
-                }
-              }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "email",
-                  "code"
-                ],
-                "properties": {
-                  "email": {
-                    "format": "email",
-                    "maxLength": 254,
-                    "type": "string"
-                  },
-                  "code": {
-                    "pattern": "^[0-9]{6}$",
-                    "type": "string"
-                  }
-                }
-              }
-            },
-            "multipart/form-data": {
               "schema": {
                 "type": "object",
                 "required": [
@@ -3713,50 +3337,6 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "token",
-                  "password"
-                ],
-                "properties": {
-                  "token": {
-                    "minLength": 1,
-                    "maxLength": 2048,
-                    "description": "O `resetToken` retornado por `POST /auth/password/verify`.",
-                    "type": "string"
-                  },
-                  "password": {
-                    "minLength": 8,
-                    "maxLength": 256,
-                    "type": "string"
-                  }
-                }
-              }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "token",
-                  "password"
-                ],
-                "properties": {
-                  "token": {
-                    "minLength": 1,
-                    "maxLength": 2048,
-                    "description": "O `resetToken` retornado por `POST /auth/password/verify`.",
-                    "type": "string"
-                  },
-                  "password": {
-                    "minLength": 8,
-                    "maxLength": 256,
-                    "type": "string"
-                  }
-                }
-              }
-            },
-            "multipart/form-data": {
               "schema": {
                 "type": "object",
                 "required": [
@@ -4460,50 +4040,6 @@
                   }
                 }
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "token",
-                  "code"
-                ],
-                "properties": {
-                  "token": {
-                    "minLength": 1,
-                    "maxLength": 2048,
-                    "description": "O `twoFactorToken` retornado para o login pendente por `POST /auth/login` ou `POST /auth/code/verify`.",
-                    "type": "string"
-                  },
-                  "code": {
-                    "minLength": 1,
-                    "maxLength": 32,
-                    "type": "string"
-                  }
-                }
-              }
-            },
-            "multipart/form-data": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "token",
-                  "code"
-                ],
-                "properties": {
-                  "token": {
-                    "minLength": 1,
-                    "maxLength": 2048,
-                    "description": "O `twoFactorToken` retornado para o login pendente por `POST /auth/login` ou `POST /auth/code/verify`.",
-                    "type": "string"
-                  },
-                  "code": {
-                    "minLength": 1,
-                    "maxLength": 32,
-                    "type": "string"
-                  }
-                }
-              }
             }
           }
         },
@@ -4728,34 +4264,6 @@
                   }
                 }
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "password"
-                ],
-                "properties": {
-                  "password": {
-                    "minLength": 1,
-                    "type": "string"
-                  }
-                }
-              }
-            },
-            "multipart/form-data": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "password"
-                ],
-                "properties": {
-                  "password": {
-                    "minLength": 1,
-                    "type": "string"
-                  }
-                }
-              }
             }
           }
         },
@@ -4934,34 +4442,6 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "code"
-                ],
-                "properties": {
-                  "code": {
-                    "pattern": "^[0-9]{6}$",
-                    "type": "string"
-                  }
-                }
-              }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "code"
-                ],
-                "properties": {
-                  "code": {
-                    "pattern": "^[0-9]{6}$",
-                    "type": "string"
-                  }
-                }
-              }
-            },
-            "multipart/form-data": {
               "schema": {
                 "type": "object",
                 "required": [
@@ -5166,46 +4646,6 @@
                   }
                 }
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "password",
-                  "code"
-                ],
-                "properties": {
-                  "password": {
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "code": {
-                    "minLength": 1,
-                    "maxLength": 32,
-                    "type": "string"
-                  }
-                }
-              }
-            },
-            "multipart/form-data": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "password",
-                  "code"
-                ],
-                "properties": {
-                  "password": {
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "code": {
-                    "minLength": 1,
-                    "maxLength": 32,
-                    "type": "string"
-                  }
-                }
-              }
             }
           }
         },
@@ -5362,50 +4802,6 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "password",
-                  "code"
-                ],
-                "properties": {
-                  "password": {
-                    "minLength": 1,
-                    "type": "string",
-                    "description": "Sua senha atual."
-                  },
-                  "code": {
-                    "minLength": 1,
-                    "maxLength": 32,
-                    "type": "string",
-                    "description": "Um código atual do app autenticador ou um código de recuperação ainda não usado."
-                  }
-                }
-              }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "password",
-                  "code"
-                ],
-                "properties": {
-                  "password": {
-                    "minLength": 1,
-                    "type": "string",
-                    "description": "Sua senha atual."
-                  },
-                  "code": {
-                    "minLength": 1,
-                    "maxLength": 32,
-                    "type": "string",
-                    "description": "Um código atual do app autenticador ou um código de recuperação ainda não usado."
-                  }
-                }
-              }
-            },
-            "multipart/form-data": {
               "schema": {
                 "type": "object",
                 "required": [
@@ -5631,120 +5027,6 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "challengeId",
-                  "response"
-                ],
-                "properties": {
-                  "challengeId": {
-                    "minLength": 1,
-                    "maxLength": 1024,
-                    "type": "string"
-                  },
-                  "response": {
-                    "additionalProperties": true,
-                    "type": "object",
-                    "required": [
-                      "id",
-                      "rawId",
-                      "type",
-                      "response",
-                      "clientExtensionResults"
-                    ],
-                    "properties": {
-                      "id": {
-                        "minLength": 1,
-                        "maxLength": 1364,
-                        "type": "string"
-                      },
-                      "rawId": {
-                        "minLength": 1,
-                        "maxLength": 1364,
-                        "type": "string"
-                      },
-                      "type": {
-                        "const": "public-key",
-                        "type": "string"
-                      },
-                      "response": {
-                        "additionalProperties": true,
-                        "type": "object",
-                        "properties": {}
-                      },
-                      "clientExtensionResults": {
-                        "additionalProperties": true,
-                        "type": "object",
-                        "properties": {}
-                      },
-                      "authenticatorAttachment": {
-                        "maxLength": 32,
-                        "type": "string"
-                      }
-                    }
-                  }
-                }
-              }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "challengeId",
-                  "response"
-                ],
-                "properties": {
-                  "challengeId": {
-                    "minLength": 1,
-                    "maxLength": 1024,
-                    "type": "string"
-                  },
-                  "response": {
-                    "additionalProperties": true,
-                    "type": "object",
-                    "required": [
-                      "id",
-                      "rawId",
-                      "type",
-                      "response",
-                      "clientExtensionResults"
-                    ],
-                    "properties": {
-                      "id": {
-                        "minLength": 1,
-                        "maxLength": 1364,
-                        "type": "string"
-                      },
-                      "rawId": {
-                        "minLength": 1,
-                        "maxLength": 1364,
-                        "type": "string"
-                      },
-                      "type": {
-                        "const": "public-key",
-                        "type": "string"
-                      },
-                      "response": {
-                        "additionalProperties": true,
-                        "type": "object",
-                        "properties": {}
-                      },
-                      "clientExtensionResults": {
-                        "additionalProperties": true,
-                        "type": "object",
-                        "properties": {}
-                      },
-                      "authenticatorAttachment": {
-                        "maxLength": 32,
-                        "type": "string"
-                      }
-                    }
-                  }
-                }
-              }
-            },
-            "multipart/form-data": {
               "schema": {
                 "type": "object",
                 "required": [
@@ -6030,52 +5312,6 @@
                   }
                 }
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "password": {
-                    "type": "string"
-                  },
-                  "googleCredential": {
-                    "maxLength": 8192,
-                    "type": "string"
-                  },
-                  "code": {
-                    "maxLength": 32,
-                    "description": "Um código atual do app autenticador ou um código de recuperação ainda não usado. Obrigatório quando você informa a senha e a verificação em duas etapas está ativa.",
-                    "type": "string"
-                  },
-                  "conditional": {
-                    "description": "Use `conditional: true` para solicitar opções para o cadastro silencioso pelo navegador com `mediation: \"conditional\"`. A resposta pode omitir tanto a presença quanto a verificação da pessoa.",
-                    "type": "boolean"
-                  }
-                }
-              }
-            },
-            "multipart/form-data": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "password": {
-                    "type": "string"
-                  },
-                  "googleCredential": {
-                    "maxLength": 8192,
-                    "type": "string"
-                  },
-                  "code": {
-                    "maxLength": 32,
-                    "description": "Um código atual do app autenticador ou um código de recuperação ainda não usado. Obrigatório quando você informa a senha e a verificação em duas etapas está ativa.",
-                    "type": "string"
-                  },
-                  "conditional": {
-                    "description": "Use `conditional: true` para solicitar opções para o cadastro silencioso pelo navegador com `mediation: \"conditional\"`. A resposta pode omitir tanto a presença quanto a verificação da pessoa.",
-                    "type": "boolean"
-                  }
-                }
-              }
             }
           }
         },
@@ -6235,128 +5471,6 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "challengeId",
-                  "response"
-                ],
-                "properties": {
-                  "challengeId": {
-                    "minLength": 1,
-                    "maxLength": 1024,
-                    "type": "string"
-                  },
-                  "response": {
-                    "additionalProperties": true,
-                    "type": "object",
-                    "required": [
-                      "id",
-                      "rawId",
-                      "type",
-                      "response",
-                      "clientExtensionResults"
-                    ],
-                    "properties": {
-                      "id": {
-                        "minLength": 1,
-                        "maxLength": 1364,
-                        "type": "string"
-                      },
-                      "rawId": {
-                        "minLength": 1,
-                        "maxLength": 1364,
-                        "type": "string"
-                      },
-                      "type": {
-                        "const": "public-key",
-                        "type": "string"
-                      },
-                      "response": {
-                        "additionalProperties": true,
-                        "type": "object",
-                        "properties": {}
-                      },
-                      "clientExtensionResults": {
-                        "additionalProperties": true,
-                        "type": "object",
-                        "properties": {}
-                      },
-                      "authenticatorAttachment": {
-                        "maxLength": 32,
-                        "type": "string"
-                      }
-                    }
-                  },
-                  "name": {
-                    "maxLength": 100,
-                    "type": "string"
-                  }
-                }
-              }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "challengeId",
-                  "response"
-                ],
-                "properties": {
-                  "challengeId": {
-                    "minLength": 1,
-                    "maxLength": 1024,
-                    "type": "string"
-                  },
-                  "response": {
-                    "additionalProperties": true,
-                    "type": "object",
-                    "required": [
-                      "id",
-                      "rawId",
-                      "type",
-                      "response",
-                      "clientExtensionResults"
-                    ],
-                    "properties": {
-                      "id": {
-                        "minLength": 1,
-                        "maxLength": 1364,
-                        "type": "string"
-                      },
-                      "rawId": {
-                        "minLength": 1,
-                        "maxLength": 1364,
-                        "type": "string"
-                      },
-                      "type": {
-                        "const": "public-key",
-                        "type": "string"
-                      },
-                      "response": {
-                        "additionalProperties": true,
-                        "type": "object",
-                        "properties": {}
-                      },
-                      "clientExtensionResults": {
-                        "additionalProperties": true,
-                        "type": "object",
-                        "properties": {}
-                      },
-                      "authenticatorAttachment": {
-                        "maxLength": 32,
-                        "type": "string"
-                      }
-                    }
-                  },
-                  "name": {
-                    "maxLength": 100,
-                    "type": "string"
-                  }
-                }
-              }
-            },
-            "multipart/form-data": {
               "schema": {
                 "type": "object",
                 "required": [

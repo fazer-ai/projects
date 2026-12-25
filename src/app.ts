@@ -42,6 +42,7 @@ import {
 } from "@/api/middlewares/rateLimit";
 import { requestBudgetMiddleware } from "@/api/middlewares/request-budget";
 import { requestIdMiddleware } from "@/api/middlewares/request-id";
+import { socketTimeoutMiddleware } from "@/api/middlewares/socket-timeout";
 import config from "@/config";
 
 // NOTE: SPA catch-all for BrowserRouter. Dev hands Elysia the HTMLBundle
@@ -153,6 +154,7 @@ const app = new Elysia({
     ),
   )
   .use(requestIdMiddleware)
+  .use(socketTimeoutMiddleware)
   // NOTE: fazer-ai/projects#987. CORS for `/api/v1` alone, its headers set on the way in so an error,
   // a refusal or a 429 still carries the origin. The app's own pages are same-origin and need no CORS,
   // so nothing else answers it.

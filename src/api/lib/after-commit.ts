@@ -10,10 +10,10 @@ import {
 // (measured: 11 of 55 503s of a burst had their task committed). A reread changes nothing, so a
 // transient failure of it is tried again. On the request that did the work it keeps trying for
 // `FRESH_REREAD_ATTEMPTS`: waiting is the honest answer for a write that happened. Each attempt waits
-// up to Prisma's 2 s for a connection, so nine come to about 20 s with the pauses, which leaves the
-// write itself about 10 s inside the server's 30 s idle timeout (Elysia's default, which `src/index.ts`
-// keeps); a budget past it would close the socket on a committed write, the same ambiguity this
-// exists to remove (Codex r4 on #774). The recorded body is never
+// up to Prisma's 2 s for a connection, so nine come to about 20 s with the pauses. A socket closed on
+// a committed write would be the same ambiguity this exists to remove (Codex r4 on #774): the server's
+// 30 s idle timeout does not reach a request that brought a body, and one with no body has longer
+// (`src/api/middlewares/socket-timeout.ts`). The recorded body is never
 // answered instead: it was built before the commit and is not reauthorized (a project made private
 // between the write's lock and its final read, Codex r3 on #774). A replay tries
 // `REPLAY_REREAD_ATTEMPTS` times and then answers 503: it wrote nothing, and its key makes the retry

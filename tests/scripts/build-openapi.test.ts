@@ -559,6 +559,35 @@ describe("hoistRequestDocs", () => {
     expect(post["x-idempotency-key"]).toBeUndefined();
   });
 
+  test("an operation that answers 415 takes JSON alone, and the others keep their forms (#1052)", () => {
+    const refusing = op({ responses: { 200: {}, 415: {} } });
+    hoistRequestDocs(refusing);
+    expect(
+      Object.keys((refusing["/x"].post as unknown as Op).requestBody.content),
+    ).toEqual(["application/json"]);
+
+    const taking = op({});
+    hoistRequestDocs(taking);
+    expect(
+      Object.keys((taking["/x"].post as unknown as Op).requestBody.content),
+    ).toEqual(["application/json", "multipart/form-data"]);
+
+    // NOTE: a 415 about something else than JSON (an image) is not this rule's.
+    const image = {
+      "/photo": {
+        put: {
+          requestBody: { content: { "image/png": {}, "image/webp": {} } },
+          responses: { 415: {} },
+        },
+      },
+    };
+    hoistRequestDocs(image);
+    expect(Object.keys(image["/photo"].put.requestBody.content)).toEqual([
+      "image/png",
+      "image/webp",
+    ]);
+  });
+
   test("refuses a field the operation does not have, moving nothing", () => {
     const paths = op({
       "x-field-descriptions": {

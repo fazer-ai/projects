@@ -436,6 +436,21 @@ export function hoistRequestDocs(
             },
           ];
         });
+      // NOTE: fazer-ai/projects#1052. The plugin publishes the two form types next to JSON for every
+      // body. A route that declares 415 (`jsonRequestOnly`) refuses them.
+      const body = op.requestBody;
+      if (
+        isRecord(op.responses) &&
+        "415" in op.responses &&
+        isRecord(body) &&
+        isRecord(body.content) &&
+        "application/json" in body.content
+      ) {
+        const json = body.content["application/json"];
+        apply.push(() => {
+          body.content = { "application/json": json };
+        });
+      }
     }
   }
   if (missing.length)
