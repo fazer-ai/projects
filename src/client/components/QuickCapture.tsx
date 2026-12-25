@@ -35,6 +35,7 @@ import {
   quickAddProblem,
   SELF_ALIASES,
   shiftRejections,
+  standingPins,
 } from "@/shared/quick-add";
 import { TASK_TITLE_MAX_LENGTH } from "@/shared/text-limits";
 
@@ -167,6 +168,7 @@ export function QuickCapture({
     ]);
   const edit = (next: string) => {
     setIgnored((current) => shiftRejections(text, next, current));
+    setPinned((current) => standingPins(next, current));
     setText(next);
   };
   const matchesOf = (...kinds: QuickAddKind[]) =>

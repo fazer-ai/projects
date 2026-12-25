@@ -122,9 +122,9 @@ export interface QuickAddDraft {
   assigneeIds: string[];
   // The hits that survived, in the order they appear.
   matches: QuickAddMatch[];
-  // The first `#Word` no visible project answers to alone. `shared` when two projects share the
-  // title it names: the caller asks which instead of guessing. An unknown one is ordinary text
-  // (a project the person cannot see stays a word), unless the caller could not load the list.
+  // The first `#Title` two projects share (`shared`: the caller asks which instead of guessing),
+  // or else the first `#Word` no visible project answers to. An unknown one is ordinary text (a
+  // project the person cannot see stays a word), unless the caller could not load the list.
   unresolvedTag: { text: string; shared: boolean } | null;
 }
 
@@ -863,43 +863,38 @@ function extractProjects(
   folded: string,
   projects: readonly QuickAddProject[],
   pinned: readonly { text: string; id: string }[],
-  sharedAt: Set<number>,
+  // Where each `#Title` two projects share starts, and where it ends.
+  sharedAt: Map<number, number>,
 ): Hit[] {
   const hits: Hit[] = [];
   const visible = new Set(projects.map((project) => project.id));
   for (const pin of pinned) {
-    const name = fold(pin.text).trim();
-    if (name.length < 2 || !visible.has(pin.id)) continue;
-    for (const start of occurrences(folded, name)) {
-      const end = start + matchedLength(folded, start, name);
+    if (!visible.has(pin.id)) continue;
+    for (const { start, end } of pinnedAt(folded, pin.text))
       hits.push(hitOf("project", text, start, end, { id: pin.id }));
-    }
   }
   const titled = projects
-    .map((project) => ({ project, name: fold(project.title).trim() }))
+    .map((project) => ({
+      project,
+      name: fold(project.title).trim().replace(/\s+/g, " "),
+    }))
     .filter(({ name }) => name.length > 0);
-  // `#Título do projeto`: the longest title that follows the `#`. `#123` stays a task reference.
+  // `#Título do projeto`: the longest title that follows the `#`. `#123` stays a task reference, so
+  // a title made only of digits is reached by the completion list.
   // NOTE: a title two projects share is not read from typed text: choosing one of them would be a
   // guess, and the completion list (which pins the row) is how the person says which.
-  for (const match of folded.matchAll(/(?<![\p{L}\p{N}_#&])#(?=\p{L})/gu)) {
+  for (const match of folded.matchAll(/(?<![\p{L}\p{N}_#&])#(?=[^\s#])/gu)) {
     if (match.index === undefined) continue;
     const at = match.index + 1;
     let best: { project: QuickAddProject; length: number } | null = null;
     let shared = false;
     for (const { project, name } of titled) {
-      const candidate = folded.slice(at, at + name.length);
-      if (candidate !== name) continue;
-      // NOTE: "#Finance-Private" is not "#Finance": a tag goes on through `-` and `.` between
-      // letters, and a title that stops short of its end is not the project it names.
-      if (
-        /^(?:[\p{L}\p{N}_]|[.-][\p{L}\p{N}_])/u.test(
-          folded.slice(at + name.length),
-        )
-      )
-        continue;
-      if (best && name.length === best.length) shared = true;
-      else if (!best || name.length > best.length) {
-        best = { project, length: name.length };
+      if (/^\d+$/.test(name)) continue;
+      const length = matchedLength(folded, at, name);
+      if (length === null || tagGoesOn(folded, at + length)) continue;
+      if (best && length === best.length) shared = true;
+      else if (!best || length > best.length) {
+        best = { project, length };
         shared = false;
       }
     }
@@ -910,7 +905,7 @@ function extractProjects(
       if (!best || best.length <= pin.end - at) continue;
       hits.splice(hits.indexOf(pin), 1);
     }
-    if (best && shared) sharedAt.add(match.index);
+    if (best && shared) sharedAt.set(match.index, at + best.length);
     if (best && !shared) {
       hits.push(
         hitOf("project", text, match.index, at + best.length, {
@@ -926,7 +921,8 @@ function extractProjects(
     if (entry.name.length < MIN_NAME_LENGTH || !unique(entry)) continue;
     for (const start of occurrences(folded, entry.name)) {
       if (folded[start - 1] === "#") continue;
-      const end = start + matchedLength(folded, start, entry.name);
+      const end =
+        start + (matchedLength(folded, start, entry.name) ?? entry.name.length);
       hits.push(
         hitOf("project", text, start, end, { id: entry.project.id }, true),
       );
@@ -936,16 +932,58 @@ function extractProjects(
 }
 
 // NOTE: the folded name is matched with any run of spaces between its words, so the span's real
-// length is measured on the text.
-function matchedLength(folded: string, start: number, name: string): number {
+// length is measured on the text; null when the name is not there.
+function matchedLength(
+  folded: string,
+  start: number,
+  name: string,
+): number | null {
   const pattern = new RegExp(
     `^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+")}`,
     "u",
   );
-  return pattern.exec(folded.slice(start))?.[0].length ?? name.length;
+  return pattern.exec(folded.slice(start))?.[0].length ?? null;
+}
+
+// NOTE: "#Finance-Private" is not "#Finance": a tag goes on through `-` and `.` between letters, and
+// a title that stops short of its end is not the project it names.
+function tagGoesOn(folded: string, end: number): boolean {
+  return /^(?:[\p{L}\p{N}_]|[.-][\p{L}\p{N}_])/u.test(folded.slice(end));
+}
+
+// Every place a picked `#Title` still stands whole in the line.
+function pinnedAt(folded: string, pin: string): QuickAddRange[] {
+  const name = fold(pin).trim();
+  if (name.length < 2) return [];
+  return occurrences(folded, name)
+    .map((start) => ({
+      start,
+      end: start + (matchedLength(folded, start, name) ?? name.length),
+    }))
+    .filter(({ end }) => !tagGoesOn(folded, end));
+}
+
+// NOTE: a pick ends when its tag is edited or taken out of the line: the same title typed again by
+// hand is a new tag, and one two projects share is asked about again (fazer-ai/projects#1125). A
+// letter right before the `#` is a word being typed there, so it does not end the pick.
+export function standingPins<T extends { text: string }>(
+  text: string,
+  pins: readonly T[],
+): T[] {
+  const folded = fold(text);
+  return pins.filter((pin) => {
+    const name = fold(pin.text).trim();
+    return (
+      pinnedAt(folded, name).length > 0 ||
+      pinnedAt(folded.split(name).join(` ${name}`), name).length > 0
+    );
+  });
 }
 
 export const SELF_ALIASES = ["eu", "me"] as const;
+
+// Matched on the folded text.
+const HANDLE = /(?<![\p{L}\p{N}_.@-])@([a-z0-9][a-z0-9._-]{0,63})/gu;
 
 function extractPeople(
   text: string,
@@ -964,9 +1002,7 @@ function extractPeople(
     }
   }
   // `@handle`, read like a mention (`src/client/lib/mentions.ts`).
-  for (const match of folded.matchAll(
-    /(?<![\p{L}\p{N}_.@-])@([a-z0-9][a-z0-9._-]{0,63})/gu,
-  )) {
+  for (const match of folded.matchAll(HANDLE)) {
     if (match.index === undefined) continue;
     // NOTE: the exact handle first (`ana.` is a handle of its own), then without the period that
     // ends a sentence.
@@ -1010,7 +1046,7 @@ function extractPeople(
     if (name.length < MIN_NAME_LENGTH || owners.get(name)?.size !== 1) continue;
     for (const start of occurrences(folded, name)) {
       if (folded[start - 1] === "@") continue;
-      const end = start + matchedLength(folded, start, name);
+      const end = start + (matchedLength(folded, start, name) ?? name.length);
       hits.push(hitOf("assignee", text, start, end, { id: person.id }, true));
     }
   }
@@ -1090,12 +1126,49 @@ function firstOccurrence(rrule: string, from: string): string {
   return from;
 }
 
-// A `#` that starts a word and is followed by a letter: a project tag. `#123` is a task reference.
-const TAG = /(?<![\p{L}\p{N}_#&])#\p{L}[\p{L}\p{N}_]*(?:[.-][\p{L}\p{N}_]+)*/gu;
+// A `#` that starts a word with a letter in it: a project tag. `#123` is a task reference.
+const TAG =
+  /(?<![\p{L}\p{N}_#&])#(?=[\p{L}\p{N}_.-]*\p{L})[\p{L}\p{N}_]+(?:[.-][\p{L}\p{N}_]+)*/gu;
 
-// NOTE: an e-mail address names nobody here: "ana@finance.example" is neither the person Ana nor the
-// project Finance.
-const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
+// NOTE: an address is text, whatever it spells: "ana@finance.example" is neither the person Ana nor
+// the project Finance, and "https://site.example/#Finance" keeps its fragment. In order: a link of
+// any scheme, an e-mail, and a host with or without a path. A host is any word with a period between
+// letters, whatever its ending, except before a capital ("done.Friday" is a sentence missing its
+// space). It is also an IP, localhost, or a name with a port and a path. After a `#` or an `@` it is
+// that mark's own text. An address takes the whole word it is in ("git@host.example:ana/app.git",
+// "ana@server", "docs/finance/plan.pdf"), but not the punctuation that closes a sentence.
+const REST = "\\S*[^\\s.,;:!?)\\]}'\"]";
+const DOMAIN = "(?:[\\p{L}\\p{N}_+%~-]+\\.)+";
+const PATH = `(?:[:/?#]${REST})?`;
+const ADDRESS = new RegExp(
+  [
+    `(?<![\\p{L}\\p{N}_])(?:[A-Za-z][A-Za-z0-9+.-]*://|[Ww]{3}\\.)${REST}`,
+    `[\\p{L}\\p{N}._%+-]+@${DOMAIN}[\\p{L}\\p{N}-]+${PATH}`,
+    `(?<![\\p{L}\\p{N}._%+@#-])[\\p{L}\\p{N}._%+-]+@\\p{L}[\\p{L}\\p{N}_-]*${PATH}`,
+    `(?<![\\p{L}\\p{N}_.#@-])(?:(?:[\\p{L}\\p{N}_.~-]*[:/])*(?:${DOMAIN}(?!\\p{Lu}\\p{Ll})\\p{L}[\\p{L}\\p{N}_-]+|localhost|\\d{1,3}(?:\\.\\d{1,3}){3})${E}${PATH}|\\p{L}[\\p{L}\\p{N}-]*:\\d{4,5}/${REST})`,
+  ].join("|"),
+  "gu",
+);
+
+function rangesOf(text: string, pattern: RegExp): QuickAddRange[] {
+  return [...text.matchAll(pattern)].map((match) => ({
+    start: match.index,
+    end: match.index + match[0].length,
+  }));
+}
+
+function overlaps(a: QuickAddRange, b: QuickAddRange): boolean {
+  return a.start < b.end && b.start < a.end;
+}
+
+// NOTE: a reading cannot take a piece of a reserved range. One that holds all of it stands: the
+// title of a project may have an address or a mark in it.
+function cuts(reading: QuickAddRange, reserved: QuickAddRange): boolean {
+  return (
+    overlaps(reading, reserved) &&
+    !(reading.start <= reserved.start && reading.end >= reserved.end)
+  );
+}
 
 export function parseQuickAdd(
   raw: string,
@@ -1104,7 +1177,7 @@ export function parseQuickAdd(
   const { today, now, locale } = context;
   const skip = context.skip ?? new Set<QuickAddKind>();
   const folded = fold(raw);
-  const sharedAt = new Set<number>();
+  const sharedAt = new Map<number, number>();
   const all: Hit[] = [
     ...(skip.has("recurrence") ? [] : extractRecurrences(raw, folded, locale)),
     ...(skip.has("date") ? [] : extractDates(raw, folded, today, locale)),
@@ -1123,30 +1196,48 @@ export function parseQuickAdd(
       : extractPeople(raw, folded, context.people ?? [], context.selfId)),
   ];
   const rejected = context.ignored ?? [];
-  const emails = [...raw.matchAll(EMAIL)].map((match) => ({
-    start: match.index ?? 0,
-    end: (match.index ?? 0) + match[0].length,
-  }));
-  const named = all.filter(
-    (hit) =>
-      (hit.kind !== "project" && hit.kind !== "assignee") ||
-      !emails.some((e) => hit.start < e.end && e.start < hit.end),
-  );
-  const touches = (hit: Hit) =>
-    rejected.some((r) => hit.start < r.end && r.start < hit.end);
-  const vetoed = named.filter(touches);
-  const candidates = named.filter((hit) => !touches(hit));
+  const marked = (hit: Hit) =>
+    !hit.plain && (hit.kind === "project" || hit.kind === "assignee");
+  // NOTE: nothing is read inside an address, a `#` or an `@` of it included.
+  const addresses = rangesOf(raw, ADDRESS);
+  const outside = all.filter((hit) => !addresses.some((a) => cuts(hit, a)));
+  const touches = (hit: Hit) => rejected.some((r) => overlaps(hit, r));
+  const vetoed = outside.filter(touches);
+  const candidates = outside.filter((hit) => !touches(hit));
   // NOTE: what the person marked (`#`, `@`, a picked row) is read before what the plain words
   // suggest: a longer plain-name hit never shadows an explicit tag ("#Legal Ops receipts" with a
-  // project "Ops Receipts" goes to Legal Ops).
-  const explicit = candidates.filter(
-    (hit) => !hit.plain && (hit.kind === "project" || hit.kind === "assignee"),
-  );
+  // project "Ops Receipts" goes to Legal Ops), and a mark that names nobody keeps its words too:
+  // "@finance" is not the project Finance, nor "#friday-review" a date (fazer-ai/projects#1125).
+  const explicit = candidates.filter(marked);
+  const tags = rangesOf(raw, TAG);
+  // NOTE: "@3pm", "@15:00" and "@9h-10h" are a time after an "at", not somebody's handle.
+  const handles = rangesOf(folded, HANDLE)
+    .map(({ start, end }) => ({
+      start,
+      end: start + folded.slice(start, end).replace(/[.-]+$/, "").length,
+    }))
+    .filter(
+      (handle) =>
+        !candidates.some(
+          (hit) =>
+            hit.kind === "time" &&
+            hit.start === handle.start + 1 &&
+            /^(?:-\d\S*)?$/.test(folded.slice(hit.end, handle.end)),
+        ),
+    );
+  // NOTE: a mark that names nobody takes the path glued to it: "@acme/finance" is a package's name.
+  const unknown = [...tags, ...handles]
+    .filter((mark) => !explicit.some((hit) => overlaps(hit, mark)))
+    .map(({ start, end }) => ({
+      start,
+      end: end + (/^\/\S*/.exec(folded.slice(end))?.[0].length ?? 0),
+    }));
   const refined = refine(
     candidates.filter(
       (hit) =>
-        !hit.plain ||
-        !explicit.some((e) => hit.start < e.end && e.start < hit.end),
+        marked(hit) ||
+        (!explicit.some((mark) => overlaps(hit, mark)) &&
+          !unknown.some((mark) => cuts(hit, mark))),
     ),
   );
   // NOTE: one date, one time, one recurrence and one project: the first of each kind wins, and a
@@ -1189,12 +1280,22 @@ export function parseQuickAdd(
     );
   let unresolvedTag: QuickAddDraft["unresolvedTag"] = null;
   if (!skip.has("project")) {
-    for (const match of raw.matchAll(TAG)) {
-      if (match.index === undefined) continue;
-      if (covered(match.index, match.index + match[0].length)) continue;
-      unresolvedTag = { text: match[0], shared: sharedAt.has(match.index) };
-      break;
-    }
+    const open = (ranges: QuickAddRange[]) =>
+      ranges.find(
+        (r) => !covered(r.start, r.end) && !addresses.some((a) => cuts(r, a)),
+      );
+    // NOTE: a shared title is asked about wherever it is in the line, after an unknown tag too.
+    const shared = open(
+      [...sharedAt]
+        .map(([start, end]) => ({ start, end }))
+        .sort((a, b) => a.start - b.start),
+    );
+    const tag = shared ?? open(tags);
+    if (tag)
+      unresolvedTag = {
+        text: raw.slice(tag.start, tag.end),
+        shared: shared !== undefined,
+      };
   }
   return {
     title,

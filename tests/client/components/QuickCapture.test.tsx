@@ -335,6 +335,37 @@ describe("QuickCapture", () => {
     ]);
   });
 
+  test("a picked shared title taken out and typed again by hand is asked about (#1125)", async () => {
+    restore?.();
+    const twin = { ...PROJECTS[1], id: "4", sortOrder: 2 };
+    restore = installFakeApi({
+      "GET /api/v1/projects/tree": () =>
+        reply(200, { data: [...PROJECTS, twin] }),
+      "GET /api/v1/people": () => reply(200, { data: [], total: 0 }),
+    }).restore;
+    const received: QuickCaptureSubmission[] = [];
+    renderCapture(async (submission) => {
+      received.push(submission);
+    });
+    pressN();
+    await settle();
+    const field = input() as HTMLInputElement;
+    fireEvent.change(field, { target: { value: "boleto #fin" } });
+    field.setSelectionRange(11, 11);
+    fireEvent.select(field);
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(field).toHaveValue("boleto #Financeiro ");
+    fireEvent.change(field, { target: { value: "boleto " } });
+    fireEvent.change(field, { target: { value: "boleto #Financeiro" } });
+    await act(async () => {
+      fireEvent.submit(field);
+    });
+    expect(received).toEqual([]);
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "More than one project is called #Financeiro",
+    );
+  });
+
   test("Enter before the projects arrive sends nothing, and the next Enter sends what the chips show", async () => {
     restore?.();
     const tree = deferred();

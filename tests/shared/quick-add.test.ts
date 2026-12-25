@@ -6,6 +6,7 @@ import {
   type QuickAddLocale,
   quickAddProblem,
   shiftRejections,
+  standingPins,
 } from "@/shared/quick-add";
 import { parseShorthand } from "@/shared/recurrence/shorthand";
 import { TASK_TITLE_MAX_LENGTH } from "@/shared/text-limits";
@@ -452,6 +453,170 @@ describe("parseQuickAdd: projects", () => {
       }),
     );
     expect(draft).toMatchObject({ title: "planejar", projectId: "8" });
+  });
+});
+
+describe("parseQuickAdd: what a mark or an address reserves (#1125)", () => {
+  const more = [
+    ...projects,
+    { id: "8", title: "2027 Planejamento" },
+    { id: "9", title: "Financeiro Ops" },
+    { id: "10", title: "123" },
+    { id: "11", title: "2028 Plano" },
+    { id: "12", title: "2028 Plano" },
+    { id: "13", title: "Site www.ventaco.example" },
+  ];
+  const parse = (text: string) =>
+    parseQuickAdd(text, ctx("pt", { projects: more }));
+  const asTyped = (text: string) =>
+    expect(parse(text)).toMatchObject({
+      title: text,
+      projectId: null,
+      assigneeIds: [],
+      date: null,
+      time: null,
+    });
+
+  test("a handle nobody has names no project, person or date by the words in it", () => {
+    asTyped("mandar folha para @financeiro");
+    asTyped("falar com @alice.nicolli");
+    asTyped("falar com @time.sexta");
+  });
+
+  test("a tag no project answers to names no project or date by the words in it", () => {
+    asTyped("conferir #fechamento-financeiro");
+    asTyped("conferir #reuniao-sexta");
+  });
+
+  test("a web or e-mail address is text to its end, and the marks around it still count", () => {
+    asTyped("ler https://exemplo.example/#Financeiro");
+    asTyped("ler https://exemplo.example/lucas/@nicolli/hoje");
+    asTyped("ler www.exemplo.example/15:00");
+    asTyped("escrever para reuniao.sexta@exemplo.example");
+    expect(
+      parse("revisar https://exemplo.example/#Clientes #Ventaço amanhã @lucas"),
+    ).toMatchObject({
+      title: "revisar https://exemplo.example/#Clientes",
+      projectId: "2",
+      date: "2026-12-10",
+      assigneeIds: ["10"],
+      unresolvedTag: null,
+    });
+    expect(parse("trocar foto #Site www.ventaco.example")).toMatchObject({
+      title: "trocar foto",
+      projectId: "13",
+    });
+  });
+
+  test("an address with no scheme, or glued to a mark, is text too, up to the sentence's punctuation", () => {
+    asTyped("responder @lucas@mastodon.example");
+    asTyped("responder #financeiro@exemplo.example");
+    asTyped("trocar foto #Site www.ventaco.example/login");
+    asTyped("revisar loja.example/#Financeiro");
+    asTyped("revisar loja.example/financeiro/hoje");
+    asTyped("revisar financeiro.com.br");
+    asTyped("renovar financeiro.tech");
+    asTyped("abrir localhost:3000/#Financeiro");
+    asTyped("abrir servidor:3000/financeiro");
+    asTyped("abrir 192.168.0.10/financeiro");
+    asTyped("abrir notion://open/#Financeiro");
+    asTyped("atualizar @acme/financeiro");
+    asTyped("clonar git@github.example:lucas/app.git");
+    asTyped("clonar github.example:financeiro/app");
+    asTyped("abrir ssh lucas@servidor");
+    asTyped("abrir ssh root@financeiro:/var/lucas");
+    asTyped("abrir root@192.168.0.10:/financeiro");
+    asTyped("abrir docs/financeiro/plano_lucas.pdf");
+    expect(parse("ver (loja.example/x) com @lucas, hoje")).toMatchObject({
+      assigneeIds: ["10"],
+      date: "2026-12-09",
+    });
+    expect(parse("ligar para o cliente@15h").time).toBe("15:00");
+    expect(parse("trocar #Site www.ventaco.example, amanhã")).toMatchObject({
+      projectId: "13",
+      date: "2026-12-10",
+    });
+    expect(parse("cobrar o cliente.Amanhã ligo").date).toBe("2026-12-10");
+  });
+
+  test("a project whose title holds an address or a mark is still read, and asked about when shared", () => {
+    const titled = (text: string, ...titles: string[]) =>
+      parseQuickAdd(
+        text,
+        ctx("pt", {
+          projects: titles.map((title, i) => ({ id: `t${i}`, title })),
+        }),
+      );
+    expect(titled("ver fazer.ai hoje", "fazer.ai").projectId).toBe("t0");
+    expect(titled("ver #fazer.ai?", "fazer.ai").projectId).toBe("t0");
+    expect(titled("ver Suporte @acme.", "Suporte @acme").projectId).toBe("t0");
+    expect(titled("post #Growth", "#Growth").projectId).toBe("t0");
+    expect(titled("ver Suporte @acme", "Suporte @acme").projectId).toBe("t0");
+    expect(
+      titled(
+        "foto #Site www.loja.example",
+        "Site www.loja.example",
+        "Site www.loja.example",
+      ).unresolvedTag,
+    ).toEqual({ text: "#Site www.loja.example", shared: true });
+  });
+
+  test("a tag that starts with a number keeps its words, and a time after `@` is still a time", () => {
+    asTyped("conferir #2027-Financeiro");
+    asTyped("conferir #2027-sexta");
+    expect(parse("reunião @15:00").time).toBe("15:00");
+    expect(readEn("call John @3pm.").time).toBe("15:00");
+    expect(parse("reunião @9h-10h").time).toBe("09:00");
+  });
+
+  test("a dotted handle is still that person before a question mark or a slash", () => {
+    const dotted = [
+      { id: "21", handle: "ana.silva", name: "Ana Silva" },
+      { id: "22", handle: "joao.souza", name: "João Souza" },
+    ];
+    const assigned = (text: string) =>
+      parseQuickAdd(text, ctx("pt", { people: dotted })).assigneeIds;
+    expect(assigned("falar com @ana.silva?")).toEqual(["21"]);
+    expect(assigned("revisar @ana.silva/@joao.souza")).toEqual(["21", "22"]);
+  });
+
+  test("`#` takes a whole title that starts with a number, and one typed with more spaces", () => {
+    expect(parse("pagar bônus #2027 planejamento")).toMatchObject({
+      title: "pagar bônus",
+      projectId: "8",
+    });
+    expect(parse("fechar caixa #Financeiro  Ops")).toMatchObject({
+      title: "fechar caixa",
+      projectId: "9",
+    });
+    asTyped("corrigir #123");
+  });
+
+  test("a shared title is asked about after an unknown tag, and when it starts with a number", () => {
+    expect(parse("ver #incidente #Clientes").unresolvedTag).toEqual({
+      text: "#Clientes",
+      shared: true,
+    });
+    expect(parse("ver #2028 Plano hoje").unresolvedTag).toEqual({
+      text: "#2028 Plano",
+      shared: true,
+    });
+  });
+
+  test("a pick stands while its tag is whole in the line", () => {
+    const pins = [{ text: "#Clientes", id: "6" }];
+    expect(standingPins("ligar #Clientes hoje", pins)).toEqual(pins);
+    expect(standingPins("ligar u#Clientes hoje", pins)).toEqual(pins);
+    for (const text of ["##Growth", "#C#"])
+      expect(standingPins(`post ${text} hoje`, [{ text }])).toEqual([{ text }]);
+    expect(standingPins("ligar #Clientes-antigo", pins)).toEqual([]);
+    expect(standingPins("ligar ", pins)).toEqual([]);
+    expect(
+      parseQuickAdd(
+        "ligar #Clientes-antigo",
+        ctx("pt", { pinnedProjects: pins }),
+      ),
+    ).toMatchObject({ title: "ligar #Clientes-antigo", projectId: null });
   });
 });
 
