@@ -208,7 +208,15 @@ For a client without OAuth support, send the key in the `Authorization: Bearer <
 }
 ```
 
-If your client doesn’t expand `${PROJECTS_TOKEN}`, replace the variable with the key and keep the file out of Git and synced folders.
+If your client doesn’t expand `${PROJECTS_TOKEN}`, store the key in the client’s credential field when it has one. Otherwise, write the key in place of the variable and keep the file out of Git and synced folders.
+
+On a computer with other accounts, make the file yours alone before you write the key. The command creates the file when it does not exist yet. On macOS or Linux, replace the path with the one your client uses.
+
+```bash
+touch ~/path/to/mcp.json && chmod 600 ~/path/to/mcp.json
+```
+
+On Windows, keep the file inside your user folder, which other standard accounts cannot open.
 
 ## Verify the connection
 

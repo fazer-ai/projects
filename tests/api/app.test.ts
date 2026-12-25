@@ -1,10 +1,20 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import { staticPlugin } from "@elysiajs/static";
 import Elysia from "elysia";
 
 // NOTE: Exercises the dev-mode static plugin config to catch regressions like
 // @elysiajs/static#63, where 1.4.9 flipped the HTML bundling default to off and
 // silently broke `bun dev` serving of `public/index.html`.
+// NOTE: fazer-ai/projects#1456. The first request bundles the whole client, which passed the default 5 s
+// on a loaded CI runner.
+setDefaultTimeout(60_000);
 
 describe("dev static plugin HTML bundling", () => {
   let app: Elysia;

@@ -212,7 +212,15 @@ Em um cliente sem OAuth, envie a chave no cabeçalho `Authorization: Bearer <cha
 }
 ```
 
-Se o cliente não expandir `${PROJECTS_TOKEN}`, escreva a chave no lugar da variável e mantenha o arquivo fora do Git e de pastas sincronizadas.
+Se o cliente não expandir `${PROJECTS_TOKEN}`, guarde a chave no campo de credencial dele, quando houver. Se não houver, escreva a chave no lugar da variável e mantenha o arquivo fora do Git e de pastas sincronizadas.
+
+Num computador com outras contas, restrinja o arquivo à sua antes de escrever a chave. O comando cria o arquivo se ele ainda não existir. No macOS ou no Linux, troque o caminho pelo do arquivo do seu cliente.
+
+```bash
+touch ~/caminho/do/mcp.json && chmod 600 ~/caminho/do/mcp.json
+```
+
+No Windows, deixe o arquivo dentro da sua pasta de usuário, que outras contas comuns não conseguem abrir.
 
 ## Conferir a conexão
 
