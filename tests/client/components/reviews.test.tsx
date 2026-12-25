@@ -2624,6 +2624,7 @@ describe("Cobrar's availability does not go stale", () => {
 // short form, or "desde hoje"; how long it has waited may follow. The state is the same for
 // everyone who reads it, the approver included, who reads it as with "você".
 describe("the panel says since when, to everyone", () => {
+  pinClock();
   const line = () => {
     const said = document
       .querySelector("[data-review-wait]")

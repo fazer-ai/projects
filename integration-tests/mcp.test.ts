@@ -1,14 +1,14 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import config from "@/config";
-import { todayIn } from "@/shared/handles";
 import {
   describeIntegration,
   prisma,
   waitFor,
 } from "@/tests/utils/integration-db";
 import { ageChanges } from "./helpers/changes";
+import { restoreClock, setClock } from "./helpers/clock";
 import {
   callTool,
   mcpRequest,
@@ -250,6 +250,8 @@ async function createAgent(cookie: string, handle: string) {
 }
 
 describeIntegration("the MCP transport through the real app", () => {
+  afterEach(restoreClock);
+
   test("the confirmation refusal speaks the caller's language and calls no tool irreversible (#466)", async () => {
     const { key } = await gabrielWithKey();
     for (const [language, says, never] of [
@@ -356,8 +358,9 @@ describeIntegration("the MCP transport through the real app", () => {
   });
 
   test("whoami is GET /me with via MCP, and today is the calendar date in the user's timezone", async () => {
-    // NOTE: a timezone far from the server's, so a `today` computed in the wrong zone is caught on
-    // most hours of the day rather than only around midnight.
+    // NOTE: already the 16th in Kiritimati and still the 15th in UTC and São Paulo, so a `today`
+    // computed in the wrong zone is caught whatever the hour of the run.
+    setClock(new Date("2026-10-15T20:00:00.000Z"));
     const { gabriel, agent, key } = await gabrielWithKey(
       ["read"],
       "Pacific/Kiritimati",
@@ -379,7 +382,7 @@ describeIntegration("the MCP transport through the real app", () => {
         timezone: "Pacific/Kiritimati",
       },
       scopes: ["read"],
-      today: todayIn("Pacific/Kiritimati"),
+      today: "2026-10-16",
     });
   });
 

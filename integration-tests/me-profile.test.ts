@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { bearerChallenge } from "@/api/lib/auth";
 import { todayIn } from "@/shared/handles";
 import {
@@ -6,6 +6,7 @@ import {
   inOrganization,
   prisma,
 } from "@/tests/utils/integration-db";
+import { restoreClock, setClock } from "./helpers/clock";
 import { waitForLockWaiter } from "./helpers/concurrency";
 import {
   api,
@@ -72,7 +73,11 @@ async function agentWithKey(cookie: string, handle: string) {
 }
 
 describeIntegration("PATCH /api/v1/me through the real app", () => {
+  afterEach(restoreClock);
+
   test("a person edits their own name, handle and timezone, and GET /me follows", async () => {
+    // NOTE: the 16th in UTC and still the 15th in São Paulo, the zone the person leaves.
+    setClock(new Date("2026-10-16T01:00:00.000Z"));
     const ana = await createHuman({
       email: "ana@example.com",
       handle: "ana",
@@ -99,14 +104,14 @@ describeIntegration("PATCH /api/v1/me through the real app", () => {
       owner: null,
     });
     expect(body.via).toBe("WEB");
-    expect(body.today).toBe(todayIn("UTC"));
+    expect(body.today).toBe("2026-10-16");
 
     const me = (await (
       await api("/api/v1/me", { headers: withCookie(cookie) })
     ).json()) as MeBody;
     expect(me.user.timezone).toBe("UTC");
     expect(me.user.handle).toBe("ana.souza");
-    expect(me.today).toBe(todayIn("UTC"));
+    expect(me.today).toBe("2026-10-16");
 
     const row = await prisma.user.findUniqueOrThrow({ where: { id: ana.id } });
     expect(row.handle).toBe("ana.souza");
@@ -363,6 +368,8 @@ describeIntegration("PATCH /api/v1/me through the real app", () => {
     ).toBe("America/Sao_Paulo");
 
     const { agent, agentKey } = await agentWithKey(cookie, "ops-bot");
+    // NOTE: the 16th in Tokyo and still the 15th in UTC and São Paulo.
+    setClock(new Date("2026-10-15T20:00:00.000Z"));
     const agentPatch = await patchMe(
       { timezone: "Asia/Tokyo" },
       withBearer(agentKey.token),
@@ -374,7 +381,7 @@ describeIntegration("PATCH /api/v1/me through the real app", () => {
       kind: "AGENT",
       timezone: "Asia/Tokyo",
     });
-    expect(agentMe.today).toBe(todayIn("Asia/Tokyo"));
+    expect(agentMe.today).toBe("2026-10-16");
 
     const rows = await userActivities();
     expect(

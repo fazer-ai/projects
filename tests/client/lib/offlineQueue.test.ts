@@ -3053,6 +3053,7 @@ describe("the offline write queue", () => {
 
   // NOTE: Codex r40 on #438.
   test("a date queued on an undated task moves its count to its new due group", async () => {
+    setSystemTime(MIDDAY);
     seed("/api/v1/me", {
       user: { id: "7", handle: "ana", name: "Ana", timezone: "UTC" },
     });
@@ -5647,21 +5648,16 @@ describe("the offline write queue", () => {
   });
 
   test("the key's window is measured from when the request first went out", async () => {
-    let now = Date.parse("2026-10-15T10:00:00.000Z");
-    const clock = spyOn(Date, "now").mockImplementation(() => now);
-    try {
-      offline.on = true;
-      // NOTE: the browser sleeps while the failing request is in flight.
-      during = () => {
-        now += 26 * 60 * 60 * 1000;
-      };
-      await tasks.createTask({ title: "Dormiu" }, "ks");
-      during = null;
-      offline.on = false;
-      await queue.replayQueue();
-    } finally {
-      clock.mockRestore();
-    }
+    setSystemTime(MIDDAY);
+    offline.on = true;
+    // NOTE: the browser sleeps while the failing request is in flight.
+    during = () => {
+      setSystemTime(new Date(MIDDAY.getTime() + 26 * 60 * 60 * 1000));
+    };
+    await tasks.createTask({ title: "Dormiu" }, "ks");
+    during = null;
+    offline.on = false;
+    await queue.replayQueue();
     expect(sent).toEqual([]);
     const [left] = queue.queuedWritesNow();
     expect(left?.failure?.status).toBe(queue.MAY_HAVE_LANDED);
@@ -5965,16 +5961,12 @@ describe("the offline write queue", () => {
   });
 
   test("a write that went out with no answer is not sent again once the server may have forgotten its key", async () => {
+    setSystemTime(MIDDAY);
     offline.on = true;
     await tasks.completeTask("12", "kc");
-    const later = Date.now() + queue.KEY_HORIZON_MS + 60_000;
-    const now = spyOn(Date, "now").mockReturnValue(later);
-    try {
-      offline.on = false;
-      await queue.replayQueue();
-    } finally {
-      now.mockRestore();
-    }
+    setSystemTime(new Date(MIDDAY.getTime() + queue.KEY_HORIZON_MS + 60_000));
+    offline.on = false;
+    await queue.replayQueue();
     expect(sent).toEqual([]);
     const [left] = queue.queuedWritesNow();
     expect(left?.failure?.status).toBe(queue.MAY_HAVE_LANDED);
@@ -6039,6 +6031,7 @@ describe("the offline write queue", () => {
 
   // NOTE: Codex r11 on #438.
   test("a task created offline with a date shows in the group its date puts it in", async () => {
+    setSystemTime(MIDDAY);
     seed("/api/v1/me", {
       user: { id: "7", handle: "ana", name: "Ana", timezone: "UTC" },
     });
@@ -6364,19 +6357,13 @@ describe("the offline write queue: a refused create", () => {
   });
 
   test("past the key's horizon the retry the person asked for goes under a new key", async () => {
+    setSystemTime(MIDDAY);
     let attempts = 0;
     await made(() => (++attempts === 1 ? "offline" : refusal(404)()));
-    const now = Date.now();
-    const clock = spyOn(Date, "now").mockReturnValue(
-      now + queue.KEY_HORIZON_MS + 1000,
-    );
-    try {
-      await queue.replayQueue();
-      expect(create()?.failure?.status).toBe(queue.MAY_HAVE_LANDED);
-      await retry();
-    } finally {
-      clock.mockRestore();
-    }
+    setSystemTime(new Date(MIDDAY.getTime() + queue.KEY_HORIZON_MS + 1000));
+    await queue.replayQueue();
+    expect(create()?.failure?.status).toBe(queue.MAY_HAVE_LANDED);
+    await retry();
     expect(sent.map((s) => s.key)).toEqual(["kn2"]);
   });
 
