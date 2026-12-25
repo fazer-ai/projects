@@ -23,7 +23,7 @@ O script de [Instalar](./docker-compose.mdx) preenche todas elas e gera os três
 
 | Variável | Padrão | Para que serve |
 | --- | --- | --- |
-| `PUBLIC_URL` | `https://DOMAIN` | O endereço completo, quando não é `https://DOMAIN` (um teste local em `http://localhost:3000`). |
+| `PUBLIC_URL` | `https://DOMAIN` | O endereço completo, quando não é `https://DOMAIN` (um teste local em [http://localhost:3000](http://localhost:3000)). |
 | `CORS_ORIGIN` | `DOMAIN` | O host de onde o WebSocket das atualizações ao vivo aceita conexão. |
 | `COMPOSE_FILE` | só `compose.yaml` | `compose.yaml:compose.caddy.yaml` liga o Caddy e o HTTPS automático. O script escreve essa linha com `--caddy` ou `projects.sh https`. Veja [HTTPS](./https.mdx). |
 | `COMPOSE_PROJECT_NAME` | o nome da pasta | O nome do projeto do Compose, que dá nome aos volumes. O script escreve essa linha. Não mude numa instalação que já roda, porque o Compose passaria a procurar outros volumes. |
@@ -83,8 +83,8 @@ Um link para um arquivo do GitHub ou de um Forgejo da lista mostra o arquivo den
 | Variável | Para que serve |
 | --- | --- |
 | `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET` | Um OAuth App do GitHub (Settings, Developer settings, OAuth Apps) com o callback `https://DOMAIN/api/forges/github/callback`. |
-| `FORGEJO_OAUTH_1_URL` | O endereço do Forgejo, como `https://git.exemplo.com`. Cada instância ganha um grupo numerado: `FORGEJO_OAUTH_1_*`, `FORGEJO_OAUTH_2_*` e assim por diante. |
-| `FORGEJO_OAUTH_1_CLIENT_ID`, `FORGEJO_OAUTH_1_CLIENT_SECRET` | Um aplicativo OAuth2 criado nesse Forgejo (Configurações, Aplicações) com o callback `https://DOMAIN/api/forges/forgejo%3A{host}/callback`, em que `{host}` é o host do endereço (`git.exemplo.com`). |
+| `FORGEJO_OAUTH_1_URL` | O endereço do Forgejo, como `https://git.example.com`. Cada instância ganha um grupo numerado: `FORGEJO_OAUTH_1_*`, `FORGEJO_OAUTH_2_*` e assim por diante. |
+| `FORGEJO_OAUTH_1_CLIENT_ID`, `FORGEJO_OAUTH_1_CLIENT_SECRET` | Um aplicativo OAuth2 criado nesse Forgejo (Configurações, Aplicações) com o callback `https://DOMAIN/api/forges/forgejo%3A{host}/callback`, em que `{host}` é o host do endereço (`git.example.com`). |
 | `FORGEJO_OAUTH_1_NAME` | O nome que o Perfil mostra. Vazio, mostra o host. |
 | `FORGE_FILE_MAX_BYTES` | Tamanho máximo do arquivo mostrado na tarefa. Padrão 500 KB. Um arquivo maior mostra só o link. |
 

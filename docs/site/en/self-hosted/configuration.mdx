@@ -23,7 +23,7 @@ The script in [Install](./docker-compose.mdx) fills them all in and generates th
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `PUBLIC_URL` | `https://DOMAIN` | Set the full address if it differs from `https://DOMAIN`, such as `http://localhost:3000` for a local test. |
+| `PUBLIC_URL` | `https://DOMAIN` | Set the full address if it differs from `https://DOMAIN`, such as [http://localhost:3000](http://localhost:3000) for a local test. |
 | `CORS_ORIGIN` | `DOMAIN` | The host from which the WebSocket accepts connections for live updates. |
 | `COMPOSE_FILE` | `compose.yaml` only | Set `compose.yaml:compose.caddy.yaml` to enable Caddy and automatic HTTPS. The script writes this line with `--caddy` or `projects.sh https`. See [HTTPS](./https.mdx). |
 | `COMPOSE_PROJECT_NAME` | The folder's name | The Compose project's name, which names the volumes. The script writes this line. Leave it as it is on a running installation, because Compose would then look for other volumes. |

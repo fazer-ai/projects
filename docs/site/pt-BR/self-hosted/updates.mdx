@@ -18,7 +18,7 @@ Você terá a versão nova rodando e um backup do banco.
    curl -fsSL https://raw.githubusercontent.com/fazer-ai/projects/vX.Y.Z/deploy/projects.sh -o ~/projects.sh.new && chmod +x ~/projects.sh.new && mv ~/projects.sh.new ~/projects.sh
    ```
 
-   Deu certo se o comando termina sem erro. O script só troca o `~/projects.sh` em uso depois de um download completo. Se você instalou o Free a partir de um clone do código, siga [Código-fonte e imagem própria](./source-code.mdx) em vez deste passo e do próximo. Lá, atualize o clone com `git -C ~/fazer-ai-projects pull -q --ff-only`, faça o build e rode o update de **Numa instalação que já roda** com `~/fazer-ai-projects/deploy/projects.sh`.
+   Deu certo se o comando termina sem erro. O script só troca o `~/projects.sh` em uso depois de um download completo. Se você instalou o Free a partir de um clone do código, siga [Código-fonte e imagem própria](./source-code.mdx) em vez deste passo e do próximo. Comece por **Versão nova da base**, que leva a sua branch para a tag nova antes do build e do update.
 
 2. Troque `vX.Y.Z` pela tag nova. No Pro, use a tag da janela **Credencial para instalar o Pro** ou a do aviso de versão.
 
@@ -108,6 +108,6 @@ Para os próximos updates, acrescente ao `app` a variável `EXPORTS_DIR: /app/st
 <details>
 <summary>Clone com branch própria</summary>
 
-Se `git pull --ff-only` falhar porque você usa uma branch própria, baixe as tags com `git fetch --tags` e rode o script da sua branch. Veja [Código-fonte e imagem própria](./source-code.mdx).
+Uma branch criada a partir de uma tag não tem de onde puxar, então o `git pull --ff-only` falha nela. Siga **Versão nova da base** em [Código-fonte e imagem própria](./source-code.mdx), que baixa as tags, leva suas alterações para a tag nova, faz o build e roda o update.
 
 </details>

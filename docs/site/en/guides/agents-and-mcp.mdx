@@ -21,7 +21,7 @@ When it creates something or posts a comment, the action appears under the agent
 
 ## Server address
 
-The fazer.ai projects MCP server uses Streamable HTTP at `/api/mcp` on your instance's address. On Cloud, the address is the one below. On a self-hosted installation, replace `https://projects.fazer.ai` with your server's address here and in every command below, before you send a key.
+The fazer.ai projects MCP server uses Streamable HTTP at `/api/mcp` on your instance's address. On Cloud, the address is the one below. On a self-hosted installation, replace [projects.fazer.ai](https://projects.fazer.ai) with your server's address here and in every command below, before you send a key.
 
 ```text
 https://projects.fazer.ai/api/mcp
@@ -441,4 +441,4 @@ A deleted task goes to the trash and can be restored for 30 days. A deleted atta
 - **`request_budget_exceeded` error.** In Cloud, agents owned by the same person exceeded 500 calls per minute in the organization, counting API and MCP calls together. The response tells you how many seconds to wait before retrying.
 - **HTTP 429 without `request_budget_exceeded`.** Another limit was reached, such as the key's or the one for a shared network address. The `Retry-After` header tells you how long to wait.
 - **Sign-in opens, but the approval screen shows no agents.** Create one in **Settings** → **Agents** or use **New agent** on the approval screen.
-- **You want to connect to an instance on your own server.** Replace `https://projects.fazer.ai` with your instance’s address in all commands.
+- **You want to connect to an instance on your own server.** The commands on this page use the Cloud address. Put your instance’s address in its place in all of them.

@@ -18,7 +18,7 @@ You'll have the new version running and a database backup.
    curl -fsSL https://raw.githubusercontent.com/fazer-ai/projects/vX.Y.Z/deploy/projects.sh -o ~/projects.sh.new && chmod +x ~/projects.sh.new && mv ~/projects.sh.new ~/projects.sh
    ```
 
-   It worked if the command finishes without an error. The script in use, `~/projects.sh`, is replaced only after a complete download. If you installed Free from a clone of the code, follow [Source code and your own image](./source-code.mdx) instead of this step and the next. There, update the clone with `git -C ~/fazer-ai-projects pull -q --ff-only`, build, and run the update from **On an installation that already runs** with `~/fazer-ai-projects/deploy/projects.sh`.
+   It worked if the command finishes without an error. The script in use, `~/projects.sh`, is replaced only after a complete download. If you installed Free from a clone of the code, follow [Source code and your own image](./source-code.mdx) instead of this step and the next. Start at **A new base version**, which moves your branch to the new tag before the build and the update.
 
 2. Replace `vX.Y.Z` with the new tag. For Pro, use the tag from **Credential to install Pro** or from the new version notice.
 
@@ -108,6 +108,6 @@ For later updates, add `EXPORTS_DIR: /app/storage/exports` and the volume `stora
 <details>
 <summary>Clone on your own branch</summary>
 
-If `git pull --ff-only` fails because you use your own branch, fetch tags with `git fetch --tags` and run the script from your branch. See [Source code and your own image](./source-code.mdx).
+A branch created from a tag has nothing to pull from, so `git pull --ff-only` fails on it. Follow **A new base version** in [Source code and your own image](./source-code.mdx), which fetches the tags, moves your changes to the new tag, builds and runs the update.
 
 </details>

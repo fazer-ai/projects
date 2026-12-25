@@ -21,7 +21,7 @@ Quando ele cria algo ou publica um comentário, a ação aparece em nome do agen
 
 ## O endereço do servidor
 
-O servidor MCP do fazer.ai projects usa o transporte Streamable HTTP e fica em `/api/mcp` no endereço da instância. Na versão Cloud, o endereço é este. Numa instalação self-hosted, troque `https://projects.fazer.ai` pelo endereço do seu servidor neste e em todos os comandos abaixo, antes de enviar uma chave.
+O servidor MCP do fazer.ai projects usa o transporte Streamable HTTP e fica em `/api/mcp` no endereço da instância. Na versão Cloud, o endereço é este. Numa instalação self-hosted, troque [projects.fazer.ai](https://projects.fazer.ai) pelo endereço do seu servidor neste e em todos os comandos abaixo, antes de enviar uma chave.
 
 ```text
 https://projects.fazer.ai/api/mcp
@@ -447,4 +447,4 @@ Uma tarefa apagada vai para a lixeira e pode ser restaurada por 30 dias. Para um
 - **Erro `request_budget_exceeded`.** Na versão Cloud, os agentes de uma mesma pessoa passaram de 500 chamadas por minuto na organização, somando API e MCP. A resposta indica quantos segundos esperar antes de tentar novamente.
 - **HTTP 429 sem `request_budget_exceeded`.** Outro limite foi atingido, como o da chave ou o do endereço de rede compartilhado. O cabeçalho `Retry-After` indica quanto esperar.
 - **O login abre, mas a tela de aprovação não mostra nenhum agente.** Crie um em **Configurações** → **Agentes** ou use **Novo agente** na própria tela de aprovação.
-- **Você quer conectar uma instância no seu servidor.** Substitua `https://projects.fazer.ai` pelo endereço da sua instância em todos os comandos.
+- **Você quer conectar uma instância no seu servidor.** Os comandos desta página usam o endereço da versão Cloud. Ponha o da sua instância no lugar dele em todos.

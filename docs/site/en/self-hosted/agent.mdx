@@ -8,7 +8,7 @@ This walkthrough is for AI agents such as Claude Code, Codex, and Cursor that in
 
 You can also follow this walkthrough yourself. The other pages in this guide explain each step in more detail.
 
-Paste the prompt from the fazer.ai projects page on `app.fazer.ai` into your agent, or ask it to "install fazer.ai projects on my server following https://docs.fazer.ai/en/docs/projects/self-hosted/agent.md".
+Paste the prompt from the fazer.ai projects page on [app.fazer.ai](https://app.fazer.ai) into your agent, or ask it to "install fazer.ai projects on my server following https://docs.fazer.ai/en/docs/projects/self-hosted/agent.md".
 
 ## Rules
 
@@ -26,7 +26,7 @@ Gather all of this information at once before connecting to the server.
 1. **SSH access.** Ask for the SSH host and username, such as `root@203.0.113.10` or an alias from `~/.ssh/config`. The user must be able to run `docker`, either as root or as a member of the `docker` group.
 2. **Domain.** Ask for the fazer.ai projects address, such as `projects.example.com`, and whether its DNS already points to the server.
 3. **HTTPS.** Ask whether to use the Caddy service included with the Compose configuration or an existing proxy such as nginx, Traefik, or Coolify. Caddy requires ports 80 and 443 to be free on the server.
-4. **Edition.** Ask whether to install Free or Pro. Pro is for members of the Lucas Moreira community and requires a connection to `app.fazer.ai` MCP in step 4.
+4. **Edition.** Ask whether to install Free or Pro. Pro is for members of the Lucas Moreira community and requires a connection to [app.fazer.ai](https://app.fazer.ai) MCP in step 4.
 5. **Version.** Ask whether to install the latest release, which is the default, or a specific version.
 
 ## Step 1. Check the server
@@ -35,7 +35,7 @@ Gather all of this information at once before connecting to the server.
 ssh <host> 'docker version --format "{{.Server.Version}}" && docker compose version --short && command -v openssl curl'
 ```
 
-**Check.** The command exits with status 0, reports Compose 2.24 or later, and prints the paths to `openssl` and `curl`. On Pro, also check `git` with `ssh <host> 'command -v git'`. If Docker is missing, ask the person before installing it using the official method at `https://docs.docker.com/engine/install/`.
+**Check.** The command exits with status 0, reports Compose 2.24 or later, and prints the paths to `openssl` and `curl`. On Pro, also check `git` with `ssh <host> 'command -v git'`. If Docker is missing, ask the person before installing it using the official method ([Install Docker Engine](https://docs.docker.com/engine/install/)).
 
 Also check whether an installation already exists.
 
@@ -59,7 +59,7 @@ If HTTPS goes through the person's proxy or Cloudflare, confirm with the person 
 
 For Pro, use MCP:
 
-1. Connect to the `app.fazer.ai` MCP at `https://app.fazer.ai/api/mcp` and wait for the person to sign in through their browser.
+1. Connect to the [app.fazer.ai](https://app.fazer.ai) MCP at [https://app.fazer.ai/api/mcp](https://app.fazer.ai/api/mcp) and wait for the person to sign in through their browser.
 2. Call `reveal_product_access` with `product: "projects"` and `dry_run: false`.
 3. If the person asked for a specific version, use their tag as `VERSION`, in the `vX.Y.Z` format. Otherwise, use the tag at the end of `registry.image`.
 
@@ -67,7 +67,7 @@ Steps 4 and 5 check that the image and the source exist at that tag. Keep `regis
 
 If MCP is unavailable, ask the person to follow these steps:
 
-1. On the fazer.ai projects page at `app.fazer.ai`, open the **Pro credential** step and click **Generate the credential**.
+1. On the fazer.ai projects page at [app.fazer.ai](https://app.fazer.ai), open the **Pro credential** step and click **Generate the credential**.
 2. Run the **Image** and **Source code** commands from the **Credential to install Pro** window on the server yourself.
 3. Report the tag.
 
@@ -253,7 +253,7 @@ See [Update](./updates.mdx).
 
 **Going back.** The script has no command for it.
 
-To go back to v1.24.0 or earlier, first run the account checks in [Go back to the previous version](./troubleshooting.mdx#go-back-to-the-previous-version). Continue only when its query, with the app stopped, ends with no error and lists no one. Otherwise, tell the person the way forward is a newer version.
+Get the person's agreement before any step. Say which version you are going back to, that the app is down during the change, and that the database keeps the newer version's migrations.
 
 With the person's agreement:
 

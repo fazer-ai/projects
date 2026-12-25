@@ -8,7 +8,7 @@ Esta página é um roteiro para agentes de IA (Claude Code, Codex, Cursor e outr
 
 Uma pessoa também pode seguir este roteiro à mão: as outras páginas deste guia explicam cada passo com mais calma.
 
-Para a pessoa: cole no seu agente o prompt da página do fazer.ai projects em `app.fazer.ai`, ou peça "instale o fazer.ai projects no meu servidor seguindo https://docs.fazer.ai/docs/projects/self-hosted/agent.md".
+Para a pessoa: cole no seu agente o prompt da página do fazer.ai projects em [app.fazer.ai](https://app.fazer.ai), ou peça "instale o fazer.ai projects no meu servidor seguindo https://docs.fazer.ai/docs/projects/self-hosted/agent.md".
 
 ## Regras
 
@@ -26,7 +26,7 @@ Pergunte tudo de uma vez, antes de tocar no servidor:
 1. **Acesso SSH**: o host e o usuário (`root@203.0.113.10`, ou um alias do `~/.ssh/config`). O usuário precisa rodar `docker` (root ou do grupo `docker`).
 2. **Domínio**: o endereço do fazer.ai projects (`projects.example.com`), e se o DNS dele já aponta para o servidor.
 3. **HTTPS**: pelo Caddy que vem no compose (precisa das portas 80 e 443 livres no servidor) ou por um proxy que a pessoa já tem (nginx, Traefik, Coolify).
-4. **Edição**: Free ou Pro. O Pro é para membros da comunidade Lucas Moreira e precisa do MCP do `app.fazer.ai` conectado (passo 4).
+4. **Edição**: Free ou Pro. O Pro é para membros da comunidade Lucas Moreira e precisa do MCP do [app.fazer.ai](https://app.fazer.ai) conectado (passo 4).
 5. **Versão**: a mais recente (padrão) ou uma específica.
 
 ## Passo 1: o servidor
@@ -35,7 +35,7 @@ Pergunte tudo de uma vez, antes de tocar no servidor:
 ssh <host> 'docker version --format "{{.Server.Version}}" && docker compose version --short && command -v openssl curl'
 ```
 
-**Checagem:** o comando sai com 0, a versão do compose é 2.24 ou mais nova e aparecem os caminhos do `openssl` e do `curl`. No Pro, confira também o `git` com `ssh <host> 'command -v git'`. Docker ausente: pergunte à pessoa se pode instalar pelo método oficial (`https://docs.docker.com/engine/install/`) antes de fazer.
+**Checagem:** o comando sai com 0, a versão do compose é 2.24 ou mais nova e aparecem os caminhos do `openssl` e do `curl`. No Pro, confira também o `git` com `ssh <host> 'command -v git'`. Docker ausente: pergunte à pessoa se pode instalar pelo método oficial ([instalação do Docker Engine](https://docs.docker.com/engine/install/)) antes de fazer.
 
 Confira também que não existe instalação anterior:
 
@@ -59,7 +59,7 @@ Com HTTPS por um proxy da pessoa ou pela Cloudflare, confirme com a pessoa se o 
 
 No Pro, use o MCP:
 
-1. Conecte ao MCP do `app.fazer.ai` em `https://app.fazer.ai/api/mcp` e espere a pessoa entrar pelo navegador.
+1. Conecte ao MCP do [app.fazer.ai](https://app.fazer.ai) em [https://app.fazer.ai/api/mcp](https://app.fazer.ai/api/mcp) e espere a pessoa entrar pelo navegador.
 2. Chame `reveal_product_access` com `product: "projects"` e `dry_run: false`.
 3. Se a pessoa pediu uma versão específica, use a tag dela como `VERSION`, no formato `vX.Y.Z`. Senão, use a tag no fim de `registry.image`.
 
@@ -67,7 +67,7 @@ Os passos 4 e 5 conferem se a imagem e o código existem nessa tag. Guarde `regi
 
 Sem MCP, peça à pessoa para seguir estes passos:
 
-1. Na página do fazer.ai projects em `app.fazer.ai`, abra o passo **Credencial do Pro** e clique em **Gerar a credencial**.
+1. Na página do fazer.ai projects em [app.fazer.ai](https://app.fazer.ai), abra o passo **Credencial do Pro** e clique em **Gerar a credencial**.
 2. Rode por conta própria no servidor os comandos de **Imagem** e de **Código-fonte** da janela **Credencial para instalar o Pro**.
 3. Informe a tag.
 
@@ -253,7 +253,7 @@ Mais em [Atualizar](./updates.mdx).
 
 **Voltar versão:** o script não tem comando para isso.
 
-Para voltar à v1.24.0 ou anterior, faça antes as conferências de contas de [Voltar para a versão anterior](./troubleshooting.mdx#voltar-para-a-versão-anterior). Só siga quando a consulta de lá, com o app parado, terminar sem erro e sem listar ninguém. Senão, diga à pessoa que o caminho é uma versão nova.
+Peça o acordo da pessoa antes de qualquer passo. Diga para qual versão vai voltar, que o app fica fora do ar durante a troca e que o banco mantém as migrações da versão nova.
 
 Com o acordo da pessoa:
 

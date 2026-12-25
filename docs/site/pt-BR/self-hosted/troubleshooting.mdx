@@ -74,7 +74,7 @@ error: the tag vX.Y.Z is not in ...
 <details>
 <summary>Como resolver</summary>
 
-Confira a tag e baixe as tags do clone. Se o Git recusar o acesso ao `app.fazer.ai`, refaça os passos da parte **Código-fonte** em [Acesso ao Pro](./pro-access.mdx) para conferir a credencial do Git.
+Confira a tag e baixe as tags do clone. Se o Git recusar o acesso ao [app.fazer.ai](https://app.fazer.ai), refaça os passos da parte **Código-fonte** em [Acesso ao Pro](./pro-access.mdx) para conferir a credencial do Git.
 
 ```bash
 git -C ~/fazer-ai-projects-pro fetch --tags
@@ -188,22 +188,7 @@ Continue atualizando essa instalação como antes. O passo a passo está em [Atu
 
 ## Voltar para a versão anterior
 
-O script não tem comando para voltar.
-
-Voltar para a v1.24.0 ou anterior pede conferências antes, porque essas versões ignoram contas pendentes e a marca de senha definida pelo link de um convite. Faça em `~/projects`:
-
-1. Em **Admin** → **Usuários**, aprove ou recuse cada conta em **Aguardando verificação**.
-2. Rode a consulta abaixo. Ela roda num contêiner do app e lê o banco do `DATABASE_URL` que ele recebe. Peça a cada conta listada que entre com Google, com código por e-mail ou com uma redefinição de senha.
-
-   ```bash
-   docker compose run --rm --no-deps app bun -e 'for (const r of await Bun.sql`SELECT email FROM users WHERE password_unproven OR email_verified_at IS NULL`) console.log(r.email); process.exit(0)'
-   ```
-
-3. Pare o app com `docker compose stop app` e rode a consulta de novo. Só volte quando ela terminar sem erro e sem listar ninguém.
-
-Se ela ainda lista alguém e a instalação não tem e-mail nem Google, essas contas não têm como se acertar: siga com uma versão nova em vez de voltar. Com `PASSWORD_LOGIN_ENABLED=false`, siga sempre com uma versão nova, porque essas versões aceitariam de novo as senhas guardadas.
-
-Para voltar à versão anterior:
+O script não tem comando para voltar. Para voltar à versão anterior:
 
 1. Em `~/projects`, troque no `.env` o `PROJECTS_VERSION` pela tag anterior, indicada na linha `updated from` do update.
 2. Se o update trocou a imagem, reponha também o `PROJECTS_IMAGE` com a imagem anterior, indicada entre parênteses na mesma linha.
@@ -217,8 +202,6 @@ docker compose up -d --wait
 <summary>O que voltar não desfaz</summary>
 
 O banco mantém as migrações da versão nova. Migrações que só acrescentam dados ou estruturas costumam funcionar com a versão antiga. Se uma mudança removeu ou renomeou algo e a versão antiga parou de funcionar, use uma versão nova com a correção.
-
-Se alguma organização já mudou de endereço, mantenha a instalação na v1.15.0 ou posterior.
 
 Restaurar o dump anterior à atualização é o último recurso. A restauração desfaz tudo que foi gravado depois do dump, inclusive revogações de chaves, desativações de agentes, trocas de senha e registros de acesso.
 
