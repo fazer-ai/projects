@@ -74,6 +74,8 @@ async function login(email: string, headers: Record<string, string> = {}) {
   return { status: response.status, cookie };
 }
 
+// NOTE: by address, not by id. No request waits for its record, so two requests in a row can write
+// theirs in either order (fazer-ai/projects#669).
 async function records() {
   await backgroundSettled();
   return prisma.$queryRaw<
@@ -85,7 +87,7 @@ async function records() {
       port: number | null;
       channel: string;
     }>
-  >`SELECT user_id, principal::text AS principal, org_id, host(ip) AS ip, port, channel::text AS channel FROM access_records ORDER BY id`;
+  >`SELECT user_id, principal::text AS principal, org_id, host(ip) AS ip, port, channel::text AS channel FROM access_records ORDER BY access_records.ip, id`;
 }
 
 describeIntegration("the Marco Civil access records", () => {

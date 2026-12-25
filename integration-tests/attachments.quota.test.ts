@@ -88,16 +88,21 @@ describeWithBucket("organization storage quota", () => {
   describeIntegration("ATTACHMENTS_ORG_MAX_BYTES", () => {
     const saved = config.limits.orgStorageBytes;
     beforeAll(snapshotSeedStatuses);
-    beforeEach(async () => {
+    // NOTE: the fixtures empty `attachments` with a TRUNCATE, which fires no row trigger. After the
+    // last test too: the suite runs its files in one process and in a random order, and the 9 TB one
+    // of these leaves refused the uploads of the next file (fazer-ai/projects#669).
+    const empty = async () => {
       await resetTaskFixtures();
-      // NOTE: the fixtures empty `attachments` with a TRUNCATE, which fires no row trigger.
       await prisma.$executeRaw`UPDATE organizations SET storage_bytes = 0`;
+    };
+    beforeEach(async () => {
+      await empty();
       config.limits.orgStorageBytes = 1000n;
     });
     afterEach(() => {
       config.limits.orgStorageBytes = saved;
     });
-    afterAll(resetTaskFixtures);
+    afterAll(empty);
 
     test("a begin that would pass the quota is a 413 storage_quota with the numbers, and leaves no row", async () => {
       const { asGabriel, task } = await setting();
