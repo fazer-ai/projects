@@ -68,8 +68,9 @@ async function registration(): Promise<ServiceWorkerRegistration> {
 }
 
 // NOTE: the endpoint this browser last showed it holds, read on every look at the subscription (the
-// sign-in check of PushOpener reads it on each signed-in mount), so a logout can have the server
-// forget it in the same tick it starts, before the session cookie goes (`forgetBrowserPushOnServer`).
+// first one as soon as someone is signed in, `noteBrowserPushEndpoint`), so a logout can have the
+// server forget it in the same tick it starts, before the session cookie goes
+// (`forgetBrowserPushOnServer`).
 let knownEndpoint: string | null = null;
 
 async function currentSubscription(): Promise<PushSubscription | null> {
@@ -77,6 +78,13 @@ async function currentSubscription(): Promise<PushSubscription | null> {
   const subscription = (await existing?.pushManager.getSubscription()) ?? null;
   knownEndpoint = subscription?.endpoint ?? null;
   return subscription;
+}
+
+// NOTE: fazer-ai/projects#1047. The session's own look, on any page: a screen drawn in the workspace's
+// place (the suspension notice) has no PushOpener, and signs the person out too. It only reads, and a
+// browser with no service worker is the rejection it swallows.
+export function noteBrowserPushEndpoint(): void {
+  void currentSubscription().catch(() => undefined);
 }
 
 // NOTE: whether push carries this person's Inbox in this browser, so the tab notifications of
@@ -160,7 +168,7 @@ async function drop(): Promise<boolean> {
 // the browser's own unsubscribe fails or times out (Codex r10 on #758). The request leaves at once,
 // carrying the session cookie, before the logout that clears it, and without holding the logout back
 // (Codex r11 on #758): the session is a stateless token, so the request authenticates whenever the
-// server reads it. With no endpoint known yet (a logout right after the page loaded), the browser's
+// server reads it. With no endpoint known yet (the browser has not answered the look), the browser's
 // drop alone ends it, and the push service's 404 or 410 removes the row on the next delivery.
 // Bounded and never throws.
 export function forgetBrowserPushOnServer(): Promise<void> {

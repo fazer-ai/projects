@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { stubModule } from "@/tests/utils/stub-module";
 
 const me = {
@@ -42,6 +42,11 @@ const { ThemeProvider } = await import("@/client/contexts/ThemeContext");
 // NOTE: fazer-ai/projects#705, Codex r1 on #758. The push subscription of this browser goes with the
 // session: the next person on the device must not receive the previous one's pushes.
 let unsubscribed = 0;
+const ENDPOINT = "https://fcm.googleapis.com/fcm/send/abc";
+let endpoint = ENDPOINT;
+let endpointReads = 0;
+// NOTE: when set, the browser refuses to end its own subscription.
+let unsubscribeFails = false;
 const had = Object.getOwnPropertyDescriptor(navigator, "serviceWorker");
 Object.defineProperty(navigator, "serviceWorker", {
   configurable: true,
@@ -49,9 +54,13 @@ Object.defineProperty(navigator, "serviceWorker", {
     getRegistration: async () => ({
       pushManager: {
         getSubscription: async () => ({
-          endpoint: "https://fcm.googleapis.com/fcm/send/abc",
+          get endpoint() {
+            endpointReads++;
+            return endpoint;
+          },
           unsubscribe: async () => {
             unsubscribed++;
+            if (unsubscribeFails) return false;
             order.push("browser dropped");
             return true;
           },
@@ -105,6 +114,9 @@ describe("signing out", () => {
     order.length = 0;
     unsubscribed = 0;
     forgetHangs = false;
+    unsubscribeFails = false;
+    endpoint = ENDPOINT;
+    endpointReads = 0;
   });
 
   test("the server is asked to forget this browser's push subscription before the session cookie goes, and the browser drops it (Codex r10 and r11 on #758)", async () => {
@@ -147,5 +159,30 @@ describe("signing out", () => {
       await screen.findByText("nobody", {}, { timeout: 1000 }),
     ).toBeInTheDocument();
     expect(order).toContain("logout");
+  });
+
+  // NOTE: the suspension notice takes the workspace's place, so nothing inside it (`PushOpener`) looks
+  // at the subscription. The endpoint is this test's own: the last one seen outlives a test.
+  test("with no workspace on the page and a browser that keeps its subscription, the server is still asked to forget it (#1047)", async () => {
+    endpoint = "https://fcm.googleapis.com/fcm/send/notice";
+    unsubscribeFails = true;
+    render(
+      <ThemeProvider>
+        <AuthProvider>
+          <Probe />
+        </AuthProvider>
+      </ThemeProvider>,
+    );
+    expect(await screen.findByText("user 1")).toBeInTheDocument();
+    // NOTE: the browser answers the session's look a few ticks after the name is on screen.
+    await waitFor(() => expect(endpointReads).toBeGreaterThan(0));
+    await act(async () => {
+      screen.getByRole("button", { name: "out" }).click();
+    });
+    expect(await screen.findByText("nobody")).toBeInTheDocument();
+    expect(order).toEqual([
+      "forget https://fcm.googleapis.com/fcm/send/notice",
+      "logout",
+    ]);
   });
 });

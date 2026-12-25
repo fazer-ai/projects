@@ -48,6 +48,7 @@ import { clearPostedComments } from "@/client/lib/postedComments";
 import {
   dropBrowserPushSubscriptionForLogout,
   forgetBrowserPushOnServer,
+  noteBrowserPushEndpoint,
 } from "@/client/lib/push";
 import { clearTaskSnapshots } from "@/client/lib/taskMutations";
 import { resetUpdateStatus } from "@/client/lib/updateStatus";
@@ -717,6 +718,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // NOTE: error events carry the signed-in user's id, and only that (docs/error-reporting.md).
   useEffect(() => {
     setErrorReportingUser(signedInId ?? null);
+  }, [signedInId]);
+  // NOTE: fazer-ai/projects#1047. `logout` below has the server forget this browser's push endpoint
+  // in its first tick, so the endpoint is read ahead, whatever screen the person signs out from.
+  useEffect(() => {
+    if (signedInId) noteBrowserPushEndpoint();
   }, [signedInId]);
 
   // NOTE: Shared /me fetch used at boot and for explicit refreshes (e.g. after
