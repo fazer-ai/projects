@@ -420,7 +420,7 @@ describe("Cobrar", () => {
       /^(The approver was told again|O aprovador foi avisado de novo)$/,
     );
     // NOTE: a toast's kind is its icon's color.
-    expect(said.previousElementSibling).toHaveClass("text-success");
+    expect(said.closest("li")?.firstElementChild).toHaveClass("text-success");
   });
 
   test("a refusal is said in the API's own words", async () => {
@@ -2324,7 +2324,7 @@ describe("a notification about a request names its people and offers a nudge tha
     const said = await screen.findByText(
       "O aprovador já foi avisado deste pedido hoje; tente de novo amanhã",
     );
-    expect(said.previousElementSibling).toHaveClass("text-error");
+    expect(said.closest("li")?.firstElementChild).toHaveClass("text-error");
   });
 });
 

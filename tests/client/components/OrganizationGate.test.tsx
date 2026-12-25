@@ -107,8 +107,13 @@ await stubModule("react-i18next", {
 
 await stubModule("@/client/components/Toast", {
   useToast: () => ({
-    showToast: (message: string) => {
-      toasts.push(message);
+    showToast: (
+      message: string,
+      _type?: string,
+      options?: { description?: string },
+    ) => {
+      const { description } = options ?? {};
+      toasts.push(description ? `${message} | ${description}` : message);
     },
   }),
 });
@@ -288,7 +293,7 @@ test("the notice checks again, says what it learned, and loads the page once the
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));
     await waitFor(() =>
       expect(toasts.at(-1)).toBe(
-        "Could not check right now. Try again when you are online.",
+        "Could not check right now. | Try again when you are online.",
       ),
     );
     document.dispatchEvent(new Event("visibilitychange"));

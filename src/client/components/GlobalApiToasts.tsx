@@ -12,14 +12,13 @@ export function GlobalApiToasts() {
 
   useEffect(() => {
     const onRateLimited = () => {
-      showToast(
-        t(
-          "common.rateLimited",
-          "Too many requests. Wait a moment and try again.",
+      showToast(t("common.rateLimitedToast", "Too many requests."), "warning", {
+        id: "api-rate-limited",
+        description: t(
+          "common.rateLimitedToastHint",
+          "Wait a moment and try again.",
         ),
-        "warning",
-        "api-rate-limited",
-      );
+      });
     };
     window.addEventListener("api:rate-limited", onRateLimited);
     return () => window.removeEventListener("api:rate-limited", onRateLimited);

@@ -106,9 +106,10 @@ export function useRowSessionAction(session: RowSession | null) {
     showToast(
       t(
         "task.row.session.notReady",
-        "Your resume commands were not loaded yet. Try again.",
+        "Your resume commands were not loaded yet.",
       ),
       "error",
+      { description: t("task.row.session.notReadyHint", "Try again.") },
     );
   };
   const label =

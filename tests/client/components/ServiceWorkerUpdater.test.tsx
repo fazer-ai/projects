@@ -57,7 +57,10 @@ describe("ServiceWorkerUpdater", () => {
     expect(
       screen.getAllByText("A new version is available.").length,
     ).toBeGreaterThan(0);
-    expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
+    // NOTE: the one toast that asks for its action, so its button is the filled one (#1417).
+    expect(screen.getByRole("button", { name: "Reload" })).toHaveClass(
+      "bg-accent-solid",
+    );
   });
 
   // NOTE: what a real iPhone showed: the installed app opened in the device language, the user

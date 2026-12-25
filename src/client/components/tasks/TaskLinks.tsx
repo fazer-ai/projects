@@ -353,14 +353,12 @@ function NewSubtaskRow({
     try {
       created = await createLinkedTask(task.id, "PARENT_OF", fields, key);
     } catch (err) {
-      const message =
+      const why =
         err instanceof LinkParentPendingError
           ? parentPendingText(t)
-          : errorMessage(
-              t,
-              err,
-              t("task.links.createFailed", "Could not create the task"),
-            );
+          : errorMessage(t, err, "");
+      const message =
+        why || t("task.links.createFailed", "Could not create the task");
       // NOTE: the message under the field is about its text; with another one typed meanwhile, it is
       // a toast with the title it refused.
       const same = draft.now().title.trim() === submitted;
@@ -370,15 +368,11 @@ function NewSubtaskRow({
       // #1346).
       if (!mounted.current || !same) {
         showToast(
-          t(
-            "task.links.createFailedFor",
-            "“{{title}}” was not created: {{error}}",
-            {
-              title: submitted,
-              error: message,
-            },
-          ),
+          t("task.links.createFailedFor", "“{{title}}” was not created.", {
+            title: submitted,
+          }),
           "error",
+          { description: why },
         );
         if (!mounted.current) return;
       }
@@ -758,22 +752,16 @@ export function TaskLinks({
       created = await createLinkedTask(taskId, kind, retry.fields, retry.key);
     } catch (err) {
       showToast(
-        t(
-          "task.links.createFailedFor",
-          "“{{title}}” was not created: {{error}}",
-          {
-            title,
-            error:
-              err instanceof LinkParentPendingError
-                ? parentPendingText(t)
-                : errorMessage(
-                    t,
-                    err,
-                    t("task.links.createFailed", "Could not create the task"),
-                  ),
-          },
-        ),
+        t("task.links.createFailedFor", "“{{title}}” was not created.", {
+          title,
+        }),
         "error",
+        {
+          description:
+            err instanceof LinkParentPendingError
+              ? parentPendingText(t)
+              : errorMessage(t, err, ""),
+        },
       );
       return "keep";
     }

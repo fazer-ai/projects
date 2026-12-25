@@ -96,7 +96,7 @@ export function Layout({ children }: LayoutProps) {
                     safe-area insets. Not toasts: no timer, never take focus when they appear.
                     Never taller than the screen: on a short phone the stack scrolls, so the top
                     card's controls stay reachable (Codex r1 on #864). */}
-                <div className="pr-[calc(--spacing(4)+env(safe-area-inset-right))] pb-[calc(--spacing(4)+env(safe-area-inset-bottom))] pointer-events-none fixed right-0 bottom-0 z-(--z-floating-card) flex max-h-dvh w-full max-w-sm flex-col gap-3 overflow-y-auto overscroll-contain p-4 *:shrink-0 md:max-w-[22rem]">
+                <div className="pr-[calc(--spacing(4)+env(safe-area-inset-right))] pb-[calc(--spacing(4)+env(safe-area-inset-bottom))] pointer-events-none fixed right-0 bottom-0 z-(--z-floating-card) flex max-h-dvh w-full flex-col gap-3 overflow-y-auto overscroll-contain p-4 *:shrink-0 min-[30rem]:max-w-[26rem]">
                   <NamingOffer />
                   <PasskeyOffer />
                 </div>

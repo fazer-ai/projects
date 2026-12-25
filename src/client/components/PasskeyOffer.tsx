@@ -111,20 +111,34 @@ export function PasskeyOffer() {
       if (error instanceof PasskeyAlreadyRegistered) {
         showToast(
           t(
-            "settings.passkeyAlreadyRegistered",
-            "This device already has a passkey for this account. To add another, use another device or password manager.",
+            "passkeyOffer.alreadyRegistered",
+            "This device already has a passkey for this account.",
           ),
           "error",
+          {
+            description: t(
+              "passkeyOffer.alreadyRegisteredHint",
+              "To add another, use another device or password manager.",
+            ),
+          },
         );
         return;
       }
+      const serverMessage =
+        error instanceof PasskeyFailed ? error.serverMessage : undefined;
+      if (serverMessage) {
+        showToast(serverMessage, "error");
+        return;
+      }
       showToast(
-        (error instanceof PasskeyFailed && error.serverMessage) ||
-          t(
-            "passkeyOffer.failed",
-            "Could not create the passkey here. You can add one from Settings → Security.",
-          ),
+        t("passkeyOffer.failed", "Could not create the passkey here."),
         "error",
+        {
+          description: t(
+            "passkeyOffer.failedHint",
+            "You can add one from Settings → Security.",
+          ),
+        },
       );
     } finally {
       setCreating(false);
@@ -142,11 +156,9 @@ export function PasskeyOffer() {
       setExpiresAt(null);
     } catch {
       showToast(
-        t(
-          "passkeyOffer.dismissFailed",
-          "Could not save your answer. Try again.",
-        ),
+        t("passkeyOffer.dismissFailed", "Could not save your answer."),
         "error",
+        { description: t("passkeyOffer.dismissFailedHint", "Try again.") },
       );
     } finally {
       setDismissing(false);
@@ -197,7 +209,9 @@ export function PasskeyOffer() {
           </button>
         </span>
       </div>
-      <div className="flex justify-end gap-2">
+      {/* NOTE: the icon's width plus its gap, so the buttons line up with the text as a toast's does
+          (fazer-ai/projects#1417). The other cards of this corner do the same. */}
+      <div className="flex flex-wrap gap-2 pl-6.5">
         <Button
           variant="secondary"
           loading={dismissing}

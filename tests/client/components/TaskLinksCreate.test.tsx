@@ -53,6 +53,7 @@ import {
 import { UNPACED } from "../utils/livePace";
 import { holdMidday } from "../utils/middayClock";
 import { makeTask } from "../utils/taskFixture";
+import { findToast } from "../utils/toasts";
 import { raiseWaitCeiling } from "../utils/waitCeiling";
 
 holdMidday();
@@ -598,8 +599,8 @@ describe("creating a linked task from the panel", () => {
     server.refuseNext(422, "Recusada pelo servidor");
     await createInPicker(field, "Renovar o certificado");
     expect(
-      await screen.findByText(
-        /“Renovar o certificado” (was not created|não foi criada): Recusada pelo servidor/,
+      await findToast(
+        /“Renovar o certificado” (was not created|não foi criada)\. Recusada pelo servidor/,
       ),
     ).toBeInTheDocument();
     expect(field).toHaveValue("Renovar o certificado");
@@ -710,9 +711,7 @@ describe("creating a linked task from the panel", () => {
       release();
     });
     expect(
-      await screen.findByText(
-        /“Primeira” (was not created|não foi criada): Recusada/,
-      ),
+      await findToast(/“Primeira” (was not created|não foi criada)\. Recusada/),
     ).toBeInTheDocument();
     expect(field).toHaveValue("Segunda");
     expect(field).not.toHaveAttribute("aria-invalid", "true");
@@ -1071,8 +1070,8 @@ describe("creating a linked task from the panel", () => {
       release();
     });
     expect(
-      await screen.findByText(
-        /“Pagar o fornecedor” (was not created|não foi criada): Esta subtarefa fecharia um ciclo/,
+      await findToast(
+        /“Pagar o fornecedor” (was not created|não foi criada)\. Esta subtarefa fecharia um ciclo/,
       ),
     ).toBeVisible();
   });
@@ -1127,11 +1126,14 @@ describe("creating a linked task from the panel", () => {
       release();
     });
     expect(
-      await screen.findByText(
-        /“Pagar o fornecedor” (was not created|não foi criada): Esta subtarefa fecharia um ciclo/,
+      await findToast(
+        /“Pagar o fornecedor” (was not created|não foi criada)\. Esta subtarefa fecharia um ciclo/,
       ),
     ).toBeVisible();
-    expect(screen.queryByText("Esta subtarefa fecharia um ciclo")).toBeNull();
+    // NOTE: once, in the toast, and not under the field too.
+    expect(
+      screen.getAllByText("Esta subtarefa fecharia um ciclo"),
+    ).toHaveLength(1);
     expect(field).toHaveValue("Conferir a nota");
   });
 
@@ -1159,11 +1161,14 @@ describe("creating a linked task from the panel", () => {
       release();
     });
     expect(
-      await screen.findByText(
-        /“Pagar o fornecedor” (was not created|não foi criada): Esta subtarefa fecharia um ciclo/,
+      await findToast(
+        /“Pagar o fornecedor” (was not created|não foi criada)\. Esta subtarefa fecharia um ciclo/,
       ),
     ).toBeVisible();
-    expect(screen.queryByText("Esta subtarefa fecharia um ciclo")).toBeNull();
+    // NOTE: once, in the toast, and not under the field too.
+    expect(
+      screen.getAllByText("Esta subtarefa fecharia um ciclo"),
+    ).toHaveLength(1);
   });
 });
 

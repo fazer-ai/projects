@@ -193,6 +193,59 @@ function failureText(
   return serverMessage ?? fallback;
 }
 
+// NOTE: fazer-ai/projects#1417. The texts of `failureText` that say what happened and what to do about
+// it, in the two parts a toast shows them (the message and its description). A field shows the same
+// text in one line, so the split is the toast's, by the text it was given. Any other text is a message
+// alone.
+export function failureParts(
+  t: TFunction,
+  text: string,
+): { message: string; description?: string } {
+  switch (text) {
+    case t(
+      "common.serverError",
+      "Something went wrong on the server. Try again in a few moments.",
+    ):
+      return {
+        message: t(
+          "common.serverErrorToast",
+          "Something went wrong on the server.",
+        ),
+        description: t(
+          "common.serverErrorToastHint",
+          "Try again in a few moments.",
+        ),
+      };
+    case t(
+      "common.serverUnavailable",
+      "The server is unavailable right now. Try again in a few moments.",
+    ):
+      return {
+        message: t(
+          "common.serverUnavailableToast",
+          "The server is unavailable right now.",
+        ),
+        description: t(
+          "common.serverUnavailableToastHint",
+          "Try again in a few moments.",
+        ),
+      };
+    case t(
+      "common.networkError",
+      "Could not reach the server. Check your connection and try again.",
+    ):
+      return {
+        message: t("common.networkErrorToast", "Could not reach the server."),
+        description: t(
+          "common.networkErrorToastHint",
+          "Check your connection and try again.",
+        ),
+      };
+    default:
+      return { message: text };
+  }
+}
+
 // The message for a caught error. A `SyntaxError` is Eden failing to parse a JSON body that did
 // arrive (#124), so it reads as the server's fault. Anything else that is not an `ApiError` (a bug)
 // gets `fallback`: its message is English written for a developer.

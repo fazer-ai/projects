@@ -33,6 +33,7 @@ import {
   reply,
 } from "../utils/fakeApi";
 import { makeTask } from "../utils/taskFixture";
+import { findToast } from "../utils/toasts";
 import { raiseWaitCeiling } from "../utils/waitCeiling";
 
 // NOTE: where the offline layer keeps who is signed in on this browser (`offlineCache.ts`), which
@@ -523,8 +524,8 @@ describe("the bulk merge's checks before writing (Codex r1 on #1338)", () => {
     ) as HTMLElement;
     fireEvent.click(within(toast).getByRole("button", { name: "Undo" }));
     expect(
-      await screen.findByText(
-        /^#31 was not brought back: A task or link this merge moved changed since .*\. Still merged: #31 and #25\.$/,
+      await findToast(
+        /^#31 was not brought back\. A task or link this merge moved changed since .*[^.]\. Still merged: #31 and #25\.$/,
       ),
     ).toBeInTheDocument();
   });
@@ -729,7 +730,7 @@ describe("the bulk merge after the second review (Codex r2 on #1338)", () => {
     ) as HTMLElement;
     fireEvent.click(within(toast).getByRole("button", { name: "Undo" }));
     expect(
-      await screen.findByText(
+      await findToast(
         "Undo stopped: someone else signed in on this browser. Still merged: #25.",
       ),
     ).toBeInTheDocument();
@@ -830,7 +831,7 @@ describe("the bulk merge after the second review (Codex r2 on #1338)", () => {
     ) as HTMLElement;
     fireEvent.click(within(toast).getByRole("button", { name: "Undo" }));
     expect(
-      await screen.findByText(
+      await findToast(
         "It is not known whether #40 came back: the server did not confirm it. Open it to check. Still merged: #25.",
       ),
     ).toBeInTheDocument();

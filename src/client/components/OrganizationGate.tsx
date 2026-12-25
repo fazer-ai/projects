@@ -296,17 +296,25 @@ function OrganizationSuspended({
       setChecking(false);
       // NOTE: `active` reloads the page (`OrganizationGate`), so it says nothing here.
       if (outcome === "active") return;
+      if (outcome === "suspended") {
+        showToast(
+          t(
+            "organizations.suspended.stillSuspended",
+            "The organization is still suspended.",
+          ),
+          "info",
+        );
+        return;
+      }
       showToast(
-        outcome === "suspended"
-          ? t(
-              "organizations.suspended.stillSuspended",
-              "The organization is still suspended.",
-            )
-          : t(
-              "organizations.suspended.checkFailed",
-              "Could not check right now. Try again when you are online.",
-            ),
-        outcome === "suspended" ? "info" : "warning",
+        t("organizations.suspended.checkFailed", "Could not check right now."),
+        "warning",
+        {
+          description: t(
+            "organizations.suspended.checkFailedHint",
+            "Try again when you are online.",
+          ),
+        },
       );
     },
     [recheck, showToast, t],

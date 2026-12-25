@@ -28,13 +28,14 @@ export function UpdateBanner() {
   return (
     <section
       aria-label={t("updates.bannerLabel", "Server update")}
-      className="flex items-center gap-2 border-b border-border bg-info-soft px-4 py-1.5 text-xs text-text-primary md:px-6"
+      className="flex items-start gap-2 border-b border-border bg-info-soft px-4 py-1.5 text-xs text-text-primary md:px-6"
     >
-      <CircleArrowUp
-        className="h-3.5 w-3.5 shrink-0 text-info"
-        aria-hidden="true"
-      />
-      <span className="min-w-0 flex-1">
+      {/* NOTE: a box one line of text tall, so the icon stays on the first line when the text wraps
+          (fazer-ai/projects#1417). */}
+      <span className="flex h-lh shrink-0 items-center text-info">
+        <CircleArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+      </span>
+      <span className="min-w-0 flex-1 wrap-anywhere">
         {t(
           "updates.banner",
           "Version {{latest}} of the server is available. This instance runs {{current}}.",

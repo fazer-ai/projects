@@ -39,7 +39,9 @@ export function useMergeToast(): (
         // undoes nothing as the other person.
         const order = [...merges].reverse();
         const stillMerged = (from: number) =>
-          listOf(order.slice(from).map((m) => `#${m.sourceId}`));
+          t("task.mergeDialog.stillMerged", "Still merged: {{list}}.", {
+            list: listOf(order.slice(from).map((m) => `#${m.sourceId}`)),
+          });
         for (const [index, merge] of order.entries()) {
           try {
             stillMadeBy();
@@ -48,10 +50,10 @@ export function useMergeToast(): (
             showToast(
               t(
                 "task.mergeDialog.undoOtherPerson",
-                "Undo stopped: someone else signed in on this browser. Still merged: {{list}}.",
-                { list: stillMerged(index) },
+                "Undo stopped: someone else signed in on this browser.",
               ),
               "error",
+              { description: stillMerged(index) },
             );
             return;
           }
@@ -71,19 +73,18 @@ export function useMergeToast(): (
             const rest =
               index + 1 < order.length ? stillMerged(index + 1) : null;
             if (back === null && !isMergeRefusal(error)) {
+              const check = t(
+                "task.mergeDialog.undoUnknownHint",
+                "Open it to check.",
+              );
               showToast(
-                rest
-                  ? t(
-                      "task.mergeDialog.undoUnknownRest",
-                      "It is not known whether #{{number}} came back: the server did not confirm it. Open it to check. Still merged: {{list}}.",
-                      { number: merge.sourceId, list: rest },
-                    )
-                  : t(
-                      "task.mergeDialog.undoUnknown",
-                      "It is not known whether #{{number}} came back: the server did not confirm it. Open it to check.",
-                      { number: merge.sourceId },
-                    ),
+                t(
+                  "task.mergeDialog.undoUnknown",
+                  "It is not known whether #{{number}} came back: the server did not confirm it.",
+                  { number: merge.sourceId },
+                ),
                 "error",
+                { description: rest ? `${check} ${rest}` : check },
               );
               return;
             }
@@ -95,22 +96,18 @@ export function useMergeToast(): (
               t("task.mergeDialog.undoFailedReason", "Could not undo"),
             );
             showToast(
-              index + 1 < order.length
-                ? t(
-                    "task.mergeDialog.undoStopped",
-                    "#{{number}} was not brought back: {{reason}}. Still merged: {{list}}.",
-                    {
-                      number: merge.sourceId,
-                      reason,
-                      list: stillMerged(index),
-                    },
-                  )
-                : t(
-                    "task.mergeDialog.undoFailedOne",
-                    "#{{number}} was not brought back: {{reason}}",
-                    { number: merge.sourceId, reason },
-                  ),
+              t(
+                "task.mergeDialog.undoFailedOne",
+                "#{{number}} was not brought back.",
+                { number: merge.sourceId },
+              ),
               "error",
+              {
+                description:
+                  index + 1 < order.length
+                    ? `${reason.replace(/\.?$/, ".")} ${stillMerged(index)}`
+                    : reason,
+              },
             );
             return;
           }

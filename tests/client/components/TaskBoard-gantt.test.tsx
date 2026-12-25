@@ -31,6 +31,7 @@ import {
   reply,
 } from "../utils/fakeApi";
 import { makeTask } from "../utils/taskFixture";
+import { findToast } from "../utils/toasts";
 
 await stubModule("react-i18next", reactI18nextMock());
 
@@ -644,9 +645,7 @@ describe("the Gantt layout", () => {
     await waitFor(() => expect(bar("Gravar")).toBeInTheDocument());
     await drag(bar("Gravar"), DAY);
     expect(
-      await screen.findByText(
-        "Could not change the dates of “Gravar”: Não deu.",
-      ),
+      await findToast("Could not change the dates of “Gravar”. Não deu."),
     ).toBeInTheDocument();
     await waitFor(() => expect(bar("Gravar").dataset.start).toBe(TODAY));
   });

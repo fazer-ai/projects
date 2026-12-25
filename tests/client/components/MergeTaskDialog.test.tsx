@@ -48,6 +48,7 @@ import {
 } from "../utils/fakeApi";
 import { UNPACED } from "../utils/livePace";
 import { makeTask } from "../utils/taskFixture";
+import { findToast } from "../utils/toasts";
 import { raiseWaitCeiling } from "../utils/waitCeiling";
 
 // NOTE: fazer-ai/projects#1314. "Merge into…" of the task panel: a search, the dry run's preview, the
@@ -983,7 +984,7 @@ describe("Merge into… after the first review (Codex r1 on #1338)", () => {
       localStorage.setItem(USER_KEY, "2");
       fireEvent.click(within(toast).getByRole("button", { name: "Undo" }));
       expect(
-        await screen.findByText(
+        await findToast(
           "Undo stopped: someone else signed in on this browser. Still merged: #12.",
         ),
       ).toBeInTheDocument();

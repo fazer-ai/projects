@@ -141,9 +141,15 @@ export function ProjectActionsProvider({ children }: { children: ReactNode }) {
         showToast(
           t(
             "projects.errors.answerLost",
-            "The connection dropped before the answer arrived. Check whether the change was made before trying again.",
+            "The connection dropped before the answer arrived.",
           ),
           "error",
+          {
+            description: t(
+              "projects.errors.answerLostHint",
+              "Check whether the change was made before trying again.",
+            ),
+          },
         );
         // NOTE: `notifyChanged`, not only `refresh`: it also bumps the tree's revision, which is what
         // an open project page reloads on. A description or privacy that landed has to show there

@@ -29,7 +29,11 @@ export function ServiceWorkerUpdater() {
     showToast(UPDATE_MESSAGE, "info", {
       id: "pwa-update",
       persistent: true,
-      action: { label: RELOAD_LABEL, onClick: applyUpdate },
+      action: {
+        label: RELOAD_LABEL,
+        onClick: applyUpdate,
+        variant: "primary",
+      },
     });
   }, [updateGeneration, showToast]);
 

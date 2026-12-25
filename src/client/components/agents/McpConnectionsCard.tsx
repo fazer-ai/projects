@@ -156,7 +156,7 @@ export function McpConnectionsCard({ version = 0 }: { version?: number }) {
             >
               <div className="flex min-w-0 flex-1 basis-64 flex-col gap-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium text-text-primary">
+                  <span className="font-medium wrap-anywhere text-text-primary">
                     {connection.clientName}
                   </span>
                   {connection.unverified && (

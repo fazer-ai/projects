@@ -24,11 +24,9 @@ export function ForgeConnectOutcome() {
       void refreshForgeConnections();
     } else {
       showToast(
-        t(
-          "forgeConnections.failed",
-          "The account was not connected. Try again.",
-        ),
+        t("forgeConnections.failed", "The account was not connected."),
         "error",
+        { description: t("forgeConnections.failedHint", "Try again.") },
       );
     }
     const next = new URLSearchParams(location.search);

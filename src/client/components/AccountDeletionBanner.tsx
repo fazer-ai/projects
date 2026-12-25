@@ -109,27 +109,32 @@ export function AccountDeletionBanner() {
   return (
     <section
       aria-label={t("account.deletion.bannerLabel", "Account deletion")}
-      className="flex items-center gap-2 border-b border-border bg-warning-soft px-4 py-1.5 text-xs text-text-primary md:px-6"
+      className="flex items-start gap-2 border-b border-border bg-warning-soft px-4 py-1.5 text-xs text-text-primary md:px-6"
     >
-      <TriangleAlert
-        className="h-3.5 w-3.5 shrink-0 text-warning"
-        aria-hidden="true"
-      />
-      <span className="min-w-0 flex-1">
-        {t(
-          "account.deletion.banner",
-          "Your account will be deleted on {{date}}. Signing in does not cancel it.",
-          { date: formatDate(deletion.dueAt, i18n.language) },
-        )}
+      {/* NOTE: a box as tall as the button (h-7), as the first line of the text is, so the icon stays
+          on that line when the text wraps (fazer-ai/projects#1417). */}
+      <span className="flex h-7 shrink-0 items-center text-warning">
+        <TriangleAlert className="h-3.5 w-3.5" aria-hidden="true" />
       </span>
-      <Button
-        size="sm"
-        variant="secondary"
-        loading={canceling}
-        onClick={cancel}
-      >
-        {t("account.deletion.cancel", "Cancel deletion")}
-      </Button>
+      {/* NOTE: `basis` is the least width the text accepts beside the button, which goes under it on a
+          phone instead of squeezing it. */}
+      <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-2 gap-y-1">
+        <span className="min-w-0 flex-1 basis-64 py-[calc((--spacing(7)-1lh)/2)]">
+          {t(
+            "account.deletion.banner",
+            "Your account will be deleted on {{date}}. Signing in does not cancel it.",
+            { date: formatDate(deletion.dueAt, i18n.language) },
+          )}
+        </span>
+        <Button
+          size="sm"
+          variant="secondary"
+          loading={canceling}
+          onClick={cancel}
+        >
+          {t("account.deletion.cancel", "Cancel deletion")}
+        </Button>
+      </div>
     </section>
   );
 }

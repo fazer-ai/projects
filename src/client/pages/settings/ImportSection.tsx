@@ -557,22 +557,24 @@ function UploadForm({
       // NOTE: the run's row may be far from the form: the toast names it, and says when the file was
       // sent but not accepted (Codex r13 on #978).
       if (run.status === "REVIEW")
-        showToast(
-          t(
-            "imports.uploadedRun",
-            "File read. Review import #{{id}} before importing.",
+        showToast(t("imports.uploadedRun", "File read."), "success", {
+          description: t(
+            "imports.uploadedRunHint",
+            "Review import #{{id}} before importing.",
             { id: run.id },
           ),
-          "success",
-        );
+        });
       else if (run.status === "FAILED")
         showToast(
-          t(
-            "imports.uploadRefused",
-            "The file was sent but not accepted. Import #{{id}} says why.",
-            { id: run.id },
-          ),
+          t("imports.uploadRefused", "The file was sent but not accepted."),
           "error",
+          {
+            description: t(
+              "imports.uploadRefusedHint",
+              "Import #{{id}} says why.",
+              { id: run.id },
+            ),
+          },
         );
     } catch (error) {
       showToast(
@@ -1428,12 +1430,16 @@ function People({
           [person.sourceId]: current[person.sourceId] ?? null,
         }));
         showToast(
-          t(
-            "imports.inviteOpen",
-            '{{email}} already has an open invite. Once they accept, press "Check again".',
-            { email },
-          ),
+          t("imports.inviteOpen", "{{email}} already has an open invite.", {
+            email,
+          }),
           "info",
+          {
+            description: t(
+              "imports.inviteOpenHint",
+              'Once they accept, press "Check again".',
+            ),
+          },
         );
         return;
       }

@@ -17,6 +17,7 @@ import en from "@/client/locales/en.json";
 import { expectEmptyState } from "@/tests/utils/empty-state";
 import { createTestI18n, i18nWrapper } from "@/tests/utils/i18n";
 import { stubModule } from "@/tests/utils/stub-module";
+import { findToast } from "../../utils/toasts";
 
 // NOTE: fazer-ai/projects#976. Settings → Export and import, the import: the review with its people
 // (matched by e-mail, mapped by hand, invited), "Importar", "Retomar" on a run that failed after
@@ -1063,9 +1064,7 @@ test("a file sent but refused says so where it was sent", async () => {
     fireEvent.click(screen.getByRole("button", { name: "Send file" }));
   });
   expect(
-    await screen.findByText(
-      "The file was sent but not accepted. Import #9 says why.",
-    ),
+    await findToast("The file was sent but not accepted. Import #9 says why."),
   ).toBeTruthy();
 });
 

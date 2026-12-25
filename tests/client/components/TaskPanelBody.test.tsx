@@ -57,6 +57,7 @@ import { fakeSockets } from "../utils/fakeSockets";
 import { UNPACED } from "../utils/livePace";
 import { holdMidday } from "../utils/middayClock";
 import { makeTask } from "../utils/taskFixture";
+import { findToast, toastText } from "../utils/toasts";
 import { raiseWaitCeiling } from "../utils/waitCeiling";
 
 const TZ = "America/Sao_Paulo";
@@ -5445,7 +5446,7 @@ describe("the status field completes like the checkbox", () => {
     });
     await pickDone();
     expect(
-      await screen.findByText(
+      await findToast(
         /^(The task changed\. Complete it again to record it\.|A tarefa mudou\. Conclua de novo para registrar\.)$/,
       ),
     ).toBeInTheDocument();
@@ -5874,7 +5875,7 @@ describe("a field whose save failed", () => {
   const line = () => lines()[0] ?? null;
   const press = async (name: string, toast = lines()[0]) =>
     fireEvent.click(within(toast as HTMLElement).getByRole("button", { name }));
-  const said = () => lines().map((toast) => toast.textContent ?? "");
+  const said = () => lines().map(toastText);
   const edit = async (field: HTMLElement, value: string) => {
     fireEvent.change(field, { target: { value } });
     fireEvent.blur(field);
@@ -6767,7 +6768,9 @@ describe("a field whose save failed", () => {
       const select = await screen.findByRole("combobox", { name: label });
       await waitFor(() => expect(select).toBeEnabled());
       fireEvent.change(select, { target: { value: pick } });
-      await waitFor(() => expect(line()).toHaveTextContent(said));
+      await waitFor(() =>
+        expect(lines().map(toastText)).toEqual([expect.stringContaining(said)]),
+      );
       expect(select).toHaveValue(back);
       fireEvent.click(screen.getByRole("button", { name: "Close" }));
       await act(async () => {});
@@ -6827,9 +6830,9 @@ describe("a field whose save failed", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^Assign$/ }));
     fireEvent.click(await screen.findByRole("option", { name: /Lucas/ }));
     await waitFor(() =>
-      expect(line()).toHaveTextContent(
-        `Lucas Moreira was not assigned. ${REFUSED}`,
-      ),
+      expect(said()).toEqual([
+        expect.stringContaining(`Lucas Moreira was not assigned. ${REFUSED}`),
+      ]),
     );
     change({ assignees: [PEOPLE[1]] as never });
     await triggerLiveReload();
@@ -6856,12 +6859,15 @@ describe("a field whose save failed", () => {
     await waitFor(() => expect(lines()).toHaveLength(1));
     fireEvent.click(await screen.findByRole("option", { name: /Lúcia/ }));
     const both = `Lucas Moreira was not assigned. Lúcia Andrade was not assigned. ${REFUSED}`;
-    await waitFor(() => expect(line()).toHaveTextContent(both));
-    expect(lines()).toHaveLength(1);
+    await waitFor(() =>
+      expect(said()).toEqual([expect.stringContaining(both)]),
+    );
     // NOTE: one that goes in on its own leaves the other to be sent.
     await press(AGAIN);
     await waitFor(() => expect(patches(api)).toHaveLength(3));
-    await waitFor(() => expect(line()).toHaveTextContent(both));
+    await waitFor(() =>
+      expect(said()).toEqual([expect.stringContaining(both)]),
+    );
     refusing.on = false;
     fireEvent.click(await screen.findByRole("option", { name: /Lucas/ }));
     await waitFor(() =>
@@ -6896,9 +6902,9 @@ describe("a field whose save failed", () => {
       await screen.findByRole("button", { name: "Remove fiscal" }),
     );
     await waitFor(() =>
-      expect(line()).toHaveTextContent(
-        `Label “fiscal” was not removed. ${REFUSED}`,
-      ),
+      expect(said()).toEqual([
+        expect.stringContaining(`Label “fiscal” was not removed. ${REFUSED}`),
+      ]),
     );
     expect(
       screen.getByRole("button", { name: "Remove fiscal" }),

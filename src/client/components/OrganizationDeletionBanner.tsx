@@ -93,13 +93,14 @@ export function OrganizationDeletionBanner() {
         "organizations.deletion.bannerLabel",
         "Organization deletion",
       )}
-      className="flex items-center gap-2 border-b border-border bg-warning-soft px-4 py-1.5 text-xs text-text-primary md:px-6"
+      className="flex items-start gap-2 border-b border-border bg-warning-soft px-4 py-1.5 text-xs text-text-primary md:px-6"
     >
-      <TriangleAlert
-        className="h-3.5 w-3.5 shrink-0 text-warning"
-        aria-hidden="true"
-      />
-      <span className="min-w-0 flex-1">
+      {/* NOTE: a box one line of text tall, so the icon stays on the first line when the text wraps
+          (fazer-ai/projects#1417). */}
+      <span className="flex h-lh shrink-0 items-center text-warning">
+        <TriangleAlert className="h-3.5 w-3.5" aria-hidden="true" />
+      </span>
+      <span className="min-w-0 flex-1 wrap-anywhere">
         {text}
         {shown.canManage && (
           <>

@@ -17,7 +17,7 @@ import { passEscapeToDialog } from "@/client/lib/keyboard";
 import { onOfflineIdentity } from "@/client/lib/offlineCache";
 import { TOAST_VIEWPORT_ATTR } from "@/client/lib/pageBehindDialog";
 import { claimRequestSuggestion } from "@/client/lib/reportSuggestion";
-import { cn, generateId } from "@/client/lib/utils";
+import { cn, failureParts, generateId } from "@/client/lib/utils";
 
 type ToastType = "success" | "error" | "warning" | "info";
 
@@ -32,15 +32,20 @@ export interface TranslatableText {
 
 export type ToastText = string | TranslatableText;
 
+// NOTE: one button. `label` is also in the text Radix announces, since a screen reader user reaches the
+// button through the viewport hotkey (F8), not by sight. `primary` is for the action the toast asks for
+// (Reload); a way out or an extra (Undo, Report problem) keeps the quiet default.
 export interface ToastAction {
   label: ToastText;
   onClick: () => void;
+  variant?: "primary" | "secondary";
 }
 
 export interface ToastOptions {
   id?: string;
-  // NOTE: one button next to the message ("Undo"). `label` doubles as the `altText` Radix announces,
-  // since a screen reader user reaches the button through the viewport hotkey (F8), not by sight.
+  // NOTE: fazer-ai/projects#1417. Why it happened or what to do about it, under the message and quieter
+  // than it.
+  description?: ToastText;
   action?: ToastAction;
   // NOTE: Stays until dismissed or until its action runs, for a toast the user has to act on.
   persistent?: boolean;
@@ -58,6 +63,7 @@ interface ToastItem {
   internalId: string;
   id?: string;
   message: ToastText;
+  description?: ToastText;
   type: ToastType;
   open: boolean;
   action?: ToastAction;
@@ -71,8 +77,9 @@ interface ToastItem {
 
 // NOTE: fazer-ai/projects#535, a port of fazer-ai/bunfire#380. A toast raised again while open
 // replaces it and restarts its timer, so a button clicked five times shows one toast. The third
-// argument is the dedupe id, or the options with it. Without an id the slot is the type and the
-// message (the string, or a TranslatableText's key). A toast with an action never takes the
+// argument is the dedupe id, or the options with it. Without an id the slot is the type, the message
+// and the description (the string, or a TranslatableText's key): two failures of one card for two
+// reasons are two toasts. A toast with an action never takes the
 // derived slot, since two Undo toasts with one message undo two different things: the types make
 // the caller pass an `id` or `stack: true`. A control that stays on screen (a copy button)
 // confirms on itself, as CopyField does; a toast fits when the control that triggered it is gone,
@@ -102,9 +109,10 @@ function slotOf(
 ): string | undefined {
   if (options.id) return options.id;
   if (options.action || options.stack) return undefined;
-  return typeof message === "string"
-    ? `auto:${type}:text:${message}`
-    : `auto:${type}:key:${message.key}`;
+  const said = (text: ToastText) =>
+    typeof text === "string" ? `text:${text}` : `key:${text.key}`;
+  const slot = `auto:${type}:${said(message)}`;
+  return options.description ? `${slot}:${said(options.description)}` : slot;
 }
 
 interface ToastContextValue {
@@ -124,9 +132,17 @@ export function useToast() {
   return context;
 }
 
+// NOTE: long enough to read the whole text, and longer with an action, which also has to be reached.
+// Radix pauses the count while the pointer or the focus is on the toasts.
 const TOAST_DURATION = 5000;
-// NOTE: an undo needs time to be read and reached; five seconds is short for that.
 const ACTION_TOAST_DURATION = 10_000;
+const READ_AT_A_GLANCE = 60;
+
+export function toastDuration(text: string, hasAction: boolean): number {
+  if (hasAction) return ACTION_TOAST_DURATION;
+  const extra = Math.max(0, text.length - READ_AT_A_GLANCE) * 60;
+  return Math.min(TOAST_DURATION + extra, ACTION_TOAST_DURATION);
+}
 
 const icons: Record<ToastType, ReactNode> = {
   success: <CheckCircle className="h-4 w-4" aria-hidden="true" />,
@@ -144,13 +160,13 @@ const iconStyles: Record<ToastType, string> = {
   info: "text-accent",
 };
 
-// NOTE: Radix announces a toast as the message's text followed by the action's `altText`, as text
-// nodes with nothing between them, so "Task completed" and "Undo" were read as "Task completedUndo"
-// (fazer-ai/projects#351). The `altText` carries the separator: a period and a space, or only the
-// space when the message already ends in punctuation. It is only announced; the button's text, its
+// NOTE: Radix announces the texts of a toast (the message, the description, the action's `altText`) one
+// after the other with nothing between them, so "Task completed" and "Undo" were read as "Task
+// completedUndo" (fazer-ai/projects#351). This is what goes after a text: a period and a space, or only
+// the space when it already ends in punctuation. It is only announced; the button's text, its
 // accessible name and what F8 focuses stay the label.
-export function announcedActionText(message: string, label: string): string {
-  return /[.!?…:;]$/.test(message.trimEnd()) ? ` ${label}` : `. ${label}`;
+function sentenceBreak(text: string): string {
+  return /[.!?…:;]$/.test(text.trimEnd()) ? " " : ". ";
 }
 
 function ToastItemView({
@@ -174,6 +190,17 @@ function ToastItemView({
     // biome-ignore lint/plugin/no-dynamic-i18n-key: keys come from TranslatableText, extracted via magic comments at each call site
     typeof text === "string" ? text : t(text.key, text.defaultValue);
 
+  const raised = resolve(toast.message);
+  // NOTE: the failure texts every screen shows (`errorMessage`) are split here, so no caller has to.
+  const { message, description } = toast.description
+    ? { message: raised, description: resolve(toast.description) }
+    : failureParts(t, raised);
+  // NOTE: a text with its own line breaks has several lines however short each one is, so its width
+  // alone would leave the action beside the first of them.
+  const brokenByHand = [message, description].some((text) =>
+    text?.trim().includes("\n"),
+  );
+
   return (
     <ToastPrimitive.Root
       open={toast.open}
@@ -182,9 +209,10 @@ function ToastItemView({
       duration={
         toast.persistent
           ? Number.POSITIVE_INFINITY
-          : toast.action
-            ? ACTION_TOAST_DURATION
-            : undefined
+          : toastDuration(
+              description ? `${message} ${description}` : message,
+              !!toast.action,
+            )
       }
       // NOTE: each toast is a Radix layer, and a layer older than a modal one gets an inline
       // `pointer-events: none`, so a toast on screen when a dialog opened painted over it and
@@ -207,52 +235,76 @@ function ToastItemView({
       className={cn(
         // NOTE: items-start (not items-center) so the icon stays on the first line of a
         // multi-line message instead of floating in the vertical middle, and
-        // whitespace-pre-line on the title so a "\n" in the message survives.
-        // min-w-0 and break-words so a long word (a task title in an undo toast, #479) wraps
+        // whitespace-pre-line on the text so a "\n" in the message survives.
+        // min-w-0 and wrap-anywhere so a long word (a task title in an undo toast, #479) wraps
         // inside the toast instead of pushing Undo off it.
         // NOTE: the type is carried by the icon alone. A colored border around
         // the whole card competed with the message and read as an error state
         // even for a success.
-        "flex items-start gap-2.5 rounded-lg border border-border-hover bg-bg-secondary py-2.5 pr-2 pl-3 shadow-lg",
+        "flex items-start gap-2.5 rounded-lg border border-border-hover bg-bg-secondary py-2 pr-2 pl-3 shadow-lg",
         "data-[state=open]:animate-in data-[state=open]:slide-in-from-right-full",
         "data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-right-full",
         "data-[swipe=cancel]:translate-x-0 data-[swipe=cancel]:transition-transform data-[swipe=end]:animate-out data-[swipe=end]:slide-out-to-right-full data-[swipe=move]:translate-x-[var(--radix-toast-swipe-move-x)]",
       )}
     >
-      {/* NOTE: the icon and the close button each sit in a box exactly one
-          line of the title tall (h-lh, with the title's own text size and
-          leading), so they center on the first line whatever the density and
+      {/* NOTE: the icon, the first line of the text, the action and the close button each sit in a
+          box as tall as the action (h-7), so they share one center line whatever the density and
           however many lines the message wraps to. */}
       <span
-        className={cn(
-          iconStyles[toast.type],
-          "flex h-lh shrink-0 items-center text-sm leading-snug",
-        )}
+        className={cn(iconStyles[toast.type], "flex h-7 shrink-0 items-center")}
       >
         {icons[toast.type]}
       </span>
-      <ToastPrimitive.Title className="min-w-0 flex-1 text-sm leading-snug break-words whitespace-pre-line text-text-primary">
-        {resolve(toast.message)}
-      </ToastPrimitive.Title>
-      {toast.action && (
-        // NOTE: fazer-ai/projects#1102. A filled button centered on the toast, 1:1 with the template
-        // and the collab (the update notice's Reload, an Undo), not a text link on the first line.
-        <ToastPrimitive.Action
-          altText={announcedActionText(
-            resolve(toast.message),
-            resolve(toast.action.label),
+      {/* NOTE: fazer-ai/projects#1417, 1:1 with the template (fullstack#1084). The text asks for its
+          one-line width, so the action sits beside it while both fit on one line and wraps under it
+          otherwise, never narrowing it. */}
+      <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-3 gap-y-1">
+        <div
+          className={cn(
+            "min-w-0 flex-auto py-[calc((--spacing(7)-1lh)/2)] text-sm leading-snug wrap-anywhere whitespace-pre-line",
+            { "basis-full": brokenByHand },
           )}
-          onClick={() => {
-            if (usedRef.current) return;
-            usedRef.current = true;
-            toast.action?.onClick();
-          }}
-          className="h-7 shrink-0 self-center rounded-md bg-accent-solid px-2.5 text-xs font-medium text-accent-foreground transition-colors hover:bg-accent-solid-hover"
         >
-          {resolve(toast.action.label)}
-        </ToastPrimitive.Action>
-      )}
-      <span className="flex h-lh shrink-0 items-center text-sm leading-snug">
+          <ToastPrimitive.Title className="text-text-primary">
+            {message}
+            {description && (
+              // NOTE: only announced. The attributes are how Radix's own Action hands over its
+              // `altText`, and nothing shows on screen.
+              <span
+                data-radix-toast-announce-exclude=""
+                data-radix-toast-announce-alt={sentenceBreak(message)}
+              />
+            )}
+          </ToastPrimitive.Title>
+          {description && (
+            <ToastPrimitive.Description className="mt-0.5 text-text-secondary">
+              {description}
+            </ToastPrimitive.Description>
+          )}
+        </div>
+        {toast.action && (
+          <ToastPrimitive.Action
+            altText={
+              sentenceBreak(description || message) +
+              resolve(toast.action.label)
+            }
+            onClick={() => {
+              if (usedRef.current) return;
+              usedRef.current = true;
+              toast.action?.onClick();
+            }}
+            className={cn(
+              "min-h-7 max-w-full rounded-md px-2.5 py-1 text-xs font-medium wrap-anywhere transition-colors",
+              toast.action.variant === "primary"
+                ? "bg-accent-solid text-accent-foreground hover:bg-accent-solid-hover"
+                : "border border-border-hover bg-bg-tertiary text-text-primary hover:bg-bg-hover",
+            )}
+          >
+            {resolve(toast.action.label)}
+          </ToastPrimitive.Action>
+        )}
+      </div>
+      <span className="flex h-7 shrink-0 items-center">
         <ToastPrimitive.Close
           // t('common.dismiss', 'Dismiss')
           aria-label={t("common.dismiss", "Dismiss")}
@@ -394,7 +446,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       // save collapses into the toast that carries the suggestion and keeps its action.
       const suggestion =
         type === "error" && !requested.action ? claimRequestSuggestion() : null;
-      const { persistent, onDismiss, ofIdentity } = requested;
+      const { description, persistent, onDismiss, ofIdentity } = requested;
       const id = slotOf(message, type, requested);
       // NOTE: the toast holding the focus, if any, read before the replacement below unmounts it.
       const focusedKey = (
@@ -427,6 +479,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                     ...t,
                     internalId,
                     message,
+                    description,
                     type,
                     open: true,
                     action:
@@ -451,6 +504,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             internalId: generateId(),
             id,
             message,
+            description,
             type,
             open: true,
             action: requested.action ?? suggestion ?? undefined,
@@ -492,7 +546,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         <ToastPrimitive.Viewport
           ref={viewportRef}
           aria-live="off"
-          className="pr-[calc(--spacing(4)+env(safe-area-inset-right))] pb-[calc(--spacing(4)+env(safe-area-inset-bottom))] fixed right-0 bottom-0 z-(--z-toast) flex w-full max-w-sm flex-col gap-2 p-4 outline-none md:max-w-[22rem]"
+          className="pr-[calc(--spacing(4)+env(safe-area-inset-right))] pb-[calc(--spacing(4)+env(safe-area-inset-bottom))] fixed right-0 bottom-0 z-(--z-toast) flex w-full flex-col gap-2 p-4 outline-none min-[30rem]:max-w-[26rem]"
           label={t("toast.viewportLabel", "Notifications ({hotkey})")}
           // NOTE: what a dialog leaves exposed behind it, with its own content (#334).
           {...{ [TOAST_VIEWPORT_ATTR]: "" }}

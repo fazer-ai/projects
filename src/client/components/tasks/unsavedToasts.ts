@@ -51,8 +51,9 @@ export function useUnsavedToast(
   useEffect(() => {
     if (!failed) return;
     const { what, label } = latest.current;
-    showToast([what, failed.why].filter(Boolean).join(" "), "error", {
+    showToast(what, "error", {
       id,
+      description: failed.why,
       persistent: true,
       // NOTE: what is in the field when it is pressed, not when it failed.
       action: { label, onClick: () => latest.current.retry() },
@@ -128,10 +129,11 @@ export function useFailedPicks(
     toast.showToast(
       // NOTE: which task, since the toast outlives the panel. The number alone, as the panel is titled: with
       // the title too it took seven lines on a phone.
-      `${taskNumber(task.id) ?? toastTask(task)} · ${[...entry.picks.map((pick) => pick.what), entry.why].filter(Boolean).join(" ")}`,
+      `${taskNumber(task.id) ?? toastTask(task)} · ${entry.picks.map((pick) => pick.what).join(" ")}`,
       "error",
       {
         id: entry.id,
+        description: entry.why,
         persistent: true,
         // NOTE: it names a task, and would act on it as whoever signs in next.
         ofIdentity: true,

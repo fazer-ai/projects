@@ -93,7 +93,10 @@ export function SettingsRow({
       })}
     >
       <div className="min-w-0">
-        <div id={labelId} className="text-sm font-medium text-text-primary">
+        <div
+          id={labelId}
+          className="text-sm font-medium wrap-anywhere text-text-primary"
+        >
           {label}
         </div>
         {description && (

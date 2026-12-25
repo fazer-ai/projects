@@ -139,11 +139,14 @@ export function useTaskActions() {
         // nothing to undo here, so `undo` (bound above to `result.completionId || !task.recurrence`)
         // is correctly never offered for this branch either.
         showToast(
-          t(
-            "task.actions.occurrenceChanged",
-            "The task changed. Complete it again to record it.",
-          ),
+          t("task.actions.occurrenceChanged", "The task changed."),
           "info",
+          {
+            description: t(
+              "task.actions.occurrenceChangedHint",
+              "Complete it again to record it.",
+            ),
+          },
         );
       } else {
         showToast(words.done, "success", { stack: true, action: undo });

@@ -129,11 +129,14 @@ export function AdminDeletions() {
 
   const lostAnswer = () => {
     showToast(
-      t(
-        "admin.deletions.lostAnswer",
-        "No answer from the server. The list was reloaded: check it before trying again.",
-      ),
+      t("admin.deletions.lostAnswer", "No answer from the server."),
       "error",
+      {
+        description: t(
+          "admin.deletions.lostAnswerHint",
+          "The list was reloaded: check it before trying again.",
+        ),
+      },
     );
     void load();
   };

@@ -11,8 +11,14 @@ import {
   waitFor,
 } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { ToastProvider, useToast } from "@/client/components/Toast";
+import {
+  type ToastOptions,
+  ToastProvider,
+  toastDuration,
+  useToast,
+} from "@/client/components/Toast";
 import i18n from "@/client/lib/i18n";
+import { toastTexts } from "../utils/toasts";
 
 function Trigger({
   message,
@@ -156,32 +162,106 @@ describe("Toast", () => {
     expect(screen.queryByText("Task completed")).not.toBeInTheDocument();
   });
 
-  // NOTE: fazer-ai/projects#1102. The action is a filled button, as in the template and the collab
-  // (the update notice's Reload, an Undo), centered on the toast beside the message, not a text link
-  // on the first line. happy-dom lays nothing out, so the look is read from the classes.
-  test("the action is a filled button centered beside the message, as in the template", () => {
+  // NOTE: fazer-ai/projects#1417. Raises one toast per click, the options of each click in turn, all in
+  // the slot "same". Where the button goes is CSS alone, and is proven in layout-tests/toast.test.ts.
+  function raiseInTurn(
+    ...toasts: { message: string; options?: Omit<ToastOptions, "id"> }[]
+  ) {
+    function Raiser() {
+      const { showToast } = useToast();
+      return (
+        <button
+          type="button"
+          onClick={() => {
+            const next = toasts.shift();
+            if (next)
+              showToast(next.message, "info", { ...next.options, id: "same" });
+          }}
+        >
+          fire
+        </button>
+      );
+    }
     render(
       <ToastProvider>
-        <Raise persistent />
+        <Raiser />
       </ToastProvider>,
     );
-    act(() => screen.getByRole("button", { name: "fire" }).click());
-    const reload = screen.getByRole("button", { name: "Reload" });
-    const classes = reload.className.split(/\s+/);
-    expect(classes).toEqual(
-      expect.arrayContaining([
-        "bg-accent-solid",
-        "text-accent-foreground",
-        "hover:bg-accent-solid-hover",
-        "h-7",
-        "self-center",
-        "text-xs",
-      ]),
+    const fire = () =>
+      act(() => screen.getByRole("button", { name: "fire" }).click());
+    fire();
+    return { fire };
+  }
+  const undo = { label: "Undo", onClick: () => {} };
+
+  test("a replacement shows its own description, and none when it brings none", () => {
+    const { fire } = raiseInTurn(
+      { message: "Failed", options: { description: "Old." } },
+      { message: "Failed", options: { description: "New." } },
+      { message: "Saved" },
     );
-    expect(classes).not.toContain("text-accent");
-    expect(reload.parentElement).toBe(
-      screen.getByText("New version").parentElement,
+    expect(toastTexts()).toEqual(["Failed Old."]);
+    fire();
+    expect(toastTexts()).toEqual(["Failed New."]);
+    fire();
+    expect(toastTexts()).toEqual(["Saved"]);
+  });
+
+  test("a failure line passed whole shows what happened and what to do apart", () => {
+    raiseInTurn({
+      message:
+        "Something went wrong on the server. Try again in a few moments.",
+    });
+    expect(
+      screen.getByText("Something went wrong on the server."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Try again in a few moments.")).toBeInTheDocument();
+  });
+
+  test("one message for two reasons is two toasts, and for the same reason one", () => {
+    const reasons = ["Taken.", "Offline.", "Offline."];
+    function Raiser() {
+      const { showToast } = useToast();
+      return (
+        <button
+          type="button"
+          onClick={() =>
+            showToast("Failed", "error", { description: reasons.shift() })
+          }
+        >
+          fire
+        </button>
+      );
+    }
+    render(
+      <ToastProvider>
+        <Raiser />
+      </ToastProvider>,
     );
+    for (let click = 0; click < 3; click++)
+      act(() => screen.getByRole("button", { name: "fire" }).click());
+    expect(toastTexts()).toEqual(["Failed Taken.", "Failed Offline."]);
+  });
+
+  test("a toast stays longer the longer its text, from 5 to 10 s, and 10 s with an action", () => {
+    expect(toastDuration("Saved", false)).toBe(5_000);
+    expect(toastDuration("a".repeat(100), false)).toBeGreaterThan(5_000);
+    expect(toastDuration("a".repeat(100), false)).toBeLessThan(10_000);
+    expect(toastDuration("a".repeat(300), false)).toBe(10_000);
+    expect(toastDuration("Saved", true)).toBe(10_000);
+  });
+
+  test.each<[string, Omit<ToastOptions, "id">, number]>([
+    ["no option", {}, 5_000],
+    ["an action", { action: undo }, 10_000],
+    ["a long description", { description: "a".repeat(300) }, 10_000],
+  ])("the dismiss timer of a toast with %s", (_, options, expected) => {
+    const delays = armedDelays(() =>
+      raiseInTurn({ message: "Saved", options }),
+    );
+    expect([...new Set(delays.filter((delay) => delay >= 5_000))]).toEqual([
+      expected,
+    ]);
   });
 
   test("an action button is single-use: a second click (during the exit animation) does not fire it again", () => {
@@ -430,9 +510,11 @@ describe("Toast", () => {
   describe("the announcement of a toast with an action", () => {
     function Announce({
       message,
+      description,
       action,
     }: {
       message: string;
+      description?: string;
       action?: string;
     }) {
       const { showToast } = useToast();
@@ -442,6 +524,7 @@ describe("Toast", () => {
           onClick={() =>
             showToast(message, "success", {
               stack: true,
+              description,
               action: action ? { label: action, onClick: () => {} } : undefined,
             })
           }
@@ -483,6 +566,24 @@ describe("Toast", () => {
         await announced(<Announce message="Task completed" action="Undo" />),
       ).toEqual(["Notification Task completed. Undo"]);
     });
+
+    test.each([
+      ["Could not save", "Try again", "Could not save. Try again. Undo"],
+      ["Could not save.", "Try again.", "Could not save. Try again. Undo"],
+    ])(
+      "%p, its description %p and the action are read as three sentences",
+      async (message, description, heard) => {
+        expect(
+          await announced(
+            <Announce
+              message={message}
+              description={description}
+              action="Undo"
+            />,
+          ),
+        ).toEqual([`Notification ${heard}`]);
+      },
+    );
 
     test("a message that ends in punctuation keeps it single", async () => {
       expect(

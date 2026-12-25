@@ -165,14 +165,12 @@ export function AdminBugReportDestinationsPage() {
       const reason = errorOf(
         t,
         error,
-        t("bugReportDestinations.testUnavailable", "the test did not run"),
+        t("bugReportDestinations.testUnavailable", "The test did not run."),
       );
       showToast(
-        t("bugReportDestinations.testFailed", "Test failed: {{detail}}", {
-          detail: reason,
-        }),
+        t("bugReportDestinations.testFailed", "The test failed."),
         "error",
-        `destination-test-${destination.id}`,
+        { id: `destination-test-${destination.id}`, description: reason },
       );
       return;
     }
@@ -202,11 +200,12 @@ export function AdminBugReportDestinationsPage() {
     showToast(
       data.ok
         ? okText
-        : t("bugReportDestinations.testFailed", "Test failed: {{detail}}", {
-            detail: data.detail,
-          }),
+        : t("bugReportDestinations.testFailed", "The test failed."),
       data.ok ? "success" : "error",
-      `destination-test-${destination.id}`,
+      {
+        id: `destination-test-${destination.id}`,
+        description: data.ok ? undefined : data.detail,
+      },
     );
   };
 
@@ -246,7 +245,10 @@ export function AdminBugReportDestinationsPage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
+        {/* NOTE: `basis` is the least width the text accepts beside the button, which goes under it on
+            a phone instead of squeezing it (fazer-ai/projects#1417). A row below has a badge short
+            enough to still fit beside its text, so on a phone the text takes the whole line. */}
+        <div className="flex min-w-0 flex-1 basis-64 flex-col gap-1">
           <h2 className="text-lg font-semibold text-text-primary">
             {t("bugReportDestinations.title", "Report destinations")}
           </h2>
@@ -285,17 +287,18 @@ export function AdminBugReportDestinationsPage() {
             return (
               <li key={destination.id}>
                 <Card className="flex flex-wrap items-center gap-3 p-4">
-                  <Icon
-                    className="size-5 shrink-0 text-text-muted"
-                    aria-hidden="true"
-                  />
-                  <div className="flex min-w-0 flex-1 flex-col">
-                    <span className="font-medium text-text-primary">
-                      {destination.name}
+                  <div className="flex min-w-0 flex-1 basis-full gap-3 sm:basis-56">
+                    <span className="flex h-lh shrink-0 items-center text-text-muted">
+                      <Icon className="size-5" aria-hidden="true" />
                     </span>
-                    <span className="truncate text-xs text-text-muted">
-                      <DestinationSummary destination={destination} />
-                    </span>
+                    <div className="flex min-w-0 flex-1 flex-col">
+                      <span className="font-medium wrap-anywhere text-text-primary">
+                        {destination.name}
+                      </span>
+                      <span className="truncate text-xs text-text-muted">
+                        <DestinationSummary destination={destination} />
+                      </span>
+                    </div>
                   </div>
                   <Badge variant="secondary">
                     <KindLabel kind={destination.kind} />

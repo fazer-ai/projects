@@ -42,30 +42,35 @@ export function OfflineBanner() {
         </div>
       )}
       {offline && (
-        <div className="flex items-center gap-2 border-b border-border bg-warning-soft px-4 py-1.5 text-xs text-text-primary md:px-6">
-          <WifiOff
-            className="h-3.5 w-3.5 shrink-0 text-warning"
-            aria-hidden="true"
-          />
-          <span>
-            {t(
-              "pwa.offline.banner",
-              "No connection. Changes won't be saved until it comes back.",
-            )}
+        <div className="flex items-start gap-2 border-b border-border bg-warning-soft px-4 py-1.5 text-xs text-text-primary md:px-6">
+          {/* NOTE: a box one line of text tall, so the icon stays on the first line when the text
+              wraps (fazer-ai/projects#1417). */}
+          <span className="flex h-lh shrink-0 items-center text-warning">
+            <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
           </span>
-          {savedAt !== null && <SavedAt at={savedAt} />}
-          {waiting > 0 && (
-            <span className="text-text-secondary">
+          {/* NOTE: each text goes on a line of its own when they do not fit beside each other, instead
+              of all of them sharing the width of a phone as narrow columns. */}
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+            <span>
               {t(
-                "offline.queue.waitingCount",
-                "{{count}} changes waiting to sync.",
-                {
-                  count: waiting,
-                },
+                "pwa.offline.banner",
+                "No connection. Changes won't be saved until it comes back.",
               )}
             </span>
-          )}
-          {failed > 0 && <NotSaved count={failed} />}
+            {savedAt !== null && <SavedAt at={savedAt} />}
+            {waiting > 0 && (
+              <span className="text-text-secondary">
+                {t(
+                  "offline.queue.waitingCount",
+                  "{{count}} changes waiting to sync.",
+                  {
+                    count: waiting,
+                  },
+                )}
+              </span>
+            )}
+            {failed > 0 && <NotSaved count={failed} />}
+          </div>
         </div>
       )}
     </div>
@@ -80,7 +85,7 @@ function NotSaved({ count }: { count: number }) {
     <button
       type="button"
       onClick={openQueuedWrites}
-      className="font-medium text-error underline"
+      className="text-left font-medium text-error underline"
     >
       {t("offline.queue.notSavedCount", "{{count}} changes not saved: review", {
         count,

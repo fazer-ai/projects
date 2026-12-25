@@ -691,13 +691,20 @@ export function BugReportRoot({
         show: (action) =>
           showToast(
             {
-              // t('bugReports.suggest.message', 'Something went wrong on our side. Telling us what you were doing helps us fix it.')
+              // t('bugReports.suggest.message', 'Something went wrong on our side.')
               key: "bugReports.suggest.message",
-              defaultValue:
-                "Something went wrong on our side. Telling us what you were doing helps us fix it.",
+              defaultValue: "Something went wrong on our side.",
             },
             "error",
-            { id: "bug-report-suggestion", action },
+            {
+              id: "bug-report-suggestion",
+              description: {
+                // t('bugReports.suggest.description', 'Telling us what you were doing helps us fix it.')
+                key: "bugReports.suggest.description",
+                defaultValue: "Telling us what you were doing helps us fix it.",
+              },
+              action,
+            },
           ),
       }),
     [routePattern, showToast, account],

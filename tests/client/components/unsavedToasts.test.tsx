@@ -21,6 +21,7 @@ import { MeContext } from "@/client/contexts/MeContext";
 import { identityListenersForTests } from "@/client/lib/offlineCache";
 import { resolveTemporaryIdForTests } from "@/client/lib/offlineQueue";
 import type { Task, TaskPatch } from "@/client/lib/tasks";
+import { toastTexts } from "../utils/toasts";
 
 // NOTE: fazer-ai/projects#1366. What the panel's tests cannot tell apart, because it re-renders or
 // remounts around it. The rest is in TaskPanelBody.test.tsx.
@@ -130,7 +131,7 @@ describe("the toast of a failed save", () => {
         </ToastProvider>,
       ),
     );
-    expect(screen.getByText(`Title not saved. ${REFUSED}`)).toBeInTheDocument();
+    expect(toastTexts()).toEqual([`Title not saved. ${REFUSED}`]);
     expect(delays).toEqual([]);
   });
 
@@ -143,9 +144,7 @@ describe("the toast of a failed save", () => {
     const delays = await dismissDelays(() =>
       screen.getByRole("button").click(),
     );
-    expect(
-      screen.getByText(`#1 · Priority not saved. ${REFUSED}`),
-    ).toBeInTheDocument();
+    expect(toastTexts()).toEqual([`#1 · Priority not saved. ${REFUSED}`]);
     expect(delays).toEqual([]);
   });
 

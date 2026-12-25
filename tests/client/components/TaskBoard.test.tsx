@@ -49,6 +49,7 @@ import {
 import { fakeSockets } from "../utils/fakeSockets";
 import { holdMidday } from "../utils/middayClock";
 import { makeTask } from "../utils/taskFixture";
+import { findToast, toastTexts } from "../utils/toasts";
 
 await stubModule("react-i18next", reactI18nextMock());
 
@@ -1561,11 +1562,11 @@ describe("TaskBoard", () => {
       race.firstReorder.resolve();
     });
     expect(
-      await screen.findByText("Could not move “Kanban”: Não deu."),
+      await findToast("Could not move “Kanban”. Não deu."),
     ).toBeInTheDocument();
     expect(
-      await screen.findByText(
-        "Could not move “Kanban”: an earlier move failed, so the board was put back as saved",
+      await findToast(
+        "Could not move “Kanban”. An earlier move failed, so the board was put back as saved.",
       ),
     ).toBeInTheDocument();
     // NOTE: #61 on top of #150: the discarded drag's outcome is read out once, by its toast.
@@ -1590,7 +1591,7 @@ describe("TaskBoard", () => {
       race.firstReorder.resolve();
     });
     expect(
-      await screen.findByText("Could not move “Kanban”: Não deu."),
+      await findToast("Could not move “Kanban”. Não deu."),
     ).toBeInTheDocument();
     await waitFor(() =>
       expect(columnTitles("A fazer")).toEqual([
@@ -1769,7 +1770,7 @@ describe("TaskBoard", () => {
       gate.resolve();
     });
     expect(
-      await screen.findByText("Could not move “Kanban”: Não deu."),
+      await findToast("Could not move “Kanban”. Não deu."),
     ).toBeInTheDocument();
     expect(columnTitles("No assignee")).toEqual([
       "Contadores",
@@ -1786,7 +1787,7 @@ describe("TaskBoard", () => {
     searchGate = new Promise(() => {});
     await keyboardMove("Contadores", ["ArrowRight"]);
     expect(
-      await screen.findByText("Could not move “Contadores”: Não deu."),
+      await findToast("Could not move “Contadores”. Não deu."),
     ).toBeInTheDocument();
     await waitFor(() =>
       expect(columnTitles("A fazer")).toEqual([
@@ -1809,7 +1810,7 @@ describe("TaskBoard", () => {
         failWrites = true;
       },
       ["ArrowRight"],
-      "Could not move “Contadores”: Não deu.",
+      "Could not move “Contadores”. Não deu.",
     ],
     [
       "a move whose position did not save",
@@ -1823,7 +1824,7 @@ describe("TaskBoard", () => {
         });
       },
       ["ArrowRight", "ArrowDown"],
-      "Moved “Contadores”, but could not save its position: Something went wrong on the server. Try again in a few moments.",
+      "Moved “Contadores”, but could not save its position. Something went wrong on the server. Try again in a few moments.",
     ],
   ])(
     "%s is read out once, by its toast, and never as dropped",
@@ -1833,7 +1834,7 @@ describe("TaskBoard", () => {
       await waitFor(() => expect(columnTitles("A fazer")).toHaveLength(3));
       searchGate = new Promise(() => {});
       await keyboardMove("Contadores", keys);
-      expect(await screen.findByText(toast)).toBeInTheDocument();
+      expect(await findToast(toast)).toBeInTheDocument();
       // NOTE: Radix renders a toast's announcement a frame after the toast itself.
       await tick(100);
       const heard = liveTexts(/could not/i);
@@ -1891,8 +1892,8 @@ describe("TaskBoard", () => {
       "POST /api/v1/tasks/reorder",
     ]);
     expect(
-      await screen.findByText(
-        /^Moved “Contadores”, but could not save its position: /,
+      await findToast(
+        /^Moved “Contadores”, but could not save its position\. \S/,
       ),
     ).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent("Could not move “Contadores”");
@@ -1954,7 +1955,7 @@ describe("TaskBoard", () => {
     const reread = deferred<void>();
     searchGate = reread.promise;
     await keyboardMove("Contadores", ["ArrowRight"]);
-    await screen.findByText("Could not move “Contadores”: Não deu.");
+    await findToast("Could not move “Contadores”. Não deu.");
     expect(columnTitles("A fazer")).toContain("Contadores");
     expect(columnTitles("Em progresso")).toEqual(["Teclado"]);
     await keyboardMove("Kanban", ["ArrowRight"]);
@@ -2004,9 +2005,7 @@ describe("TaskBoard", () => {
     await tick(50);
     expect(writes()).toEqual(["POST /api/v1/tasks/reorder"]);
     // NOTE: #1363. On the screen, and not said a second time by the board's region.
-    await screen.findByText(
-      "Could not move “Contadores”. Try again in a moment.",
-    );
+    await findToast("Could not move “Contadores”. Try again in a moment.");
     expect(
       screen.queryByText("Could not move Contadores. It stayed in A fazer."),
     ).toBeNull();
@@ -2057,11 +2056,9 @@ describe("TaskBoard", () => {
       await tick(50);
       expect(writes()).toEqual(["PATCH /api/v1/tasks/2"]);
       expect(columnTitles("A fazer")).toContain("Contadores");
-      expect(
-        screen.queryAllByText(
-          "Could not move “Contadores”. Try again in a moment.",
-        ),
-      ).toHaveLength(toast ? 1 : 0);
+      expect(toastTexts()).toEqual(
+        toast ? ["Could not move “Contadores”. Try again in a moment."] : [],
+      );
       await act(async () => {
         gate.resolve();
         await saving;
@@ -2133,7 +2130,7 @@ describe("TaskBoard", () => {
     await act(async () => {
       gate.resolve();
     });
-    await screen.findByText("Could not move “Visões”: Não deu.");
+    await findToast("Could not move “Visões”. Não deu.");
     await tick(50);
     expect(screen.getByRole("button", { name: "Move Kanban" })).toHaveAttribute(
       "aria-disabled",
@@ -2310,12 +2307,12 @@ describe("TaskBoard", () => {
       gate.resolve();
     });
     expect(
-      await screen.findByText("Could not move “Contadores”: Não deu."),
+      await findToast("Could not move “Contadores”. Não deu."),
     ).toBeInTheDocument();
     await tick(100);
     const said = liveTexts(/could not/i);
     expect(said).toHaveLength(1);
-    expect(said[0]).toContain("Could not move “Contadores”: Não deu.");
+    expect(said[0]).toContain("Could not move “Contadores”. Não deu.");
   });
 
   // NOTE: #61, Codex r1. The region the outcome is read in used to sit inside the DataBoundary, so a
@@ -2378,9 +2375,8 @@ describe("TaskBoard", () => {
       await waitFor(() => expect(columnTitles("A fazer")).toHaveLength(3));
       searchGate = new Promise(() => {});
       await keyboardMove("Contadores", ["ArrowRight"]);
-      const toast = await screen.findByText(/^Could not move “Contadores”: /);
-      expect(toast.textContent).toMatch(
-        /Try again in a few moments\.$|Check your connection and try again\.$/,
+      const toast = await findToast(
+        /^Could not move “Contadores”\. .*(Try again in a few moments|Check your connection and try again)\.$/,
       );
       expect(toast.textContent).not.toMatch(
         /HTTP \d|Something went wrong$|Failed to fetch/,
@@ -2426,7 +2422,7 @@ describe("TaskBoard", () => {
       gate.resolve();
     });
     expect(
-      await screen.findByText("Could not move “Contadores”: Não deu."),
+      await findToast("Could not move “Contadores”. Não deu."),
     ).toBeInTheDocument();
     expect(columnTitles("Concluído")).toEqual(["Já feita"]);
   });
@@ -3850,9 +3846,7 @@ describe("the compact board (#81)", () => {
         gate.resolve();
         await gate.promise;
       });
-      await waitFor(() =>
-        expect(screen.getByText(SERVER_ERROR)).toBeInTheDocument(),
-      );
+      await waitFor(() => expect(toastTexts()).toContain(SERVER_ERROR));
       expect(field("Em progresso")).toHaveValue("Rascunho");
       expect(field("Em progresso")).not.toHaveAttribute("readonly");
     });
@@ -3865,9 +3859,7 @@ describe("the compact board (#81)", () => {
           field("Em progresso").closest("form") as HTMLFormElement,
         );
       });
-      await waitFor(() =>
-        expect(screen.getByText(SERVER_ERROR)).toBeInTheDocument(),
-      );
+      await waitFor(() => expect(toastTexts()).toContain(SERVER_ERROR));
       expect(field("Em progresso")).toHaveValue("Rascunho");
       expect(field("Em progresso")).not.toHaveAttribute("readonly");
     });
@@ -3883,9 +3875,7 @@ describe("the compact board (#81)", () => {
           field("Em progresso").closest("form") as HTMLFormElement,
         );
       });
-      await waitFor(() =>
-        expect(screen.getByText(SERVER_ERROR)).toBeInTheDocument(),
-      );
+      await waitFor(() => expect(toastTexts()).toContain(SERVER_ERROR));
       await waitFor(() => expect(searchBodies()).toHaveLength(before + 1));
     });
 
@@ -4760,9 +4750,7 @@ describe("a drop in a DONE column completes like the checkbox (#378)", () => {
     await waitFor(() => expect(columnTitles("A fazer")).toHaveLength(3));
     await keyboardMove("Contadores", ["ArrowRight", "ArrowRight"]);
     expect(
-      await screen.findByText(
-        "The task changed. Complete it again to record it.",
-      ),
+      await findToast("The task changed. Complete it again to record it."),
     ).toBeInTheDocument();
     expect(undoButton()).toBeNull();
     expect(screen.queryByText(/^Completed #\d+ “/)).toBeNull();
@@ -5247,8 +5235,8 @@ describe("a Kanban across workflows", () => {
       ),
     );
     expect(
-      await screen.findByText(
-        "Could not move “Contadores”: the “A fazer” column is not part of this task's workflow",
+      await findToast(
+        "Could not move “Contadores”. The “A fazer” column is not part of this task's workflow.",
       ),
     ).toBeInTheDocument();
     expect(writes()).toEqual([]);

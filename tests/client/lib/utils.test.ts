@@ -5,6 +5,7 @@ import {
   apiErrorMessage,
   cn,
   errorMessage,
+  failureParts,
   formatDate,
   formatDateTime,
   formatRelativeTime,
@@ -234,6 +235,28 @@ test("a 429 gets the screen's own fallback, never the body", () => {
     );
     expect(errorMessage(t, thrown, "Could not save.")).toBe("Could not save.");
   }
+});
+
+// NOTE: fazer-ai/projects#1417. The toast finds these texts by what they say, so a catalog whose parts
+// drift from the whole sentence would put it back in one piece.
+describe("failureParts", () => {
+  test.each(FAILURES)(
+    "%s is split in what happened and what to do, with nothing lost",
+    (_label, error) => {
+      for (const t of [en, ptBR]) {
+        const whole = apiErrorMessage(t, error, "x");
+        const { message, description } = failureParts(t, whole);
+        expect(`${message} ${description}`).toBe(whole);
+        expect(description).toMatch(/try again|tente de novo/i);
+      }
+    },
+  );
+
+  test("any other text is a message alone", () => {
+    expect(failureParts(en, "Saved. Thank you.")).toEqual({
+      message: "Saved. Thank you.",
+    });
+  });
 });
 
 describe("errorMessage", () => {

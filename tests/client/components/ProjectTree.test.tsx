@@ -24,6 +24,7 @@ import {
   installFakeApi,
   reply,
 } from "../utils/fakeApi";
+import { findToast } from "../utils/toasts";
 
 await stubModule("react-i18next", reactI18nextMock());
 
@@ -1750,7 +1751,7 @@ describe("a project modal whose submission loses its answer (#66)", () => {
       const dialog = await flow.open();
       await submitAndSettle(dialog, flow.submit);
       expect(
-        await screen.findByText(
+        await findToast(
           "The connection dropped before the answer arrived. Check whether the change was made before trying again.",
         ),
       ).toBeInTheDocument();
@@ -1788,7 +1789,7 @@ describe("a project modal whose submission loses its answer (#66)", () => {
       const dialog = await flow.open();
       await submitAndSettle(dialog, flow.submit);
       expect(
-        await screen.findByText(
+        await findToast(
           "Could not reach the server. Check your connection and try again.",
         ),
       ).toBeInTheDocument();
@@ -1861,9 +1862,7 @@ describe("a project modal whose submission loses its answer (#66)", () => {
         );
         const dialog = await flow.open();
         await submitAndSettle(dialog, flow.submit);
-        expect(
-          await screen.findByText(refusal.shows(flow)),
-        ).toBeInTheDocument();
+        expect(await findToast(refusal.shows(flow))).toBeInTheDocument();
         if (refusal.hides)
           expect(screen.queryByText(refusal.hides)).not.toBeInTheDocument();
         await waitFor(() =>

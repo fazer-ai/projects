@@ -87,7 +87,7 @@ export function NamingOffer() {
           </button>
         </span>
       </div>
-      <div className="flex justify-end gap-2">
+      <div className="flex flex-wrap gap-2 pl-6.5">
         <Button variant="secondary" onClick={close}>
           {t("namingOffer.notNow", "Not now")}
         </Button>

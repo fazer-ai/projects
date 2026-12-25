@@ -8,10 +8,12 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { i18nWrapper } from "@/tests/utils/i18n";
 import { stubModule } from "@/tests/utils/stub-module";
+import { findToast } from "../../utils/toasts";
 
 // NOTE: a new webhook keeps the modal open to show its secret; a second Save there must update that
 // destination, never create another one (each copy would deliver every report again).
@@ -28,7 +30,7 @@ const posts: unknown[] = [];
 const patches: { id: string; body: unknown }[] = [];
 let listed: unknown[] = [];
 const tests: string[] = [];
-let finishTest: () => void = () => {};
+let finishTest: (answer?: unknown) => void = () => {};
 // NOTE: when set, the list read answers through it, so a test can hold a read in flight.
 let getHook: (() => Promise<unknown>) | null = null;
 let reads = 0;
@@ -70,11 +72,12 @@ const apiStub = {
                 post: () => {
                   tests.push(id);
                   return new Promise((resolve) => {
-                    finishTest = () =>
-                      resolve({
+                    finishTest = (
+                      answer = {
                         data: { ok: true, detail: "200" },
                         error: null,
-                      });
+                      },
+                    ) => resolve(answer);
                   });
                 },
               },
@@ -201,6 +204,40 @@ test("Test is busy while its request is in flight, so a second click sends nothi
   });
   await waitFor(() => expect(button.disabled).toBe(false));
 });
+
+// NOTE: fazer-ai/projects#1417. The reason has a line of its own, whether the destination refused the
+// test or the test never ran.
+for (const [name, answer, reason] of [
+  [
+    "the destination refused",
+    { data: { ok: false, detail: "HTTP 500" }, error: null },
+    "HTTP 500",
+  ],
+  [
+    "never ran",
+    { data: null, error: { status: 503, value: "" } },
+    "The server is unavailable right now. Try again in a few moments.",
+  ],
+] as const) {
+  test(`a test that ${name} says it failed, and why on a line of its own`, async () => {
+    active = true;
+    listed = [webhook("Ops")];
+    render(
+      <ToastProvider>
+        <MemoryRouter>
+          <AdminBugReportDestinationsPage />
+        </MemoryRouter>
+      </ToastProvider>,
+      { wrapper: i18nWrapper() },
+    );
+    fireEvent.click(await screen.findByText("Test"));
+    await waitFor(() => expect(tests).toEqual(["7"]));
+    await act(async () => finishTest(answer));
+    const toast = within(await findToast(`The test failed. ${reason}`));
+    expect(toast.getByText("The test failed.")).toBeTruthy();
+    expect(toast.getByText(reason)).toBeTruthy();
+  });
+}
 
 // NOTE: #533. A list read that left before a change on the page and answers after it carries the list
 // as it was; it is read again instead of putting the old list back over the change.

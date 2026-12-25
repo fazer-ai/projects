@@ -27,6 +27,7 @@ import {
 } from "../utils/fakeApi";
 import { UNPACED } from "../utils/livePace";
 import { holdMidday } from "../utils/middayClock";
+import { findToast } from "../utils/toasts";
 
 holdMidday();
 
@@ -850,7 +851,7 @@ describe("ProjectPage", () => {
       fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     });
     expect(
-      await screen.findByText(
+      await findToast(
         "The connection dropped before the answer arrived. Check whether the change was made before trying again.",
       ),
     ).toBeInTheDocument();
@@ -942,7 +943,7 @@ describe("ProjectPage", () => {
       fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     });
     expect(
-      await screen.findByText(
+      await findToast(
         "The connection dropped before the answer arrived. Check whether the change was made before trying again.",
       ),
     ).toBeInTheDocument();

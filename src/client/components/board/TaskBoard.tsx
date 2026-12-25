@@ -899,12 +899,13 @@ function Board({
           from?.key === to.key && targetOrder.join() === to.taskIds.join();
         if (inPlace) return { kind: "failed" };
         showToast(
-          t(
-            "board.dropRefused",
-            "Could not move “{{title}}”. Try again in a moment.",
-            { title: task.title },
-          ),
+          t("board.dropFailed", "Could not move “{{title}}”.", {
+            title: task.title,
+          }),
           "error",
+          {
+            description: t("board.dropRefusedHint", "Try again in a moment."),
+          },
         );
         return { kind: "toasted" };
       };
@@ -933,19 +934,17 @@ function Board({
         dropStatus(task, to) === undefined
       ) {
         showToast(
-          t(
-            "board.dropFailedWithReason",
-            "Could not move “{{title}}”: {{reason}}",
-            {
-              title: task.title,
-              reason: t(
-                "board.columnNotInWorkflow",
-                "the “{{column}}” column is not part of this task's workflow",
-                { column: to.status?.name ?? "" },
-              ),
-            },
-          ),
+          t("board.dropFailed", "Could not move “{{title}}”.", {
+            title: task.title,
+          }),
           "error",
+          {
+            description: t(
+              "board.columnNotInWorkflow",
+              "The “{{column}}” column is not part of this task's workflow.",
+              { column: to.status?.name ?? "" },
+            ),
+          },
         );
         return { kind: "toasted" };
       }
@@ -1111,7 +1110,7 @@ function Board({
           error instanceof AheadFailedError
             ? t(
                 "board.reorderDiscarded",
-                "an earlier move failed, so the board was put back as saved",
+                "An earlier move failed, so the board was put back as saved.",
               )
             : errorMessage(t, error, "");
         // NOTE: the toast is the one announcement of a drop that did not end clean, with the reason
@@ -1119,27 +1118,16 @@ function Board({
         // that it could not move (#61, Codex r1).
         showToast(
           patched
-            ? reason
-              ? t(
-                  "board.dropUnorderedWithReason",
-                  "Moved “{{title}}”, but could not save its position: {{reason}}",
-                  { title: task.title, reason },
-                )
-              : t(
-                  "board.dropUnordered",
-                  "Moved “{{title}}”, but could not save its position.",
-                  { title: task.title },
-                )
-            : reason
-              ? t(
-                  "board.dropFailedWithReason",
-                  "Could not move “{{title}}”: {{reason}}",
-                  { title: task.title, reason },
-                )
-              : t("board.dropFailed", "Could not move “{{title}}”.", {
-                  title: task.title,
-                }),
+            ? t(
+                "board.dropUnordered",
+                "Moved “{{title}}”, but could not save its position.",
+                { title: task.title },
+              )
+            : t("board.dropFailed", "Could not move “{{title}}”.", {
+                title: task.title,
+              }),
           "error",
+          { description: reason },
         );
         reconcile();
         return { kind: "toasted" };
@@ -1187,20 +1175,14 @@ function Board({
         await invalidate();
       } catch (error) {
         if (queryKeyRef.current === editQueryKey) board.setData(() => previous);
-        const reason = errorMessage(t, error, "");
         showToast(
-          reason
-            ? t(
-                "board.gantt.editFailedWithReason",
-                "Could not change the dates of “{{title}}”: {{reason}}",
-                { title: task.title, reason },
-              )
-            : t(
-                "board.gantt.editFailed",
-                "Could not change the dates of “{{title}}”.",
-                { title: task.title },
-              ),
+          t(
+            "board.gantt.editFailed",
+            "Could not change the dates of “{{title}}”.",
+            { title: task.title },
+          ),
           "error",
+          { description: errorMessage(t, error, "") },
         );
         void board.reload();
       }

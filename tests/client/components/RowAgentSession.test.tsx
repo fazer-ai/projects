@@ -30,6 +30,7 @@ import { deferred, installFakeApi } from "../utils/fakeApi";
 import { fakeSockets } from "../utils/fakeSockets";
 import { holdMidday } from "../utils/middayClock";
 import { makeTask } from "../utils/taskFixture";
+import { findToast } from "../utils/toasts";
 
 holdMidday();
 
@@ -201,9 +202,7 @@ describe("the agent session on a task row", () => {
       fireEvent.click(button);
     });
     expect(
-      await screen.findByText(
-        "Your resume commands were not loaded yet. Try again.",
-      ),
+      await findToast("Your resume commands were not loaded yet. Try again."),
     ).toBeInTheDocument();
     expect(written).toEqual([]);
     await act(async () => {
