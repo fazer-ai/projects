@@ -1440,6 +1440,253 @@ describeIntegration("import of an organization's archive (#947)", () => {
     expect(await counts(1n)).toEqual(before);
   });
 
+  // NOTE: fazer-ai/projects#1049. Views of the person by a label no task of the Pessoal carries and by
+  // statuses of a workflow it does not use, the ids inside every kind of nested predicate.
+  async function viewsByIdsOutsideThePessoal(headers: Record<string, string>) {
+    const label = await createLabel(headers, { title: "Sem tarefa" });
+    const gone = await createLabel(headers, { title: "Apagada depois" });
+    const workflow = await prisma.taskWorkflow.create({
+      data: {
+        orgId: 1n,
+        name: "Fluxo do time",
+        statuses: {
+          create: [
+            { name: "Na fila", category: "TODO", isDefault: true },
+            { name: "Em prova", category: "IN_PROGRESS", sortOrder: 1024 },
+          ],
+        },
+      },
+      include: { statuses: { orderBy: { id: "asc" } } },
+    });
+    const statusIds = workflow.statuses.map((s) => s.id.toString());
+    const filters: Record<string, unknown> = {
+      "Por etiqueta": {
+        or: [
+          { not: { field: "label", op: "eq", value: label.id } },
+          { field: "text", op: "contains", value: "café" },
+        ],
+      },
+      "Por status": {
+        and: [
+          { field: "status", op: "in", value: statusIds },
+          { field: "assignee", op: "eq", value: "me" },
+        ],
+      },
+      "Por etiqueta apagada": { field: "label", op: "eq", value: gone.id },
+    };
+    for (const [name, filter] of Object.entries(filters))
+      await okJson(
+        await json("/api/v1/saved-views", "POST", { name, filter }, headers),
+        201,
+      );
+    return { label, gone, filters };
+  }
+
+  const viewsOf = async (orgId: bigint, ownerId: bigint) =>
+    Object.fromEntries<unknown>(
+      (
+        await prisma.savedView.findMany({
+          where: { orgId, ownerId, deletedAt: null },
+          select: { name: true, filter: true },
+        })
+      ).map((v) => [v.name, v.filter]),
+    );
+  const lossesOf = (
+    report: { losses: Array<{ kind: string; detail?: string | null }> },
+    kind: string,
+  ) =>
+    report.losses
+      .filter((l) => l.kind === kind)
+      .map((l) => l.detail)
+      .toSorted();
+  const marker = (missing: number, name: string, workflow: string | null) => ({
+    missing,
+    name,
+    workflow,
+  });
+  const byStatusIncomplete = {
+    and: [
+      {
+        field: "status",
+        op: "in",
+        value: [
+          marker(1, "Na fila", "Fluxo do time"),
+          marker(2, "Em prova", "Fluxo do time"),
+        ],
+      },
+      { field: "assignee", op: "eq", value: "me" },
+    ],
+  };
+
+  test("a personal export restored at home brings its views back whole, and marks only the one by a label deleted since", async () => {
+    const w = await world();
+    await personalSeed(w.headers);
+    const { gone, filters } = await viewsByIdsOutsideThePessoal(w.headers);
+    const carried = await prisma.label.findFirstOrThrow({
+      where: { orgId: 1n, title: "médico" },
+      select: { id: true },
+    });
+    const byCarried = {
+      field: "label",
+      op: "eq",
+      value: carried.id.toString(),
+    };
+    await okJson(
+      await json(
+        "/api/v1/saved-views",
+        "POST",
+        { name: "Por etiqueta usada", filter: byCarried },
+        w.headers,
+      ),
+      201,
+    );
+    const archive = await exportTo(w.headers, "p.zip", "personal");
+    await prisma.savedView.deleteMany({ where: { ownerId: w.dona.id } });
+    await prisma.label.delete({ where: { id: BigInt(gone.id) } });
+    // NOTE: the label was renamed since, and another one has its old title.
+    await prisma.label.update({
+      where: { id: carried.id },
+      data: { title: "clínica" },
+    });
+    await createLabel(w.headers, { title: "médico" });
+    const { report } = await importFile(1n, w.dona.id, archive.path);
+    expect(await viewsOf(1n, w.dona.id)).toEqual({
+      "Por etiqueta usada": byCarried,
+      "Por etiqueta": filters["Por etiqueta"],
+      "Por status": filters["Por status"],
+      "Por etiqueta apagada": {
+        field: "label",
+        op: "eq",
+        value: marker(1, "Apagada depois", null),
+      },
+    });
+    expect(lossesOf(report, "view_incomplete")).toEqual([
+      expect.stringContaining('the label "Apagada depois"'),
+    ]);
+  });
+
+  test("in another organization a view takes the label of the same title, comes in marked for what has no match, and creates no label or workflow", async () => {
+    const w = await world();
+    await personalSeed(w.headers);
+    await viewsByIdsOutsideThePessoal(w.headers);
+    const archive = await exportTo(w.headers, "p.zip", "personal");
+    const twin = await prisma.label.create({
+      data: { orgId: 2n, title: "sem tarefa", color: "#123456" },
+    });
+    const before = await counts(2n);
+    const { report } = await importFile(2n, w.dona.id, archive.path);
+    expect(await viewsOf(2n, w.dona.id)).toEqual({
+      "Por etiqueta": {
+        or: [
+          { not: { field: "label", op: "eq", value: twin.id.toString() } },
+          { field: "text", op: "contains", value: "café" },
+        ],
+      },
+      "Por status": byStatusIncomplete,
+      "Por etiqueta apagada": {
+        field: "label",
+        op: "eq",
+        value: marker(1, "Apagada depois", null),
+      },
+    });
+    expect(report.created["saved-views"]).toBe(3);
+    expect(lossesOf(report, "view_incomplete")).toEqual([
+      expect.stringContaining('"Por etiqueta apagada"'),
+      expect.stringContaining('the status "Na fila", the status "Em prova"'),
+    ]);
+    const after = await counts(2n);
+    expect(after.labels).toBe(before.labels as number);
+    expect(after.task_workflows).toBe(before.task_workflows as number);
+
+    // NOTE: exported again while incomplete, it carries what it said, and comes in saying the same.
+    const again = await exportTo(
+      inOrg(w.cookie, "outra"),
+      "again.zip",
+      "personal",
+    );
+    await importFile(2n, w.bia.id, again.path);
+    expect((await viewsOf(2n, w.bia.id))["Por status"]).toEqual(
+      byStatusIncomplete,
+    );
+  });
+
+  test("a status of the Pessoal that a task takes under another name is not taken by a view", async () => {
+    const w = await world();
+    await personalSeed(w.headers);
+    const [own] = await prisma.taskStatus.findMany({
+      where: { orgId: 1n, isDefault: true, workflow: { isDefault: true } },
+      select: { id: true, name: true, workflow: { select: { name: true } } },
+    });
+    if (!own) throw new Error("the seed has a default status");
+    const filter = { field: "status", op: "eq", value: own.id.toString() };
+    await okJson(
+      await json(
+        "/api/v1/saved-views",
+        "POST",
+        { name: "Entrada", filter },
+        w.headers,
+      ),
+      201,
+    );
+    const archive = await exportTo(w.headers, "p.zip", "personal");
+    await prisma.taskStatus.updateMany({
+      where: { orgId: 2n, isDefault: true, workflow: { isDefault: true } },
+      data: { name: "Caixa de entrada" },
+    });
+    await importFile(2n, w.dona.id, archive.path);
+    expect((await viewsOf(2n, w.dona.id)).Entrada).toEqual({
+      ...filter,
+      value: marker(1, own.name, own.workflow.name),
+    });
+  });
+
+  test("only the exporter, back at the same installation, has a status kept by its number", async () => {
+    const w = await world();
+    await personalSeed(w.headers);
+    await viewsByIdsOutsideThePessoal(w.headers);
+    const archive = await exportTo(w.headers, "p.zip", "personal");
+    await importFile(1n, w.bia.id, archive.path);
+    expect((await viewsOf(1n, w.bia.id))["Por status"]).toEqual(
+      byStatusIncomplete,
+    );
+
+    await prisma.savedView.deleteMany({ where: { ownerId: w.dona.id } });
+    const id = await createFileImport({
+      orgId: 1n,
+      userId: w.dona.id,
+      archivePath: archive.path,
+    });
+    await runInOrganization(1n, w.dona.id, () => parseImport(1n, id));
+    await requestApply(1n, id, w.dona.id);
+    const run = await prisma.import.findUniqueOrThrow({ where: { id } });
+    // NOTE: another uuid than the archive's is another installation, while every status here keeps the
+    // number the archive has.
+    const orgUuid = crypto.randomUUID();
+    const write = () =>
+      runInOrganization(1n, w.dona.id, async () => {
+        const { fileSource, ZipReader } = await import(
+          "@/shared/portability/zip"
+        );
+        const { model } = await readProjectsArchive(fileSource(archive.path));
+        const writer = new ImportWriter(
+          { orgId: 1n, importId: id, importerId: w.dona.id, orgUuid },
+          model,
+          run.plan as never,
+        );
+        return writer.run(await ZipReader.open(fileSource(archive.path)));
+      });
+    const report = await write();
+    expect((await viewsOf(1n, w.dona.id))["Por status"]).toEqual(
+      byStatusIncomplete,
+    );
+    const said = lossesOf(report, "view_incomplete");
+    expect(said).toEqual([expect.stringContaining('"Por status"')]);
+    // NOTE: the same run once more, as a resume finds the views the attempt before it wrote.
+    const resumed = await write();
+    expect(resumed.created["saved-views"]).toBe(report.created["saved-views"]);
+    expect(lossesOf(resumed, "view_incomplete")).toEqual(said);
+  });
+
   test("a personal archive reaches only its recipient's Pessoal: a task moved out of it since is neither matched natively nor written under", async () => {
     const w = await world();
     const moved = await personalSeed(w.headers);

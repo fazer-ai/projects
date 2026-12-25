@@ -41,7 +41,10 @@ const SHARED_NOTE =
   "A view is its owner's alone (anyone else gets not_found, an admin too); a shared view is read by everyone and created, changed or deleted only with the admin scope (forbidden otherwise), and is read with the reader's me and time zone.";
 
 const VIEW_SHAPE =
-  "{ id, ownerId, shared, name, slug, filter, sort, groupBy, layout, externalId, createdAt, updatedAt }";
+  "{ id, ownerId, shared, name, slug, filter, missing, sort, groupBy, layout, externalId, createdAt, updatedAt }";
+
+const MISSING_NOTE =
+  "missing lists the conditions of an imported view with no match here ({ ref, field: label or status, name, workflow, excluded: the view leaves out what has it }); each sits in filter as { missing: ref, name, workflow } where an id would be. Such a view has no tasks to read: saved_view_tasks is unprocessable until saved_view_update sends the filter with a label or status id of this organization in each one's place. Ask the person which one to use.";
 
 const ViewIdArg = IdArg("The saved view's id, as saved_views_list shows it.");
 
@@ -79,7 +82,7 @@ const viewNotFound = () => new SavedViewNotFoundError();
 
 const SAVED_VIEWS_LIST = defineTool({
   name: "saved_views_list",
-  description: `The saved views you can read: yours, then the shared ones, each by name: { data: [${VIEW_SHAPE}] }. Each is a named tasks_search filter and sort, with how the web shows it (groupBy, layout); saved_view_tasks reads its tasks. ${SHARED_NOTE} Same as GET /api/v1/saved-views and GET /api/v1/saved-views/:id.`,
+  description: `The saved views you can read: yours, then the shared ones, each by name: { data: [${VIEW_SHAPE}] }. Each is a named tasks_search filter and sort, with how the web shows it (groupBy, layout); saved_view_tasks reads its tasks. ${MISSING_NOTE} ${SHARED_NOTE} Same as GET /api/v1/saved-views and GET /api/v1/saved-views/:id.`,
   mode: "read",
   scope: "read",
   input: Type.Object({}),
@@ -90,7 +93,7 @@ const SAVED_VIEWS_LIST = defineTool({
 
 const SAVED_VIEW_TASKS = defineTool({
   name: "saved_view_tasks",
-  description: `The tasks of a saved view: tasks_search with the view's filter and sort, read with your me and in tz (default: yours): { data, total, limit, offset, meta: { resolved, tz } }. An id that is not one of your views or a shared one is not_found. Same as GET /api/v1/saved-views/:id/tasks. ${ROW_NOTE}`,
+  description: `The tasks of a saved view: tasks_search with the view's filter and sort, read with your me and in tz (default: yours): { data, total, limit, offset, meta: { resolved, tz } }. An id that is not one of your views or a shared one is not_found, and a view with anything in missing is unprocessable. Same as GET /api/v1/saved-views/:id/tasks. ${ROW_NOTE}`,
   mode: "read",
   scope: "read",
   input: Type.Object({

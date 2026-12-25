@@ -1112,7 +1112,8 @@
       "status_merged": "Status associados a um do mesmo tipo aqui: {{count}}",
       "subscription_unmapped": "Inscrições de pessoas sem correspondência aqui: {{count}}",
       "unknown_field": "Campos de uma versão mais nova do formato, ignorados: {{count}}",
-      "view_filter_names_ids": "Visões salvas cujo filtro cita algo pelo id, o que a importação ainda não traz: {{count}}"
+      "view_filter_names_ids": "Visões salvas cujo filtro cita algo pelo id, o que a importação ainda não traz: {{count}}",
+      "view_incomplete": "Visões salvas que entraram incompletas, com uma etiqueta ou um status sem par aqui: {{count}}. Abra cada uma para escolher o que usar."
     },
     "lossesTitle": "O que não vem",
     "lossesUnmapped_one": "Pessoas sem correspondência aqui: {{count}}. Elas perdem atribuições, lembretes, inscrições e pedidos de revisão, e o que escreveram fica com quem começou a importação como autor, com o nome delas.",
@@ -3340,6 +3341,31 @@
     }
   },
   "views": {
+    "incomplete": {
+      "badge": "Incompleta",
+      "chooseLabel": "Escolha uma etiqueta",
+      "chooseStatus": "Escolha um status",
+      "completed": "Visão “{{name}}” completada.",
+      "description": "Ela foi importada, e parte do filtro não tem par nesta organização. Escolha o que usar em cada condição abaixo. Até lá, nenhuma tarefa aparece, porque a lista estaria errada.",
+      "descriptionShared": "Ela foi importada, e parte do filtro não tem par nesta organização. Um admin da organização precisa escolher o que usar em cada condição abaixo. Até lá, nenhuma tarefa aparece, porque a lista estaria errada.",
+      "failed": "Não foi possível completar a visão.",
+      "label": "Com a etiqueta “{{name}}”",
+      "labelRequired": "Escolha uma etiqueta.",
+      "labelUnnamed": "Com uma etiqueta",
+      "loadError": "Não foi possível carregar as etiquetas e os status.",
+      "noLabels": "Esta organização ainda não tem etiquetas. Crie uma em uma tarefa e volte aqui.",
+      "notLabel": "Sem a etiqueta “{{name}}”",
+      "notLabelUnnamed": "Sem uma etiqueta",
+      "notStatus": "Fora do status “{{name}}”",
+      "notStatusOf": "Fora do status “{{name}}” do fluxo “{{workflow}}”",
+      "notStatusUnnamed": "Fora de um status",
+      "status": "No status “{{name}}”",
+      "statusOf": "No status “{{name}}” do fluxo “{{workflow}}”",
+      "statusRequired": "Escolha um status.",
+      "statusUnnamed": "Em um status",
+      "submit": "Completar visão",
+      "title": "Esta visão está incompleta"
+    },
     "nav": {
       "loadError": "Não foi possível carregar suas visões.",
       "title": "Visões"

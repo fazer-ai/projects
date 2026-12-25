@@ -9,7 +9,9 @@ import {
   listSavedViews,
   SavedViewConflictError,
   SavedViewForbiddenError,
+  SavedViewIncompleteError,
   SavedViewNotFoundError,
+  SavedViewOperandError,
   SavedViewRuleError,
   SLUG_MAX_LENGTH,
   SLUG_PATTERN,
@@ -117,6 +119,47 @@ export function savedViewRefusal(
       },
     };
   }
+  if (error instanceof SavedViewIncompleteError) {
+    // NOTE: what the archive called each one, quoted, or the bare word when it did not say.
+    const missing = error.missing
+      .map((operand) => {
+        const kind =
+          operand.field === "label"
+            ? translate("errors.savedViewMissingLabel", "label")
+            : translate("errors.savedViewMissingStatus", "status");
+        return operand.name ? `${kind} "${operand.name}"` : kind;
+      })
+      .join(", ");
+    return {
+      status: 422,
+      body: {
+        error: translate(
+          "errors.savedViewIncomplete",
+          "This imported view is incomplete. These conditions have no match here: {{missing}}. Choose a label or status of this organization for each one before reading its tasks",
+          { missing },
+        ),
+      },
+    };
+  }
+  if (error instanceof SavedViewOperandError) {
+    return {
+      status: 422,
+      body: {
+        error:
+          error.field === "label"
+            ? translate(
+                "errors.savedViewLabelUnknown",
+                "Label {{id}} does not exist in this organization",
+                { id: error.operandId },
+              )
+            : translate(
+                "errors.savedViewStatusUnknown",
+                "Status {{id}} does not exist in this organization",
+                { id: error.operandId },
+              ),
+      },
+    };
+  }
   if (error instanceof SavedViewRuleError) {
     return {
       status: 422,
@@ -218,7 +261,7 @@ export const savedViewsController = new Elysia({
           200: jsonResponse(
             docText(
               "openapi.views.theSavedViews",
-              "Returns `{ data }`, with `id`, `ownerId`, `shared`, `name`, `slug`, `filter`, `sort`, `groupBy`, `layout`, `externalId`, `createdAt` and `updatedAt` for each view.",
+              "Returns `{ data }`, with `id`, `ownerId`, `shared`, `name`, `slug`, `filter`, `missing`, `sort`, `groupBy`, `layout`, `externalId`, `createdAt` and `updatedAt` for each view. `missing` lists the label and status conditions of an imported view that have no match here, and is empty for a complete one.",
             ),
           ),
         }),
@@ -340,7 +383,7 @@ export const savedViewsController = new Elysia({
         ),
         docText(
           "openapi.views.tasksOfASavedView.description",
-          "`POST /tasks/search` with the view's filter and sort, for the reader in `tz` (default: the reader's timezone). Answers `{ data, total, limit, offset, meta: { resolved, tz } }`.",
+          "`POST /tasks/search` with the view's filter and sort, for the reader in `tz` (default: the reader's timezone). Answers `{ data, total, limit, offset, meta: { resolved, tz } }`. An imported view with conditions in `missing` answers 422 until its filter is completed.",
         ),
       ),
       response: searchErrors(401, 403, 404, 503),
@@ -412,7 +455,7 @@ export const savedViewsController = new Elysia({
           ),
           docText(
             "openapi.views.updateASavedView.description",
-            "Updates only the fields supplied. Whether the view is shared is fixed at creation, and updating a shared view requires the admin scope.",
+            "Updates only the fields supplied. Whether the view is shared is fixed at creation, and updating a shared view requires the admin scope. To complete an imported view, send `filter` with a label or status id of this organization in place of each marker.",
           ),
         ),
         ...successResponses({

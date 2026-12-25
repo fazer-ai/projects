@@ -44567,7 +44567,7 @@
         "description": "Lista primeiro as visões salvas de quem chama e depois as visões compartilhadas. Cada grupo é ordenado por nome.",
         "responses": {
           "200": {
-            "description": "Retorna `{ data }`, com `id`, `ownerId`, `shared`, `name`, `slug`, `filter`, `sort`, `groupBy`, `layout`, `externalId`, `createdAt` e `updatedAt` para cada visualização."
+            "description": "Retorna `{ data }`, com `id`, `ownerId`, `shared`, `name`, `slug`, `filter`, `missing`, `sort`, `groupBy`, `layout`, `externalId`, `createdAt` e `updatedAt` para cada visão. `missing` lista as condições de etiqueta e status de uma visão importada que não têm par aqui, e fica vazia numa visão completa."
           },
           "401": {
             "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
@@ -45138,7 +45138,7 @@
           "Search"
         ],
         "summary": "Atualizar uma visão salva",
-        "description": "Atualiza apenas os campos enviados. O compartilhamento da visão é definido na criação, e atualizar uma visão compartilhada exige o escopo admin.",
+        "description": "Atualiza apenas os campos enviados. O compartilhamento da visão é definido na criação, e atualizar uma visão compartilhada exige o escopo admin. Para completar uma visão importada, envie `filter` com o id de uma etiqueta ou de um status desta organização no lugar de cada marcador.",
         "parameters": [
           {
             "name": "id",
@@ -45668,7 +45668,7 @@
           "Search"
         ],
         "summary": "Listar as tarefas de uma visão salva",
-        "description": "Executa `POST /tasks/search` com o filtro e a ordenação da visão, para quem consulta, no fuso `tz` (por padrão, o fuso horário de quem consulta). Responde com `{ data, total, limit, offset, meta: { resolved, tz } }`.",
+        "description": "Executa `POST /tasks/search` com o filtro e a ordenação da visão, para quem consulta, no fuso `tz` (por padrão, o fuso horário de quem consulta). Responde com `{ data, total, limit, offset, meta: { resolved, tz } }`. Uma visão importada com condições em `missing` responde 422 até o filtro ser completado.",
         "parameters": [
           {
             "name": "id",

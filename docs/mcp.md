@@ -1362,8 +1362,10 @@ The open tasks with a review request, oldest request first. `waitingOn: "me"`: t
 ```
 
 ```json
-{ "data": [{ "id": "4", "ownerId": "3", "shared": false, "name": "Minhas da semana", "slug": "minhas-da-semana", "filter": { "and": [{ "field": "assignee", "op": "eq", "value": "me" }, { "field": "dueAt", "op": "lte", "value": "endOfWeek" }] }, "sort": [{ "field": "dueAt", "dir": "asc" }], "groupBy": null, "layout": "list", "externalId": null, "createdAt": "2026-10-20T12:00:00.000Z", "updatedAt": "2026-10-20T12:00:00.000Z" }] }
+{ "data": [{ "id": "4", "ownerId": "3", "shared": false, "name": "Minhas da semana", "slug": "minhas-da-semana", "filter": { "and": [{ "field": "assignee", "op": "eq", "value": "me" }, { "field": "dueAt", "op": "lte", "value": "endOfWeek" }] }, "missing": [], "sort": [{ "field": "dueAt", "dir": "asc" }], "groupBy": null, "layout": "list", "externalId": null, "createdAt": "2026-10-20T12:00:00.000Z", "updatedAt": "2026-10-20T12:00:00.000Z" }] }
 ```
+
+`missing` is empty except in an imported view whose label or status had no match here (`portability.md` 4.4). There it names each condition to choose, and `filter` has a marker in the place of its id.
 
 Mine first, then the shared ones, each by name. It also answers `GET /saved-views/:id`: one view is an entry of this list, so no tool reads it alone. A view is its owner's alone (someone else's personal view is in nobody else's list, an admin's included); a shared one (`shared: true`, `ownerId: null`) is everyone's to read.
 
@@ -1377,7 +1379,7 @@ Mine first, then the shared ones, each by name. It also answers `GET /saved-view
 { "data": [{ "id": "12", "title": "enviar proposta", "dueAt": "2026-10-31T12:00:00-03:00", "...": "..." }], "total": 1, "limit": 20, "offset": 0, "meta": { "resolved": { "endOfWeek": "2026-11-01T23:59:59.999-03:00" }, "tz": "America/Sao_Paulo" } }
 ```
 
-`tasks_search` with the view's filter and sort, read with the reader's `me` and in `tz` (the reader's zone by default), so a shared "assigned to me" shows each person their own tasks. The rows are the compact ones every list answers. A saved filter the grammar no longer reads is `unprocessable`, naming the part that is wrong; a view that is neither yours nor shared is `not_found`.
+`tasks_search` with the view's filter and sort, read with the reader's `me` and in `tz` (the reader's zone by default), so a shared "assigned to me" shows each person their own tasks. The rows are the compact ones every list answers. A saved filter the grammar no longer reads is `unprocessable`, naming the part that is wrong, and so is an incomplete imported view, naming the conditions in `missing`; a view that is neither yours nor shared is `not_found`.
 
 ### `saved_view_create`
 
@@ -1401,7 +1403,7 @@ Mine first, then the shared ones, each by name. It also answers `GET /saved-view
 { "before": { "id": "4", "layout": "list", "groupBy": null, "...": "..." }, "after": { "id": "4", "layout": "kanban", "groupBy": "status", "...": "..." } }
 ```
 
-Partial, like the REST PATCH: an omitted field never changes, `null` clears `groupBy` and `externalId`, and a `filter` or `sort` given replaces the saved one whole. Whether a view is shared is fixed at creation. Someone else's personal view is `not_found`; a shared one without the `admin` scope is `forbidden`.
+Partial, like the REST PATCH: an omitted field never changes, `null` clears `groupBy` and `externalId`, and a `filter` or `sort` given replaces the saved one whole. To complete an imported view, send its `filter` with a label or status id of this organization in the place of each marker (`labels_list`, `workflows_list`): an id from elsewhere is `unprocessable`. Whether a view is shared is fixed at creation. Someone else's personal view is `not_found`; a shared one without the `admin` scope is `forbidden`.
 
 ### `saved_view_delete`
 

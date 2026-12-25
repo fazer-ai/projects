@@ -493,11 +493,16 @@
     "reviewToldToday": "The approver was already told about this request today; try again tomorrow",
     "reviewUnknownApprover": "The approver must be an existing, active user",
     "savedViewExternalIdTaken": "Another view already has this externalId",
+    "savedViewIncomplete": "This imported view is incomplete. These conditions have no match here: {{missing}}. Choose a label or status of this organization for each one before reading its tasks",
+    "savedViewLabelUnknown": "Label {{id}} does not exist in this organization",
+    "savedViewMissingLabel": "label",
+    "savedViewMissingStatus": "status",
     "savedViewNameBlank": "Name cannot be blank",
     "savedViewNotFound": "Saved view not found",
     "savedViewShared": "A shared view is created, changed and deleted only with the admin scope",
     "savedViewSlugInvalid": "The slug must be lowercase letters and digits joined by hyphens; give one when the name has none",
     "savedViewSlugTaken": "You already have a view with this slug",
+    "savedViewStatusUnknown": "Status {{id}} does not exist in this organization",
     "scopeNotHeld": "Cannot grant a scope you do not hold",
     "seatLimit": "The organization's plan has no seat left for another member. An owner can see the plan in Settings → Organization.",
     "sessionRequired": "This is managed from the web app, not with an API key",
@@ -2224,12 +2229,12 @@
         "summary": "Search tasks (query string)"
       },
       "tasksOfASavedView": {
-        "description": "`POST /tasks/search` with the view's filter and sort, for the reader in `tz` (default: the reader's timezone). Answers `{ data, total, limit, offset, meta: { resolved, tz } }`.",
+        "description": "`POST /tasks/search` with the view's filter and sort, for the reader in `tz` (default: the reader's timezone). Answers `{ data, total, limit, offset, meta: { resolved, tz } }`. An imported view with conditions in `missing` answers 422 until its filter is completed.",
         "summary": "Tasks of a saved view"
       },
       "theFilterDslIsDocumented": "The `FilterNode` schema supports `{ and: [...] }`, `{ or: [...] }`, `{ not: node }` and conditions of the form `{ field, op, value }`, with up to {{filterMaxDepth}} levels and {{filterMaxNodes}} nodes. Relative dates such as `today`, `amanhã+2d` and `endOfWeek`, as well as `YYYY-MM-DD`, resolve in `tz`, which defaults to the caller’s time zone. `meta.resolved` shows the resolved values. An invalid filter or sort returns 422 with `path`, a JSON Pointer such as `/filter/and/1`, and `code`.",
       "theSavedView": "The saved view.",
-      "theSavedViews": "Returns `{ data }`, with `id`, `ownerId`, `shared`, `name`, `slug`, `filter`, `sort`, `groupBy`, `layout`, `externalId`, `createdAt` and `updatedAt` for each view.",
+      "theSavedViews": "Returns `{ data }`, with `id`, `ownerId`, `shared`, `name`, `slug`, `filter`, `missing`, `sort`, `groupBy`, `layout`, `externalId`, `createdAt` and `updatedAt` for each view. `missing` lists the label and status conditions of an imported view that have no match here, and is empty for a complete one.",
       "theUpdatedView": "The updated view.",
       "theViewIsDeleted": "The view is deleted.",
       "today": {
@@ -2244,7 +2249,7 @@
         "summary": "Upcoming"
       },
       "updateASavedView": {
-        "description": "Updates only the fields supplied. Whether the view is shared is fixed at creation, and updating a shared view requires the admin scope.",
+        "description": "Updates only the fields supplied. Whether the view is shared is fixed at creation, and updating a shared view requires the admin scope. To complete an imported view, send `filter` with a label or status id of this organization in place of each marker.",
         "summary": "Update a saved view"
       },
       "updateSavedViewExternalId": "External ID for the view. Send `null` to clear it.",

@@ -1,8 +1,8 @@
-import { Bookmark, Users } from "lucide-react";
+import { Bookmark, TriangleAlert, Users } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { NavLink } from "react-router";
 import { useSavedViews } from "@/client/contexts/SavedViewsContext";
-import { savedViewHref } from "@/client/lib/savedViews";
+import { isIncomplete, savedViewHref } from "@/client/lib/savedViews";
 import { cn, loadErrorMessage } from "@/client/lib/utils";
 
 // The reader's saved views under the project tree. Nothing to show is nothing rendered: a view is
@@ -65,6 +65,13 @@ export function SavedViewsNav({
             >
               <Bookmark aria-hidden="true" className="h-4 w-4 shrink-0" />
               <span className="min-w-0 flex-1 truncate">{view.name}</span>
+              {isIncomplete(view) && (
+                <TriangleAlert
+                  role="img"
+                  aria-label={t("views.incomplete.badge", "Incomplete")}
+                  className="h-3.5 w-3.5 shrink-0 text-warning"
+                />
+              )}
               {view.shared && (
                 <Users
                   role="img"

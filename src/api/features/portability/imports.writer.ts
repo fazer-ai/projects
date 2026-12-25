@@ -73,6 +73,13 @@ import {
 import type { Loss, NeutralModel } from "@/shared/portability/neutral";
 import type { ZipReader } from "@/shared/portability/zip";
 import { savedViewGroupColumns } from "@/shared/saved-view-group";
+import {
+  type MissingField,
+  type MissingOperand,
+  missingMarker,
+  missingOperands,
+  readMarker,
+} from "@/shared/saved-view-missing";
 import type { ImportPlan } from "./imports.plan";
 import {
   type RewriteContext,
@@ -211,6 +218,9 @@ export class ImportWriter {
   private readonly personRecord = new Map<string, EntityRecord<"people">>();
   private readonly workflows = new Map<string, bigint>();
   private readonly statuses = new Map<string, bigint>();
+  // NOTE: the archive's statuses a task takes under another name here (`status_merged`): near enough
+  // for a task, not for a filter, which would show other tasks (fazer-ai/projects#1049).
+  private readonly statusesMerged = new Set<string>();
   private readonly labels = new Map<string, bigint>();
   private readonly projects = new Map<string, FoundProject>();
   private readonly tasks = new Map<string, FoundTask>();
@@ -536,6 +546,7 @@ export class ImportWriter {
                   select: { id: true },
                 }));
               if (fallback) this.statuses.set(status.id, fallback.id);
+              this.statusesMerged.add(status.id);
               this.loss(
                 "status_merged",
                 `workflows.statuses:${status.id}`,
@@ -672,12 +683,14 @@ export class ImportWriter {
       if (
         hit.category !== status.category ||
         hit.name.trim().toLowerCase() !== status.name.trim().toLowerCase()
-      )
+      ) {
+        this.statusesMerged.add(status.id);
         this.loss(
           "status_merged",
           `workflows.statuses:${status.id}`,
           `the status "${status.name}" became "${hit.name}" in the Pessoal`,
         );
+      }
     }
     this.workflows.set(workflow.id, workflowId);
     this.report.skipped.workflows += 1;
@@ -1949,10 +1962,12 @@ export class ImportWriter {
         this.report.skipped["saved-views"] += 1;
         continue;
       }
-      // NOTE: 4.4. The filter's operands through the maps, over its tree; a view with one that does not
-      // map is not imported, since a filter with a condition dropped or pointed elsewhere shows other
-      // tasks under the same name.
-      const remapped = await this.remapFilter(v.filter);
+      // NOTE: 4.4. The filter's operands through the maps, over its tree. A label or a status that is
+      // nothing here leaves a marker in its place, and the view comes in incomplete, for its reader to
+      // choose one (fazer-ai/projects#1049); with a person or a project that does not map it is not
+      // imported. A condition is never dropped nor pointed elsewhere, which would show other tasks
+      // under the same name.
+      const remapped = await this.remapFilter(v);
       if ("unmapped" in remapped) {
         this.report.skipped["saved-views"] += 1;
         this.loss(
@@ -1976,10 +1991,24 @@ export class ImportWriter {
         const found = await this.findByKey("savedView", tx, key, {
           ownerId: this.personal?.recipientId,
         });
+        // NOTE: also of a view an attempt that died wrote: a resumed run reports what one run would.
+        const sayIncomplete = () => {
+          const missing = missingOperands(remapped.filter);
+          if (missing.length > 0)
+            this.loss(
+              "view_incomplete",
+              `saved-views:${v.id}`,
+              `the view "${v.name}" came in incomplete, with nothing here for ${missing
+                .map((m) =>
+                  m.name ? `the ${m.field} "${m.name}"` : `a ${m.field}`,
+                )
+                .join(", ")}`,
+            );
+        };
         if (found) {
-          this.report[this.ofRun("saved_view", found) ? "created" : "skipped"][
-            "saved-views"
-          ] += 1;
+          const ofRun = this.ofRun("saved_view", found);
+          this.report[ofRun ? "created" : "skipped"]["saved-views"] += 1;
+          if (ofRun) sayIncomplete();
           return;
         }
         const taken = new Set(
@@ -2025,6 +2054,7 @@ export class ImportWriter {
           select: { id: true },
         });
         this.report.created["saved-views"] += 1;
+        sayIncomplete();
         await this.item(tx, "saved_view", row.id);
       });
     }
@@ -2369,16 +2399,102 @@ export class ImportWriter {
     return this.numbersCache;
   }
 
+  // NOTE: fazer-ai/projects#1049. What of this organization a view's operand can be besides what the
+  // archive's records map to: a label by its title, as `writeWorkflowsAndLabels` finds one, and, when a
+  // personal archive is restored here by the person who exported it, a status or a label by its own id,
+  // which is still the same row. In any other import the same number would be something else.
+  private hereCache: {
+    statuses: Set<string>;
+    labels: Set<string>;
+    titles: Map<string, string>;
+  } | null = null;
+
+  private async operandsHere() {
+    if (this.hereCache) return this.hereCache;
+    const home =
+      this.plan.personal?.exporter === true &&
+      originOf(this.source) === `projects:${this.target.orgUuid}`;
+    const where = { orgId: this.target.orgId };
+    const labels = await prisma.label.findMany({
+      where,
+      select: { id: true, title: true },
+    });
+    const statuses = home
+      ? await prisma.taskStatus.findMany({ where, select: { id: true } })
+      : [];
+    this.hereCache = {
+      statuses: new Set(statuses.map((s) => s.id.toString())),
+      labels: new Set(home ? labels.map((l) => l.id.toString()) : []),
+      titles: new Map(
+        labels.map((l) => [l.title.toLowerCase(), l.id.toString()]),
+      ),
+    };
+    return this.hereCache;
+  }
+
+  // NOTE: What the archive calls a label or a status: the view's own `operands` (format 1.1), else its
+  // record, which an older archive has for the ones its tasks use.
+  private operandName(
+    view: EntityRecord<"saved-views">,
+    field: MissingField,
+    id: string,
+  ): Pick<MissingOperand, "name" | "workflow"> {
+    const said = view.operands?.find((o) => o.field === field && o.id === id);
+    if (said) return { name: said.name, workflow: said.workflow };
+    if (field === "label") {
+      const label = this.model.labels.find((l) => l.exact?.id === id)?.exact;
+      return { name: label?.title ?? null, workflow: null };
+    }
+    for (const { exact } of this.model.workflows) {
+      const status = exact?.statuses.find((s) => s.id === id);
+      if (exact && status) return { name: status.name, workflow: exact.name };
+    }
+    return { name: null, workflow: null };
+  }
+
   // NOTE: 4.4. A saved view's filter with every operand mapped: a project through the projects (by its
   // number), a status and a label through theirs, a person through the people mapping, inside every
-  // nested predicate; `me` is the reader and stays. The first operand that maps to nothing is named.
+  // nested predicate; `me` is the reader and stays. A label or a status that is nothing here becomes a
+  // marker (`saved-view-missing.ts`), and so does one that was already missing where the archive was
+  // made. The first person or project that maps to nothing is named.
   private async remapFilter(
-    filter: unknown,
+    view: EntityRecord<"saved-views">,
   ): Promise<{ filter: unknown } | { unmapped: string }> {
     const { projects } = await this.numbers();
+    const here = await this.operandsHere();
     const people = this.people;
     let unmapped: string | null = null;
-    const one = (field: FilterField, value: FilterScalar): FilterScalar => {
+    const refs = new Map<string, number>();
+    const operand = (field: MissingField, value: unknown): unknown => {
+      const marker = readMarker(value);
+      if (!marker && typeof value !== "string" && typeof value !== "number")
+        return value;
+      const id = marker ? null : String(value);
+      const named = marker ?? this.operandName(view, field, id as string);
+      let mapped: string | undefined;
+      if (id !== null) {
+        // NOTE: the same row before one of its old title, which may name another label by now.
+        if (field === "label")
+          mapped = here.labels.has(id) ? id : this.labels.get(id)?.toString();
+        else if (here.statuses.has(id)) mapped = id;
+        else if (!this.statusesMerged.has(id))
+          mapped = this.statuses.get(id)?.toString();
+      }
+      if (!mapped && field === "label" && named.name)
+        mapped = here.titles.get(named.name.toLowerCase());
+      if (mapped) return typeof value === "number" ? Number(mapped) : mapped;
+      const key = `${field}:${marker ? `#${marker.missing}` : id}`;
+      const ref = refs.get(key) ?? refs.size + 1;
+      refs.set(key, ref);
+      return missingMarker({
+        ref,
+        field,
+        name: named.name,
+        workflow: named.workflow,
+      });
+    };
+    const one = (field: FilterField, value: FilterScalar): unknown => {
+      if (field === "label" || field === "status") return operand(field, value);
       if (typeof value !== "string" && typeof value !== "number") return value;
       const id = String(value);
       const kind = FILTER_FIELDS[field].kind;
@@ -2387,8 +2503,6 @@ export class ImportWriter {
         if (id === "me") return value;
         mapped = people.get(id)?.toString();
       } else if (field === "project") mapped = projects.get(id);
-      else if (field === "status") mapped = this.statuses.get(id)?.toString();
-      else if (field === "label") mapped = this.labels.get(id)?.toString();
       else return value;
       if (!mapped) {
         unmapped ??= `${field} ${id}`;
@@ -2419,7 +2533,7 @@ export class ImportWriter {
           : one(field as FilterField, value),
       };
     };
-    const out = walk(filter) as FilterNode;
+    const out = walk(view.filter) as FilterNode;
     return unmapped ? { unmapped } : { filter: out };
   }
 

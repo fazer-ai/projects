@@ -493,11 +493,16 @@
     "reviewToldToday": "O aprovador já foi avisado deste pedido hoje; tente de novo amanhã",
     "reviewUnknownApprover": "O aprovador precisa ser um usuário existente e ativo",
     "savedViewExternalIdTaken": "Outra visão já usa este externalId",
+    "savedViewIncomplete": "Esta visão importada está incompleta. Estas condições não têm par aqui: {{missing}}. Escolha uma etiqueta ou um status desta organização para cada uma antes de ler as tarefas",
+    "savedViewLabelUnknown": "A etiqueta {{id}} não existe nesta organização",
+    "savedViewMissingLabel": "etiqueta",
+    "savedViewMissingStatus": "status",
     "savedViewNameBlank": "O nome não pode ficar em branco",
     "savedViewNotFound": "Visão salva não encontrada",
     "savedViewShared": "Uma visão compartilhada só é criada, alterada ou apagada com o escopo admin",
     "savedViewSlugInvalid": "O slug precisa ser letras minúsculas e dígitos separados por hífen; informe um quando o nome não tiver nenhum",
     "savedViewSlugTaken": "Você já tem uma visão com este slug",
+    "savedViewStatusUnknown": "O status {{id}} não existe nesta organização",
     "scopeNotHeld": "Não é possível conceder um escopo que você não tem",
     "seatLimit": "O plano da organização não tem assento para mais um membro. Um dono pode ver o plano em Configurações → Organização.",
     "sessionRequired": "Isso é gerenciado pelo app web, não com uma chave de API",
@@ -2224,12 +2229,12 @@
         "summary": "Buscar tarefas por query string"
       },
       "tasksOfASavedView": {
-        "description": "Executa `POST /tasks/search` com o filtro e a ordenação da visão, para quem consulta, no fuso `tz` (por padrão, o fuso horário de quem consulta). Responde com `{ data, total, limit, offset, meta: { resolved, tz } }`.",
+        "description": "Executa `POST /tasks/search` com o filtro e a ordenação da visão, para quem consulta, no fuso `tz` (por padrão, o fuso horário de quem consulta). Responde com `{ data, total, limit, offset, meta: { resolved, tz } }`. Uma visão importada com condições em `missing` responde 422 até o filtro ser completado.",
         "summary": "Listar as tarefas de uma visão salva"
       },
       "theFilterDslIsDocumented": "O esquema `FilterNode` aceita `{ and: [...] }`, `{ or: [...] }`, `{ not: node }` e condições no formato `{ field, op, value }`, com até {{filterMaxDepth}} níveis e {{filterMaxNodes}} nós. Datas relativas como `today`, `amanhã+2d` e `endOfWeek`, além de `YYYY-MM-DD`, são resolvidas em `tz`, que usa por padrão o fuso horário de quem chama. `meta.resolved` mostra os valores resolvidos. Um filtro ou uma ordenação inválida retorna 422 com `path`, um JSON Pointer como `/filter/and/1`, e `code`.",
       "theSavedView": "A visão salva.",
-      "theSavedViews": "Retorna `{ data }`, com `id`, `ownerId`, `shared`, `name`, `slug`, `filter`, `sort`, `groupBy`, `layout`, `externalId`, `createdAt` e `updatedAt` para cada visualização.",
+      "theSavedViews": "Retorna `{ data }`, com `id`, `ownerId`, `shared`, `name`, `slug`, `filter`, `missing`, `sort`, `groupBy`, `layout`, `externalId`, `createdAt` e `updatedAt` para cada visão. `missing` lista as condições de etiqueta e status de uma visão importada que não têm par aqui, e fica vazia numa visão completa.",
       "theUpdatedView": "A visão atualizada.",
       "theViewIsDeleted": "A visão foi excluída.",
       "today": {
@@ -2244,7 +2249,7 @@
         "summary": "Listar as tarefas de Próximos"
       },
       "updateASavedView": {
-        "description": "Atualiza apenas os campos enviados. O compartilhamento da visão é definido na criação, e atualizar uma visão compartilhada exige o escopo admin.",
+        "description": "Atualiza apenas os campos enviados. O compartilhamento da visão é definido na criação, e atualizar uma visão compartilhada exige o escopo admin. Para completar uma visão importada, envie `filter` com o id de uma etiqueta ou de um status desta organização no lugar de cada marcador.",
         "summary": "Atualizar uma visão salva"
       },
       "updateSavedViewExternalId": "ID externo da visão. Envie `null` para removê-lo.",

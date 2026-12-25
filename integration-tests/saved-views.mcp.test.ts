@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { compactTasksIn } from "@/api/features/mcp/tools/compact-task";
-import { describeIntegration } from "@/tests/utils/integration-db";
+import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import { toolData, toolError } from "./helpers/mcp";
 import {
   api,
@@ -11,6 +11,7 @@ import {
   withBearer,
 } from "./helpers/principals";
 import {
+  createLabel,
   createTask,
   okJson,
   resetTaskFixtures,
@@ -101,6 +102,50 @@ describeIntegration("saved views over MCP", () => {
   beforeAll(snapshotSeedStatuses);
   beforeEach(resetTaskFixtures);
   afterAll(resetTaskFixtures);
+
+  // NOTE: fazer-ai/projects#1049.
+  test("an incomplete imported view is named by saved_views_list, refused by saved_view_tasks and completed by saved_view_update", async () => {
+    const { gabriel } = await people();
+    const label = await createLabel(withBearer(gabriel.token), {
+      title: "urgente",
+    });
+    const { id } = await prisma.savedView.create({
+      data: {
+        orgId: 1n,
+        ownerId: BigInt(gabriel.id),
+        name: "Importada",
+        slug: "importada",
+        filter: {
+          field: "label",
+          op: "eq",
+          value: { missing: 1, name: "Urgente", workflow: null },
+        },
+      },
+      select: { id: true },
+    });
+    const viewId = id.toString();
+    const { data } = await toolData<{ data: Array<{ missing: unknown }> }>(
+      gabriel.token,
+      "saved_views_list",
+    );
+    expect(data[0]?.missing).toEqual([
+      expect.objectContaining({ ref: 1, field: "label", name: "Urgente" }),
+    ]);
+    const refused = await toolError(gabriel.token, "saved_view_tasks", {
+      viewId,
+    });
+    expect(refused.code).toBe("unprocessable");
+    expect(JSON.stringify(refused)).toContain("Urgente");
+    const { after } = await toolData<{ after: { missing: unknown } }>(
+      gabriel.token,
+      "saved_view_update",
+      { viewId, filter: { field: "label", op: "eq", value: label.id } },
+    );
+    expect(after.missing).toEqual([]);
+    expect(
+      await toolData(gabriel.token, "saved_view_tasks", { viewId }),
+    ).toMatchObject({ data: [], total: 0 });
+  });
 
   test("saved_views_list and saved_view_tasks answer what their REST twins answer for the same key", async () => {
     const { gabriel, chefe } = await people();

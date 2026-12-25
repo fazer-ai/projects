@@ -14,6 +14,7 @@ import {
   recurrenceIcal,
   renderExportSchema,
   SCHEMA_ID,
+  SCHEMA_PATH,
 } from "@/shared/portability/format";
 import {
   checkFormatVersion,
@@ -22,7 +23,7 @@ import {
 
 // NOTE: The committed schema, read by a validator that is not TypeBox, so a keyword TypeBox reads one
 // way and the JSON Schema standard another fails here rather than at a customer's import.
-const published = await Bun.file("schemas/export/v1.0.json").json();
+const published = await Bun.file(SCHEMA_PATH).json();
 const ajv = new Ajv2020({ strict: true, allErrors: true });
 ajv.addSchema(published);
 const validateManifest = ajv.getSchema(SCHEMA_ID);
@@ -273,7 +274,7 @@ describe("reading an archive's formatVersion", () => {
   test("this release's own version reads as is", () => {
     expect(checkFormatVersion(FORMAT_VERSION)).toEqual({
       ok: true,
-      version: { major: 1, minor: 0, patch: 0 },
+      version: { major: 1, minor: 1, patch: 0 },
       newerMinor: false,
       upgrades: 0,
     });

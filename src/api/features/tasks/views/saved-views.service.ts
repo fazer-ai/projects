@@ -17,11 +17,18 @@ import {
 import prisma from "@/api/lib/prisma";
 import type { TransactionClient } from "@/api/lib/tx";
 import type { FilterNode, SortSpec } from "@/shared/filter-dsl";
+import { parseId } from "@/shared/ids";
 import {
   type SavedViewGrouping,
   savedViewGroupColumns,
   savedViewGroupOf,
 } from "@/shared/saved-view-group";
+import {
+  type MissingField,
+  type MissingOperand,
+  missingOperands,
+  namedOperands,
+} from "@/shared/saved-view-missing";
 
 // NOTE: A saved view is a named filter with its sort and presentation. Mine are mine alone: someone
 // else's personal view answers 404 on every route, to an admin too, exactly like a private project.
@@ -61,6 +68,28 @@ export class SavedViewRuleError extends Error {
   }
 }
 
+// NOTE: fazer-ai/projects#1049. The view came from an import with a label or a status that is nothing
+// here, so it has no tasks to answer with until someone chooses: never a list nor a count, which
+// would read as the whole filter's.
+export class SavedViewIncompleteError extends Error {
+  constructor(readonly missing: MissingOperand[]) {
+    super("the saved view is incomplete");
+    this.name = "SavedViewIncompleteError";
+  }
+}
+
+// NOTE: The filter that would complete an imported view names a label or a status that is not this
+// organization's, which would leave it empty with no mark.
+export class SavedViewOperandError extends Error {
+  constructor(
+    readonly field: MissingField,
+    readonly operandId: string,
+  ) {
+    super(`${field} ${operandId} is nothing here`);
+    this.name = "SavedViewOperandError";
+  }
+}
+
 export interface SavedViewActor {
   viewer: ProjectViewer;
   via: ActorVia;
@@ -73,6 +102,8 @@ export interface SavedViewDetail {
   name: string;
   slug: string;
   filter: FilterNode;
+  // NOTE: the conditions still to be chosen here, empty for a complete view.
+  missing: MissingOperand[];
   sort: SortSpec[];
   groupBy: SavedViewGrouping | null;
   layout: SavedViewLayout;
@@ -107,6 +138,7 @@ function serialize(row: Row): SavedViewDetail {
     name: row.name,
     slug: row.slug,
     filter: row.filter as unknown as FilterNode,
+    missing: missingOperands(row.filter),
     sort: row.sort as unknown as SortSpec[],
     groupBy: savedViewGroupOf(row),
     layout: row.layout,
@@ -345,6 +377,43 @@ function activityOf(
   };
 }
 
+// NOTE: Only what the new filter brings: an id the view already had is not this write's to refuse.
+async function assertOperandsHere(
+  tx: TransactionClient,
+  orgId: bigint,
+  before: unknown,
+  after: FilterNode,
+): Promise<void> {
+  const had = namedOperands(before);
+  const brings = namedOperands(after);
+  const added = (field: MissingField) =>
+    brings[field].filter((id) => !had[field].includes(id));
+  const refuseUnknown = (
+    field: MissingField,
+    ids: string[],
+    rows: Array<{ id: bigint }>,
+  ) => {
+    const here = new Set(rows.map((row) => row.id));
+    const unknown = ids.find((id) => !here.has(parseId(id) ?? 0n));
+    if (unknown !== undefined) throw new SavedViewOperandError(field, unknown);
+  };
+  const read = (ids: string[]) => ({
+    where: {
+      orgId,
+      id: { in: ids.flatMap((id) => parseId(id) ?? []) },
+    },
+    select: { id: true },
+  });
+  const labels = added("label");
+  refuseUnknown("label", labels, await tx.label.findMany(read(labels)));
+  const statuses = added("status");
+  refuseUnknown(
+    "status",
+    statuses,
+    await tx.taskStatus.findMany(read(statuses)),
+  );
+}
+
 export interface SavedViewPatch {
   name?: string;
   slug?: string;
@@ -377,6 +446,13 @@ export async function updateSavedView(
       Object.assign(next, savedViewGroupColumns(patch.groupBy));
     if (patch.layout !== undefined) next.layout = patch.layout;
     if (patch.externalId !== undefined) next.externalId = patch.externalId;
+    const missing = missingOperands(row.filter);
+    if (missing.length > 0) {
+      if (patch.filter !== undefined)
+        await assertOperandsHere(tx, viewer.orgId, row.filter, patch.filter);
+      else if (patch.sort !== undefined)
+        throw new SavedViewIncompleteError(missing);
+    }
     if (patch.filter !== undefined || patch.sort !== undefined) {
       relevanceOf(
         patch.filter ?? readFilter(row.filter),
@@ -475,6 +551,7 @@ export async function savedViewTasks(
   page: { limit: number; offset: number },
 ): Promise<SearchPage> {
   const view = await getSavedView(ctx.viewer, id);
+  if (view.missing.length > 0) throw new SavedViewIncompleteError(view.missing);
   return searchTasks(ctx, {
     filter: readFilter(view.filter),
     sort: readSort(view.sort),

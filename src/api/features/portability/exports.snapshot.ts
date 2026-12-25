@@ -26,6 +26,7 @@ import {
   SOURCELESS_EXTERNAL,
 } from "@/shared/portability/format";
 import { savedViewGroupOf } from "@/shared/saved-view-group";
+import { namedOperands } from "@/shared/saved-view-missing";
 
 export type ExportScopeName = "organization" | "personal";
 
@@ -161,6 +162,49 @@ function filterPeople(node: unknown, into: (id: bigint) => void) {
     const text = String(value);
     if (/^\d+$/.test(text)) into(BigInt(text));
   }
+}
+
+// NOTE: fazer-ai/projects#1049. What the labels and statuses each view filters by are called, so an
+// import that has no match for one can say which it was. One since deleted has no name to give.
+async function operandNames(
+  tx: TransactionClient,
+  orgId: bigint,
+  views: ReadonlyArray<{ filter: Prisma.JsonValue }>,
+) {
+  const named = views.map((view) => namedOperands(view.filter));
+  const ids = (values: string[]) =>
+    [...new Set(values.filter((id) => /^\d{1,18}$/.test(id)))].map(BigInt);
+  const labels = await tx.label.findMany({
+    where: { orgId, id: { in: ids(named.flatMap((n) => n.label)) } },
+    select: { id: true, title: true },
+  });
+  const statuses = await tx.taskStatus.findMany({
+    where: { orgId, id: { in: ids(named.flatMap((n) => n.status)) } },
+    select: { id: true, name: true, workflow: { select: { name: true } } },
+  });
+  const titles = new Map(labels.map((l) => [l.id.toString(), l.title]));
+  const byStatus = new Map(statuses.map((s) => [s.id.toString(), s]));
+  return named.map((of) => [
+    ...[...new Set(of.label)].flatMap((id) => {
+      const name = titles.get(id);
+      return name
+        ? [{ field: "label" as const, id, name, workflow: null }]
+        : [];
+    }),
+    ...[...new Set(of.status)].flatMap((id) => {
+      const status = byStatus.get(id);
+      return status
+        ? [
+            {
+              field: "status" as const,
+              id,
+              name: status.name,
+              workflow: status.workflow.name,
+            },
+          ]
+        : [];
+    }),
+  ]);
 }
 
 function chunks<T>(values: T[], size = PAGE): T[][] {
@@ -796,13 +840,16 @@ async function readSnapshotIn(
     for (const a of agents)
       if (a.ownerId !== null && members.has(a.ownerId)) people.add(a.id);
   }
-  for (const view of views) {
+  const operands = await operandNames(tx, orgId, views);
+  for (const [i, view] of views.entries()) {
+    const named = operands[i] ?? [];
     await write("saved-views", {
       id: str(view.id),
       ownerId: person(view.ownerId),
       name: view.name,
       slug: view.slug,
       filter: view.filter,
+      ...(named.length > 0 ? { operands: named } : {}),
       sort: view.sort,
       groupBy: savedViewGroupOf(view),
       layout: view.layout,

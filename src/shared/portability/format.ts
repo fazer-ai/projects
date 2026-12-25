@@ -8,9 +8,10 @@
 
 import { type Static, type TSchema, Type } from "@sinclair/typebox";
 import { literalUnion } from "@/shared/literal-union";
+import { MISSING_FIELDS } from "@/shared/saved-view-missing";
 
 export const FORMAT_MAJOR = 1;
-export const FORMAT_MINOR = 0;
+export const FORMAT_MINOR = 1;
 export const FORMAT_PATCH = 0;
 export const FORMAT_VERSION = `${FORMAT_MAJOR}.${FORMAT_MINOR}.${FORMAT_PATCH}`;
 export const SCHEMA_PATH = `schemas/export/v${FORMAT_MAJOR}.${FORMAT_MINOR}.json`;
@@ -448,7 +449,9 @@ export const ReviewRecord = Type.Object(
 );
 
 // NOTE: `filter` and `sort` are the saved view's DSL as stored; the import walks the filter's tree
-// (docs/portability.md 4.4), so the format does not restate the DSL's grammar here.
+// (docs/portability.md 4.4), so the format does not restate the DSL's grammar here. `operands` (1.1,
+// fazer-ai/projects#1049) names the labels and statuses the filter gives by id, since a personal
+// archive has no record of the ones its Pessoal does not use.
 export const SavedViewRecord = Type.Object(
   {
     id: Id,
@@ -456,6 +459,19 @@ export const SavedViewRecord = Type.Object(
     name: Type.String({ minLength: 1 }),
     slug: Type.String({ minLength: 1 }),
     filter: Type.Unknown(),
+    operands: Type.Optional(
+      Type.Array(
+        Type.Object(
+          {
+            field: literalUnion(MISSING_FIELDS),
+            id: Id,
+            name: Type.String({ minLength: 1 }),
+            workflow: Nullable(Type.String({ minLength: 1 })),
+          },
+          strict,
+        ),
+      ),
+    ),
     sort: Type.Unknown(),
     groupBy: Nullable(literalUnion(SAVED_VIEW_GROUP_BY)),
     layout: literalUnion(SAVED_VIEW_LAYOUTS),

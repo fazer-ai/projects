@@ -6,8 +6,13 @@ import {
   expect,
   test,
 } from "bun:test";
+import type { Prisma } from "@/../generated/prisma/client";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import { ageChanges } from "./helpers/changes";
+import {
+  dropOtherOrganizations,
+  openOrganization,
+} from "./helpers/organizations";
 import {
   api,
   createHuman,
@@ -26,6 +31,7 @@ import {
   viewOk,
 } from "./helpers/search";
 import {
+  createLabel,
   createTask,
   type Headers,
   okJson,
@@ -90,7 +96,10 @@ describeIntegration("saved views", () => {
     pinClock(NOW);
   });
   afterEach(releaseClock);
-  afterAll(resetTaskFixtures);
+  afterAll(async () => {
+    await dropOtherOrganizations();
+    await resetTaskFixtures();
+  });
 
   test("a saved view with the Today filter lists what /views/today lists, flattened", async () => {
     const { me, asGabriel } = await people();
@@ -524,6 +533,94 @@ describeIntegration("saved views", () => {
     };
     expect(data.length).toBeGreaterThan(0);
     expect(data.every((row) => row.entityType === "SAVED_VIEW")).toBe(true);
+  });
+
+  // NOTE: fazer-ai/projects#1049. As the import writes it (imports.test.ts): a label and a status with
+  // no match here, inside a `not` and a list.
+  test("an incomplete view says what is missing, answers no tasks, and is completed only with a label and a status of this organization", async () => {
+    const { gabriel, asGabriel, asLucas } = await people();
+    const label = await createLabel(asGabriel, { title: "urgente" });
+    const kept = await createTask(asGabriel, { title: "Sem etiqueta" });
+    await createTask(asGabriel, { title: "Marcada", labelIds: [label.id] });
+    const status = await prisma.taskStatus.findFirstOrThrow({
+      where: { orgId: 1n, isDefault: true, workflow: { isDefault: true } },
+      select: { id: true },
+    });
+    type Operand = Prisma.InputJsonValue;
+    const filterWith = (one: Operand, other: Operand) => ({
+      and: [
+        { not: { field: "label", op: "eq", value: one } },
+        { field: "status", op: "in", value: [other] },
+      ],
+    });
+    const { id } = await prisma.savedView.create({
+      data: {
+        orgId: 1n,
+        ownerId: gabriel.id,
+        name: "Importada",
+        slug: "importada",
+        filter: filterWith(
+          { missing: 1, name: "Urgente", workflow: null },
+          { missing: 2, name: "Em prova", workflow: "Time" },
+        ),
+      },
+      select: { id: true },
+    });
+    const at = `${VIEWS}/${id}`;
+    const read = async () =>
+      okJson<{ missing: unknown[] }>(await api(at, { headers: asGabriel }));
+    const missing = [
+      {
+        ref: 1,
+        field: "label",
+        name: "Urgente",
+        workflow: null,
+        excluded: true,
+      },
+      {
+        ref: 2,
+        field: "status",
+        name: "Em prova",
+        workflow: "Time",
+        excluded: false,
+      },
+    ];
+    expect((await read()).missing).toEqual(missing);
+    const tasks = await api(`${at}/tasks`, { headers: asGabriel });
+    expect(tasks.status).toBe(422);
+    const refused = (await tasks.json()) as { error: string };
+    expect(refused.error).toContain('label "Urgente", status "Em prova"');
+    expect(refused).not.toHaveProperty("data");
+
+    const patch = (body: unknown, headers = asGabriel) =>
+      json(at, "PATCH", body, headers);
+    const elsewhere = await openOrganization(2n, "outra");
+    const foreign = await prisma.label.create({
+      data: { orgId: 2n, title: "de lá", color: "#123456" },
+      select: { id: true },
+    });
+    const good = status.id.toString();
+    for (const body of [
+      { filter: filterWith(foreign.id.toString(), good) },
+      { filter: filterWith(label.id, elsewhere.status.toString()) },
+      { filter: filterWith(label.id, "99999999999999999999") },
+      { filter: filterWith(label.id, { missing: 2, name: null }) },
+    ])
+      expect((await patch(body)).status).toBe(422);
+    const sorted = await patch({ sort: [{ field: "dueAt", dir: "asc" }] });
+    expect(sorted.status).toBe(422);
+    expect(await sorted.json()).toEqual(refused);
+    expect((await patch({ filter: { and: [] } }, asLucas)).status).toBe(404);
+    // NOTE: what is not the filter changes with the view still incomplete.
+    expect((await patch({ name: "Trazida" })).status).toBe(200);
+    expect((await read()).missing).toEqual(missing);
+
+    const done = await patch({ filter: filterWith(label.id, good) });
+    expect(((await okJson(done)) as { missing: unknown }).missing).toEqual([]);
+    const page = await okJson<SearchPage>(
+      await api(`${at}/tasks`, { headers: asGabriel }),
+    );
+    expect(ids(page.data)).toEqual([kept.id]);
   });
 
   test("an agent's key reads and writes its own views, and a read-only key cannot write", async () => {

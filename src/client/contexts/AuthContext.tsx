@@ -1307,6 +1307,13 @@ export function useInstanceOperator(): boolean {
   return useContext(AuthContext)?.user?.role === "ADMIN";
 }
 
+// NOTE: whether the person may change what the organization shares (a shared saved view), false
+// outside the provider. The server decides; this only picks what the screen offers.
+export function useOrganizationAdmin(): boolean {
+  const role = useContext(AuthContext)?.organizationRole;
+  return role === "owner" || role === "admin";
+}
+
 // NOTE: the signed-in id, or null outside the provider (a component that only uses it as a hint).
 export function useSignedInId(): string | null {
   return useContext(AuthContext)?.user?.id ?? null;

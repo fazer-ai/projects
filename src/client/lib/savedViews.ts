@@ -34,6 +34,20 @@ export async function createSavedView(
   ) as SavedView;
 }
 
+export async function updateSavedView(
+  id: string,
+  body: Partial<SavedViewCreate>,
+): Promise<SavedView> {
+  return unwrap(
+    await api.api.v1["saved-views"]({ id }).patch(body, idempotencyHeaders()),
+  ) as SavedView;
+}
+
+// NOTE: whether an imported view still has a condition to be chosen here (fazer-ai/projects#1049).
+// The offline copy of a list read before `missing` existed has none, and no view in it needs one.
+export const isIncomplete = (view: Partial<Pick<SavedView, "missing">>) =>
+  (view.missing?.length ?? 0) > 0;
+
 // NOTE: A slug is unique per owner and the shared views are a namespace of their own, so the same
 // slug can name one of mine and a shared one. `id`, when given (an explicit nav link carries one,
 // see `savedViewHref`), resolves the collision exactly instead of guessing; without it (a bare,

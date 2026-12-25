@@ -9,9 +9,10 @@ import {
   PageContainer,
   Skeleton,
 } from "@/client/components";
+import { IncompleteView } from "@/client/components/board/IncompleteView";
 import { TaskBoard } from "@/client/components/board/TaskBoard";
 import { useSavedViews } from "@/client/contexts/SavedViewsContext";
-import { findSavedView } from "@/client/lib/savedViews";
+import { findSavedView, isIncomplete } from "@/client/lib/savedViews";
 import {
   BOARD_GROUP_BYS,
   type BoardDefaults,
@@ -64,6 +65,7 @@ export function SavedViewPage() {
     );
   }
 
+  const incomplete = !!view && isIncomplete(view);
   const savedSort = (view?.sort ?? null) as SortSpec[] | null;
   const split = splitSavedFilter((view?.filter as FilterNode) ?? null);
   const saved = sortOfSpec(savedSort);
@@ -120,20 +122,29 @@ export function SavedViewPage() {
                   {t("views.shared", "Shared")}
                 </Badge>
               )}
+              {incomplete && (
+                <Badge variant="warning" className="shrink-0">
+                  {t("views.incomplete.badge", "Incomplete")}
+                </Badge>
+              )}
             </header>
-            <TaskBoard
-              key={view.id}
-              baseFilter={split.base}
-              defaults={defaults}
-              viewSort={defaults.sort === "manual" ? savedSort : null}
-              showProject
-              tabTitle={view.name}
-              subprojects={
-                subprojectRoot === null
-                  ? undefined
-                  : { rootId: subprojectRoot, switchable: false }
-              }
-            />
+            {incomplete ? (
+              <IncompleteView key={view.id} view={view} />
+            ) : (
+              <TaskBoard
+                key={view.id}
+                baseFilter={split.base}
+                defaults={defaults}
+                viewSort={defaults.sort === "manual" ? savedSort : null}
+                showProject
+                tabTitle={view.name}
+                subprojects={
+                  subprojectRoot === null
+                    ? undefined
+                    : { rootId: subprojectRoot, switchable: false }
+                }
+              />
+            )}
           </>
         )}
       </DataBoundary>

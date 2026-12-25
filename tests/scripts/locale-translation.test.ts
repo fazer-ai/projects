@@ -57,7 +57,7 @@ const SAME_IN_BOTH: Record<string, readonly string[]> = {
     "task.comments.reactions.chip",
     "task.fields.status",
   ],
-  api: [],
+  api: ["errors.savedViewMissingStatus"],
 };
 
 const CATALOGS = [

@@ -44567,7 +44567,7 @@
         "description": "Lists the caller’s own saved views first, followed by shared views. Each group is sorted by name.",
         "responses": {
           "200": {
-            "description": "Returns `{ data }`, with `id`, `ownerId`, `shared`, `name`, `slug`, `filter`, `sort`, `groupBy`, `layout`, `externalId`, `createdAt` and `updatedAt` for each view."
+            "description": "Returns `{ data }`, with `id`, `ownerId`, `shared`, `name`, `slug`, `filter`, `missing`, `sort`, `groupBy`, `layout`, `externalId`, `createdAt` and `updatedAt` for each view. `missing` lists the label and status conditions of an imported view that have no match here, and is empty for a complete one."
           },
           "401": {
             "description": "Unauthorized: missing or invalid credentials.",
@@ -45138,7 +45138,7 @@
           "Search"
         ],
         "summary": "Update a saved view",
-        "description": "Updates only the fields supplied. Whether the view is shared is fixed at creation, and updating a shared view requires the admin scope.",
+        "description": "Updates only the fields supplied. Whether the view is shared is fixed at creation, and updating a shared view requires the admin scope. To complete an imported view, send `filter` with a label or status id of this organization in place of each marker.",
         "parameters": [
           {
             "name": "id",
@@ -45668,7 +45668,7 @@
           "Search"
         ],
         "summary": "Tasks of a saved view",
-        "description": "`POST /tasks/search` with the view's filter and sort, for the reader in `tz` (default: the reader's timezone). Answers `{ data, total, limit, offset, meta: { resolved, tz } }`.",
+        "description": "`POST /tasks/search` with the view's filter and sort, for the reader in `tz` (default: the reader's timezone). Answers `{ data, total, limit, offset, meta: { resolved, tz } }`. An imported view with conditions in `missing` answers 422 until its filter is completed.",
         "parameters": [
           {
             "name": "id",

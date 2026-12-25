@@ -1091,7 +1091,8 @@
       "status_merged": "Statuses mapped to one of the same kind here: {{count}}",
       "subscription_unmapped": "Subscriptions of people with no match here: {{count}}",
       "unknown_field": "Fields from a newer version of the format, ignored: {{count}}",
-      "view_filter_names_ids": "Saved views whose filter names something by its id, which the import does not carry over yet: {{count}}"
+      "view_filter_names_ids": "Saved views whose filter names something by its id, which the import does not carry over yet: {{count}}",
+      "view_incomplete": "Saved views that came in incomplete, with a label or status that has no match here: {{count}}. Open each one to choose what to use."
     },
     "lossesTitle": "What does not come in",
     "lossesUnmapped_one": "People with no match here: {{count}}. They lose their assignments, reminders, subscriptions and review requests, and what they wrote is authored by whoever started the import, with their name on it.",
@@ -3252,6 +3253,31 @@
     }
   },
   "views": {
+    "incomplete": {
+      "badge": "Incomplete",
+      "chooseLabel": "Choose a label",
+      "chooseStatus": "Choose a status",
+      "completed": "View “{{name}}” completed.",
+      "description": "It was imported, and part of its filter has no match in this organization. Choose what to use in each condition below. Until then, no task is shown, because the list would be wrong.",
+      "descriptionShared": "It was imported, and part of its filter has no match in this organization. An organization admin has to choose what to use in each condition below. Until then, no task is shown, because the list would be wrong.",
+      "failed": "Could not complete the view.",
+      "label": "With the label “{{name}}”",
+      "labelRequired": "Choose a label.",
+      "labelUnnamed": "With a label",
+      "loadError": "Could not load the labels and statuses.",
+      "noLabels": "This organization has no labels yet. Create one in a task and come back.",
+      "notLabel": "Without the label “{{name}}”",
+      "notLabelUnnamed": "Without a label",
+      "notStatus": "Outside the status “{{name}}”",
+      "notStatusOf": "Outside the status “{{name}}” of the workflow “{{workflow}}”",
+      "notStatusUnnamed": "Outside a status",
+      "status": "In the status “{{name}}”",
+      "statusOf": "In the status “{{name}}” of the workflow “{{workflow}}”",
+      "statusRequired": "Choose a status.",
+      "statusUnnamed": "In a status",
+      "submit": "Complete view",
+      "title": "This view is incomplete"
+    },
     "nav": {
       "loadError": "Could not load your views.",
       "title": "Views"

@@ -199,6 +199,7 @@ const ENTITY_KEYS: Record<string, string> = {
 // t('imports.losses.icon_missing', 'Project icons that did not come: {{count}}')
 // t('imports.losses.unknown_field', 'Fields from a newer version of the format, ignored: {{count}}')
 // t('imports.losses.view_filter_names_ids', 'Saved views whose filter names something by its id, which the import does not carry over yet: {{count}}')
+// t('imports.losses.view_incomplete', 'Saved views that came in incomplete, with a label or status that has no match here: {{count}}. Open each one to choose what to use.')
 // t('imports.losses.status_merged', 'Statuses mapped to one of the same kind here: {{count}}')
 // t('imports.losses.outside_pessoal', 'Rows outside your Pessoal, left out: {{count}}')
 // t('imports.losses.merge_pointer_conflict', 'Merged tasks left unmerged, since one of the two changed here while the import ran: {{count}}')
@@ -216,6 +217,7 @@ const LOSS_KEYS: Record<string, string> = {
   icon_missing: "imports.losses.icon_missing",
   unknown_field: "imports.losses.unknown_field",
   view_filter_names_ids: "imports.losses.view_filter_names_ids",
+  view_incomplete: "imports.losses.view_incomplete",
   status_merged: "imports.losses.status_merged",
   outside_pessoal: "imports.losses.outside_pessoal",
   merge_pointer_conflict: "imports.losses.merge_pointer_conflict",

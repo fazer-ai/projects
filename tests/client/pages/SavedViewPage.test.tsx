@@ -15,6 +15,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import type { SavedView } from "@/client/lib/savedViews";
 import type { Task } from "@/client/lib/tasks";
 import type { FilterNode, SortSpec } from "@/shared/filter-dsl";
+import { missingOperands } from "@/shared/saved-view-missing";
 import { reactI18nextMock } from "@/tests/utils/fake-t";
 import { stubModule } from "@/tests/utils/stub-module";
 import { type FakeCall, installFakeApi, reply } from "../utils/fakeApi";
@@ -551,6 +552,122 @@ describe("SavedViewPage", () => {
         sort: MANUAL,
       }),
     );
+  });
+
+  // NOTE: fazer-ai/projects#1049.
+  const INCOMPLETE = {
+    and: [
+      {
+        not: {
+          field: "label",
+          op: "eq",
+          value: { missing: 1, name: "Urgente", workflow: null },
+        },
+      },
+      {
+        field: "status",
+        op: "in",
+        value: [{ missing: 2, name: "Em prova", workflow: "Time" }],
+      },
+    ],
+  } as unknown as FilterNode;
+
+  test("an incomplete view says which conditions have no match, reads no tasks, and shows them once each has a choice of here", async () => {
+    views = [
+      view({
+        name: "Importada",
+        slug: "importada",
+        filter: INCOMPLETE,
+        missing: missingOperands(INCOMPLETE),
+      }),
+    ];
+    api.restore();
+    api = installFakeApi({
+      "GET /api/v1/saved-views": () => ({ data: views }),
+      "GET /api/v1/labels": () => ({
+        data: [{ id: "7", title: "Prioritária", color: "#ff0000" }],
+      }),
+      "GET /api/v1/workflows": () => ({
+        data: [{ id: "1", name: "Padrão", isDefault: true, statuses: [] }],
+      }),
+      "GET /api/v1/statuses": () => ({
+        data: [
+          {
+            id: "2",
+            workflowId: "1",
+            name: "A fazer",
+            category: "TODO",
+            color: null,
+            sortOrder: 1024,
+            isDefault: true,
+            externalId: null,
+          },
+        ],
+      }),
+      "POST /api/v1/tasks/search": () => ({
+        data: tasks,
+        total: tasks.length,
+        limit: 200,
+        offset: 0,
+      }),
+      "PATCH /api/v1/saved-views/:id": (call: FakeCall) => ({
+        ...views[0],
+        ...(call.body as object),
+        missing: [],
+      }),
+    });
+    const searches = () =>
+      api.calls.filter((call) => call.path === "/api/v1/tasks/search");
+    const patches = () => api.calls.filter((call) => call.method === "PATCH");
+    renderAt("/views/importada");
+    const label = await screen.findByRole("combobox", {
+      name: /^Without the label “Urgente”/,
+    });
+    const status = screen.getByRole("combobox", {
+      name: /^In the status “Em prova” of the workflow “Time”/,
+    });
+    expect(
+      screen.getByRole("link", { name: "Importada Incomplete" }),
+    ).toBeInTheDocument();
+    fireEvent.change(label, { target: { value: "7" } });
+    fireEvent.click(screen.getByRole("button", { name: "Complete view" }));
+    expect(await screen.findByText("Choose a status.")).toBeInTheDocument();
+    expect(patches()).toHaveLength(0);
+    expect(searches()).toHaveLength(0);
+
+    fireEvent.change(status, { target: { value: "2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Complete view" }));
+    expect(await screen.findByText("Kanban")).toBeInTheDocument();
+    expect(patches().map((call) => call.body)).toEqual([
+      {
+        filter: {
+          and: [
+            { not: { field: "label", op: "eq", value: "7" } },
+            { field: "status", op: "in", value: ["2"] },
+          ],
+        },
+      },
+    ]);
+    expect(screen.getByRole("link", { name: "Importada" })).toBeInTheDocument();
+  });
+
+  test("a shared incomplete view tells who is not an admin what is missing, with nothing to choose", async () => {
+    views = [
+      view({
+        ownerId: null,
+        shared: true,
+        name: "Do time",
+        slug: "do-time",
+        filter: INCOMPLETE,
+        missing: missingOperands(INCOMPLETE),
+      }),
+    ];
+    renderAt("/views/do-time");
+    expect(
+      await screen.findByText("Without the label “Urgente”"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Complete view" })).toBeNull();
   });
 
   test("an explicit id that matches no view is not found, instead of falling back to whichever view sits at that slug", async () => {
