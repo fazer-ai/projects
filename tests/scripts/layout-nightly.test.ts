@@ -519,19 +519,19 @@ describe("the gate of the nightly sweep", () => {
     expect(decide(scheduled(side))).toBe("true");
   });
 
-  test("a change since the last covered commit that reaches the screens sweeps, and any other does not", async () => {
-    for (const [path, expected] of [
-      ...PATHS.screens.map((path) => [path, "true"]),
-      [".github/workflows/layout-nightly.yml", "true"],
-      ...PATHS.notScreens.map((path) => [path, "false"]),
-    ] as [string, string][]) {
+  // NOTE: a test per path, each with a history of its own: the one test of all of them passed 30 s on a
+  // loaded machine (fazer-ai/projects#669).
+  test.each([
+    ...PATHS.screens.map((path) => [path, "true"]),
+    [".github/workflows/layout-nightly.yml", "true"],
+    ...PATHS.notScreens.map((path) => [path, "false"]),
+  ] as [string, string][])(
+    "a change to %s since the last covered commit: sweeps is %s",
+    async (path, expected) => {
       const [covered = ""] = await history(["old.txt", path]);
-      expect({ path, sweep: decide(scheduled(covered)) }).toEqual({
-        path,
-        sweep: expected,
-      });
-    }
-  }, 30_000);
+      expect(decide(scheduled(covered))).toBe(expected);
+    },
+  );
 
   // NOTE: the case a fixed window drops: the schedule skipped a night, so the screen change is older
   // than a day, and it is still swept because the last covered commit is older still.

@@ -50,6 +50,7 @@ import { fakeSockets } from "../utils/fakeSockets";
 import { holdMidday } from "../utils/middayClock";
 import { makeTask } from "../utils/taskFixture";
 import { findToast, toastTexts } from "../utils/toasts";
+import { raiseWaitCeiling } from "../utils/waitCeiling";
 
 await stubModule("react-i18next", reactI18nextMock());
 
@@ -606,6 +607,9 @@ afterEach(() => {
   api.restore();
   Element.prototype.getBoundingClientRect = originalRect;
 });
+
+// NOTE: a search goes through its debounce and a new read, which passed 1 s on a loaded machine (#669).
+raiseWaitCeiling();
 
 describe("TaskBoard", () => {
   test("lists the project's open tasks in manual order, from one search, with the total", async () => {

@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  OWN_INPUTS,
   type Reason,
   type RootName,
   type RootSelection,
@@ -978,6 +979,36 @@ describe("this repository's scripts and their tests", () => {
     // reads under scratch repositories a helper of its own returns.
     const unit = roots.find((root) => root.root.name === "unit");
     expect(unit?.files.has(test)).toBe(true);
+  });
+
+  // NOTE: fazer-ai/projects#669. An edition leaves some of these tests out (docs/editions.md), hence the
+  // filter.
+  test("a test with inputs of its own runs for each of them, and not on every commit", async () => {
+    const files = await readIndex();
+    const listed = [...OWN_INPUTS].filter(([path]) => files.has(path));
+    expect(listed.length).toBeGreaterThan(0);
+    const reasons = (staged: string[]) => {
+      const { roots } = selectTests({
+        files,
+        staged: staged.map((path) => ({ path, deleted: false })),
+      });
+      const unit = roots.find((root) => root.root.name === "unit");
+      return listed.map(([path]) => [path, unit?.files.get(path)]);
+    };
+    // NOTE: `src/app.ts` is behind every `index.ts`, the name one of them gives a scratch file.
+    expect(reasons(["docs/auth.md", "src/app.ts"])).toEqual(
+      listed.map(([path]) => [path, undefined]),
+    );
+    expect(reasons(["tests/utils/workflow-expression.ts"])).toEqual(
+      listed.map(([path]) => [
+        path,
+        path.endsWith("/layout-nightly.test.ts") ? "imports" : undefined,
+      ]),
+    );
+    const inputs = listed.map(
+      ([, own]) => [...files.keys()].find((file) => own.test(file)) ?? "none",
+    );
+    expect(reasons(inputs)).toEqual(listed.map(([path]) => [path, "fence"]));
   });
 });
 

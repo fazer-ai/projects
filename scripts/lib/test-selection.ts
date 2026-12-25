@@ -122,6 +122,26 @@ export interface SelectionInput {
 const CODE = /\.(tsx?|jsx?|mjs|cjs)$/;
 const TEST_FILE = /\.test\.tsx?$/;
 const FENCE_FILE = /-fence\.test\.tsx?$/;
+// NOTE: fazer-ai/projects#669. Tests of a script or a workflow, each starting dozens of processes. What they
+// read by a computed path or list is mostly a scratch folder of their own, which the selector cannot tell
+// from the tree, so they ran as fences on every commit, for minutes on a loaded machine. Here is all they
+// take from the tree, besides what they import. A file name in their text is not followed: `index.ts` in a
+// scratch repository is every `index.ts` of the tree, and through them almost any change of code.
+export const OWN_INPUTS: ReadonlyMap<string, RegExp> = new Map([
+  [
+    "tests/deploy/projects-sh.test.ts",
+    /^(deploy\/|\.dockerignore$|\.gitignore$)/,
+  ],
+  ["tests/scripts/check-before-stop.test.ts", /^\.claude\//],
+  [
+    "tests/scripts/layout-nightly.test.ts",
+    /^(\.(forgejo|github)\/|tests\/scripts\/fixtures\/ci-paths\.json$)/,
+  ],
+  [
+    "tests/scripts/test-memory-guard.test.ts",
+    /^scripts\/test-memory-guard\.ts$/,
+  ],
+]);
 // NOTE: a call that lists a directory. A test-side file that makes one reads a tree without naming
 // what it trips on, so the tests that reach it run on every commit.
 const ENUMERATORS = new Set([
@@ -1110,6 +1130,18 @@ export function selectTests({ files, staged }: SelectionInput): Selection {
         )
       ) {
         selected.set(path, "unresolved");
+        continue;
+      }
+      const own = OWN_INPUTS.get(path);
+      if (own) {
+        if (staged.some((change) => own.test(change.path)))
+          selected.set(path, "fence");
+        else if (
+          [...closure([path], () => true)].some((file) => touched.has(file))
+        ) {
+          selected.set(path, "imports");
+          direct.add(path);
+        }
         continue;
       }
       // NOTE: the sweeps of the database roots read the migrations or the client routes, and run
