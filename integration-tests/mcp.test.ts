@@ -142,6 +142,7 @@ const REGISTERED_TOOLS = [
   "workflow_delete",
   "notifications_list",
   "notifications_read",
+  "notifications_unread",
   "notifications_archive",
   "notification_preferences_get",
   "notification_preferences_update",

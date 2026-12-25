@@ -117,7 +117,7 @@ The rate limits and the request budget are unchanged: a call from the playground
 
 ## `Idempotency-Key`
 
-Accepted on writes under `/api/v1`, 1 to 128 characters. Implemented today on `POST /agents`, `POST /agents/:id/api-keys`, `PATCH /me`, `PATCH /me/notification-preferences`, `POST /notifications/read`, `POST /notifications/archive` and every write under `/projects`, `/tasks`, `/comments`, `/labels`, `/statuses` and `/saved-views`; a route without the wrapper ignores the header rather than failing on it. Every MCP write tool takes the same key as its `idempotencyKey` argument and goes through the same wrapper and the same ledger (see [`mcp.md`](mcp.md)).
+Accepted on writes under `/api/v1`, 1 to 128 characters. Implemented today on `POST /agents`, `POST /agents/:id/api-keys`, `PATCH /me`, `PATCH /me/notification-preferences`, `POST /notifications/read`, `POST /notifications/unread`, `POST /notifications/archive` and every write under `/projects`, `/tasks`, `/comments`, `/labels`, `/statuses` and `/saved-views`; a route without the wrapper ignores the header rather than failing on it. Every MCP write tool takes the same key as its `idempotencyKey` argument and goes through the same wrapper and the same ledger (see [`mcp.md`](mcp.md)).
 
 | Case | Answer |
 | --- | --- |

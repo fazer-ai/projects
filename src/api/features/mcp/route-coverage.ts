@@ -430,6 +430,7 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   "GET /api/v1/notifications": { tool: "notifications_list" },
   "GET /api/v1/notifications/counts": { tool: "notifications_list" },
   "POST /api/v1/notifications/read": { tool: "notifications_read" },
+  "POST /api/v1/notifications/unread": { tool: "notifications_unread" },
   "POST /api/v1/notifications/archive": { tool: "notifications_archive" },
 
   "GET /api/v1/changes": { tool: "changes_since" },

@@ -13,7 +13,12 @@ import {
   ownerOf,
 } from "@/api/features/core/principals/avatar";
 import {
+  EMAIL_RETRY,
+  EMAIL_SEEN,
+} from "@/api/features/notifications/comment-retraction";
+import {
   emailDedupeKey,
+  emailKeyOf,
   emailRunAt,
   NOTIFICATION_EMAIL_KIND,
 } from "@/api/features/notifications/email/notification-email.service";
@@ -1034,6 +1039,42 @@ export async function markRead(
   return { updated: count, unread };
 }
 
+// NOTE: fazer-ai/projects#1408. The way back: the notification counts as unread again, where it was in
+// the list (the order is the id's), and nothing is delivered again. An archived one is ignored like an
+// id that is not the caller's: unread and archived is a state the counts leave out.
+// The email still waiting its minutes looks at `readAt` when it goes, so its entry is closed here as
+// seen: the person did see it (docs/notifications.md, "Checked when it goes").
+export async function markUnread(
+  tx: TransactionClient,
+  viewer: ProjectViewer,
+  ids: bigint[],
+): Promise<{ updated: number; unread: number }> {
+  const inbox = await inboxWhere(tx, viewer);
+  const flipped = await tx.notification.updateManyAndReturn({
+    where: {
+      AND: [
+        inbox,
+        { id: { in: ids }, readAt: { not: null }, archivedAt: null },
+      ],
+    },
+    data: { readAt: null },
+    select: { dedupeKey: true },
+  });
+  if (flipped.length > 0)
+    await tx.notification.updateMany({
+      where: {
+        userId: viewer.visibleAs,
+        channel: "EMAIL",
+        dedupeKey: { in: flipped.map(emailKeyOf) },
+        sentAt: null,
+        OR: [{ error: null }, { error: { startsWith: EMAIL_RETRY } }],
+      },
+      data: { sentAt: new Date(), error: EMAIL_SEEN },
+    });
+  const unread = await tx.notification.count({ where: unreadWhere(inbox) });
+  return { updated: flipped.length, unread };
+}
+
 // NOTE: Archiving takes the notification out of the list; it is read by then, so it never keeps the
 // bell lit from a list nobody looks at.
 export async function archiveNotifications(
@@ -1043,16 +1084,17 @@ export async function archiveNotifications(
   now: Date,
 ): Promise<{ updated: number; unread: number }> {
   const inbox = await inboxWhere(tx, viewer);
-  const where: Prisma.NotificationWhereInput = {
-    AND: [inbox, { id: { in: ids }, archivedAt: null }],
-  };
-  await tx.notification.updateMany({
-    where: { AND: [where, { readAt: null }] },
-    data: { readAt: now },
-  });
+  // NOTE: archived first, which locks every row: one marked unread at the same moment by another tab is
+  // either refused there or still found unread here (fazer-ai/projects#1408).
   const { count } = await tx.notification.updateMany({
-    where,
+    where: { AND: [inbox, { id: { in: ids }, archivedAt: null }] },
     data: { archivedAt: now },
+  });
+  await tx.notification.updateMany({
+    where: {
+      AND: [inbox, { id: { in: ids }, archivedAt: now, readAt: null }],
+    },
+    data: { readAt: now },
   });
   const unread = await tx.notification.count({ where: unreadWhere(inbox) });
   return { updated: count, unread };

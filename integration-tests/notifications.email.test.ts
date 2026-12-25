@@ -219,6 +219,37 @@ describeIntegration("notification emails", () => {
     ]);
   });
 
+  test("what was read and marked unread again stays out too (#1408)", async () => {
+    const { task } = await aTask();
+    await emailOn(cast.asLucas, "mention");
+    await comment(cast.asAna, task.id, "@lucas vista");
+    await comment(cast.asAna, task.id, "@lucas nova");
+    const inbox = await okJson<{ data: { id: string; excerpt: string }[] }>(
+      await api("/api/v1/notifications", { headers: cast.asLucas }),
+    );
+    const ids = inbox.data
+      .filter((row) => row.excerpt === "@lucas vista")
+      .map((row) => row.id);
+    expect(ids).toHaveLength(1);
+    for (const action of ["read", "unread"])
+      expect(
+        (
+          await json(
+            `/api/v1/notifications/${action}`,
+            "POST",
+            { ids },
+            cast.asLucas,
+          )
+        ).status,
+      ).toBe(200);
+    await runEmails(later());
+    await runEmails(later(EMAIL_WAIT_MS * 3));
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0]?.text).toContain("@lucas nova");
+    expect(sent()[0]?.text).not.toContain("@lucas vista");
+    expect(await errorsOf(cast.lucas.id)).toEqual(["already_seen", null]);
+  });
+
   test("with the web off for the event, the email still goes, in the language the screen gave", async () => {
     const { project } = await aTask();
     await choose(cast.asLucas, {

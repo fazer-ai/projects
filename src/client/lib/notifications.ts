@@ -202,6 +202,14 @@ export async function markNotificationsRead(
   );
 }
 
+export async function markNotificationsUnread(
+  ids: string[],
+): Promise<{ updated: number; unread: number }> {
+  return unwrap(
+    await api.api.v1.notifications.unread.post({ ids }, idempotencyHeaders()),
+  );
+}
+
 export async function archiveNotifications(
   ids: string[],
 ): Promise<{ updated: number; unread: number }> {

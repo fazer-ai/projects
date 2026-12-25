@@ -270,6 +270,88 @@ describeIntegration("the notification Inbox", () => {
     expect(
       (await list(asLucas, "?archived=true")).data.map((n) => n.id),
     ).toEqual([first?.id as string]);
+    // NOTE: it was unread, and archiving is the last word on it.
+    expect(
+      (
+        await prisma.notification.findUniqueOrThrow({
+          where: { id: BigInt(first?.id as string) },
+        })
+      ).readAt,
+    ).not.toBeNull();
+  });
+
+  // NOTE: fazer-ai/projects#1408. The way back from read: the count and the filter follow, the row
+  // keeps its place, the tabs are told and no notification is created or delivered again.
+  test("a read notification goes back to unread in its place, over REST and MCP, never an archived one nor another person's", async () => {
+    const { lucas, asGabriel, asLucas } = await people();
+    const project = await createProject(asGabriel, { title: "Time" });
+    for (const title of ["um", "dois", "três"]) {
+      await createTask(asGabriel, {
+        projectId: project.id,
+        title,
+        assigneeIds: [lucas.id.toString()],
+      });
+    }
+    await dispatchPending(new Date());
+    const post = async (path: string, body: unknown, who = asLucas) =>
+      okJson<{ updated: number; unread: number }>(
+        await json(`/api/v1/notifications/${path}`, "POST", body, who),
+      );
+    const order = (await list(asLucas)).data.map((n) => n.id);
+    const [newest, middle, oldest] = order as [string, string, string];
+    await post("read", { all: true });
+    const rows = await prisma.notification.count();
+    const socket = socketOf(asLucas.Cookie as string);
+    await socket.opened;
+    try {
+      expect(await post("unread", { ids: [middle] })).toEqual({
+        updated: 1,
+        unread: 1,
+      });
+      await socket.waitFor(1);
+      expect(socket.events[0]).toEqual({ type: "notifications.changed" });
+    } finally {
+      socket.ws.close(1000, "test");
+    }
+    expect((await list(asLucas)).data.map((n) => n.id)).toEqual(order);
+    expect((await list(asLucas, "?unread=true")).data.map((n) => n.id)).toEqual(
+      [middle],
+    );
+    expect(await unread(asLucas)).toBe(1);
+    expect(await post("unread", { ids: [middle] })).toEqual({
+      updated: 0,
+      unread: 1,
+    });
+    await dispatchPending(new Date());
+    expect(await prisma.notification.count()).toBe(rows);
+
+    await post("archive", { ids: [oldest] });
+    expect(await post("unread", { ids: [oldest] })).toEqual({
+      updated: 0,
+      unread: 1,
+    });
+    expect((await post("unread", { ids: [newest] }, asGabriel)).updated).toBe(
+      0,
+    );
+    const key = await createKeyByCookie(asLucas.Cookie as string, {
+      name: "claude",
+      scopes: ["read", "write"],
+    });
+    expect(
+      await toolData<unknown>(key.token, "notifications_unread", {
+        ids: [newest, oldest],
+      }),
+    ).toEqual({ updated: 1, unread: 2 });
+    expect(await post("read", { ids: [middle] })).toEqual({
+      updated: 1,
+      unread: 1,
+    });
+    for (const body of [{}, { ids: [] }, { all: true }]) {
+      expect(
+        (await json("/api/v1/notifications/unread", "POST", body, asLucas))
+          .status,
+      ).toBe(422);
+    }
   });
 
   // NOTE: fazer-ai/projects#186, Codex r5 on #189: a tab reads the notifications a

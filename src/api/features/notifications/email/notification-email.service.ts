@@ -324,6 +324,10 @@ function webKeyOf(row: { dedupeKey: string }): string {
   return `${row.dedupeKey.slice(0, -":EMAIL".length)}:WEB`;
 }
 
+export function emailKeyOf(web: { dedupeKey: string }): string {
+  return `${web.dedupeKey.slice(0, -":WEB".length)}:EMAIL`;
+}
+
 function digest(text: string): string {
   return createHash("sha256").update(text).digest("hex").slice(0, 16);
 }

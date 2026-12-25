@@ -223,6 +223,7 @@ A key is minted by its agent's owner in the web app, Settings → Agents (`POST 
 | `workflow_delete` | write, confirm | delete a workflow no project uses | `DELETE /workflows/:id` |
 | `notifications_list` | read | the person's notifications, newest first, with the unread count | `GET /notifications` |
 | `notifications_read` | write | mark notifications read, some or all | `POST /notifications/read` |
+| `notifications_unread` | write | mark notifications unread again | `POST /notifications/unread` |
 | `notifications_archive` | write | take notifications out of the list | `POST /notifications/archive` |
 | `notification_preferences_get` | read | where each event is delivered | `GET /me/notification-preferences` |
 | `notification_preferences_update` | write | change them, partially | `PATCH /me/notification-preferences` |
@@ -1555,6 +1556,18 @@ The key's person's web notifications (an agent reads its owner's, the same list 
 ```
 
 `ids` or `all: true`, not both; `kinds` with `all: true` marks only those kinds (`{ "all": true, "kinds": ["mention"] }`). Idempotent; the person's open tabs update their count.
+
+### `notifications_unread`
+
+```json
+{ "name": "notifications_unread", "arguments": { "ids": ["31"] } }
+```
+
+```json
+{ "updated": 1, "unread": 1 }
+```
+
+They count as unread again, in the same place of the list, and nothing is delivered again. Idempotent; an archived one, or an id that is not the person's, is ignored.
 
 ### `notifications_archive`
 

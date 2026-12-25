@@ -1515,6 +1515,11 @@
         "result": "Retorna `{ updated, unread }` com o número de notificações alteradas e o total de não lidas após a atualização.",
         "summary": "Marcar notificações como lidas"
       },
+      "markNotificationsUnread": {
+        "description": "Marca de novo como não lidas as notificações selecionadas e atualiza as outras abas de quem chama. Nada é entregue de novo, e as arquivadas são ignoradas.",
+        "result": "Retorna `{ updated, unread }` com o número de notificações alteradas e o total de não lidas após a atualização.",
+        "summary": "Marcar notificações como não lidas"
+      },
       "readMyNotificationPreferences": {
         "description": "Consulta as preferências de notificação de cada evento. Por padrão, todos os eventos geram notificações web. O Web Push fica desativado por padrão e exige configuração no servidor e ativação no navegador que recebe as notificações (`GET /me/push`), e o e-mail fica desativado por padrão.",
         "summary": "Consultar minhas preferências de notificação"

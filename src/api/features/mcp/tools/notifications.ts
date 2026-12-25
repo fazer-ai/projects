@@ -24,6 +24,7 @@ import {
   archiveNotifications,
   listNotifications,
   markRead,
+  markUnread,
   NOTIFICATIONS_DEFAULT_LIMIT,
   NOTIFICATIONS_MAX_LIMIT,
   notificationCursor,
@@ -164,6 +165,30 @@ const NOTIFICATIONS_READ = defineTool({
     );
   },
   // NOTE: After the commit (fresh or replayed): the person's open tabs reread their count.
+  present: async (recorded, { principal }) => {
+    announceTo(principal.orgId, visibilityUserIdOf(principal));
+    return recorded;
+  },
+});
+
+const NOTIFICATIONS_UNREAD = defineTool({
+  name: "notifications_unread",
+  description:
+    "Mark notifications unread again: they count on the bell once more, in the same place of the list, and nothing is delivered again. Idempotent; an archived one or an id that is not yours is ignored. Returns { updated, unread }: how many changed and the unread count after. Same as POST /api/v1/notifications/unread.",
+  mode: "write",
+  scope: "write",
+  input: Type.Object({
+    ids: Type.Array(IdArg("A notification id, as listed."), {
+      minItems: 1,
+      maxItems: NOTIFICATIONS_MAX_LIMIT,
+    }),
+  }),
+  handler: async (args, context) =>
+    markUnread(
+      writeClient(context),
+      viewerOf(context.principal),
+      representableIds(args.ids),
+    ),
   present: async (recorded, { principal }) => {
     announceTo(principal.orgId, visibilityUserIdOf(principal));
     return recorded;
@@ -427,6 +452,7 @@ const TASK_REMINDER_UPDATE = defineTool({
 export const NOTIFICATION_TOOLS = [
   NOTIFICATIONS_LIST,
   NOTIFICATIONS_READ,
+  NOTIFICATIONS_UNREAD,
   NOTIFICATIONS_ARCHIVE,
   NOTIFICATION_PREFERENCES_GET,
   NOTIFICATION_PREFERENCES_UPDATE,

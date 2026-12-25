@@ -312,6 +312,148 @@ describeIntegration("news on a bug report (fazer-ai/projects#1374)", () => {
     });
   });
 
+  // NOTE: fazer-ai/projects#1408. Marked unread again, an older notice no longer says what the report is
+  // now: the next one takes both in and keeps the last status.
+  test("an older notice marked unread again never brings its status back", async () => {
+    const markUnread = async (ids: string[]) =>
+      expect(
+        (
+          await json(
+            "/api/v1/notifications/unread",
+            "POST",
+            { ids },
+            withCookie(ana.cookie),
+          )
+        ).status,
+      ).toBe(200);
+    await patch({ status: "accepted" });
+    await readAll();
+    const [accepted] = (await inbox(ana.cookie)).items;
+    await patch({ status: "resolved", resolvedVersion: "3.0.0" });
+    await markUnread([accepted?.id as string]);
+    expect((await inbox(ana.cookie)).unread).toBe(2);
+    await reply("It is out");
+    const both = await inbox(ana.cookie);
+    expect(both.unread).toBe(1);
+    expect(both.items[0]?.bugReportUpdate).toMatchObject({
+      status: "resolved",
+      version: "3.0.0",
+      excerpt: "It is out",
+    });
+
+    await patch({ status: "accepted" });
+    await readAll();
+    const [again] = (await inbox(ana.cookie)).items;
+    await patch({ status: "not_a_bug" });
+    await readAll();
+    await markUnread([again?.id as string]);
+    await reply("Sorry");
+    expect((await inbox(ana.cookie)).items[0]?.bugReportUpdate).toMatchObject({
+      status: null,
+      excerpt: "Sorry",
+    });
+  });
+
+  test("nor the version or the reply that a newer one, already read, replaced", async () => {
+    const newest = async () => (await inbox(ana.cookie)).items[0];
+    const markUnread = async (id: string | undefined) => {
+      const res = await json(
+        "/api/v1/notifications/unread",
+        "POST",
+        { ids: [id] },
+        withCookie(ana.cookie),
+      );
+      expect(res.status).toBe(200);
+    };
+    await patch({ status: "resolved", resolvedVersion: "3.0.0" });
+    await readAll();
+    const first = await newest();
+    await patch({ status: "accepted" });
+    await readAll();
+    await patch({ status: "resolved", resolvedVersion: "3.1.0" });
+    await readAll();
+    await markUnread(first?.id);
+    await reply("One");
+    expect((await newest())?.bugReportUpdate).toMatchObject({
+      status: "resolved",
+      version: "3.1.0",
+      excerpt: "One",
+    });
+    await readAll();
+    const one = await newest();
+    await reply("Two");
+    await readAll();
+    await markUnread(one?.id);
+    await patch({ status: "triaged" });
+    expect((await newest())?.bugReportUpdate).toMatchObject({
+      status: "triaged",
+      reply: false,
+    });
+
+    // NOTE: the version stays with the status that brought it.
+    await patch({ status: "resolved", resolvedVersion: "3.2.0" });
+    await readAll();
+    const resolved = await newest();
+    await patch({ status: "triaged" });
+    await markUnread(resolved?.id);
+    await reply("Three");
+    expect((await newest())?.bugReportUpdate).toMatchObject({
+      status: "triaged",
+      version: null,
+      excerpt: "Three",
+    });
+  });
+
+  test("opening the report reads a notice marked unread again, though the report was already seen (#1408)", async () => {
+    await reply("Seen");
+    const { body } = await (async () => {
+      const res = await json(
+        `/api/v1/bug-reports/${id}`,
+        "GET",
+        undefined,
+        withCookie(ana.cookie),
+      );
+      return {
+        body: (await res.json()) as {
+          report: { activity: { lastUpdateAt: string } };
+        },
+      };
+    })();
+    const open = () =>
+      json(
+        `/api/v1/bug-reports/${id}/read`,
+        "POST",
+        { upTo: body.report.activity.lastUpdateAt },
+        withCookie(ana.cookie),
+      );
+    await open();
+    const { items, unread } = await inbox(ana.cookie);
+    expect(unread).toBe(0);
+    await json(
+      "/api/v1/notifications/unread",
+      "POST",
+      { ids: [items[0]?.id] },
+      withCookie(ana.cookie),
+    );
+    expect((await inbox(ana.cookie)).unread).toBe(1);
+    await open();
+    expect((await inbox(ana.cookie)).unread).toBe(0);
+  });
+
+  test("an operator's own reply on their report does not take another one's unread reply out of the notice (#1408)", async () => {
+    const bob = await person("bob@example.com", "ADMIN");
+    const own = await file(op, "Mine hangs");
+    await reply("From Bob", { by: bob, to: own });
+    await reply("Mine", { to: own });
+    await patch({ status: "accepted" }, { by: bob, to: own });
+    const { items } = await inbox(op.cookie);
+    expect(items).toHaveLength(1);
+    expect(items[0]?.bugReportUpdate).toMatchObject({
+      status: "accepted",
+      excerpt: "From Bob",
+    });
+  });
+
   test("a notice already read stays, and the next update is one of its own", async () => {
     await patch({ status: "accepted" });
     await readAll();

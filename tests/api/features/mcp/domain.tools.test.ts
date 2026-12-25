@@ -213,6 +213,7 @@ describe("the domain tools", () => {
       "project_set_workflow",
       "workflow_delete",
       "notifications_read",
+      "notifications_unread",
       "notifications_archive",
       "notification_preferences_update",
       "personal_export_request_send",

@@ -256,6 +256,7 @@ export async function keepersOf(
 // NOTE: fazer-ai/projects#1241. Only a notification about the task (or project) the comment is on
 // now: a comment a merge or its undo moved keeps the notifications written where it was, read by
 // whoever could see that task, and the text it has elsewhere is not theirs to read.
+// NOTE: fazer-ai/projects#1408. Nor one that lost its excerpt when read and was marked unread again.
 async function refreshExcerpt(
   tx: TransactionClient,
   commentId: string,
@@ -272,6 +273,7 @@ async function refreshExcerpt(
     SET payload = n.payload || jsonb_build_object('excerpt', ${excerpt}::text)
     WHERE ${ofComment(commentId)} AND ${here}
       AND n.channel = 'WEB' AND n.read_at IS NULL
+      AND NOT n.payload ? 'commentDeleted'
       AND n.payload->>'excerpt' IS DISTINCT FROM ${excerpt}::text
     RETURNING n.user_id AS "userId"
   `;

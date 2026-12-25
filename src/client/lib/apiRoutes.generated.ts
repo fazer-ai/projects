@@ -139,6 +139,7 @@ export const API_ROUTE_PATTERNS: readonly string[] = [
   "/api/v1/notifications/archive",
   "/api/v1/notifications/counts",
   "/api/v1/notifications/read",
+  "/api/v1/notifications/unread",
   "/api/v1/organization",
   "/api/v1/organization/deletion",
   "/api/v1/organization/invites",

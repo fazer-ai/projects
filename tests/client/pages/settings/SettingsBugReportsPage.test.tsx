@@ -27,6 +27,7 @@ const listQueries: (string | null)[] = [];
 let detailAnswer: (id: string) => Promise<unknown> = () =>
   new Promise(() => {});
 const reads: string[] = [];
+const readBodies: unknown[] = [];
 let readAnswer: () => Promise<unknown> = async () => ({
   data: { read: true },
 });
@@ -76,8 +77,9 @@ await stubModule("@/client/lib/api", {
             // NOTE: the detail's own read stays pending unless a test answers it.
             get: () => detailAnswer(id),
             read: {
-              post: async () => {
+              post: async (body: unknown) => {
                 reads.push(id);
+                readBodies.push(body);
                 return readAnswer();
               },
             },
@@ -116,6 +118,7 @@ afterEach(() => {
   authUserId = "1";
   detailAnswer = () => new Promise(() => {});
   reads.length = 0;
+  readBodies.length = 0;
   replyBodies.length = 0;
   readAnswer = async () => ({ data: { read: true } });
   replyAnswer = async () => ({ data: null, error: { status: 503 } });
@@ -1918,4 +1921,39 @@ test("another person signing in under the mounted page drops the first one's rep
   expect(screen.queryByText(/Ana's private report/)).toBeNull();
   await waitFor(() => expect(pending).toHaveLength(2));
   expect(listQueries).toEqual([null, null]);
+});
+
+// NOTE: fazer-ai/projects#1408. A report already seen can have a notice the reporter marked unread again.
+test("opening a report already seen still reads its notices, up to what was loaded, and says nothing when that fails", async () => {
+  active = true;
+  readAnswer = async () => ({ data: null, error: { status: 503 } });
+  const seen = report("7", "Already seen");
+  const updated = "2026-11-07T12:00:00.000Z";
+  detailAnswer = async () => ({
+    data: {
+      report: {
+        ...seen,
+        activity: { ...seen.activity, lastUpdateAt: updated },
+      },
+      messages: [],
+    },
+  });
+  render(
+    <ToastProvider>
+      <MemoryRouter>
+        <SettingsBugReportsPage />
+      </MemoryRouter>
+    </ToastProvider>,
+    { wrapper: i18nWrapper() },
+  );
+  await act(async () => {
+    pending[0]?.({
+      data: { reports: [seen], hasMore: false },
+      error: null,
+    });
+  });
+  fireEvent.click(screen.getByText("Already seen"));
+  await waitFor(() => expect(reads).toEqual(["7"]));
+  expect(readBodies).toEqual([{ upTo: updated }]);
+  expect(screen.queryByRole("alert")).toBeNull();
 });

@@ -188,6 +188,24 @@ describeIntegration("a comment's notifications follow the comment", () => {
     ]);
   });
 
+  test("marked unread again, a notification without its excerpt never gets the text of a later edit", async () => {
+    const { lucas, asGabriel, asLucas, task } = await scene();
+    const id = await comment(asGabriel, task.id, "@lucas veja");
+    await dispatch();
+    await markRead(lucas.id);
+    await patchComment(asGabriel, id, { body: "veja" });
+    await dispatch();
+    await prisma.notification.updateMany({
+      where: { userId: lucas.id },
+      data: { readAt: null },
+    });
+    await patchComment(asGabriel, id, { body: "veja isto" });
+    await dispatch();
+    expect(await list(asLucas)).toEqual([
+      expect.objectContaining({ excerpt: null, commentDeleted: true }),
+    ]);
+  });
+
   test("an edit shows the current text on unread notifications, and a read one keeps what was read", async () => {
     const { lucas, ana, asGabriel, task } = await scene();
     const id = await comment(asGabriel, task.id, "@lucas @ana primeira versão");

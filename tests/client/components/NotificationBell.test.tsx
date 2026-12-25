@@ -80,9 +80,11 @@ const REVEAL = { default: undefined, never: 3_600_000, now: 0 } as const;
 function setup({
   list,
   reveal = "default",
+  unreadFails = false,
 }: {
   list?: () => Promise<ReturnType<typeof page> | ReturnType<typeof reply>>;
   reveal?: keyof typeof REVEAL;
+  unreadFails?: boolean;
 } = {}) {
   let unread = 2;
   const items = [notification("1"), notification("2")];
@@ -95,6 +97,8 @@ function setup({
       unread = body.all ? 0 : Math.max(0, unread - (body.ids?.length ?? 0));
       return { updated: before - unread, unread };
     },
+    "POST /api/v1/notifications/unread": () =>
+      unreadFails ? reply(500, { error: "x" }) : { updated: 1, unread },
   });
   restore = api.restore;
   const sockets = fakeSockets();
@@ -276,6 +280,83 @@ describe("NotificationBell", () => {
     );
     await waitFor(() => expect(badge()?.textContent).toBe("1"));
     expect(api.writes()[0]?.headers["idempotency-key"]).toBeTruthy();
+  });
+
+  // NOTE: fazer-ai/projects#1408. The row may say read when it was just marked unread somewhere else.
+  test("opening an item that looks read marks it read too", async () => {
+    const { api } = setup({
+      list: async () => page([notification("1", "2026-09-27T13:00:00Z")], 2),
+    });
+    await waitFor(() => expect(badge()?.textContent).toBe("2"));
+    fireEvent.click(screen.getByRole("button", { name: /inbox, 2 unread/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Tarefa 1/ }));
+    await waitFor(() =>
+      expect(api.writes().map((c) => [c.path, c.body])).toEqual([
+        ["/api/v1/notifications/read", { ids: ["1"] }],
+      ]),
+    );
+  });
+
+  // NOTE: fazer-ai/projects#1408. The dot marks the opposite of what the row is and opens nothing.
+  test("the dot marks one read and unread again, without opening it", async () => {
+    const readAt: Record<string, string | null> = { "1": null };
+    const { api, setUnread } = setup({
+      list: async () => page([notification("1", readAt["1"])], 1),
+    });
+    await waitFor(() => expect(badge()?.textContent).toBe("2"));
+    fireEvent.click(screen.getByRole("button", { name: /inbox, 2 unread/i }));
+    const dot = await screen.findByRole("button", { name: "Mark read" });
+    readAt["1"] = "2026-09-27T13:00:00.000Z";
+    fireEvent.click(dot);
+    const back = await screen.findByRole("button", { name: "Mark unread" });
+    // NOTE: the same element, so the keyboard focus stays on it.
+    expect(back).toBe(dot);
+    await waitFor(() => expect(badge()?.textContent).toBe("1"));
+    readAt["1"] = null;
+    setUnread(2);
+    fireEvent.click(back);
+    await screen.findByRole("button", { name: "Mark read" });
+    await waitFor(() => expect(badge()?.textContent).toBe("2"));
+    expect(api.writes().map((c) => [c.path, c.body])).toEqual([
+      ["/api/v1/notifications/read", { ids: ["1"] }],
+      ["/api/v1/notifications/unread", { ids: ["1"] }],
+    ]);
+    expect(screen.getByTestId("where").textContent).toBe("/minhas");
+  });
+
+  test("a failed mark says so and a double click writes once", async () => {
+    const { api } = setup({
+      list: async () => page([notification("1", "2026-09-27T13:00:00Z")], 2),
+      unreadFails: true,
+    });
+    await waitFor(() => expect(badge()?.textContent).toBe("2"));
+    fireEvent.click(screen.getByRole("button", { name: /inbox, 2 unread/i }));
+    const dot = await screen.findByRole("button", { name: "Mark unread" });
+    fireEvent.click(dot);
+    fireEvent.click(dot);
+    await screen.findByText("Could not mark the notification as unread");
+    expect(api.writes()).toHaveLength(1);
+  });
+
+  test("an archived notification has no dot to press", async () => {
+    setup({
+      list: async () =>
+        page(
+          [
+            {
+              ...notification("1", "2026-09-27T13:00:00Z"),
+              archivedAt: "2026-09-27T14:00:00Z",
+            } as unknown as ReturnType<typeof notification>,
+          ],
+          2,
+        ),
+    });
+    await waitFor(() => expect(badge()?.textContent).toBe("2"));
+    fireEvent.click(screen.getByRole("button", { name: /inbox, 2 unread/i }));
+    await screen.findByRole("button", { name: /Tarefa 1/ });
+    expect(
+      screen.queryAllByRole("button", { name: /^Mark (un)?read$/ }),
+    ).toEqual([]);
   });
 
   test("Mark all read zeroes the count", async () => {

@@ -3,7 +3,6 @@ import {
   Archive,
   Bell,
   BellDot,
-  Check,
   CheckCheck,
   Inbox as InboxIcon,
 } from "lucide-react";
@@ -85,7 +84,8 @@ function parseKind(value: string | null): NotificationEventKind | undefined {
 
 // NOTE: The Inbox (fazer-ai/projects#88): the person's notifications, newest first, filtered by unread
 // or archived and by kind, with the filters in the address so a refresh or a shared link keeps them.
-// Opening an item marks it read and opens the task; each row also marks read or archives on its own.
+// Opening an item marks it read and opens the task; each row's dot marks it read or unread again
+// (fazer-ai/projects#1408), and each row archives on its own.
 export function InboxPage() {
   useOfflineScreen(true);
   const { t } = useTranslation();
@@ -137,8 +137,6 @@ export function InboxPage() {
     "inbox.markFailed",
     "Could not mark the notifications as read",
   );
-  const markRead = (notification: Notification) =>
-    run(() => markNotificationsRead({ ids: [notification.id] }), markFailed);
   const archive = (notification: Notification) =>
     run(
       () => archiveNotifications([notification.id]),
@@ -255,18 +253,7 @@ export function InboxPage() {
                   onOpen={openNotification}
                 />
               </div>
-              <div className="flex shrink-0 items-center justify-end gap-1 self-end px-2 pb-1 sm:w-72 sm:self-center sm:pb-0">
-                {notification.readAt === null && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => markRead(notification)}
-                    disabled={busy}
-                  >
-                    <Check className="h-4 w-4" aria-hidden="true" />
-                    {t("inbox.markRead", "Mark read")}
-                  </Button>
-                )}
+              <div className="flex shrink-0 items-center justify-end gap-1 self-end px-2 pb-1 sm:self-center sm:pb-0">
                 {notification.archivedAt === null && (
                   <Button
                     variant="ghost"

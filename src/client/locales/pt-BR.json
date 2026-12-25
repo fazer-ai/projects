@@ -1286,6 +1286,8 @@
     "markAllRead": "Marcar todas como lidas",
     "markFailed": "Não foi possível marcar as notificações como lidas",
     "markRead": "Marcar como lida",
+    "markUnread": "Marcar como não lida",
+    "markUnreadFailed": "Não foi possível marcar a notificação como não lida",
     "moreUnread_one": "Mais {{count}} não lida",
     "moreUnread_many": "Mais {{count}} não lidas",
     "moreUnread_other": "Mais {{count}} não lidas",

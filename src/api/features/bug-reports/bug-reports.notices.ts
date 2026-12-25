@@ -195,7 +195,7 @@ export async function isActiveReporter(
 }
 
 // NOTE: tells the reporter, in the report's organization, inside the transaction that made the change
-// and under the report's row lock. One unread notice per report: the unread one is taken out and what it
+// and under the report's row lock. One unread notice per report: any unread one is taken out and what it
 // said (the reply, the status) goes into the new one, which so rises to the top of the Inbox. Nobody is
 // told of what they did themselves. Returns what to run once the transaction committed: the open tabs
 // read again.
@@ -215,16 +215,48 @@ export async function notifyReporter(
     (await preferencesFor(reporterId, tx)).webKinds.includes(
       "bug_report_update",
     );
-  let earlier: Record<string, unknown> = {};
+  const earlier: Record<string, unknown> = {};
   let corrected = 0;
   if (web) {
-    const [unread] = await tx.$queryRaw<{ payload: Record<string, unknown> }[]>`
+    const unread = await tx.$queryRaw<
+      { id: bigint; payload: Record<string, unknown> }[]
+    >`
       DELETE FROM notifications
       WHERE org_id = ${orgId} AND user_id = ${reporterId} AND channel = 'WEB'
         AND kind = 'bug_report_update' AND read_at IS NULL
         AND payload->>'reportId' = ${reportId}
-      RETURNING payload`;
-    earlier = unread?.payload ?? {};
+      RETURNING id, payload`;
+    // NOTE: more than one when the reporter marked a read one unread again (fazer-ai/projects#1408): the
+    // newest word on each thing stands.
+    for (const { payload } of unread.sort((a, b) => (a.id < b.id ? -1 : 1)))
+      Object.assign(earlier, payload);
+    // NOTE: and one marked unread again may say what a newer one, already read, replaced: a status or a
+    // reply is kept only while it is the report's last, with the version the report has now.
+    if (!status && earlier.status) {
+      const current = await tx.bugReport.findUnique({
+        where: { id: report.id },
+        select: { status: true, resolvedVersion: true },
+      });
+      delete earlier.version;
+      if (current?.status.toLowerCase() !== earlier.status)
+        delete earlier.status;
+      else if (current?.status === "RESOLVED" && current.resolvedVersion)
+        earlier.version = current.resolvedVersion;
+    }
+    // NOTE: what the reporter wrote themselves, an operator on their own report, never told them anything,
+    // so it replaces nothing.
+    if (!messageId && typeof earlier.messageId === "string") {
+      const newer = await tx.bugReportMessage.findFirst({
+        where: {
+          reportId: report.id,
+          role: "ADMIN",
+          id: { gt: BigInt(earlier.messageId) },
+          OR: [{ authorId: null }, { authorId: { not: reporterId } }],
+        },
+        select: { id: true },
+      });
+      if (newer) delete earlier.messageId;
+    }
   } else if (status) {
     // NOTE: no new notice for what they did themselves, nor with the Inbox turned off, but one still
     // unread never keeps a status that is no longer the report's.

@@ -3,9 +3,11 @@ import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { PersonAvatar } from "@/client/components/Avatar";
 import { EventTime } from "@/client/components/EventTime";
+import { useToggleNotificationRead } from "@/client/components/notifications/useToggleNotificationRead";
 import { PersonCard } from "@/client/components/people/PersonCard";
 import { useNudgeHold } from "@/client/components/reviews/useNudgeHold";
 import { useNudgeReview } from "@/client/components/reviews/useNudgeReview";
+import { Tooltip } from "@/client/components/Tooltip";
 import { useNotifications } from "@/client/contexts/NotificationsContext";
 import {
   bugReportTarget,
@@ -57,6 +59,10 @@ export function NotificationItem({
   const deleted = notification.commentDeleted;
   const excerpt = (Boolean(notification.excerpt) || deleted) && !compact;
   const nudge = useNudgeReview();
+  const toggleRead = useToggleNotificationRead();
+  const toggleLabel = unread
+    ? t("inbox.markRead", "Mark read")
+    : t("inbox.markUnread", "Mark unread");
   // NOTE: "Cobrar" is offered where it can do something: on the notification that says the
   // request still waits, while that request is open (`review.nudge` is null once it is over).
   // When the approver already heard today it is shown disabled, with why, instead of a button
@@ -98,7 +104,7 @@ export function NotificationItem({
   return (
     <div
       className={cn(
-        "relative flex w-full min-w-0 items-start gap-3 rounded-md px-3 py-2.5 text-left transition-colors hover:bg-bg-hover has-[[data-notification-open]:focus-visible]:bg-bg-hover",
+        "group/notification relative flex w-full min-w-0 items-start gap-3 rounded-md px-3 py-2.5 text-left transition-colors hover:bg-bg-hover has-[[data-notification-open]:focus-visible]:bg-bg-hover",
         { "py-2": compact },
       )}
     >
@@ -236,14 +242,42 @@ export function NotificationItem({
           </span>
         )}
       </span>
-      {/* NOTE: the dot's room is kept when read, so the time lines up down the list. */}
-      <span className="mt-2 flex shrink-0 items-center">
-        <span
-          aria-hidden="true"
-          className={cn("h-2 w-2 rounded-full bg-accent-solid", {
-            invisible: !unread,
-          })}
-        />
+      {/* NOTE: the dot's room is kept when read, so the time lines up down the list. The dot is the
+          button that marks the opposite (fazer-ai/projects#1408), above the stretched one: full while
+          unread, an outline once read, drawn on hover, on keyboard focus and always under touch. Its
+          box is wider than the dot and takes no room of its own. An archived one has no way back to
+          unread, so it has no button. */}
+      <span className="mt-2 flex h-2 w-2 shrink-0 items-center justify-center">
+        {notification.archivedAt === null && (
+          <Tooltip content={toggleLabel}>
+            <button
+              type="button"
+              data-notification-toggle
+              aria-label={toggleLabel}
+              aria-describedby={headId}
+              onClick={() => toggleRead(notification)}
+              className={cn(
+                "group/dot relative z-10 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition-opacity after:absolute after:inset-0 pointer-coarse:after:-inset-2",
+                {
+                  "opacity-0 group-has-[:focus-visible]/notification:opacity-100 group-hover/notification:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100":
+                    !unread,
+                },
+              )}
+            >
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "h-2 w-2 rounded-full transition-shadow group-hover/dot:ring-4 group-hover/dot:ring-accent-soft",
+                  {
+                    "bg-accent-solid": unread,
+                    "border border-text-muted group-hover/dot:border-accent":
+                      !unread,
+                  },
+                )}
+              />
+            </button>
+          </Tooltip>
+        )}
         {unread && (
           <span id={unreadId} className="sr-only">
             {t("inbox.unread", "Unread")}

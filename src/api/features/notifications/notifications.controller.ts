@@ -10,6 +10,7 @@ import {
   countUnread,
   listNotifications,
   markRead,
+  markUnread,
   NOTIFICATIONS_DEFAULT_LIMIT,
   NOTIFICATIONS_MAX_LIMIT,
   notificationCursor,
@@ -449,6 +450,46 @@ export const notificationsController = new Elysia({
           200: jsonResponse(
             docText(
               "openapi.notifications.markNotificationsRead.result",
+              "Returns `{ updated, unread }` with the number changed and the unread count after the update.",
+            ),
+          ),
+        }),
+        ...idempotencyKeyHeader(),
+      },
+      response: errors(401, 403, 409, 422, 503),
+    },
+  )
+  .post(
+    "/notifications/unread",
+    async ({ requirePrincipal, body, set, headers, request }) =>
+      inboxWrite(
+        {
+          principal: await requirePrincipal(),
+          request,
+          headers,
+          body,
+          set,
+        },
+        (tx, viewer) => markUnread(tx, viewer, idsOf(body.ids)),
+      ),
+    {
+      requireScope: "write",
+      body: t.Object({ ids: IdList }, { additionalProperties: false }),
+      detail: {
+        ...doc(
+          docText(
+            "openapi.notifications.markNotificationsUnread.summary",
+            "Mark notifications unread",
+          ),
+          docText(
+            "openapi.notifications.markNotificationsUnread.description",
+            "Marks selected notifications as unread again and updates the caller’s other tabs. Nothing is delivered again, and archived notifications are ignored.",
+          ),
+        ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.notifications.markNotificationsUnread.result",
               "Returns `{ updated, unread }` with the number changed and the unread count after the update.",
             ),
           ),

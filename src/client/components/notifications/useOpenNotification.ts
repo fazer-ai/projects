@@ -24,7 +24,8 @@ export function useOpenNotification(): (notification: Notification) => void {
   return useCallback(
     (notification: Notification) => {
       const markRead = () => {
-        if (notification.readAt !== null) return;
+        // NOTE: fazer-ai/projects#1408. Sent for a row that looks read too: its dot, or another tab, may have
+        // just marked it unread, and the list was not reread yet.
         void markNotificationsRead({ ids: [notification.id] })
           .then(invalidate)
           .catch(() => undefined);

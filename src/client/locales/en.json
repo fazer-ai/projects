@@ -1259,6 +1259,8 @@
     "markAllRead": "Mark all read",
     "markFailed": "Could not mark the notifications as read",
     "markRead": "Mark read",
+    "markUnread": "Mark unread",
+    "markUnreadFailed": "Could not mark the notification as unread",
     "moreUnread_one": "{{count}} more unread",
     "moreUnread_other": "{{count}} more unread",
     "seeAll": "See all notifications",

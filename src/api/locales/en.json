@@ -1515,6 +1515,11 @@
         "result": "Returns `{ updated, unread }` with the number changed and the unread count after the update.",
         "summary": "Mark notifications read"
       },
+      "markNotificationsUnread": {
+        "description": "Marks selected notifications as unread again and updates the caller’s other tabs. Nothing is delivered again, and archived notifications are ignored.",
+        "result": "Returns `{ updated, unread }` with the number changed and the unread count after the update.",
+        "summary": "Mark notifications unread"
+      },
       "readMyNotificationPreferences": {
         "description": "Reads notification preferences for each event. By default, all events generate web notifications. Web Push is off by default and requires both server configuration and activation in the receiving browser (`GET /me/push`), and email is off by default.",
         "summary": "Read my notification preferences"

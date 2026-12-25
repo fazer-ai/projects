@@ -779,10 +779,17 @@ function MyReportBody({
         }
         // NOTE: opening it is reading it. Decided on what was just loaded, not on the row the modal
         // opened from, so a reply that arrived after the list was read is acknowledged too.
-        if (unseen(loaded.report)) {
-          // NOTE: up to what the screen loaded (its newest message, or the status move it shows), so a
-          // reply or a move that lands after this read stays new.
-          const upTo = loadedUpTo(loaded);
+        // NOTE: up to what the screen loaded (its newest message, or the status move it shows), so a
+        // reply or a move that lands after this read stays new.
+        const upTo = loadedUpTo(loaded);
+        if (!unseen(loaded.report)) {
+          // NOTE: fazer-ai/projects#1408. A report already seen can still have a notice the reporter marked
+          // unread again, and opening the report reads it. Nothing on this screen waits for the answer.
+          if (upTo)
+            void settled(
+              api.api.v1["bug-reports"]({ id: reportId }).read.post({ upTo }),
+            );
+        } else {
           const { data: read } = await settled(
             api.api.v1["bug-reports"]({ id: reportId }).read.post(
               upTo ? { upTo } : {},
