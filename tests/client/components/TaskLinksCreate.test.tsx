@@ -22,6 +22,7 @@ import {
   TasksLiveProvider,
 } from "@/client/contexts/TasksLiveContext";
 import {
+  clearOfflineData,
   setAnswerStoreForTests,
   setOfflineUser,
 } from "@/client/lib/offlineCache";
@@ -1200,6 +1201,9 @@ describe("a linked task created with no connection", () => {
 
   beforeEach(async () => {
     goTo("http://localhost/");
+    // NOTE: fazer-ai/projects#669. What an earlier test left goes too, the writes it saw confirmed with
+    // nobody signed in included: with the clock still, each counts as after every read here.
+    await clearOfflineData();
     store.clear();
     setAnswerStoreForTests({
       get: async (_user, key) => (known.get(key) ?? store.get(key)) as never,
