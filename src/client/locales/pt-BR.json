@@ -797,6 +797,7 @@
       "imagesNotKept": "As imagens são grandes demais para guardar entre recarregamentos: elas ficam enquanto esta aba estiver aberta.",
       "imageTooLarge": "{{name}} passa de {{max}}.",
       "imageType": "{{name}} não é uma imagem PNG, JPEG, WebP ou GIF.",
+      "imageUnreadable": "Não foi possível ler {{names}}. Tente anexar de novo.",
       "intro": "Descreva o problema e confira abaixo o que vai junto, desmarcando o que você não quiser enviar.",
       "minimize": "Minimizar (o rascunho fica guardado)",
       "myReports": "Ver meus relatos",

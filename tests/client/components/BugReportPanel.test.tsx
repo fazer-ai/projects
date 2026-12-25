@@ -35,6 +35,7 @@ import {
 import { routePattern } from "@/client/routes";
 import { expectEmptyState } from "@/tests/utils/empty-state";
 import { i18nWrapper } from "@/tests/utils/i18n";
+import { withUnreadableFiles } from "@/tests/utils/unreadable-files";
 
 const MAX = BUG_REPORT_LIMITS.attachmentsMax;
 
@@ -922,6 +923,79 @@ describe("BugReportPanel", () => {
     });
     expect(screen.queryByText("Report in progress")).toBeNull();
     expect(Object.keys(localStorage)).toEqual([]);
+  });
+
+  test("the panel names every image the browser could not read, next to the reason another file was refused, and keeps the one it could (#1048)", async () => {
+    const { transport } = makeTransport();
+    renderPanel(transport);
+    fireEvent.click(screen.getByText("open-report"));
+    const input = screen.getByLabelText("Attach image", {
+      selector: "input",
+    }) as HTMLInputElement;
+    const image = (name: string) =>
+      new File(["x"], name, { type: "image/png" });
+    await withUnreadableFiles(["gone.png", "moved.png"], async () => {
+      fireEvent.change(input, {
+        target: {
+          files: [
+            image("gone.png"),
+            image("kept.png"),
+            image("moved.png"),
+            new File(["x"], "notes.txt", { type: "text/plain" }),
+          ],
+        },
+      });
+      expect(await screen.findByAltText("kept.png")).toBeTruthy();
+      expect(
+        await screen.findByText(
+          "Could not read gone.png, moved.png. Try attaching again.",
+        ),
+      ).toBeTruthy();
+    });
+    expect(
+      screen.getByText("notes.txt is not a PNG, JPEG, WebP or GIF image."),
+    ).toBeTruthy();
+    fireEvent.change(input, { target: { files: [image("gone.png")] } });
+    expect(await screen.findByAltText("gone.png")).toBeTruthy();
+    expect(screen.queryByText(/Could not read/)).toBeNull();
+  });
+
+  test("a read that fails while the panel is minimized is named when it opens again, and goes with the draft (#1048)", async () => {
+    const { transport } = makeTransport();
+    renderPanel(transport);
+    const attachGone = () =>
+      fireEvent.change(
+        screen.getByLabelText("Attach image", { selector: "input" }),
+        {
+          target: {
+            files: [new File(["x"], "gone.png", { type: "image/png" })],
+          },
+        },
+      );
+    const notice = "Could not read gone.png. Try attaching again.";
+    await withUnreadableFiles(["gone.png"], async () => {
+      fireEvent.click(screen.getByText("open-report"));
+      fireEvent.change(screen.getByRole("textbox"), {
+        target: { value: "The board is blank" },
+      });
+      attachGone();
+      // NOTE: before the read answers.
+      fireEvent.click(screen.getByLabelText("Minimize (the draft is kept)"));
+      await act(async () => {});
+      fireEvent.click(screen.getByText("Report in progress"));
+      expect(await screen.findByText(notice)).toBeTruthy();
+
+      fireEvent.click(screen.getByText("Discard"));
+      fireEvent.click(screen.getByText("open-report"));
+      expect(screen.queryByText(notice)).toBeNull();
+
+      // NOTE: a read of a draft that is gone says nothing in the next one.
+      attachGone();
+      fireEvent.click(screen.getByText("Discard"));
+      await act(async () => {});
+      fireEvent.click(screen.getByText("open-report"));
+      expect(screen.queryByText(notice)).toBeNull();
+    });
   });
 
   test("an image whose read finishes after a discard does not come back", async () => {

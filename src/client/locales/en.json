@@ -784,6 +784,7 @@
       "imagesNotKept": "The images are too big to keep across a reload: they last while this tab is open.",
       "imageTooLarge": "{{name}} is larger than {{max}}.",
       "imageType": "{{name}} is not a PNG, JPEG, WebP or GIF image.",
+      "imageUnreadable": "Could not read {{names}}. Try attaching again.",
       "intro": "Describe the problem and check what goes with it below, unchecking anything you do not want to send.",
       "minimize": "Minimize (the draft is kept)",
       "myReports": "See my reports",

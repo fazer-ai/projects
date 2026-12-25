@@ -119,7 +119,13 @@ interface BugReportContextValue {
   generation: number;
   reading: number;
   beginRead: (generation: number) => boolean;
-  finishRead: (generation: number, image: DraftImage | null) => void;
+  finishRead: (generation: number, image: DraftImage) => void;
+  // NOTE: the files of the last selection the browser could not read. They live here and not in the
+  // panel, which unmounts when it is minimized or a capture starts: a read that fails meanwhile, or
+  // before, is still named when the panel comes back (#1048).
+  unreadable: string[];
+  failRead: (generation: number, filename: string) => void;
+  clearUnreadable: () => void;
   // NOTE: true when the draft that was sent is still the current one, and then clears it.
   completeSend: (generation: number) => boolean;
   // NOTE: removing an image or discarding the draft hands back what it took, so the panel can offer
@@ -382,6 +388,7 @@ export function BugReportRoot({
   const [generation, setGeneration] = useState(0);
   const generationRef = useRef(0);
   const [reading, setReading] = useState(0);
+  const [unreadable, setUnreadable] = useState<string[]>([]);
   const readingRef = useRef(0);
   const imagesRef = useRef(0);
   imagesRef.current = draft.images.length;
@@ -403,6 +410,7 @@ export function BugReportRoot({
     readingRef.current = 0;
     setGeneration(generationRef.current);
     setReading(0);
+    setUnreadable([]);
     setDraft(EMPTY_DRAFT);
     dropCaptureEdits();
     setCaptureError(null);
@@ -431,6 +439,7 @@ export function BugReportRoot({
     readingRef.current = 0;
     setGeneration(generationRef.current);
     setReading(0);
+    setUnreadable([]);
     const stored = loadDraft(scope);
     ownDraft.current = stored !== null ? storedDraftRaw(scope) : null;
     setDraft(stored ?? EMPTY_DRAFT);
@@ -457,6 +466,7 @@ export function BugReportRoot({
         readingRef.current = 0;
         setGeneration(generationRef.current);
         setReading(0);
+        setUnreadable([]);
         ownDraft.current = null;
         setDraft(EMPTY_DRAFT);
         dropCaptureEdits();
@@ -997,13 +1007,20 @@ export function BugReportRoot({
         if (readGeneration !== generationRef.current) return;
         readingRef.current = Math.max(0, readingRef.current - 1);
         setReading(readingRef.current);
-        if (!image) return;
         imagesRef.current += 1;
         setDraft((current) => ({
           ...current,
           images: [...current.images, image],
         }));
       },
+      unreadable,
+      failRead: (readGeneration, filename) => {
+        if (readGeneration !== generationRef.current) return;
+        readingRef.current = Math.max(0, readingRef.current - 1);
+        setReading(readingRef.current);
+        setUnreadable((names) => [...names, filename]);
+      },
+      clearUnreadable: () => setUnreadable([]),
       completeSend: (sendGeneration) => {
         if (sendGeneration !== generationRef.current) return false;
         resetDraft();
@@ -1076,6 +1093,7 @@ export function BugReportRoot({
       captureScreen,
       generation,
       reading,
+      unreadable,
       resetDraft,
       sentCount,
       enabled,

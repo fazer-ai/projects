@@ -14,6 +14,7 @@ import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import { expectEmptyState } from "@/tests/utils/empty-state";
 import { i18nWrapper } from "@/tests/utils/i18n";
 import { stubModule } from "@/tests/utils/stub-module";
+import { withUnreadableFiles } from "@/tests/utils/unreadable-files";
 
 // NOTE: the reporter's list reloads when a report is sent from the panel. A first GET that answers
 // after the reload must not overwrite the list the reload brought, or the report just sent vanishes.
@@ -1359,6 +1360,52 @@ test("a file that is not an image is refused in the reply box, with the reason",
   expect(
     await screen.findByText("notes.txt is not a PNG, JPEG, WebP or GIF image."),
   ).toBeTruthy();
+});
+
+test("the reply box names every image the browser could not read, and keeps the one it could (#1048)", async () => {
+  active = true;
+  detailAnswer = async (id) => ({
+    data: { report: report(id, "Lost images"), messages: [] },
+  });
+  render(
+    <ToastProvider>
+      <MemoryRouter>
+        <SettingsBugReportsPage />
+      </MemoryRouter>
+    </ToastProvider>,
+    { wrapper: i18nWrapper() },
+  );
+  await act(async () => {
+    pending[0]?.({
+      data: { reports: [report("17", "Lost images")], hasMore: false },
+      error: null,
+    });
+  });
+  fireEvent.click(screen.getByText("Lost images"));
+  const input = (await screen.findByLabelText(
+    "Attach image",
+  )) as HTMLInputElement;
+  const attach = (...names: string[]) =>
+    fireEvent.change(input, {
+      target: {
+        files: names.map(
+          (name) => new File(["x"], name, { type: "image/png" }),
+        ),
+      },
+    });
+  await withUnreadableFiles(["gone.png", "moved.png"], async () => {
+    attach("gone.png", "kept.png", "moved.png");
+    expect(await screen.findByAltText("kept.png")).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "Could not read gone.png, moved.png. Try attaching again.",
+      ),
+    ).toBeTruthy();
+  });
+  // NOTE: attached again, now readable: the error goes with the new selection.
+  attach("gone.png");
+  expect(await screen.findByAltText("gone.png")).toBeTruthy();
+  expect(screen.queryByText(/Could not read/)).toBeNull();
 });
 
 test("a conversation read that never completes (offline) offers a retry instead of loading for good", async () => {

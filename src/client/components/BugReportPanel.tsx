@@ -266,6 +266,9 @@ export function BugReportPanel() {
     reading,
     beginRead,
     finishRead,
+    unreadable,
+    failRead,
+    clearUnreadable,
     completeSend,
     setDescription,
     toggleContextItem,
@@ -417,6 +420,7 @@ export function BugReportPanel() {
 
   async function onFiles(files: FileList | File[] | null) {
     setImageError(null);
+    clearUnreadable();
     const startedIn = generation;
     for (const file of Array.from(files ?? [])) {
       if (!IMAGE_TYPES.includes(file.type)) {
@@ -461,7 +465,7 @@ export function BugReportPanel() {
             size: file.size,
             dataUrl,
           }),
-        () => finishRead(startedIn, null),
+        () => failRead(startedIn, file.name),
       );
     }
     if (fileInput.current) fileInput.current.value = "";
@@ -676,6 +680,15 @@ export function BugReportPanel() {
               )}
             </p>
             {imageError && <ErrorLine>{imageError}</ErrorLine>}
+            {unreadable.length > 0 && (
+              <ErrorLine>
+                {t(
+                  "bugReports.panel.imageUnreadable",
+                  "Could not read {{names}}. Try attaching again.",
+                  { names: unreadable.join(", ") },
+                )}
+              </ErrorLine>
+            )}
             {captureError && (
               <ErrorLine>
                 {t(

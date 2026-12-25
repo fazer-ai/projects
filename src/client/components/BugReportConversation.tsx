@@ -99,6 +99,9 @@ export function BugReportConversation({
   const [images, setImages] = useState<DraftImage[]>([]);
   const [reading, setReading] = useState(0);
   const [imageError, setImageError] = useState<string | null>(null);
+  // NOTE: the files of the last selection the browser could not read, all of them named: a read fails
+  // after the checks above, so it has its own line and never replaces their reason (#1048).
+  const [unreadable, setUnreadable] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
   const [sending, setSending] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -110,6 +113,7 @@ export function BugReportConversation({
 
   const addFiles = (files: File[]) => {
     setImageError(null);
+    setUnreadable([]);
     for (const file of files) {
       if (!IMAGE_TYPES.includes(file.type)) {
         setImageError(
@@ -163,6 +167,7 @@ export function BugReportConversation({
         () => {
           taken.current -= 1;
           setReading((n) => n - 1);
+          setUnreadable((names) => [...names, file.name]);
         },
       );
     }
@@ -221,6 +226,7 @@ export function BugReportConversation({
         setImages([]);
         taken.current = 0;
         setImageError(null);
+        setUnreadable([]);
       }
     } finally {
       setSending(false);
@@ -401,6 +407,15 @@ export function BugReportConversation({
         {imageError && (
           <p role="alert" className="text-xs text-error">
             {imageError}
+          </p>
+        )}
+        {unreadable.length > 0 && (
+          <p role="alert" className="text-xs text-error">
+            {t(
+              "bugReports.panel.imageUnreadable",
+              "Could not read {{names}}. Try attaching again.",
+              { names: unreadable.join(", ") },
+            )}
           </p>
         )}
         <input
