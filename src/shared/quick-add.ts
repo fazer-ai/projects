@@ -1178,19 +1178,18 @@ export function parseQuickAdd(
   const skip = context.skip ?? new Set<QuickAddKind>();
   const folded = fold(raw);
   const sharedAt = new Map<number, number>();
+  const projectHits = extractProjects(
+    raw,
+    folded,
+    context.projects ?? [],
+    context.pinnedProjects ?? [],
+    sharedAt,
+  );
   const all: Hit[] = [
     ...(skip.has("recurrence") ? [] : extractRecurrences(raw, folded, locale)),
     ...(skip.has("date") ? [] : extractDates(raw, folded, today, locale)),
     ...(skip.has("time") ? [] : extractTimes(raw, folded, locale)),
-    ...(skip.has("project")
-      ? []
-      : extractProjects(
-          raw,
-          folded,
-          context.projects ?? [],
-          context.pinnedProjects ?? [],
-          sharedAt,
-        )),
+    ...(skip.has("project") ? [] : projectHits),
     ...(skip.has("assignee")
       ? []
       : extractPeople(raw, folded, context.people ?? [], context.selfId)),
@@ -1200,7 +1199,15 @@ export function parseQuickAdd(
     !hit.plain && (hit.kind === "project" || hit.kind === "assignee");
   // NOTE: nothing is read inside an address, a `#` or an `@` of it included.
   const addresses = rangesOf(raw, ADDRESS);
-  const outside = all.filter((hit) => !addresses.some((a) => cuts(hit, a)));
+  // NOTE: nor inside a whole `#Title`: one two projects share, before the person says which, and any
+  // that the project field overrides ("#Clientes Amanhã" is no date).
+  const titles: QuickAddRange[] = [
+    ...[...sharedAt].map(([start, end]) => ({ start, end })),
+    ...(skip.has("project") ? projectHits.filter((hit) => !hit.plain) : []),
+  ];
+  const outside = all.filter(
+    (hit) => ![...addresses, ...titles].some((range) => cuts(hit, range)),
+  );
   const touches = (hit: Hit) => rejected.some((r) => overlaps(hit, r));
   const vetoed = outside.filter(touches);
   const candidates = outside.filter((hit) => !touches(hit));
@@ -1285,11 +1292,7 @@ export function parseQuickAdd(
         (r) => !covered(r.start, r.end) && !addresses.some((a) => cuts(r, a)),
       );
     // NOTE: a shared title is asked about wherever it is in the line, after an unknown tag too.
-    const shared = open(
-      [...sharedAt]
-        .map(([start, end]) => ({ start, end }))
-        .sort((a, b) => a.start - b.start),
-    );
+    const shared = open(titles.sort((a, b) => a.start - b.start));
     const tag = shared ?? open(tags);
     if (tag)
       unresolvedTag = {

@@ -80,7 +80,7 @@ await stubModule("react-i18next", {
 // needs the GSI script and never renders a clickable element under jsdom. This
 // stub captures the `onError` SetupPage hands down so the failure path can be
 // exercised directly.
-let googleOnError: ((message: string) => void) | null = null;
+let googleOnError: ((message: string, code?: string) => void) | null = null;
 const mockGoogleSignIn = mock(
   async (
     _credential: string,
@@ -158,6 +158,17 @@ function fillPasswordForm(
   fireEvent.change(screen.getByLabelText("Confirm Password"), {
     target: { value: confirm },
   });
+}
+
+// NOTE: fazer-ai/projects#1110. What a browser does with Enter in a text field, which the DOM of the tests
+// does not: unless a handler prevented the key, the form's default button is clicked, and a disabled one
+// submits nothing. Outside a form nothing happens.
+function pressEnter(field: HTMLInputElement) {
+  if (!fireEvent.keyDown(field, { key: "Enter", code: "Enter" })) return;
+  const button = field.form?.querySelector<HTMLButtonElement>(
+    "button[type=submit]",
+  );
+  if (button && !button.disabled) fireEvent.click(button);
 }
 
 function renderAt(path: string) {
@@ -479,10 +490,7 @@ describe("SetupPage with a password", () => {
     const token = screen.getByLabelText("Setup token") as HTMLInputElement;
 
     await act(async () => {
-      fireEvent.keyDown(token, { key: "Enter", code: "Enter" });
-      const form = token.closest("form");
-      expect(form).not.toBeNull();
-      if (form) fireEvent.submit(form);
+      pressEnter(token);
     });
 
     expect(mockSetupPost).not.toHaveBeenCalled();
@@ -499,9 +507,7 @@ describe("SetupPage with a password", () => {
     const token = screen.getByLabelText("Setup token") as HTMLInputElement;
 
     await act(async () => {
-      fireEvent.keyDown(token, { key: "Enter", code: "Enter" });
-      const form = token.closest("form");
-      if (form) fireEvent.submit(form);
+      pressEnter(token);
     });
 
     expect(mockSetupPost).not.toHaveBeenCalled();
@@ -540,9 +546,7 @@ describe("SetupPage with a password", () => {
     const token = screen.getByLabelText("Setup token") as HTMLInputElement;
 
     await act(async () => {
-      fireEvent.keyDown(token, { key: "Enter", code: "Enter" });
-      const form = token.closest("form");
-      if (form) fireEvent.submit(form);
+      pressEnter(token);
     });
 
     expect(mockSetupPost).toHaveBeenCalledTimes(1);
@@ -612,15 +616,115 @@ describe("SetupPage with a password", () => {
     });
   });
 
-  test("a refused setup shows the server's reason, stays on /setup and re-reads /auth/me", async () => {
-    mockSetupPost.mockResolvedValueOnce({
+  // NOTE: fazer-ai/projects#1110. The server restarted after the link was opened: the token in the field is
+  // no longer the one it takes. Told under the field, which gets the focus back once it is enabled again,
+  // not in the alert above the organization fields.
+  test("a refused token is told at its field, which takes the focus after the answer, and re-reads /auth/me", async () => {
+    let answer = (_: SetupAnswer) => {};
+    mockSetupPost.mockImplementationOnce(
+      () =>
+        new Promise<SetupAnswer>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    renderAt("/setup?token=wrong");
+    fillPasswordForm();
+    const token = screen.getByLabelText("Setup token") as HTMLInputElement;
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Create admin account" }),
+      );
+    });
+    expect(token.disabled).toBe(true);
+    token.blur();
+
+    await act(async () => {
+      answer({
+        data: null,
+        error: {
+          status: 401,
+          value: {
+            code: "invalid_setup_token",
+            error: "Invalid or missing setup token",
+          },
+        },
+      });
+    });
+
+    expect(token.disabled).toBe(false);
+    expect(document.activeElement).toBe(token);
+    expect(token.getAttribute("aria-invalid")).toBe("true");
+    const describedBy = token.getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(describedBy)?.textContent).toBe(
+      "Invalid or missing setup token",
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(token.value).toBe("wrong");
+    expect(mockRefresh).toHaveBeenCalled();
+  });
+
+  test("the same refused token sent again takes the focus again, and the next failure of another kind clears it", async () => {
+    const refused: SetupAnswer = {
       data: null,
       error: {
         status: 401,
-        value: { error: "Invalid or missing setup token" },
+        value: { code: "invalid_setup_token", error: "Refused token" },
       },
+    };
+    mockSetupPost.mockResolvedValueOnce(refused);
+    mockSetupPost.mockResolvedValueOnce(refused);
+    mockSetupPost.mockResolvedValueOnce({
+      data: null,
+      error: { status: 403, value: { error: "Setup is already complete" } },
     });
     renderAt("/setup?token=wrong");
+    fillPasswordForm();
+    const token = screen.getByLabelText("Setup token") as HTMLInputElement;
+    const create = screen.getByRole("button", { name: "Create admin account" });
+    const send = () =>
+      act(async () => {
+        create.focus();
+        fireEvent.click(create);
+      });
+
+    await send();
+    await send();
+    expect(document.activeElement).toBe(token);
+    expect(token.getAttribute("aria-invalid")).toBe("true");
+
+    await send();
+    expect(token.getAttribute("aria-invalid")).not.toBe("true");
+    expect(screen.queryByText("Refused token")).toBeNull();
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Setup is already complete",
+    );
+  });
+
+  test("a token refused through the Google button is told at its field, and Google's own refusal above", async () => {
+    renderAt("/setup?token=wrong");
+    const token = screen.getByLabelText("Setup token") as HTMLInputElement;
+
+    act(() => googleOnError?.("Refused token", "invalid_setup_token"));
+    expect(document.activeElement).toBe(token);
+    expect(token.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    act(() => googleOnCredential?.("google-credential"));
+    expect(token.getAttribute("aria-invalid")).not.toBe("true");
+    act(() => googleOnError?.("Google sign-in failed"));
+    expect(screen.getByRole("alert").textContent).toBe("Google sign-in failed");
+    expect(token.getAttribute("aria-invalid")).not.toBe("true");
+  });
+
+  test("a refused setup that is not the token's shows the server's reason above, stays on /setup and re-reads /auth/me", async () => {
+    mockSetupPost.mockResolvedValueOnce({
+      data: null,
+      error: {
+        status: 403,
+        value: { error: "Setup is already complete" },
+      },
+    });
+    renderAt("/setup?token=abc123");
     fillPasswordForm();
 
     await act(async () => {
@@ -629,7 +733,9 @@ describe("SetupPage with a password", () => {
       );
     });
 
-    expect(screen.getByText("Invalid or missing setup token")).toBeDefined();
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Setup is already complete",
+    );
     expect(mockLogin).not.toHaveBeenCalled();
     expect(screen.queryByTestId("home")).toBeNull();
     await waitFor(() => {
@@ -725,9 +831,7 @@ describe("SetupPage with a password", () => {
 
       const token = screen.getByLabelText("Setup token") as HTMLInputElement;
       await act(async () => {
-        fireEvent.keyDown(token, { key: "Enter", code: "Enter" });
-        const form = token.closest("form");
-        if (form) fireEvent.submit(form);
+        pressEnter(token);
         await new Promise((resolve) => setTimeout(resolve, 0));
       });
 

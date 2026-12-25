@@ -843,6 +843,137 @@ describeIntegration("agent sessions (fazer-ai/projects#1033)", () => {
     );
   });
 
+  test("a row an older server adds to a session with a proved folder takes that folder", async () => {
+    // NOTE: fazer-ai/projects#1123. During a rolling update the older server writes `cwd` with no
+    // proof beside a row that has one.
+    const { token, asGabriel, publicTask, privateTask } = await team();
+    const third = await createTask(asGabriel, { title: "Terceira" });
+    const site = "/home/gabriel/work/site";
+    const older = async (taskId: string) => {
+      const row = await prisma.agentSession.findFirstOrThrow({
+        where: { sessionId: CLAUDE_SESSION, launchDir: { not: null } },
+      });
+      await prisma.agentSession.create({
+        data: {
+          orgId: row.orgId,
+          ownerId: row.ownerId,
+          agentId: row.agentId,
+          taskId: BigInt(taskId),
+          client: row.client,
+          sessionId: row.sessionId,
+          cwd: `${site}/docs`,
+        },
+      });
+    };
+    await toolData(
+      token,
+      "agent_session_touch",
+      launchedTouch(publicTask.id, site, site),
+    );
+    await older(privateTask.id);
+    // NOTE: a call from an `--add-dir` folder, whose transcript proves nothing.
+    await toolData(
+      token,
+      "agent_session_touch",
+      launchedTouch(privateTask.id, "/srv/shared", site),
+    );
+    expect((await sessionsOf(asGabriel, privateTask.id)).data[0]?.cwd).toBe(
+      site,
+    );
+    // NOTE: `/home/gabriel/work-site` encodes as `site` does, so this call would prove another folder.
+    await older(third.id);
+    await toolData(
+      token,
+      "agent_session_touch",
+      launchedTouch(third.id, "/home/gabriel/work-site", site),
+    );
+    expect((await sessionsOf(asGabriel, third.id)).data[0]?.cwd).toBe(site);
+  });
+
+  test("a corrected folder announces only the tasks the person still sees", async () => {
+    const { token, asAna, publicTask, privateTask } = await team();
+    const site = "/home/gabriel/work/site";
+    for (const { id } of [publicTask, privateTask]) {
+      await toolData(
+        token,
+        "agent_session_touch",
+        claudeTouch("task_get", { taskId: id }, { id }, `${site}/docs`),
+      );
+    }
+    const anas = await createProject(asAna, {
+      title: "Da Ana",
+      isPrivate: true,
+    });
+    expect((await moveTask(asAna, publicTask.id, anas.id)).status).toBe(200);
+    const published: string[] = [];
+    setPublisher((_topic, data) => void published.push(data));
+    try {
+      await toolData(
+        token,
+        "agent_session_touch",
+        launchedTouch(privateTask.id, `${site}/docs`, site),
+      );
+    } finally {
+      setPublisher(() => undefined);
+    }
+    const announced = published
+      .map((data) => JSON.parse(data) as { type: string; taskId?: string })
+      .filter((event) => event.type === "agent-sessions.changed")
+      .map((event) => event.taskId);
+    expect(announced).toEqual([privateTask.id]);
+    const rows = await prisma.agentSession.findMany({
+      where: { sessionId: CLAUDE_SESSION },
+      select: { launchDir: true },
+    });
+    expect(rows.map((row) => row.launchDir)).toEqual([site, site]);
+  });
+
+  test("a failed read of who sees the tasks does not undo the folder's correction", async () => {
+    // NOTE: fazer-ai/projects#1123. The read only picks the panels to tell.
+    const { token, asGabriel, publicTask } = await team();
+    const site = "/home/gabriel/work/site";
+    await toolData(
+      token,
+      "agent_session_touch",
+      claudeTouch(
+        "task_get",
+        { taskId: publicTask.id },
+        { id: publicTask.id },
+        `${site}/docs`,
+      ),
+    );
+    let cancelled = 0;
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`LOCK TABLE tasks IN ACCESS EXCLUSIVE MODE`;
+        let settled = false;
+        const touch = toolData(token, "agent_session_touch", {
+          ...launchedTouch(publicTask.id, `${site}/docs`, site),
+          tool: "mcp__projects__search",
+          input: "{}",
+          response: "[]",
+        })
+          .catch(() => undefined)
+          .finally(() => {
+            settled = true;
+          });
+        while (!settled) {
+          const [row] = await prisma.$queryRaw<Array<{ n: number }>>`
+            SELECT count(pg_cancel_backend(pid))::int AS n FROM pg_locks
+            WHERE NOT granted AND relation = 'tasks'::regclass`;
+          cancelled += row?.n ?? 0;
+          await Bun.sleep(10);
+        }
+        await touch;
+      },
+      { timeout: 20_000 },
+    );
+    expect(cancelled).toBeGreaterThan(0);
+    expect((await sessionsOf(asGabriel, publicTask.id)).data[0]?.cwd).toBe(
+      site,
+    );
+  });
+
   test("rows recorded before #1121 keep their folders, and a new task takes the session's first", async () => {
     const { token, asGabriel, publicTask, privateTask } = await team();
     const third = await createTask(asGabriel, { title: "Terceira" });

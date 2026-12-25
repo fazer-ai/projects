@@ -190,36 +190,37 @@ interface LinkRow {
 // recorded by an older plugin, by a cwd the transcript did not confirm, or by a version from before
 // #1121 during a rolling update or after a rollback (which writes `cwd`, never `launch_dir`). A
 // session that proved it already matches no row, through the unique index's prefix, so its
-// directory never changes. Runs under the session's lock. Answers the tasks whose shown directory
-// moved: those of the current call (`ordered`, visible already) and any other the owner still sees,
-// as a rename's (`titleSession`).
+// directory never changes; a row an older version added since takes the directory already proved, not
+// this call's. Runs under the session's lock. Answers the tasks whose shown directory moved, seen by
+// the owner or not: who sees them is read after the commit (`announceVisible`), so a failure to read
+// it does not undo the correction (fazer-ai/projects#1123).
 async function proveLaunchDir(
   client: TransactionClient,
   principal: Principal,
   clientName: string,
   sessionId: string,
   launchDir: string,
-  ordered: readonly bigint[],
 ): Promise<bigint[]> {
   const proved = await client.$queryRaw<{ task_id: bigint; moved: boolean }[]>`
-    WITH "old" AS (
+    WITH "proof" AS (
+      SELECT COALESCE((
+        SELECT "launch_dir" FROM "agent_sessions"
+        WHERE "org_id" = ${principal.orgId} AND "agent_id" = ${principal.user.id}
+          AND "client" = ${clientName} AND "session_id" = ${sessionId}
+          AND "launch_dir" IS NOT NULL
+        ORDER BY "first_seen_at" ASC, "id" ASC LIMIT 1
+      ), ${launchDir}) AS "dir"
+    ), "old" AS (
       SELECT "id", "cwd" FROM "agent_sessions"
       WHERE "org_id" = ${principal.orgId} AND "agent_id" = ${principal.user.id}
         AND "client" = ${clientName} AND "session_id" = ${sessionId}
         AND "launch_dir" IS NULL
       FOR UPDATE
     )
-    UPDATE "agent_sessions" AS "row" SET "cwd" = ${launchDir}, "launch_dir" = ${launchDir}
-    FROM "old" WHERE "row"."id" = "old"."id"
-    RETURNING "row"."task_id", "old"."cwd" IS DISTINCT FROM ${launchDir} AS "moved"`;
-  const moved = proved.filter((row) => row.moved).map((row) => row.task_id);
-  const elsewhere = moved.filter((id) => !ordered.includes(id));
-  return [
-    ...moved.filter((id) => ordered.includes(id)),
-    ...(elsewhere.length > 0
-      ? await visibleTaskIds(principal, elsewhere, client)
-      : []),
-  ];
+    UPDATE "agent_sessions" AS "row" SET "cwd" = "proof"."dir", "launch_dir" = "proof"."dir"
+    FROM "old", "proof" WHERE "row"."id" = "old"."id"
+    RETURNING "row"."task_id", "old"."cwd" IS DISTINCT FROM "proof"."dir" AS "moved"`;
+  return proved.filter((row) => row.moved).map((row) => row.task_id);
 }
 
 // NOTE: fazer-ai/projects#1298. Whether this touch, which only moved the time of a session that had
@@ -291,13 +292,14 @@ async function upsertLinks(
         link.client,
         link.sessionId,
         link.launchDir,
-        ordered,
       )),
     );
   }
   let inherited: { title: string | null } | undefined;
   // NOTE: the directory the session already holds, read once per touch and only for a task the
-  // session is new to (or a row with none): the proved one, else the first received.
+  // session is new to or a row with no proof: the proved one, else the first received. A version from
+  // before #1121 adds a row with no proof to a session that has one, during a rolling update
+  // (fazer-ai/projects#1123).
   let sessionDir: { cwd: string; launch: string | null } | null | undefined;
   // NOTE: fazer-ai/projects#1238. A touch is a read of its tasks: whatever came before the newest
   // activity is no news to this session about them.
@@ -332,8 +334,8 @@ async function upsertLinks(
     }
     const shown = before ? (before.launch_dir ?? before.cwd) : null;
     let dir: { cwd: string | null; launch: string | null };
-    if (before && shown !== null) {
-      dir = { cwd: shown, launch: before.launch_dir };
+    if (before && before.launch_dir !== null) {
+      dir = { cwd: before.launch_dir, launch: before.launch_dir };
     } else {
       if (sessionDir === undefined) {
         const [row] = await client.$queryRaw<
@@ -346,7 +348,12 @@ async function upsertLinks(
           ORDER BY ("launch_dir" IS NOT NULL) DESC, "first_seen_at" ASC, "id" ASC LIMIT 1`;
         sessionDir = row ? { cwd: row.cwd, launch: row.launch_dir } : null;
       }
-      dir = sessionDir ?? {
+      // NOTE: with no proof anywhere, a row keeps the directory it already shows.
+      const kept =
+        shown !== null && !sessionDir?.launch
+          ? { cwd: shown, launch: null }
+          : sessionDir;
+      dir = kept ?? {
         cwd: link.launchDir ?? link.cwd,
         launch: link.launchDir,
       };
@@ -440,13 +447,9 @@ export async function touchAgentSession(
   if (linked === 0 && launchDir !== null) {
     const changed = await prisma.$transaction(async (tx) => {
       await lockSession(tx, principal, client, sessionId);
-      return proveLaunchDir(tx, principal, client, sessionId, launchDir, []);
+      return proveLaunchDir(tx, principal, client, sessionId, launchDir);
     });
-    await announceSessions(
-      principal.orgId,
-      visibilityUserIdOf(principal),
-      changed,
-    );
+    await announceVisible(principal, changed);
   }
   return linked;
 }
@@ -485,12 +488,36 @@ async function linkTouch(
     wrote: tool.mode === "write",
     title,
   });
+  await announceVisible(principal, changed, visible);
+  return visible.length;
+}
+
+// NOTE: announces the tasks of a session among which the owner may no longer see some: one moved
+// since into a project they cannot see stays unnamed on their socket (Codex r1 on #1043). `known`
+// are the ones already read as visible. The write already committed: a failure to read who sees what
+// is logged and announces only those, like any announcement's (Codex r2 on #1043). A retry of the
+// same touch changes no row, so failing the hook would not bring the announcement back either.
+async function announceVisible(
+  principal: Principal,
+  taskIds: readonly bigint[],
+  known: readonly bigint[] = [],
+): Promise<void> {
+  const visible = taskIds.filter((id) => known.includes(id));
+  try {
+    visible.push(
+      ...(await visibleTaskIds(
+        principal,
+        taskIds.filter((id) => !known.includes(id)),
+      )),
+    );
+  } catch (error) {
+    logger.warn({ error }, "agent sessions: announcement failed");
+  }
   await announceSessions(
     principal.orgId,
     visibilityUserIdOf(principal),
-    changed,
+    visible,
   );
-  return visible.length;
 }
 
 // NOTE: the title the person gave the session reaches every task the session touched (the hook that
@@ -511,25 +538,9 @@ async function titleSession(
         AND "title" IS DISTINCT FROM ${title}
       RETURNING "task_id"`;
   });
-  // NOTE: every row takes the title, but only the tasks the owner still sees are announced: one
-  // moved since into a project they cannot see stays unnamed on their socket (Codex r1 on #1043).
-  // NOTE: the title already committed: a failure to read who sees what is logged and announces
-  // nothing, like any announcement's (Codex r2 on #1043). A retry of the same title changes no row,
-  // so failing the hook would not bring the announcement back either.
-  let visible: bigint[];
-  try {
-    visible = await visibleTaskIds(
-      principal,
-      rows.map((row) => row.task_id),
-    );
-  } catch (error) {
-    logger.warn({ error }, "agent sessions: announcement failed");
-    return;
-  }
-  await announceSessions(
-    principal.orgId,
-    visibilityUserIdOf(principal),
-    visible,
+  await announceVisible(
+    principal,
+    rows.map((row) => row.task_id),
   );
 }
 

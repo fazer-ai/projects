@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   type ProjectOption,
   projectOptions,
@@ -37,13 +37,25 @@ const EMPTY: QuickAddSources = {
 // The projects and people the quick add reads names against, loaded each time the modal opens.
 // NOTE: a failed load leaves that list empty rather than blocking the capture: the line still
 // becomes a task, only without the names it could not check (the offline cache usually answers).
-export function useQuickAddSources(open: boolean): QuickAddSources {
+export function useQuickAddSources(
+  open: boolean,
+): QuickAddSources & { retry: () => void } {
   const titleOf = useProjectTitle();
   const [sources, setSources] = useState<QuickAddSources>(EMPTY);
+  const [attempt, setAttempt] = useState(0);
+  // NOTE: what already loaded, and the flag that a lookup failed, stay until the new answer.
+  const retry = useCallback(() => {
+    setSources((current) => ({ ...current, ready: false }));
+    setAttempt((current) => current + 1);
+  }, []);
+  useEffect(() => {
+    // NOTE: on opening, not on closing: the line is still drawn while the modal fades out.
+    if (open) setSources(EMPTY);
+  }, [open]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new attempt loads both lists again
   useEffect(() => {
     if (!open) return;
     let live = true;
-    setSources(EMPTY);
     void Promise.allSettled([fetchProjectTree(), listPeople()]).then(
       ([tree, people]) => {
         if (!live) return;
@@ -52,7 +64,7 @@ export function useQuickAddSources(open: boolean): QuickAddSources {
             ? projectOptions(tree.value, titleOf)
             : [];
         const rows = people.status === "fulfilled" ? people.value : [];
-        setSources({
+        setSources((current) => ({
           projects: options.map((option) => ({
             id: option.id,
             title: option.title,
@@ -70,12 +82,19 @@ export function useQuickAddSources(open: boolean): QuickAddSources {
           ready: true,
           projectsFailed: tree.status === "rejected",
           peopleFailed: people.status === "rejected",
-        });
+          // NOTE: a retry that loses the people keeps the ones it had, already read in the line.
+          ...(people.status === "rejected" &&
+            current.personById.size > 0 && {
+              people: current.people,
+              personById: current.personById,
+              peopleFailed: false,
+            }),
+        }));
       },
     );
     return () => {
       live = false;
     };
-  }, [open, titleOf]);
-  return sources;
+  }, [open, titleOf, attempt]);
+  return { ...sources, retry };
 }

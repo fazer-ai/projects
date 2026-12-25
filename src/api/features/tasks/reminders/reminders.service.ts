@@ -8,7 +8,9 @@ import {
 import type { ProjectViewer } from "@/api/features/tasks/projects/projects.service";
 import {
   cancelReminderJobs,
+  isOpen,
   lockTaskStatuses,
+  type Occurrence,
   occurrenceOf,
   REMINDER_FIRE_KIND,
   REMINDER_MAX_OFFSET_SECONDS,
@@ -100,8 +102,25 @@ type ReminderRow = {
   task: { number: bigint };
 };
 
-// NOTE: `nextFireAt` is when the reminder fires for the task as it is now, null when it will not
-// (a closed task, an empty anchor date, a moment already past).
+export type ReminderNotFiring = "closed" | "no_date" | "past" | "already_fired";
+
+// NOTE: #828. Why a reminder will not fire for the task as it is now, null when it will. A moment
+// already past is `past` whether it reminded or not. `already_fired` is a moment still ahead, on a
+// date the reminder already fired for, whoever it was for then.
+function notFiringBecause(
+  task: TaskDates,
+  occurrence: Occurrence | null,
+  now: Date,
+  fired: ReadonlySet<string>,
+): ReminderNotFiring | null {
+  if (!isOpen(task)) return "closed";
+  if (!occurrence) return "no_date";
+  if (occurrence.fireAt.getTime() <= now.getTime()) return "past";
+  return fired.has(occurrence.dedupeKey) ? "already_fired" : null;
+}
+
+// NOTE: `nextFireAt` is when the reminder fires for the task as it is now, null when it will not,
+// and `notFiringBecause` says why.
 export function serializeReminder(
   row: ReminderRow,
   task: TaskDates,
@@ -109,6 +128,7 @@ export function serializeReminder(
   fired: ReadonlySet<string> = new Set(),
 ) {
   const occurrence = occurrenceOf(row, task);
+  const reason = notFiringBecause(task, occurrence, now, fired);
   return {
     id: row.id.toString(),
     // NOTE: the task's number, its id on the wire (S4b).
@@ -123,11 +143,8 @@ export function serializeReminder(
     relativeTo: row.relativeTo,
     relativeSeconds: row.relativeSeconds,
     nextFireAt:
-      occurrence &&
-      occurrence.fireAt.getTime() > now.getTime() &&
-      !fired.has(occurrence.dedupeKey)
-        ? occurrence.fireAt.toISOString()
-        : null,
+      occurrence && reason === null ? occurrence.fireAt.toISOString() : null,
+    notFiringBecause: reason,
     createdById: row.createdById.toString(),
     createdAt: row.createdAt.toISOString(),
   };

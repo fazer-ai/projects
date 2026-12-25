@@ -16,6 +16,7 @@ import {
   notificationCursor,
 } from "@/api/features/notifications/notifications.service";
 import {
+  offeredTo,
   preferencesFor,
   updatePreferences,
   viewOf,
@@ -38,16 +39,13 @@ import {
   jsonResponse,
   successResponses,
 } from "@/api/lib/openapi";
-import prisma from "@/api/lib/prisma";
 import type { TransactionClient } from "@/api/lib/tx";
-import config from "@/config";
 import { ID_PATTERN, parseId } from "@/shared/ids";
 import { literalUnion } from "@/shared/literal-union";
 import {
   hasEmail,
   NOTIFICATION_EVENT_KINDS,
   NOTIFICATION_KINDS,
-  offeredKinds,
 } from "@/shared/notifications";
 
 // The Inbox (docs/notifications.md): a person's web notifications, newest first, with the unread
@@ -158,21 +156,14 @@ const PreferencesBody = t.Object(
   { additionalProperties: false },
 );
 
-// NOTE: fazer-ai/projects#1251. The kinds offered follow the person's own role (an agent reads its
-// owner's preferences, so its owner's role), read with the preferences.
 export async function preferencesBody(
   owner: bigint,
   client?: TransactionClient,
 ) {
-  const db = client ?? prisma;
-  const person = await db.user.findUnique({
-    where: { id: owner },
-    select: { role: true },
-  });
   return {
     ...viewOf(
       await preferencesFor(owner, client),
-      offeredKinds(person?.role, { bugReports: config.bugReports.enabled }),
+      await offeredTo(owner, client),
     ),
     // NOTE: fazer-ai/projects#1374. Whether this server sends email at all: the screen offers the email
     // switch only then. A choice made while it was off is kept, as push's is.

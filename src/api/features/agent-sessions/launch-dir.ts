@@ -38,11 +38,19 @@ function transcriptFolder(transcript: unknown): string | null {
   return folder ? folder : null;
 }
 
-// NOTE: the cwd, then each ancestor up to the root (`/`, `C:\`, `\\host\share`).
+const UNC_SHARE = /^\\\\[^\\/]+\\[^\\/]+$/;
+
+// NOTE: the cwd, then each ancestor up to the root (`/`, `C:\`, `\\host\share\`). A share's root is
+// tried with and without its last separator (fazer-ai/projects#1123): a session opened there reports
+// it with one, which the encoding keeps as one more `-`.
 function* selfAndAncestors(cwd: string): Generator<string> {
   let dir = cwd;
   while (true) {
     yield dir;
+    if (UNC_SHARE.test(dir)) {
+      yield `${dir}\\`;
+      return;
+    }
     const cut = Math.max(dir.lastIndexOf("/"), dir.lastIndexOf("\\"));
     if (cut < 0) return;
     const parent = dir.slice(0, cut);

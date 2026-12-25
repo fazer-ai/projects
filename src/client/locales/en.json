@@ -1464,7 +1464,7 @@
       "disconnectMessage": "It stops acting as @{{handle}} immediately. To use it again, connect it from the app, which asks you to approve it again.",
       "disconnectTitle": "Disconnect {{client}}?",
       "empty": "No app connected yet",
-      "emptyHint": "Add the server in Claude Code with the command below; the browser opens here to approve it.",
+      "emptyHint": "To connect one, use “Connect an agent”, above. Only apps that sign in through the browser show up here.",
       "hint": "Apps you signed in to, through MCP or the REST API, each acting as one of your agents.",
       "since": "since",
       "title": "Connected apps"
@@ -2211,7 +2211,7 @@
     "descriptionProjectWords": "It goes to {{project}}. Write the date, the time or the repetition in plain words, # for another project and @ for a person.",
     "errors": {
       "empty": "Write what needs to be done.",
-      "projectsFailed": "Your projects did not load, so {{tag}} could not be checked. Choose the project in the project field.",
+      "projectsFailed": "Your projects did not load, so {{tag}} could not be checked. Retry, or take the # out to leave it in the title.",
       "sharedProject": "More than one project is called {{tag}}. Choose which one in the project field.",
       "tooLong": "Keep it under {{max}} characters."
     },
@@ -2237,6 +2237,7 @@
     "label": "Task title",
     "open": "Open",
     "placeholderWords": "Pay the DAS tomorrow at 10am #Finance",
+    "projectsNotLoaded": "Your projects did not load, so their names in the line are not recognized. The task goes to {{project}}.",
     "queued": "Task saved on this device. It is sent when the connection returns.",
     "submit": "Create",
     "suggestions": {
@@ -3062,6 +3063,7 @@
       "after": "after",
       "afterDue": "{{span}} after the due date",
       "afterStart": "{{span}} after the start",
+      "alreadyFired": "Will not fire: this reminder already fired for this date",
       "amount": "How long",
       "atDue": "at the due time",
       "atStart": "at the start",

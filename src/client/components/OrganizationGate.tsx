@@ -27,6 +27,7 @@ import {
 } from "@/client/components/ConfirmDialog";
 import { CreateOrganizationModal } from "@/client/components/CreateOrganizationModal";
 import { useModalController } from "@/client/components/Modal";
+import { useConfirmLeave } from "@/client/components/NavGuard";
 import { useToast } from "@/client/components/Toast";
 import {
   type MemberOrganization,
@@ -142,17 +143,22 @@ function Redirecting() {
 // NOTE: the person can still leave the account from a page with no organization to open: the menu
 // lives inside an organization's pages, and /login sends a signed-in person back here (Codex r3 on
 // #771).
-function SignOut() {
+export function SignOut() {
   const { t } = useTranslation();
   const { logout } = useAuth();
+  // NOTE: fazer-ai/projects#777. The Admin with no organization has page forms (a scheduled deletion's
+  // reason), so an unsaved draft is asked about first, as the user menu's Logout does.
+  const confirmLeave = useConfirmLeave();
   return (
     <button
       type="button"
-      onClick={() => {
-        void logout()
-          .catch(() => undefined)
-          .finally(() => window.location.assign(appHref("/login", null)));
-      }}
+      onClick={() =>
+        confirmLeave(() =>
+          logout()
+            .catch(() => undefined)
+            .finally(() => window.location.assign(appHref("/login", null))),
+        )
+      }
       className="inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm text-text-secondary hover:bg-bg-hover hover:text-text-primary"
     >
       <LogOut className="h-4 w-4" aria-hidden="true" />
@@ -164,7 +170,7 @@ function SignOut() {
 // NOTE: fazer-ai/projects#651. With `ORGANIZATIONS_MODE=multi` a person with no organization to open
 // (they left their last one, or were removed) creates one from here: "New organization" otherwise
 // lives in the switcher, inside an organization's pages (Codex r3 on #797).
-function CreateOrganizationAction() {
+export function CreateOrganizationAction() {
   const { t } = useTranslation();
   const { organizationCreation = false } = useAuth();
   const create = useModalController<void>();
@@ -179,6 +185,24 @@ function CreateOrganizationAction() {
       {/* NOTE: rendered unconditionally, see docs/modals.md (enforced by lint). */}
       <CreateOrganizationModal modal={create} />
     </>
+  );
+}
+
+// NOTE: fazer-ai/projects#777. The instance operator with no organization left still administers the
+// instance, at `/admin` with no slug (`OperatorAdmin`): the menu's Admin item lives inside an
+// organization's pages. A full navigation, since the page may be under the slug of one they left.
+function AdminLink() {
+  const { t } = useTranslation();
+  const { user, organizations } = useAuth();
+  if (user?.role !== "ADMIN" || organizations.length > 0) return null;
+  return (
+    <a
+      href={appHref("/admin", null)}
+      className="inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm text-text-secondary hover:bg-bg-hover hover:text-text-primary"
+    >
+      <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+      {t("admin.title", "Admin Panel")}
+    </a>
   );
 }
 
@@ -233,6 +257,7 @@ function OrganizationNotFound({
       )}
       <div className="flex flex-wrap items-center justify-center gap-2">
         <CreateOrganizationAction />
+        <AdminLink />
         <SignOut />
       </div>
     </main>
@@ -585,6 +610,7 @@ function NoOrganization() {
       </div>
       <div className="flex flex-wrap items-center justify-center gap-2">
         <CreateOrganizationAction />
+        <AdminLink />
         <SignOut />
       </div>
     </main>

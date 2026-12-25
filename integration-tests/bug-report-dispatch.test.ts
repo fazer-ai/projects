@@ -523,6 +523,164 @@ describeIntegration(
           "Stopped: could not check the report and the destination; key unavailable",
         );
       });
+
+      // NOTE: fazer-ai/projects#1311. The organization's visibility unreadable, as the database refuses
+      // it: with the column away every read of it fails, the dispatch's own included.
+      const visibilityAway = () =>
+        prisma.$executeRawUnsafe(
+          'ALTER TABLE "organizations" RENAME COLUMN "deleted_at" TO "deleted_at_away"',
+        );
+      async function visibilityBack() {
+        const away = await prisma.$queryRaw<unknown[]>`
+          SELECT 1 FROM information_schema.columns
+          WHERE table_name = 'organizations' AND column_name = 'deleted_at_away'`;
+        if (away.length > 0)
+          await prisma.$executeRawUnsafe(
+            'ALTER TABLE "organizations" RENAME COLUMN "deleted_at_away" TO "deleted_at"',
+          );
+      }
+
+      test("an organization that cannot be checked mid-list stops the list and is recorded, on the destination after it too", async () => {
+        const op = await person("op@example.com", "ADMIN");
+        const ana = await person("ana@example.com");
+        const team = await addDestination(op.cookie, {
+          kind: "email",
+          name: "Team",
+          addresses: ["a@example.com", "b@example.com", "c@example.com"],
+        });
+        const hook = await addDestination(op.cookie, {
+          kind: "webhook",
+          name: "Hook",
+          url: `${server.url}hook`,
+        });
+        const spy = onceAfter("a@example.com", async () => {
+          await visibilityAway();
+        });
+        let id = "";
+        try {
+          ({ id } = await report(ana.cookie, "x"));
+        } finally {
+          spy.mockRestore();
+          await visibilityBack();
+        }
+        expect(mailOutbox.map((m) => m.to)).toEqual(["a@example.com"]);
+        expect(received.filter((r) => r.path === "/hook")).toHaveLength(0);
+        const deliveries = await prisma.bugReportDelivery.findMany({
+          where: { reportId: BigInt(id) },
+          orderBy: { id: "asc" },
+        });
+        expect(
+          deliveries.map((d) => [
+            d.destinationId.toString(),
+            d.ok,
+            d.sentCount,
+            d.totalCount,
+          ]),
+        ).toEqual([
+          [team.id, false, 1, 3],
+          [hook.id, false, null, null],
+        ]);
+        expect(deliveries[0]?.detail).toStartWith("Stopped: could not check");
+        expect(deliveries[0]?.detail).not.toContain("b@example.com");
+        expect(deliveries[1]?.detail).toStartWith("Not sent: could not check");
+      });
+
+      test("a Resend retry whose organization cannot be checked is not sent, and the address is named unconfirmed", async () => {
+        const op = await person("op@example.com", "ADMIN");
+        const ana = await person("ana@example.com");
+        await addDestination(op.cookie, {
+          kind: "email",
+          name: "Team",
+          addresses: ["a@example.com", "b@example.com"],
+        });
+        let id = "";
+        try {
+          ({ id } = await throughResend(
+            async () => {
+              if (resendPosts.length === 1) await visibilityAway();
+              return BunResponse.json(
+                { name: "application_error", message: "boom" },
+                { status: 500, headers: { "retry-after": "0" } },
+              );
+            },
+            () => report(ana.cookie, "x"),
+          ));
+        } finally {
+          await visibilityBack();
+        }
+        expect(resendPosts).toHaveLength(1);
+        const [delivery] = await prisma.bugReportDelivery.findMany({
+          where: { reportId: BigInt(id) },
+        });
+        expect(delivery).toMatchObject({
+          ok: false,
+          sentCount: 0,
+          totalCount: 2,
+        });
+        expect(delivery?.detail).toContain(
+          "a@example.com: not confirmed, its retry was stopped",
+        );
+      });
+
+      // NOTE: fazer-ai/projects#1311. The deletion job hides the organization while the read before the
+      // second address waits on the database: the send that follows must see it.
+      test("an organization hidden while the check before a send waits gets nothing more", async () => {
+        const op = await person("op@example.com", "ADMIN");
+        const ana = await person("ana@example.com");
+        await addDestination(op.cookie, {
+          kind: "email",
+          name: "Team",
+          addresses: ["a@example.com", "b@example.com"],
+        });
+        await addDestination(op.cookie, {
+          kind: "webhook",
+          name: "Hook",
+          url: `${server.url}hook`,
+        });
+        let hiding: Promise<void> = Promise.resolve();
+        const spy = onceAfter("a@example.com", async () => {
+          const locked = Promise.withResolvers<void>();
+          hiding = prisma.$transaction(async (tx) => {
+            await tx.$executeRaw`LOCK TABLE bug_report_destinations IN ACCESS EXCLUSIVE MODE`;
+            locked.resolve();
+            for (let i = 0; ; i += 1) {
+              const waiting = await tx.$queryRaw<unknown[]>`
+                SELECT 1 FROM pg_locks
+                WHERE relation = 'bug_report_destinations'::regclass AND NOT granted`;
+              if (waiting.length > 0) break;
+              if (i === 400) throw new Error("the dispatch never waited");
+              await Bun.sleep(5);
+            }
+            await tx.organization.update({
+              where: { id: 1n },
+              data: { deletedAt: new Date() },
+            });
+          });
+          hiding.catch(locked.reject);
+          await locked.promise;
+        });
+        let id = "";
+        try {
+          ({ id } = await report(ana.cookie, "x"));
+          await hiding;
+        } finally {
+          spy.mockRestore();
+          await prisma.organization.update({
+            where: { id: 1n },
+            data: { deletedAt: null },
+          });
+        }
+        expect(mailOutbox.map((m) => m.to)).toEqual(["a@example.com"]);
+        expect(received.filter((r) => r.path === "/hook")).toHaveLength(0);
+        const deliveries = await prisma.bugReportDelivery.findMany({
+          where: { reportId: BigInt(id) },
+        });
+        expect(
+          deliveries.map((d) => [d.sentCount, d.totalCount, d.detail]),
+        ).toEqual([
+          [1, 2, "Stopped: the organization was hidden for deletion"],
+        ]);
+      });
     });
 
     test("a webhook that answers with a redirect is a failed delivery, and the redirect is not followed", async () => {

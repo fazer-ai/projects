@@ -50,7 +50,7 @@ export function reminderKeyPrefix(reminderId: bigint): string {
 // NOTE: The same reading of "open" as `openTaskWhere` (not done, not in a closing status, not in the
 // trash): a closed task reminds nobody. The tasks service imports this module, so it restates the
 // predicate over the same `CLOSING` list instead of importing it back.
-function isOpen(task: TaskDates): boolean {
+export function isOpen(task: TaskDates): boolean {
   return (
     task.doneAt === null &&
     task.deletedAt === null &&

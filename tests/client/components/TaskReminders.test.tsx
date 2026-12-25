@@ -52,6 +52,7 @@ function reminder(overrides: Partial<Reminder>): Reminder {
     relativeTo: "DUE",
     relativeSeconds: -3600,
     nextFireAt: "2026-12-01T12:00:00.000Z",
+    notFiringBecause: null,
     createdById: "1",
     createdAt: "2026-11-17T12:00:00.000Z",
     ...overrides,
@@ -166,6 +167,27 @@ describe("TaskReminders", () => {
     expect(
       await screen.findByText("Will not fire: the task is closed"),
     ).toBeInTheDocument();
+  });
+
+  // NOTE: #828. The panel said the moment had passed about a moment still ahead.
+  test("a reminder moved to a later moment of a date already reminded says so", async () => {
+    serve([
+      reminder({
+        relativeSeconds: 0,
+        nextFireAt: null,
+        notFiringBecause: "already_fired",
+      }),
+      reminder({ id: "5", nextFireAt: null, notFiringBecause: "past" }),
+    ]);
+    mount(TASK);
+    expect(
+      await screen.findByText(
+        "Will not fire: this reminder already fired for this date",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getAllByText("Will not fire: its moment has passed"),
+    ).toHaveLength(1);
   });
 
   // NOTE: fazer-ai/projects#1343.

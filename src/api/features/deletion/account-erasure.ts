@@ -20,6 +20,7 @@ import {
   type Replaced,
   retire,
 } from "@/api/features/core/principals/photos.service";
+import { afterMembershipChange } from "@/api/features/plans/plans";
 import {
   EXPORT_BUILD_KIND,
   exportBuildKey,
@@ -200,6 +201,8 @@ export type Erased = {
   objectKeys: string[];
   // NOTE: the last moment a signed upload URL of those files could still write.
   writableUntil: Date | null;
+  // NOTE: the organizations whose community Pro ended here: their cached plan goes after the commit.
+  planChangedIn: bigint[];
 };
 
 // NOTE: the columns whose rows stay and move to the tombstone, from the catalog. The two mention lists
@@ -778,8 +781,6 @@ export async function eraseAccount(
   await tx.commentReaction.deleteMany({ where: { userId: everyone } });
   await tx.requestWindow.deleteMany({ where: { userId: everyone } });
   await tx.requestUsageDaily.deleteMany({ where: { userId: everyone } });
-  await tx.orgCommunityGrant.deleteMany({ where: { grantorId: personId } });
-  await tx.communityGrant.deleteMany({ where: { userId: personId } });
   await tx.taskWait.deleteMany({
     where: { approverId: everyone, resolvedAt: null },
   });
@@ -917,6 +918,19 @@ export async function eraseAccount(
   );
 
   await tx.organizationMember.deleteMany({ where: { userId: personId } });
+  // NOTE: fazer-ai/projects#1051. The community's Pro they gave ends with their membership, as when a
+  // grantor leaves: settled while the grant's row still says who gave it, then the rows go.
+  const granted = await tx.orgCommunityGrant.findMany({
+    where: { grantorId: personId, endedAt: null },
+    select: { orgId: true },
+    orderBy: { orgId: "asc" },
+  });
+  const planChangedIn: bigint[] = [];
+  for (const { orgId } of granted)
+    if (await afterMembershipChange(tx, orgId, personId))
+      planChangedIn.push(orgId);
+  await tx.orgCommunityGrant.deleteMany({ where: { grantorId: personId } });
+  await tx.communityGrant.deleteMany({ where: { userId: personId } });
 
   // NOTE: the tombstone, a row of its own with an id that was never the person's, and everything that
   // stays in other people's organizations moved onto it.
@@ -1119,5 +1133,6 @@ export async function eraseAccount(
     tombstoneId,
     objectKeys: [...objectKeys],
     writableUntil,
+    planChangedIn,
   };
 }

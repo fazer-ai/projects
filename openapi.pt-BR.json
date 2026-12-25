@@ -2214,17 +2214,21 @@
             }
           },
           "401": {
-            "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
+            "description": "Não autorizado: credenciais ausentes ou inválidas. `code` é `invalid_setup_token` quando a recusa é do token da configuração inicial.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
+                  "description": "Não autorizado: credenciais ausentes ou inválidas. `code` é `invalid_setup_token` quando a recusa é do token da configuração inicial.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "const": "invalid_setup_token",
                       "type": "string"
                     }
                   }
@@ -3650,17 +3654,21 @@
             }
           },
           "401": {
-            "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
+            "description": "Não autorizado: credenciais ausentes ou inválidas. `code` é `invalid_setup_token` quando a recusa é do token da configuração inicial.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
+                  "description": "Não autorizado: credenciais ausentes ou inválidas. `code` é `invalid_setup_token` quando a recusa é do token da configuração inicial.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "const": "invalid_setup_token",
                       "type": "string"
                     }
                   }
@@ -3892,17 +3900,21 @@
             }
           },
           "401": {
-            "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
+            "description": "Não autorizado: credenciais ausentes ou inválidas. `code` é `invalid_setup_token` quando a recusa é do token da configuração inicial.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
+                  "description": "Não autorizado: credenciais ausentes ou inválidas. `code` é `invalid_setup_token` quando a recusa é do token da configuração inicial.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "const": "invalid_setup_token",
                       "type": "string"
                     }
                   }
@@ -34052,7 +34064,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Retorna `{ data }` com os lembretes da tarefa, cada um com `{ id, taskId, user, kind, remindAt, relativeTo, relativeSeconds, nextFireAt, createdById, createdAt }`. `ABSOLUTE` dispara uma vez em `remindAt`. `RELATIVE` usa o prazo (`DUE`) ou a data de início (`START`) mais `relativeSeconds`, com valores negativos antecipando o disparo. `nextFireAt` é o próximo instante agendado ou `null` quando não há disparo agendado, por exemplo, se a tarefa estiver encerrada, a data estiver ausente ou o horário já tiver passado."
+            "description": "Retorna `{ data }` com os lembretes da tarefa, cada um com `{ id, taskId, user, kind, remindAt, relativeTo, relativeSeconds, nextFireAt, notFiringBecause, createdById, createdAt }`. `ABSOLUTE` dispara uma vez em `remindAt`. `RELATIVE` usa o prazo (`DUE`) ou a data de início (`START`) mais `relativeSeconds`, com valores negativos antecipando o disparo. `nextFireAt` é o próximo instante agendado ou `null` quando não há disparo agendado. `notFiringBecause` diz então o motivo: `closed` (a tarefa está encerrada), `no_date` (a tarefa não tem a data), `past` (o horário já passou) ou `already_fired` (o horário ainda vai chegar, mas o lembrete já disparou para esta data). É `null` quando o lembrete vai disparar."
           },
           "401": {
             "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
@@ -34315,7 +34327,7 @@
         },
         "responses": {
           "201": {
-            "description": "Retorna o lembrete criado. `nextFireAt` é o próximo instante agendado ou `null` se o lembrete não for enviado para a ocorrência atual."
+            "description": "Retorna o lembrete criado. `nextFireAt` é o próximo instante agendado ou `null` se o lembrete não for enviado para a ocorrência atual, e `notFiringBecause` diz o motivo, como na lista."
           },
           "400": {
             "description": "Requisição inválida. Não foi possível interpretar o corpo como JSON. A resposta é enviada antes da execução da rota.",
@@ -34638,7 +34650,7 @@
         },
         "responses": {
           "200": {
-            "description": "Retorna o lembrete atualizado com o mesmo `id`. `nextFireAt` é o próximo instante agendado ou `null` se o lembrete não for enviado para a ocorrência atual."
+            "description": "Retorna o lembrete atualizado com o mesmo `id`. `nextFireAt` é o próximo instante agendado ou `null` se o lembrete não for enviado para a ocorrência atual, e `notFiringBecause` diz o motivo, como na lista."
           },
           "400": {
             "description": "Requisição inválida. Não foi possível interpretar o corpo como JSON. A resposta é enviada antes da execução da rota.",

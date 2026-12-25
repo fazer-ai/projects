@@ -110,6 +110,8 @@ afterEach(() => {
   resetOfflineQueueForTests();
 });
 
+type EditFailure = 429 | "offline" | { current: Record<string, unknown> };
+
 interface Server {
   creates: () => FakeCall[];
   patches: () => FakeCall[];
@@ -127,8 +129,13 @@ interface Server {
   // NOTE: the texts searched, and a search that answers with an error from now on.
   searches: () => string[];
   failSearches: () => void;
-  // NOTE: how the read of the task's links fails from now on.
-  failLinks: (how: "refused" | "offline") => void;
+  // NOTE: how the read of the task's links fails from now on; offline, the task's own fails too.
+  failLinks: (how: "refused" | "offline" | null) => void;
+  // NOTE: what an edit of a task is answered with from now on (a 409 with the task as it was then);
+  // null saves it.
+  failEdits: (how: EditFailure | null) => void;
+  // NOTE: someone else renames a linked task.
+  renameLinked: (taskId: string, title: string) => void;
   refuseNext: (status: number, error: string, times?: number) => void;
   // NOTE: the next create answers only when the returned function is called.
   holdNext: () => () => void;
@@ -174,6 +181,7 @@ async function open(first: Task, linksRefused = false): Promise<Server> {
   let recent: Task[] = [];
   let recentFailure: { status: number } | "offline" | undefined;
   let searchFails = false;
+  let editFails: EditFailure | null = null;
   let linksFail: "refused" | "offline" | null = linksRefused ? "refused" : null;
   const searches: string[] = [];
   const links: TaskLink[] = [];
@@ -189,10 +197,12 @@ async function open(first: Task, linksRefused = false): Promise<Server> {
       inProgress: 0,
       upcoming: 0,
     }),
-    "GET /api/v1/tasks/:id": () =>
-      removed
+    "GET /api/v1/tasks/:id": () => {
+      if (linksFail === "offline") throw new TypeError("Failed to fetch");
+      return removed
         ? reply(404, { error: "Task not found" })
-        : { ...task, links, linksCount: links.length },
+        : { ...task, links, linksCount: links.length };
+    },
     "GET /api/v1/tasks/:id/comments": () => ({
       data: [],
       total: 0,
@@ -243,9 +253,21 @@ async function open(first: Task, linksRefused = false): Promise<Server> {
     "PATCH /api/v1/tasks/:id": (call) => {
       const id = call.path.split("/").at(-1) as string;
       const { title } = call.body as { title: string };
+      if (editFails === "offline") throw new TypeError("Failed to fetch");
+      if (editFails === 429)
+        return Response.json(
+          { error: "Espere" },
+          { status: 429, headers: { "Retry-After": "600" } },
+        );
+      if (editFails)
+        return reply(409, {
+          error: "A tarefa mudou",
+          code: "conflict",
+          current: editFails.current,
+        });
       for (const link of links)
         if (link.task.id === id) link.task.title = title;
-      return makeTask({ id, title });
+      return { ...makeTask({ id, title }), links: [] };
     },
     "POST /api/v1/tasks/:id/links": () => reply(201, {}),
     "POST /api/v1/tasks": async (call) => {
@@ -287,7 +309,22 @@ async function open(first: Task, linksRefused = false): Promise<Server> {
           createdAt: "2026-12-21T12:00:00.000Z",
         } as unknown as TaskLink);
       }
-      return reply(201, makeTask({ id, title: body.title }));
+      // NOTE: the API answers the new task with its links, each read from its own side.
+      return reply(201, {
+        ...makeTask({ id, title: body.title }),
+        links: (body.links ?? []).map((link) => ({
+          id: `l${id}`,
+          kind: link.kind,
+          direction: "out",
+          task: {
+            id: link.taskId,
+            title: task.title,
+            projectId: task.projectId,
+            doneAt: null,
+          },
+          createdAt: "2026-12-21T12:00:00.000Z",
+        })),
+      });
     },
   });
   restore = api.restore;
@@ -332,6 +369,13 @@ async function open(first: Task, linksRefused = false): Promise<Server> {
     },
     failLinks: (how) => {
       linksFail = how;
+    },
+    failEdits: (how) => {
+      editFails = how;
+    },
+    renameLinked: (id, title) => {
+      for (const link of links)
+        if (link.task.id === id) link.task.title = title;
     },
     linked: () =>
       api.calls
@@ -1229,6 +1273,189 @@ describe("a linked task created with no connection", () => {
         expect.stringMatching(/^BLOCKED_BY .*#101 Assinar o contrato novo$/),
       ]),
     );
+  });
+
+  // NOTE: fazer-ai/projects#1362. The create goes and the rename behind it does not: the row is the
+  // server's by then, with the title from before the rename.
+  test("a rename still waiting once the create was sent keeps its title and its mark, until it is saved", async () => {
+    const server = await open(makeTask({ projectId: "10" }));
+    await linksTab();
+    server.setOffline(true);
+    await createInPicker(await openPicker(), "Assinar o contrato");
+    await waitFor(() => expect(linkRows()).toHaveLength(1));
+    await act(async () => {
+      await patchTask(queuedWritesNow()[0]?.taskId as string, {
+        title: "Assinar o contrato novo",
+      });
+    });
+
+    server.setOffline(false);
+    server.failEdits(429);
+    await act(async () => {
+      await replayQueue();
+    });
+    await waitFor(() =>
+      expect(linkRows()).toEqual([
+        expect.stringMatching(
+          /#101 Assinar o contrato novo.*(Waiting to sync|Aguardando envio)/,
+        ),
+      ]),
+    );
+
+    server.failEdits(null);
+    await act(async () => {
+      await replayQueue();
+    });
+    await waitFor(() =>
+      expect(linkRows()).toEqual([
+        expect.stringMatching(/#101 Assinar o contrato novo$/),
+      ]),
+    );
+  });
+
+  test("the link stays when the reread after the send is refused, which is said with a retry", async () => {
+    const server = await open(makeTask({ projectId: "10" }));
+    await linksTab();
+    server.setOffline(true);
+    // NOTE: not from the picker, which stays open and has a retry of its own.
+    await act(async () => {
+      await createLinkedTask("1", "BLOCKED_BY", {
+        title: "Assinar o contrato",
+        projectId: "10",
+      });
+    });
+    await waitFor(() => expect(linkRows()).toHaveLength(1));
+
+    server.setOffline(false);
+    server.failLinks("refused");
+    await act(async () => {
+      await replayQueue();
+    });
+    // NOTE: other parts of this panel have a retry too, outside the open tab.
+    const section = within(screen.getByRole("tabpanel"));
+    const retry = await section.findByRole("button", {
+      name: /Retry|Tentar de novo/,
+    });
+    expect(linkRows()).toEqual([
+      expect.stringMatching(/^BLOCKED_BY .*#101 Assinar o contrato$/),
+    ]);
+    expect(screen.queryByText(/No links yet|Nenhum vínculo ainda/)).toBeNull();
+
+    server.failLinks(null);
+    fireEvent.click(retry);
+    await waitFor(() => expect(section.queryByRole("alert")).toBeNull());
+    expect(linkRows()).toEqual([
+      expect.stringMatching(/^BLOCKED_BY .*#101 Assinar o contrato$/),
+    ]);
+  });
+
+  test("the link is in the copy kept on the device, once, when the connection falls again right after the send", async () => {
+    const server = await open(makeTask({ projectId: "10" }));
+    await linksTab();
+    server.setOffline(true);
+    await pickKind("BLOCKED_BY");
+    await createInPicker(await openPicker(), "Assinar o contrato");
+    await waitFor(() => expect(linkRows()).toHaveLength(1));
+
+    server.setOffline(false);
+    server.failLinks("offline");
+    await act(async () => {
+      await replayQueue();
+    });
+    const kept = () =>
+      JSON.parse(
+        (store.get("GET /api/v1/tasks/1/links ") as { body: string }).body,
+      ).data;
+    await waitFor(() => expect(queuedWritesNow()).toHaveLength(0));
+    expect(kept()).toEqual([
+      expect.objectContaining({
+        id: "l101",
+        kind: "BLOCKED_BY",
+        direction: "in",
+        task: {
+          id: "101",
+          title: "Assinar o contrato",
+          projectId: "10",
+          doneAt: null,
+        },
+      }),
+    ]);
+    // NOTE: read again from that copy, the section having been left and come back to.
+    fireEvent.click(screen.getByRole("tab", { name: /Comments|Comentários/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /Links|Vínculos/ }));
+    await waitFor(() =>
+      expect(linkRows()).toEqual([
+        expect.stringMatching(/^BLOCKED_BY .*#101 Assinar o contrato$/),
+      ]),
+    );
+  });
+
+  // NOTE: Claude r1 on #1443. Links never read on their own come from the task's copy, count included.
+  test("the link stays, and is counted, when the Links tab was only ever opened with no connection", async () => {
+    const server = await open(makeTask({ projectId: "10" }));
+    await waitFor(() => expect(store.has("GET /api/v1/tasks/1 ")).toBe(true));
+    server.setOffline(true);
+    server.failLinks("offline");
+    await linksTab();
+    await act(async () => {
+      await createLinkedTask("1", "BLOCKED_BY", {
+        title: "Assinar o contrato",
+        projectId: "10",
+      });
+    });
+    expect(store.has("GET /api/v1/tasks/1/links ")).toBe(false);
+
+    server.setOffline(false);
+    await act(async () => {
+      await replayQueue();
+    });
+    await waitFor(() => expect(queuedWritesNow()).toHaveLength(0));
+    fireEvent.click(screen.getByRole("tab", { name: /Comments|Comentários/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /Links|Vínculos/ }));
+    await waitFor(() =>
+      expect(linkRows()).toEqual([
+        expect.stringMatching(/^BLOCKED_BY .*#101 Assinar o contrato$/),
+      ]),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("tab", { name: /(Links|Vínculos).*1/ }),
+      ).toBeVisible(),
+    );
+  });
+
+  test("a refused edit dropped for the server's does not bring back the title of when it was refused", async () => {
+    const server = await open(makeTask({ projectId: "10" }));
+    const linked = makeTask({ id: "50", title: "Antiga", projectId: "10" });
+    server.addExistingLink(linked, "RELATED");
+    store.set("GET /api/v1/tasks/50 ", keep(linked));
+    fireEvent.click(screen.getByRole("tab", { name: /Links|Vínculos/ }));
+    await waitFor(() => expect(linkRows()).toHaveLength(1));
+    server.setOffline(true);
+    server.failEdits("offline");
+    await act(async () => {
+      await patchTask("50", { title: "Minha" });
+    });
+    server.setOffline(false);
+    server.failEdits({
+      current: { ...linked, title: "De quando foi recusada", links: [] },
+    });
+    await act(async () => {
+      await replayQueue();
+    });
+    await waitFor(() => expect(queuedWritesNow()[0]?.state).toBe("failed"));
+
+    server.renameLinked("50", "Nova");
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => expect(linkRows()[0]).toContain("Nova"));
+    server.failLinks("refused");
+    await act(async () => {
+      await dismissWrite(queuedWritesNow()[0]?.key as string);
+    });
+    await act(async () => {});
+    expect(linkRows()).toEqual([expect.stringContaining("#50 Nova")]);
   });
 
   test("one linked to another task, or refused once sent, is not in this section", async () => {

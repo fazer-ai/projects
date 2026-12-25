@@ -27,8 +27,8 @@ export interface AgentSetup {
   check: string;
   // NOTE: with the browser sign-in on, the same client by an API key, for one that cannot open a
   // browser (a remote machine, a server): the steps the instance gives with the sign-in off
-  // (fazer-ai/projects#1059).
-  keyPath?: { text: string; steps: AgentSetupStep[] };
+  // (fazer-ai/projects#1059), with a check of its own, since the key is not the credential asking.
+  keyPath?: { text: string; steps: AgentSetupStep[]; check: string };
 }
 
 // NOTE: a check the credential can run: task_get and task_agent_sessions need read, so a write-only
@@ -46,6 +46,19 @@ function checkFor(scopes: readonly string[], linked: "hook" | "link"): string {
   return `Check: ${first}, then ask your person to open that task in the app: its Agent sessions section lists this session. This credential has no read scope, so it cannot list them itself.`;
 }
 
+// NOTE: fazer-ai/projects#1061. The check of a client connected by a key still to be created: its scopes
+// are the ones picked then, not those of the credential asking, so it says what each key can run and
+// that a forbidden answer is the scope, not the connection.
+function keyCheckFor(linked: "hook" | "link"): string {
+  const inApp =
+    "ask your person to open that task in the app: its Agent sessions section lists this session.";
+  const forbidden =
+    "A key with no read scope gets forbidden from task_get and task_agent_sessions: that is its scope, not a failed connection.";
+  return linked === "hook"
+    ? `Check, by the scopes the new key was created with. With read: call task_get on a task you can see, then task_agent_sessions on that task lists this session. Without read: after the first change your person asks for on a task (task_update, say), ${inApp} ${forbidden}`
+    : `Check, by the scopes the new key was created with: call agent_session_link on a task, which any scope may do. With read, task_agent_sessions on that task lists this session. Without read, ${inApp} ${forbidden}`;
+}
+
 export interface AgentSetupContext {
   origin: string;
   slug: string;
@@ -59,6 +72,10 @@ export interface AgentSetupContext {
 
 const HOOKS_STEP = (server: string) =>
   `Add two hooks of type mcp_tool to your client's config, both calling this server by the name you registered it under (${server}): after every tool call of this server (PostToolUse, matched by that server's tool names), call agent_session_touch with client (your client's lowercase name), session (the session id), cwd, tool (the tool name), input (the tool input) and response (the tool response); when a session starts after a compaction (SessionStart, matcher compact), call agent_session_context with client and session. In Claude Code, add a second PostToolUse hook with the same matcher and the same arguments plus transcript (the transcript path): it keeps the folder the session was opened in after the agent changes folder. The Agents and MCP guide has the exact blocks for Claude Code and Codex to adapt.`;
+
+// NOTE: fazer-ai/projects#1061. The plugin's title hook by hand: only this event carries the name a
+// person gives a session (docs/agent-plugin.md), and Codex hands no name to any hook.
+const CLAUDE_TITLE_HOOK_STEP = `Add one more mcp_tool hook, on UserPromptSubmit with no matcher, calling agent_session_touch on the same server with client (claude-code), session (\${session_id}) and title (\${session_title}). It is the only event that carries the name your person gives a session with /rename or --name: without it, the task shows the client's name instead. It runs on every message of every session and sends the session's id and name, never the message.`;
 
 // NOTE: a client whose hooks only run shell commands (Cursor's, for one) cannot call an MCP tool from
 // them, so the mcp_tool hooks do not apply and it links its sessions as a client with no hooks does
@@ -94,6 +111,7 @@ function keySteps(
         command: `claude mcp add --transport http -s user projects ${mcpUrl} --header 'Authorization: Bearer \${PROJECTS_TOKEN}'`,
       },
       { text: HOOKS_STEP("projects") },
+      { text: CLAUDE_TITLE_HOOK_STEP },
     ];
   }
   if (client === "codex") {
@@ -137,7 +155,7 @@ export function agentSetupFor(
         client,
         plugin: null,
         steps: [...keySteps(client, mcpUrl, intro), linkStep],
-        check: linkCheck,
+        check: keyCheckFor("link"),
       };
     }
     const steps = keySteps(client, mcpUrl, intro);
@@ -146,9 +164,14 @@ export function agentSetupFor(
         { text: HOOKS_STEP("the name you chose") },
         { text: COMMAND_HOOKS_STEP },
       );
-      return { client, plugin: null, steps, check: otherHooksCheck };
+      return {
+        client,
+        plugin: null,
+        steps,
+        check: `${keyCheckFor("hook")} With agent_session_link instead of the hooks: ${keyCheckFor("link").replace(/^Check, /, "")}`,
+      };
     }
-    return { client, plugin: null, steps, check: hookCheck };
+    return { client, plugin: null, steps, check: keyCheckFor("hook") };
   };
   // NOTE: a plugin installed before (before the sign-in failed, or before an operator turned the
   // registration off, which revokes no grant) keeps its server and hooks, so a client switching to a
@@ -174,10 +197,11 @@ export function agentSetupFor(
     const off = byKey(NO_SIGN_IN);
     return { ...off, steps: withPluginRemoved(off.steps) };
   }
-  const keySteps_ = withPluginRemoved(byKey("").steps);
+  const keyed = byKey("");
   const keyPath = {
-    text: "If this client cannot sign in through a browser (it runs on a remote machine or a server, say), use these steps instead of the ones above: they connect it with an API key, without the plugin, and record its sessions the same way. The check is the same.",
-    steps: keySteps_,
+    text: "If this client cannot sign in through a browser (it runs on a remote machine or a server, say), use these steps instead of the ones above: they connect it with an API key, without the plugin, and record its sessions too. Run the check that comes with them, not the one above.",
+    steps: withPluginRemoved(keyed.steps),
+    check: keyed.check,
   };
   const plugin = { slug, gitUrl: pluginGitUrl(origin) };
   if (client === "claude-code") {

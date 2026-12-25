@@ -603,6 +603,29 @@ describe("parseQuickAdd: what a mark or an address reserves (#1125)", () => {
     });
   });
 
+  test("no word of a title two projects share is read as something else, once one is picked too", () => {
+    const text = "ligar #Obra Financeiro Lucas Amanhã";
+    const shared = [
+      { id: "30", title: "Obra Financeiro Lucas Amanhã" },
+      { id: "31", title: "Obra Financeiro Lucas Amanhã" },
+      ...projects,
+    ];
+    const kept = { title: text, projectId: null, assigneeIds: [], date: null };
+    expect(parseQuickAdd(text, ctx("pt", { projects: shared }))).toMatchObject({
+      ...kept,
+      unresolvedTag: { text: "#Obra Financeiro Lucas Amanhã", shared: true },
+    });
+    const skip = new Set(["project"] as const);
+    const pin = { text: "#Obra Financeiro Lucas Amanhã", id: "30" };
+    for (const pinnedProjects of [[], [pin]])
+      expect(
+        parseQuickAdd(
+          text,
+          ctx("pt", { projects: shared, skip, pinnedProjects }),
+        ),
+      ).toMatchObject({ ...kept, unresolvedTag: null });
+  });
+
   test("a pick stands while its tag is whole in the line", () => {
     const pins = [{ text: "#Clientes", id: "6" }];
     expect(standingPins("ligar #Clientes hoje", pins)).toEqual(pins);

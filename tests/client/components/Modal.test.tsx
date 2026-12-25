@@ -131,14 +131,20 @@ describe("Modal", () => {
     expect(classes).not.toContain("shrink");
   });
 
-  // NOTE: fullstack-master#874. Below 30rem of height the caps give way and the dialog itself
-  // scrolls, so one scroll reaches every action; the layout check measures it in a browser.
-  test("on a very short window the dialog scrolls and its parts keep their natural height", () => {
+  // NOTE: fullstack-master#874. Below 30rem of height the caps give way and the dialog's parts scroll
+  // together, so one scroll reaches every action; the layout check measures it in a browser. The
+  // scroll is not the dialog's own, which would clip the layers portaled into it (#1292).
+  test("on a very short window the dialog's parts scroll together and keep their natural height", () => {
     render(<DescribedModal body={<p>Body</p>} />);
     const dialog = screen.getByRole("dialog");
-    expect(dialog.className).toContain(
+    expect(dialog.className).not.toContain("overflow");
+    const scroller = dialog.querySelector("[data-modal-scroll]");
+    expect(scroller?.className).toContain(
       "[@media(max-height:30rem)]:overflow-y-auto",
     );
+    expect(
+      scroller?.contains(screen.getByRole("button", { name: "Cancel" })),
+    ).toBe(true);
     expect(
       screen.getByRole("heading", { name: "Confirm" }).className,
     ).toContain("[@media(max-height:30rem)]:max-h-none");
@@ -148,6 +154,14 @@ describe("Modal", () => {
     expect(dialog.querySelector("[data-modal-body]")?.className).toContain(
       "[@media(max-height:30rem)]:flex-none",
     );
+  });
+
+  // NOTE: fazer-ai/projects#1292. The row is each dialog's own, so the footer is what makes it wrap;
+  // the layout check measures the buttons at 320px.
+  test("the footer makes the row the dialog gives it wrap", () => {
+    render(<DescribedModal />);
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    expect(cancel.parentElement).toHaveClass("*:flex-wrap");
   });
 
   // NOTE: review r1 of #1262. A dialog with no title lays out its own bounded body with a scroll of
@@ -169,7 +183,9 @@ describe("Modal", () => {
     }
     render(<Untitled />);
     const dialog = screen.getByRole("dialog");
-    expect(dialog.className).not.toContain("[@media(max-height:30rem)]");
+    expect(
+      dialog.querySelector("[data-modal-scroll]")?.className,
+    ).not.toContain("[@media(max-height:30rem)]");
     expect(dialog.querySelector("[data-modal-body]")?.className).not.toContain(
       "[@media(max-height:30rem)]",
     );

@@ -146,7 +146,7 @@ export const remindersController = new Elysia({
           200: jsonResponse(
             docText(
               "openapi.reminders.theTaskSReminders",
-              "Returns `{ data }` with the task's reminders, each with `{ id, taskId, user, kind, remindAt, relativeTo, relativeSeconds, nextFireAt, createdById, createdAt }`. `ABSOLUTE` fires once at `remindAt`. `RELATIVE` uses the due (`DUE`) or start (`START`) date plus `relativeSeconds`, with negative offsets firing before that date. `nextFireAt` is the next scheduled instant or `null` when there is no scheduled firing, such as for a closed task, a missing date or a time already past.",
+              "Returns `{ data }` with the task's reminders, each with `{ id, taskId, user, kind, remindAt, relativeTo, relativeSeconds, nextFireAt, notFiringBecause, createdById, createdAt }`. `ABSOLUTE` fires once at `remindAt`. `RELATIVE` uses the due (`DUE`) or start (`START`) date plus `relativeSeconds`, with negative offsets firing before that date. `nextFireAt` is the next scheduled instant or `null` when there is no scheduled firing. `notFiringBecause` then says why: `closed` (the task is closed), `no_date` (the task lacks the date), `past` (the time has passed) or `already_fired` (the time is ahead, but the reminder already fired for this date). It is `null` when the reminder will fire.",
             ),
           ),
         }),
@@ -205,7 +205,7 @@ export const remindersController = new Elysia({
           201: jsonResponse(
             docText(
               "openapi.reminders.theReminder",
-              "Returns the created reminder. `nextFireAt` is the next scheduled instant or `null` if the reminder will not fire for the current occurrence.",
+              "Returns the created reminder. `nextFireAt` is the next scheduled instant or `null` if the reminder will not fire for the current occurrence, and `notFiringBecause` says why, as in the list.",
             ),
           ),
         }),
@@ -279,7 +279,7 @@ export const remindersController = new Elysia({
           200: jsonResponse(
             docText(
               "openapi.reminders.theReminderAfterTheChange",
-              "Returns the updated reminder with the same `id`. `nextFireAt` is the next scheduled instant or `null` if the reminder will not fire for the current occurrence.",
+              "Returns the updated reminder with the same `id`. `nextFireAt` is the next scheduled instant or `null` if the reminder will not fire for the current occurrence, and `notFiringBecause` says why, as in the list.",
             ),
           ),
         }),

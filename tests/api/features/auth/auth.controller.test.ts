@@ -272,6 +272,11 @@ describe("authController", () => {
         });
 
         expect(response.status).toBe(401);
+        // NOTE: fazer-ai/projects#1110. The code is what puts the refusal at the token field.
+        expect(await response.json()).toEqual({
+          code: "invalid_setup_token",
+          error: "Invalid or missing setup token",
+        });
         expect(response.headers.get("set-cookie")).toBeNull();
         expect(mockCreate).not.toHaveBeenCalled();
       } finally {

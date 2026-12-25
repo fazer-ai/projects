@@ -1,4 +1,5 @@
 import { api } from "@/client/lib/api";
+import { LINK_KIND_FROM_OTHER_SIDE } from "@/client/lib/linkKinds";
 import { offlineUser } from "@/client/lib/offlineCache";
 import {
   frozenDates,
@@ -1085,24 +1086,6 @@ export async function addLink(
       .links.post({ toTaskId, kind }, idempotencyHeaders()),
   );
 }
-
-// NOTE: a kind as the OTHER task of the link reads it: what `from` is to `to` seen from `to`.
-// Exhaustive, so a kind the API learns fails `tsc` here until it has its inverse.
-export const LINK_KIND_FROM_OTHER_SIDE: Record<LinkKind, LinkKind> = {
-  RELATED: "RELATED",
-  BLOCKS: "BLOCKED_BY",
-  BLOCKED_BY: "BLOCKS",
-  SUBTASK_OF: "PARENT_OF",
-  PARENT_OF: "SUBTASK_OF",
-  PRECEDES: "FOLLOWS",
-  FOLLOWS: "PRECEDES",
-  DUPLICATE_OF: "DUPLICATED_BY",
-  DUPLICATED_BY: "DUPLICATE_OF",
-  COPIED_FROM: "COPIED_TO",
-  COPIED_TO: "COPIED_FROM",
-  REFERENCES: "REFERENCED_BY",
-  REFERENCED_BY: "REFERENCES",
-};
 
 // NOTE: the task a new one would be linked to was created with no connection and has no id on the
 // server yet. The offline queue swaps a temporary id in a write's path, never inside its body, so a

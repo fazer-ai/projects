@@ -38,6 +38,7 @@ import {
   deletionJobKey,
   ORGANIZATION_DELETION_KIND,
 } from "@/api/features/deletion/organization-deletion.service";
+import { invalidateEntitlements } from "@/api/features/plans/plans";
 import { closeUserSockets } from "@/api/features/realtime/realtime.service";
 import { instanceTransaction } from "@/api/lib/cross-org";
 import logger from "@/api/lib/logger";
@@ -326,6 +327,8 @@ export async function executeAccountDeletion(
     { timeout: ACCOUNT_DELETION_TRANSACTION_MS },
   );
   if (result.kind !== "executed") return result;
+  for (const orgId of result.erased.planChangedIn)
+    invalidateEntitlements(orgId);
   for (const photo of result.erased.photos) await afterCommit(photo);
   for (const id of result.erased.ids) closeUserSockets(id);
   return { kind: "executed", ids: result.erased.ids };

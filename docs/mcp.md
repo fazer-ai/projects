@@ -1113,7 +1113,7 @@ Changes nothing. With `taskId`, the task's own rule (a task without one is `not_
 ```
 
 ```json
-{ "created": { "id": "4", "taskId": "12", "user": { "id": "1", "handle": "gabriel", "name": "Gabriel" }, "kind": "RELATIVE", "remindAt": null, "relativeTo": "DUE", "relativeSeconds": -3600, "nextFireAt": "2026-10-01T14:00:00.000Z", "createdById": "3", "createdAt": "2026-09-27T12:00:00.000Z" } }
+{ "created": { "id": "4", "taskId": "12", "user": { "id": "1", "handle": "gabriel", "name": "Gabriel" }, "kind": "RELATIVE", "remindAt": null, "relativeTo": "DUE", "relativeSeconds": -3600, "nextFireAt": "2026-10-01T14:00:00.000Z", "notFiringBecause": null, "createdById": "3", "createdAt": "2026-09-27T12:00:00.000Z" } }
 ```
 
 Either `remindAt` (an ISO instant with its offset, in the future, fired once) or `relativeTo` with `relativeSeconds` (negative is before), fired once per occurrence: completing a recurring task moves the reminder to the next date. `userId` names who is reminded (an active person who can see the task); by default the key's person. It reaches them on the channels they keep for reminders, the web notifications (see [`notifications.md`](notifications.md)).
@@ -1125,10 +1125,10 @@ Either `remindAt` (an ISO instant with its offset, in the future, fired once) or
 ```
 
 ```json
-{ "data": [{ "id": "4", "taskId": "12", "user": { "id": "1", "handle": "gabriel", "name": "Gabriel" }, "kind": "RELATIVE", "remindAt": null, "relativeTo": "DUE", "relativeSeconds": -3600, "nextFireAt": "2026-10-01T14:00:00.000Z", "createdById": "3", "createdAt": "2026-09-27T12:00:00.000Z" }] }
+{ "data": [{ "id": "4", "taskId": "12", "user": { "id": "1", "handle": "gabriel", "name": "Gabriel" }, "kind": "RELATIVE", "remindAt": null, "relativeTo": "DUE", "relativeSeconds": -3600, "nextFireAt": "2026-10-01T14:00:00.000Z", "notFiringBecause": null, "createdById": "3", "createdAt": "2026-09-27T12:00:00.000Z" }] }
 ```
 
-Oldest first, each as `task_reminder_add` created it, with `nextFireAt` read now: `null` once an absolute reminder has fired or when a relative one has no date to follow. A task the key cannot see is `not_found`.
+Oldest first, each as `task_reminder_add` created it, with `nextFireAt` read now: `null` when it will not fire, and then `notFiringBecause` says why (`closed`, `no_date`, `past` or `already_fired`, see [`notifications.md`](notifications.md)). A task the key cannot see is `not_found`.
 
 ### `agent_session_touch`
 
@@ -1212,7 +1212,7 @@ Removes the link, not the session: the session's next call on the task links it 
 { "client": "codex", "plugin": { "slug": "projects-fazer-ai", "gitUrl": "https://projects.fazer.ai/git/plugins.git" }, "steps": [{ "text": "Add this instance's plugin marketplace ...", "command": "codex plugin marketplace add https://projects.fazer.ai/git/plugins.git" }], "check": "Check: call any projects tool on a task ..." }
 ```
 
-`client` is `claude-code`, `codex`, `other-hooks` (a client with hooks but no plugins) or `no-hooks`. The steps for Claude Code and Codex install the plugin this instance serves (`docs/agent-plugin.md`); the commands are the ones Settings → Agents shows, from `src/shared/agent-plugin.ts`. Never a step with `--dangerously-bypass-hook-trust`: the Codex hook review is the person's. No scope, so any credential may ask. With `MCP_DCR_ENABLED=false` no client gets the plugin: every answer goes by an API key. With it on, every answer also carries `keyPath` (`{ text, steps }`), the same client by an API key, for one that cannot sign in through a browser (a remote machine, a server).
+`client` is `claude-code`, `codex`, `other-hooks` (a client with hooks but no plugins) or `no-hooks`. The steps for Claude Code and Codex install the plugin this instance serves (`docs/agent-plugin.md`); the commands are the ones Settings → Agents shows, from `src/shared/agent-plugin.ts`. Never a step with `--dangerously-bypass-hook-trust`: the Codex hook review is the person's. No scope, so any credential may ask. With `MCP_DCR_ENABLED=false` no client gets the plugin: every answer goes by an API key. With it on, every answer also carries `keyPath` (`{ text, steps, check }`), the same client by an API key, for one that cannot sign in through a browser (a remote machine, a server). `check` follows the scopes of the credential asking when the client signs in through a browser, and names what each scope can run when it goes by a key, whose scopes are only picked when it is created (fazer-ai/projects#1061).
 
 ### `task_reminder_remove`
 
@@ -1233,7 +1233,7 @@ The reminder will not fire again, for this occurrence or any later one; its pend
 ```
 
 ```json
-{ "before": { "id": "4", "relativeSeconds": -3600, "...": "..." }, "after": { "id": "4", "taskId": "12", "user": { "id": "1", "handle": "gabriel", "name": "Gabriel" }, "kind": "RELATIVE", "remindAt": null, "relativeTo": "DUE", "relativeSeconds": -86400, "nextFireAt": "2026-09-30T15:00:00.000Z", "createdById": "3", "createdAt": "2026-09-27T12:00:00.000Z" } }
+{ "before": { "id": "4", "relativeSeconds": -3600, "...": "..." }, "after": { "id": "4", "taskId": "12", "user": { "id": "1", "handle": "gabriel", "name": "Gabriel" }, "kind": "RELATIVE", "remindAt": null, "relativeTo": "DUE", "relativeSeconds": -86400, "nextFireAt": "2026-09-30T15:00:00.000Z", "notFiringBecause": null, "createdById": "3", "createdAt": "2026-09-27T12:00:00.000Z" } }
 ```
 
 Any subset of `task_reminder_add`'s fields (fazer-ai/projects#738). `remindAt` makes the reminder absolute and `relativeTo`/`relativeSeconds` relative, dropping the other shape's fields; a relative one can change only its anchor or only its offset. `remindAt` must be in the future when it is sent, and `userId` is checked like the add's when it changes. The reminder keeps its id and its job moves with it in the same transaction: it never fires at the old moment, and an occurrence that already fired does not fire again. Arguments that change nothing write nothing. Records `reminder.updated`. A reminder that is not this task's is `not_found`.

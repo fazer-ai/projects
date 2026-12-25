@@ -421,6 +421,47 @@ describe("agentSetupFor", () => {
     expect(agentSetupFor("codex", ctx).check).toContain("task_agent_sessions");
   });
 
+  // NOTE: fazer-ai/projects#1061. The key is created after the answer, so the scopes of whoever asked
+  // say nothing about what it can run.
+  test("the check of a client connected by a key covers any key, whoever asked", () => {
+    for (const client of [
+      "claude-code",
+      "codex",
+      "other-hooks",
+      "no-hooks",
+    ] as const) {
+      const checks = [["read"], ["write"], ["read", "write"]].flatMap(
+        (scopes) => [
+          agentSetupFor(client, { ...ctx, scopes }).keyPath?.check,
+          agentSetupFor(client, { ...ctx, scopes, clientRegistration: false })
+            .check,
+        ],
+      );
+      expect(new Set(checks).size).toBe(1);
+      expect(checks[0]).toContain("task_agent_sessions on that task lists");
+      expect(checks[0]).toContain("open that task in the app");
+      expect(checks[0]).toContain("not a failed connection");
+    }
+  });
+
+  test("Claude Code by a key gets the hook that carries the session's name, and Codex does not", () => {
+    const titled = (client: "claude-code" | "codex", registration: boolean) => {
+      const setup = agentSetupFor(client, {
+        ...ctx,
+        clientRegistration: registration,
+      });
+      return (setup.keyPath ?? setup).steps.some(
+        (s) =>
+          s.text.includes("UserPromptSubmit") &&
+          s.text.includes(`title (\${session_title})`),
+      );
+    };
+    for (const registration of [true, false]) {
+      expect(titled("claude-code", registration)).toBe(true);
+      expect(titled("codex", registration)).toBe(false);
+    }
+  });
+
   test("the key path says to launch the client from the terminal that read the key", () => {
     const off = { ...ctx, clientRegistration: false };
     for (const client of ["claude-code", "codex"] as const) {

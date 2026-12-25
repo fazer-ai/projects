@@ -821,6 +821,7 @@
         "summary": "Definir uma nova senha",
         "token": "O `resetToken` retornado por `POST /auth/password/verify`."
       },
+      "setupTokenRefused": "Não autorizado: credenciais ausentes ou inválidas. `code` é `invalid_setup_token` quando a recusa é do token da configuração inicial.",
       "signInWithAGoogleAuthorization": {
         "description": "Faz login com um código de autorização do pop-up do Google Identity Services e aplica as regras de conta de `POST /auth/google`. Envie o cabeçalho `X-Requested-With: XmlHttpRequest`.",
         "signedIn": "Retorna `{ user }` e define o cookie de autenticação. Se não for possível obter a foto de perfil do Google, mantém a foto armazenada.",
@@ -1928,11 +1929,11 @@
         "description": "Remove o lembrete e cancela qualquer envio dele que ainda esteja agendado.",
         "summary": "Remover um lembrete"
       },
-      "theReminder": "Retorna o lembrete criado. `nextFireAt` é o próximo instante agendado ou `null` se o lembrete não for enviado para a ocorrência atual.",
-      "theReminderAfterTheChange": "Retorna o lembrete atualizado com o mesmo `id`. `nextFireAt` é o próximo instante agendado ou `null` se o lembrete não for enviado para a ocorrência atual.",
+      "theReminder": "Retorna o lembrete criado. `nextFireAt` é o próximo instante agendado ou `null` se o lembrete não for enviado para a ocorrência atual, e `notFiringBecause` diz o motivo, como na lista.",
+      "theReminderAfterTheChange": "Retorna o lembrete atualizado com o mesmo `id`. `nextFireAt` é o próximo instante agendado ou `null` se o lembrete não for enviado para a ocorrência atual, e `notFiringBecause` diz o motivo, como na lista.",
       "theReminderIsGone": "O lembrete foi removido.",
       "theReminderRuleTheBody": "A regra de lembrete que o corpo da requisição viola.",
-      "theTaskSReminders": "Retorna `{ data }` com os lembretes da tarefa, cada um com `{ id, taskId, user, kind, remindAt, relativeTo, relativeSeconds, nextFireAt, createdById, createdAt }`. `ABSOLUTE` dispara uma vez em `remindAt`. `RELATIVE` usa o prazo (`DUE`) ou a data de início (`START`) mais `relativeSeconds`, com valores negativos antecipando o disparo. `nextFireAt` é o próximo instante agendado ou `null` quando não há disparo agendado, por exemplo, se a tarefa estiver encerrada, a data estiver ausente ou o horário já tiver passado.",
+      "theTaskSReminders": "Retorna `{ data }` com os lembretes da tarefa, cada um com `{ id, taskId, user, kind, remindAt, relativeTo, relativeSeconds, nextFireAt, notFiringBecause, createdById, createdAt }`. `ABSOLUTE` dispara uma vez em `remindAt`. `RELATIVE` usa o prazo (`DUE`) ou a data de início (`START`) mais `relativeSeconds`, com valores negativos antecipando o disparo. `nextFireAt` é o próximo instante agendado ou `null` quando não há disparo agendado. `notFiringBecause` diz então o motivo: `closed` (a tarefa está encerrada), `no_date` (a tarefa não tem a data), `past` (o horário já passou) ou `already_fired` (o horário ainda vai chegar, mas o lembrete já disparou para esta data). É `null` quando o lembrete vai disparar.",
       "updateReminderAt": "Instante futuro que torna o lembrete único e limpa as configurações relativas.",
       "updateReminderRelativeTo": "Data usada como referência para um lembrete relativo. Para converter um lembrete único em relativo, informe `relativeTo` e `relativeSeconds`. Em um lembrete relativo existente, cada campo pode ser alterado separadamente."
     },

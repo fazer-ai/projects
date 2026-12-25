@@ -3519,6 +3519,71 @@ describeIntegration("no control is painted over on the app's pages", () => {
     240_000,
   );
 
+  // NOTE: fazer-ai/projects#1292. Filtered down to one row, the picker fits the 140px under its
+  // trigger and moves there. A cap of exactly that room kept it there, one row tall, once the search
+  // was cleared.
+  test.skipIf(!browserInstalled)(
+    "a picker near the bottom edge gets its height back when its search is cleared",
+    async () => {
+      const { cookieValue, taskId } = await seededTask();
+      const context = await browser.newContext({
+        viewport: { width: 1280, height: 860 },
+      });
+      try {
+        await context.addCookies([
+          { name: "projects_auth_token", value: cookieValue, url: origin },
+        ]);
+        const page = await context.newPage();
+        await page.goto(`${origin}/t/${taskId}`);
+        await taskPanelLoaded(page, taskId);
+        const trigger = page
+          .getByRole("dialog")
+          .getByRole("button", { name: "Label", exact: true });
+        await trigger.waitFor({ timeout: 15_000 });
+        await page.waitForLoadState("networkidle");
+        const box = await trigger.boundingBox();
+        if (!box) throw new Error("the Label button has no box");
+        await page.setViewportSize({
+          width: 1280,
+          height: Math.ceil(box.y + box.height + 140),
+        });
+        await trigger.click();
+        const picker = page.locator(
+          "[data-radix-popper-content-wrapper] [aria-label='Labels'][role='dialog']",
+        );
+        const options = picker.getByRole("option");
+        const search = picker.getByRole("combobox");
+        let opened: Awaited<ReturnType<typeof picker.boundingBox>> = null;
+        let below = false;
+        // NOTE: a first load over 300ms, on a slow machine, makes the picker keep its height until
+        // it closes, on purpose. It is then opened again, so the case is about the search alone.
+        for (let attempt = 0; attempt < 5 && !below; attempt++) {
+          if (attempt > 0) {
+            await trigger.click();
+            await picker.waitFor({ state: "detached", timeout: 15_000 });
+            await trigger.click();
+          }
+          await options.nth(29).waitFor({ timeout: 15_000 });
+          await page.waitForTimeout(300);
+          opened = await picker.boundingBox();
+          // NOTE: a name no label has (they are kept between runs) leaves only the offer to create it.
+          await search.fill("nothing like it");
+          await options.nth(1).waitFor({ state: "detached", timeout: 15_000 });
+          await page.waitForTimeout(500);
+          below = ((await picker.boundingBox())?.y ?? 0) > box.y;
+        }
+        expect(below).toBe(true);
+        await search.fill("");
+        await options.nth(29).waitFor({ timeout: 15_000 });
+        await page.waitForTimeout(300);
+        expect(await picker.boundingBox()).toEqual(opened);
+      } finally {
+        await context.close();
+      }
+    },
+    120_000,
+  );
+
   // NOTE: fazer-ai/projects#237, on the screen the product owner reported it from. The picker in
   // the task panel (a modal dialog) must scroll its list with the wheel and follow the arrows, and,
   // opened near the bottom edge where it is placed above the trigger, keep one size from its first
@@ -6498,7 +6563,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
             await page.waitForTimeout(500);
             const dialogScrolls = await page.evaluate(() => {
               const dialog = document.querySelector(
-                "[role='dialog']",
+                "[role='dialog'] [data-modal-scroll]",
               ) as HTMLElement;
               return dialog.scrollHeight > dialog.clientHeight + 1;
             });
@@ -6692,6 +6757,181 @@ describeIntegration("no control is painted over on the app's pages", () => {
       120_000,
     );
 
+    // NOTE: fazer-ai/projects#1292. On a short window the quick capture's project picker is taller
+    // than the dialog and than the room beside its trigger: it was clipped by the dialog that
+    // scrolled, and its top, the search field, sat past the window's edge. And at 320px the two
+    // answers of the deletion's confirmation do not fit one row, and the first one left the screen.
+    test.skipIf(!browserInstalled || !engine.installed)(
+      `${engine.name}: a picker in a dialog is whole on a short window, and a footer's buttons stay on a narrow one`,
+      async () => {
+        const cookieValue = await modalSession();
+        const cookie = `projects_auth_token=${cookieValue}`;
+        // NOTE: only an owner is offered to cancel the deletion.
+        await prisma.organizationMember.updateMany({
+          where: { user: { email: "ana@example.com" } },
+          data: { role: "owner" },
+        });
+        for (let i = 1; i <= 14; i++) {
+          await post(cookie, "/api/v1/projects", { title: `Project ${i}` });
+        }
+        const found: string[] = [];
+        const own = engine.name === "chromium" ? null : await engine.launch();
+        // NOTE: a request the service worker makes does not reach `page.route` below.
+        const context = await (own ?? browser).newContext({
+          locale: "pt-BR",
+          serviceWorkers: "block",
+        });
+        try {
+          await context.addCookies([
+            { name: "projects_auth_token", value: cookieValue, url: origin },
+          ]);
+          await context.addInitScript(() => {
+            localStorage.setItem("@app:language", "pt-BR");
+            localStorage.setItem("@app:density", "comfortable");
+          });
+          // NOTE: the center of each element, once inside the window, has to be the element itself.
+          const hidden = (page: Page, selector: string) =>
+            page.evaluate(
+              (css) =>
+                [...document.querySelectorAll<HTMLElement>(css)]
+                  .filter((el) => {
+                    const r = el.getBoundingClientRect();
+                    const hit = document.elementFromPoint(
+                      r.left + r.width / 2,
+                      r.top + r.height / 2,
+                    );
+                    return !(
+                      r.top >= -0.5 &&
+                      r.left >= -0.5 &&
+                      r.right <= window.innerWidth + 0.5 &&
+                      r.bottom <= window.innerHeight + 0.5 &&
+                      !!hit &&
+                      el.contains(hit)
+                    );
+                  })
+                  .map((el) => el.textContent || el.tagName),
+              selector,
+            );
+          for (const [width, height] of [
+            [800, 480],
+            [800, 360],
+          ] as const) {
+            const page = await context.newPage();
+            await page.setViewportSize({ width, height });
+            await page.goto(`${origin}/org`);
+            // NOTE: the header's button and not the `n` key, which on a slow machine can come before
+            // the shortcut listens. And the capture's own read of the projects has to land before the
+            // picker opens: one opened earlier lists nothing until something is typed.
+            const open = page
+              .getByRole("button", { name: "Nova tarefa" })
+              .first();
+            await open.waitFor({ timeout: 30_000 });
+            await page.waitForLoadState("networkidle");
+            const projects = page.waitForResponse(
+              (response) => response.url().includes("/api/v1/projects/tree"),
+              { timeout: 30_000 },
+            );
+            await open.click();
+            await projects;
+            const dialog = page.getByRole("dialog").first();
+            await dialog.waitFor({ timeout: 10_000 });
+            await page.waitForTimeout(500);
+            await dialog.getByRole("button", { name: "Pessoal" }).click();
+            await page
+              .getByRole("option", { name: "Project 1", exact: true })
+              .waitFor({ timeout: 10_000 });
+            await page.waitForTimeout(300);
+            const popper = "[data-radix-popper-content-wrapper]";
+            for (const part of [
+              popper,
+              `${popper} input`,
+              `${popper} [role='option']:first-child`,
+            ]) {
+              for (const what of await hidden(page, part)) {
+                found.push(`${width}x${height}: ${part} out of reach: ${what}`);
+              }
+            }
+            const last = page.getByRole("option").last();
+            await last.scrollIntoViewIfNeeded();
+            for (const what of await hidden(
+              page,
+              `${popper} [role='option']:last-child`,
+            )) {
+              found.push(`${width}x${height}: last option hidden: ${what}`);
+            }
+            const closed = async () => {
+              await page.keyboard.press("Escape");
+              await page
+                .locator(popper)
+                .waitFor({ state: "detached", timeout: 10_000 });
+            };
+            await closed();
+            for (const chip of ["Data", "Repetir"]) {
+              await dialog.getByRole("button", { name: chip }).click();
+              await page.locator(popper).waitFor({ timeout: 10_000 });
+              await page.waitForTimeout(300);
+              for (const what of await hidden(page, popper)) {
+                found.push(`${width}x${height}: ${chip} out of reach: ${what}`);
+              }
+              // NOTE: the focus wraps from the first control to the last, which Radix does not
+              // scroll to.
+              await page.keyboard.press("Shift+Tab");
+              await page.waitForTimeout(100);
+              for (const what of await hidden(page, `${popper} :focus`)) {
+                found.push(`${width}x${height}: ${chip} focus hidden: ${what}`);
+              }
+              await closed();
+            }
+            // NOTE: the line's own suggestions, reached by the arrows up to the last one.
+            await dialog.locator("input").first().pressSequentially("x #proj");
+            await page.getByRole("option").first().waitFor({ timeout: 10_000 });
+            await page.keyboard.press("ArrowUp");
+            await page.waitForTimeout(300);
+            for (const what of await hidden(
+              page,
+              `${popper} [role='listbox'], ${popper} [aria-selected='true']`,
+            )) {
+              found.push(`${width}x${height}: suggestions cut: ${what}`);
+            }
+            await page.close();
+          }
+          const page = await context.newPage();
+          await page.setViewportSize({ width: 320, height: 640 });
+          await page.route("**/api/v1/organization/deletion*", (route) =>
+            route.fulfill({
+              json: {
+                available: true,
+                canManage: true,
+                communityGrant: false,
+                deletion: {
+                  id: "1",
+                  dueAt: "2027-01-20T12:00:00.000Z",
+                  requestedAt: "2026-12-21T12:00:00.000Z",
+                  requestedBy: null,
+                  via: "owner",
+                },
+              },
+            }),
+          );
+          await page.goto(`${origin}/org/settings/organization`);
+          await page
+            .getByRole("button", { name: "Cancelar exclusão" })
+            .click({ timeout: 15_000 });
+          await page.getByRole("dialog").waitFor({ timeout: 10_000 });
+          await page.waitForTimeout(500);
+          for (const what of await hidden(page, "[role='dialog'] button")) {
+            found.push(`320x640: "${what}" out of reach`);
+          }
+          await page.close();
+        } finally {
+          await context.close();
+          await own?.close();
+        }
+        expect(found).toEqual([]);
+      },
+      120_000,
+    );
+
     // NOTE: fazer-ai/projects#1252, from fullstack-master#874, the focus half. Opened on an ordinary
     // window and shrunk to 320x160 without reopening, the dialog scrolls; Radix moves the focus with
     // `preventScroll` when Tab wraps around (Shift+Tab from the first control to the last, Tab from
@@ -6735,7 +6975,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
             });
           const dialogScrolls = await page.evaluate(() => {
             const dialog = document.querySelector(
-              "[role='dialog']",
+              "[role='dialog'] [data-modal-scroll]",
             ) as HTMLElement;
             return dialog.scrollHeight > dialog.clientHeight + 1;
           });
@@ -6757,7 +6997,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
           // is measured on its own and not on what the Shift+Tab left behind.
           await page.evaluate(() => {
             const dialog = document.querySelector(
-              "[role='dialog']",
+              "[role='dialog'] [data-modal-scroll]",
             ) as HTMLElement;
             dialog.scrollTop = dialog.scrollHeight;
           });
@@ -6774,7 +7014,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
           const enteredFromOutside = await page.evaluate(
             (name) => {
               const dialog = document.querySelector(
-                "[role='dialog']",
+                "[role='dialog'] [data-modal-scroll]",
               ) as HTMLElement;
               (dialog.querySelector("h2") as HTMLElement).textContent =
                 `Delete ${name}?`;
@@ -6801,7 +7041,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
           // the text under the caret.
           const field = await page.evaluate(() => {
             const dialog = document.querySelector(
-              "[role='dialog']",
+              "[role='dialog'] [data-modal-scroll]",
             ) as HTMLElement;
             const body = dialog.querySelector(
               "[data-modal-body]",
@@ -6828,7 +7068,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
           await page.mouse.down();
           const afterField = await page.evaluate(() => {
             const dialog = document.querySelector(
-              "[role='dialog']",
+              "[role='dialog'] [data-modal-scroll]",
             ) as HTMLElement;
             return {
               focused: document.activeElement?.matches(

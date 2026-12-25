@@ -668,6 +668,46 @@ describe("QuickCapture", () => {
     );
   });
 
+  test("a project list that failed says where the task goes, and a retry reads the line against it", async () => {
+    restore?.();
+    let down = true;
+    restore = installFakeApi({
+      "GET /api/v1/projects/tree": () =>
+        down ? reply(500, { error: "down" }) : reply(200, { data: PROJECTS }),
+      // NOTE: the people load first and fail on the retry: whoever was read stays assigned.
+      "GET /api/v1/people": () =>
+        down
+          ? reply(200, {
+              data: [PERSON("10", "lucas", "Lucas Moreira")],
+              total: 1,
+            })
+          : reply(500, { error: "down" }),
+    }).restore;
+    const received: QuickCaptureSubmission[] = [];
+    renderCapture(async (submission) => {
+      received.push(submission);
+    });
+    pressN();
+    await settle();
+    fireEvent.change(input(), {
+      target: { value: "boleto financeiro @lucas" },
+    });
+    const notice = /did not load.*The task goes to Personal\./;
+    expect(screen.getByRole("dialog")).toHaveTextContent(notice);
+    down = false;
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    });
+    await settle();
+    expect(screen.getByRole("dialog")).not.toHaveTextContent(notice);
+    expect(input()).toHaveFocus();
+    expect(input()).toHaveValue("boleto financeiro @lucas");
+    await submit();
+    expect(received).toMatchObject([
+      { title: "boleto", projectId: "3", assigneeIds: ["10"] },
+    ]);
+  });
+
   test("an empty title is refused in place", async () => {
     const received: QuickCaptureSubmission[] = [];
     renderCapture(async (submission) => {

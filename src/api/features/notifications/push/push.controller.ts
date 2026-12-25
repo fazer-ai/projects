@@ -106,8 +106,8 @@ export const pushController = new Elysia({
             userAgent: headers["user-agent"]?.slice(0, 512) ?? null,
             acceptLanguage: headers["accept-language"] ?? null,
           });
-          // NOTE: a browser turning push on for someone who keeps no event on push yet starts with
-          // reminders and mentions; someone who already chose keeps their choice.
+          // NOTE: a browser turning push on for someone who keeps no event they are offered on push
+          // yet starts with reminders and mentions; someone who already chose keeps their choice.
           await updatePreferences(tx, userId, {
             pushDefaultsIfEmpty: DEFAULT_PUSH_KINDS,
           });

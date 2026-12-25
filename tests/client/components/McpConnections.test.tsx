@@ -11,6 +11,8 @@ import {
   within,
 } from "@testing-library/react";
 import { ToastProvider } from "@/client/components/Toast";
+import en from "@/client/locales/en.json";
+import ptBR from "@/client/locales/pt-BR.json";
 import { installFakeApi } from "@/tests/client/utils/fakeApi";
 import { stubModule } from "@/tests/utils/stub-module";
 
@@ -94,6 +96,23 @@ describe("McpConnectionsCard", () => {
     renderIn(<McpConnectionsCard />);
     expect(await screen.findByRole("button", { name: /retry/i })).toBeDefined();
     expect(screen.queryByText("No app connected yet")).toBeNull();
+  });
+
+  // NOTE: fazer-ai/projects#1056. The empty list sends the person to the card above it by its name, which
+  // lives in another key: renaming that card alone would leave the list pointing at nothing.
+  test("with no app connected, the list names the card that connects one, in both languages", async () => {
+    const api = installFakeApi({
+      "GET /api/mcp/me/connections": () => ({ connections: [] }),
+    });
+    restoreApi = api.restore;
+    renderIn(<McpConnectionsCard />);
+    await screen.findByText("No app connected yet");
+
+    expect(screen.getByText(en.mcp.connections.emptyHint)).toBeDefined();
+    for (const catalog of [en, ptBR])
+      expect(catalog.mcp.connections.emptyHint).toContain(
+        `“${catalog.mcp.connect.title}”`,
+      );
   });
 });
 

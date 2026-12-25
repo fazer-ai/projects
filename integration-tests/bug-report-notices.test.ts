@@ -11,6 +11,11 @@ import { registerBugReportJobs } from "@/api/features/bug-reports/bug-reports.no
 import { settleDeliveries } from "@/api/features/bug-reports/destinations.service";
 import { runTickOnce } from "@/api/features/core/jobs/jobs.runtime";
 import {
+  archiveNotifications,
+  markRead,
+  markUnread,
+} from "@/api/features/notifications/notifications.service";
+import {
   deliverPush,
   NOTIFICATION_DELIVER_KIND,
   type PushPayload,
@@ -458,5 +463,119 @@ describeIntegration("bug report notices (fazer-ai/projects#1251)", () => {
       }),
     ]);
     expect(JSON.stringify(pushed)).not.toContain("save button");
+  });
+
+  // NOTE: fazer-ai/projects#1311. Only the bug report kind on push, and it is no longer offered: the
+  // person was demoted, or the instance turned bug reports off. Subscribing a browser gives them the
+  // defaults, and the choice kept for the day it is offered again stays stored.
+  test("a browser subscribed by someone whose only push is a kind no longer offered starts with the defaults, and the choice stays stored", async () => {
+    const op = await person("op@example.com", "ADMIN");
+    const op2 = await person("op2@example.com", "ADMIN");
+    const subscribe = async (cookie: string, browser: string) => {
+      const res = await json(
+        "/api/v1/me/push-subscription",
+        "PUT",
+        {
+          endpoint: `https://push.example.test/sub/${browser}`,
+          expirationTime: null,
+          keys: { p256dh: "BPublicKeyOfTheBrowser", auth: "authsecret" },
+        },
+        withCookie(cookie),
+      );
+      expect(res.status).toBe(200);
+    };
+    const onPush = async (cookie: string) =>
+      Object.entries(await prefsOf(cookie))
+        .filter(([, channels]) => channels.push)
+        .map(([kind]) => kind)
+        .sort();
+    for (const { cookie } of [op, op2]) {
+      const on = await json(
+        "/api/v1/me/notification-preferences",
+        "PATCH",
+        { channels: { bug_report: { push: true } } },
+        withCookie(cookie),
+      );
+      expect(on.status).toBe(200);
+    }
+
+    // NOTE: still offered, so it is a choice of theirs and nothing is added.
+    await subscribe(op.cookie, "op-1");
+    expect(await onPush(op.cookie)).toEqual(["bug_report"]);
+
+    await setRole(op.user.id, "USER");
+    const demoted = await sessionCookieFor({
+      ...op.user,
+      role: "USER",
+      googleId: null,
+    });
+    await subscribe(demoted, "op-2");
+    expect(await onPush(demoted)).toEqual(["mention", "reminder"]);
+    await setRole(op.user.id, "ADMIN");
+    expect(
+      await onPush(
+        await sessionCookieFor({ ...op.user, role: "ADMIN", googleId: null }),
+      ),
+    ).toEqual(["bug_report", "mention", "reminder"]);
+
+    (config.bugReports as { enabled: boolean }).enabled = false;
+    await subscribe(op2.cookie, "op2-1");
+    expect(await onPush(op2.cookie)).toEqual(["mention", "reminder"]);
+  });
+
+  // NOTE: fazer-ai/projects#1311. The Inbox's writes run on a connection row-level security does not
+  // bind, as with RLS_BYPASS_ACCEPTED: only what the queries themselves say keeps organizations apart.
+  test("without row-level security, reading, marking unread and archiving in one organization leave the other's notices alone", async () => {
+    const org = await openOrganization();
+    const { user } = await person("ana@example.com");
+    const add = (orgId: bigint) =>
+      prisma.notification.create({
+        data: {
+          orgId,
+          userId: user.id,
+          kind: "reminder",
+          channel: "WEB",
+          dedupeKey: `t1311:${orgId}`,
+        },
+      });
+    const here = await add(1n);
+    const there = await add(org.id);
+    const viewer = {
+      userId: user.id,
+      visibleAs: user.id,
+      isAdmin: false,
+      orgId: org.id,
+    };
+    const ids = [here.id, there.id];
+    const at = new Date();
+    const stateOf = async (id: bigint) => {
+      const row = await prisma.notification.findUniqueOrThrow({
+        where: { id },
+      });
+      return [row.readAt !== null, row.archivedAt !== null];
+    };
+
+    expect(
+      await prisma.$transaction((tx) =>
+        markRead(tx, viewer, { all: true }, at),
+      ),
+    ).toEqual({ updated: 1, unread: 0 });
+    expect(await stateOf(here.id)).toEqual([false, false]);
+    expect(await stateOf(there.id)).toEqual([true, false]);
+
+    await prisma.notification.update({
+      where: { id: here.id },
+      data: { readAt: at },
+    });
+    expect(
+      await prisma.$transaction((tx) => markUnread(tx, viewer, ids)),
+    ).toEqual({ updated: 1, unread: 1 });
+    expect(
+      await prisma.$transaction((tx) =>
+        archiveNotifications(tx, viewer, ids, at),
+      ),
+    ).toEqual({ updated: 1, unread: 0 });
+    expect(await stateOf(here.id)).toEqual([true, false]);
+    expect(await stateOf(there.id)).toEqual([true, true]);
   });
 });

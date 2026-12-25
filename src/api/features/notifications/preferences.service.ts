@@ -2,6 +2,7 @@ import type { NotificationKind } from "@/../generated/prisma/client";
 import type { Locale } from "@/api/lib/i18n";
 import prisma from "@/api/lib/prisma";
 import type { TransactionClient } from "@/api/lib/tx";
+import config from "@/config";
 import {
   type EmailKind,
   hasEmail,
@@ -9,6 +10,7 @@ import {
   NOTIFICATION_EVENT_KINDS,
   type NotificationEmailKind,
   type NotificationEventKind,
+  offeredKinds,
 } from "@/shared/notifications";
 
 type Db = TransactionClient | typeof prisma;
@@ -222,7 +224,22 @@ export interface PreferencesPatch {
   // NOTE: fazer-ai/projects#705: what a browser sends when it turns push on. With no event on push
   // yet, the person gets DEFAULT_PUSH_KINDS; with some, nothing changes. Decided on the row read
   // under the lock, like every other part of the patch.
+  // NOTE: fazer-ai/projects#1311. Only an event the person is offered now counts: one kept from when
+  // they were an operator, or from before bug reports were turned off, stays stored but sends nothing.
   pushDefaultsIfEmpty?: readonly NotificationEventKind[];
+}
+
+// NOTE: fazer-ai/projects#1251. The kinds offered follow the person's own role (an agent reads its
+// owner's preferences, so its owner's role).
+export async function offeredTo(
+  userId: bigint,
+  db: Db = prisma,
+): Promise<NotificationEventKind[]> {
+  const person = await db.user.findUnique({
+    where: { id: userId },
+    select: { role: true },
+  });
+  return offeredKinds(person?.role, { bugReports: config.bugReports.enabled });
 }
 
 // NOTE: Partial like every PATCH here: an event or a channel left out keeps its value. Returns the
@@ -250,8 +267,11 @@ export async function updatePreferences(
   const webKinds = new Set(before.webKinds);
   const pushKinds = new Set(before.pushKinds);
   const emailKinds = new Set(before.emailKinds);
-  if (pushKinds.size === 0) {
-    for (const kind of patch.pushDefaultsIfEmpty ?? []) pushKinds.add(kind);
+  if (patch.pushDefaultsIfEmpty) {
+    const offered = await offeredTo(userId, tx);
+    if (!offered.some((kind) => pushKinds.has(kind))) {
+      for (const kind of patch.pushDefaultsIfEmpty) pushKinds.add(kind);
+    }
   }
   for (const [kind, channels] of Object.entries(patch.channels ?? {}) as Array<
     [NotificationEventKind, ChannelsPatch]

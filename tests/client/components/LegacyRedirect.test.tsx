@@ -16,7 +16,7 @@ import { stubModule } from "@/tests/utils/stub-module";
 // goes to the login page with the way back in `?redirect=`, which is what the login page reads.
 
 let authState: {
-  user: { id: string } | null;
+  user: { id: string; role?: string } | null;
   organizations: { id: string; slug: string; name: string; role: string }[];
   lastOrganizationId: string | null;
   organizationsLoad: "loading" | "loaded" | "failed";
@@ -221,6 +221,26 @@ test("with no organization left and creation on, the screen offers New organizat
   expect(
     await screen.findByRole("textbox", { name: /Name/ }),
   ).toBeInTheDocument();
+});
+
+// NOTE: fazer-ai/projects#777. The menu's Admin item lives inside an organization's pages.
+test("with no organization left, the instance operator is led to the Admin", () => {
+  authState = {
+    user: { id: "5", role: "ADMIN" },
+    organizations: [],
+    lastOrganizationId: null,
+    organizationsLoad: "loaded",
+  };
+  render(
+    <MemoryRouter initialEntries={["/"]}>
+      <Routes>
+        <Route path="*" element={<LegacyRedirect />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  expect(
+    screen.getByRole("link", { name: "Admin Panel" }).getAttribute("href"),
+  ).toBe("/admin");
 });
 
 test("on an address of no organization of theirs, creation on offers New organization too", () => {

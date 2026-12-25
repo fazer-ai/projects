@@ -44,7 +44,7 @@ const mockGooglePost = mock(
   async (_body: { credential: string; setupToken?: string }) =>
     ({ data: null, error: null }) as {
       data: { user: GoogleUser } | null;
-      error: { value?: { error?: string } } | null;
+      error: { value?: { error?: string; code?: string } } | null;
     },
 );
 
@@ -55,7 +55,7 @@ const mockGoogleCodePost = mock(
   ) =>
     ({ data: null, error: null }) as {
       data: { user: GoogleUser } | null;
-      error: { value?: { error?: string } } | null;
+      error: { value?: { error?: string; code?: string } } | null;
     },
 );
 
@@ -318,17 +318,17 @@ describe("useGoogleSignIn with an authorization code", () => {
     });
   });
 
-  test("a refusal reaches onError with the server's message", async () => {
+  test("a refusal reaches onError with the server's message and code", async () => {
     mockGoogleCodePost.mockResolvedValueOnce({
       data: null,
-      error: { value: { error: "Sign-ups are disabled" } },
+      error: { value: { error: "Refused", code: "invalid_setup_token" } },
     });
-    const onError = mock((_message: string) => {});
+    const onError = mock((_message: string, _code?: string) => {});
     renderCode(onError);
 
     await click();
 
-    expect(onError).toHaveBeenCalledWith("Sign-ups are disabled");
+    expect(onError).toHaveBeenCalledWith("Refused", "invalid_setup_token");
     expect(mockLogin).not.toHaveBeenCalled();
   });
 });

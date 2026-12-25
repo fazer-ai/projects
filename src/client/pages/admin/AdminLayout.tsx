@@ -151,7 +151,13 @@ export const ADMIN_SECTIONS: Section[] = [
   },
 ];
 
-export function AdminLayout() {
+// NOTE: fazer-ai/projects#777. `inOrganization` is false on the Admin opened with no organization
+// (`OperatorAdmin`), which lists no section of an organization.
+export function AdminLayout({
+  inOrganization = true,
+}: {
+  inOrganization?: boolean;
+}) {
   const { t, i18n } = useTranslation();
   const { pathname, search } = useLocation();
   const path = sectionPath(pathname);
@@ -172,7 +178,7 @@ export function AdminLayout() {
   // nothing to show if the server refuses (Codex r2 on #996).
   const sections = ADMIN_SECTIONS.filter(
     (section) =>
-      (!section.organizationAdmin || role !== "member") &&
+      (!section.organizationAdmin || (inOrganization && role !== "member")) &&
       (!section.bugReports || bugReportsEnabled),
   );
   const newReports = summary?.new ?? 0;

@@ -408,6 +408,11 @@ describeIntegration("Google sign-in with the authorization code flow", () => {
 
     const without = await postCode(google.issueCode(operator));
     expect(without.status).toBe(401);
+    // NOTE: fazer-ai/projects#1110. Google's own refusals are 401 too; the code tells this one apart.
+    expect(without.body as unknown).toEqual({
+      code: "invalid_setup_token",
+      error: "Invalid or missing setup token",
+    });
     expect(google.userinfoRequests).toBe(userinfoBefore);
     expect(await prisma.user.count({ where: { kind: "HUMAN" } })).toBe(0);
 

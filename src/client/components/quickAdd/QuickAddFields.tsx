@@ -30,7 +30,9 @@ import {
 } from "@/client/components/tasks/PickerPopover";
 import { useDayWord } from "@/client/components/tasks/TaskDateChip";
 import type { Person } from "@/client/lib/people";
+import { POPOVER_MAX_HEIGHT } from "@/client/lib/popoverHeight";
 import { describeRecurrence } from "@/client/lib/recurrenceText";
+import { useScrollToTabbedControl } from "@/client/lib/tabScroll";
 import { addDays, relativeDay } from "@/client/lib/taskDates";
 import { cn } from "@/client/lib/utils";
 
@@ -45,8 +47,10 @@ export interface QuickAddDateValue {
 
 const CHIP =
   "inline-flex max-w-full min-w-0 items-center gap-1 rounded-md border border-border px-2 py-1 text-xs text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary data-[state=open]:bg-bg-hover";
-const POPOVER =
-  "z-(--z-popover) flex w-64 flex-col gap-1 rounded-lg border border-border bg-bg-secondary p-1 shadow-lg data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0";
+const POPOVER = cn(
+  POPOVER_MAX_HEIGHT,
+  "z-(--z-popover) flex w-64 flex-col gap-1 overflow-y-auto rounded-lg border border-border bg-bg-secondary p-1 shadow-lg data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0",
+);
 const OPTION =
   "rounded-md px-2 py-1.5 text-left text-sm text-text-secondary transition-colors first-letter:uppercase hover:bg-bg-hover hover:text-text-primary aria-[current=true]:text-text-primary aria-[current=true]:bg-bg-hover";
 
@@ -92,6 +96,7 @@ export function DateField({
 }) {
   const { t } = useTranslation();
   const portalContainer = usePortalContainer();
+  const scrollToTabbed = useScrollToTabbedControl();
   const dayWord = useDayWord();
   const [open, setOpen] = useState(false);
   const [date, setDate] = useState("");
@@ -142,6 +147,7 @@ export function DateField({
           align="start"
           sideOffset={4}
           aria-label={t("quickCapture.fields.date", "Date")}
+          {...scrollToTabbed}
           className={POPOVER}
         >
           {quick.map((option) => (
@@ -229,6 +235,7 @@ export function RecurrenceField({
 }) {
   const { t } = useTranslation();
   const portalContainer = usePortalContainer();
+  const scrollToTabbed = useScrollToTabbedControl();
   const [open, setOpen] = useState(false);
   const describe = (rrule: string) => describeRecurrence({ rrule }, t, locale);
   const label = value
@@ -261,6 +268,7 @@ export function RecurrenceField({
           align="start"
           sideOffset={4}
           aria-label={t("quickCapture.fields.repeat", "Repeat")}
+          {...scrollToTabbed}
           className={POPOVER}
         >
           <button

@@ -2214,17 +2214,21 @@
             }
           },
           "401": {
-            "description": "Unauthorized: missing or invalid credentials.",
+            "description": "Unauthorized: missing or invalid credentials. `code` is `invalid_setup_token` when the refusal is the first-run setup token's.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Unauthorized: missing or invalid credentials.",
+                  "description": "Unauthorized: missing or invalid credentials. `code` is `invalid_setup_token` when the refusal is the first-run setup token's.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "const": "invalid_setup_token",
                       "type": "string"
                     }
                   }
@@ -3650,17 +3654,21 @@
             }
           },
           "401": {
-            "description": "Unauthorized: missing or invalid credentials.",
+            "description": "Unauthorized: missing or invalid credentials. `code` is `invalid_setup_token` when the refusal is the first-run setup token's.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Unauthorized: missing or invalid credentials.",
+                  "description": "Unauthorized: missing or invalid credentials. `code` is `invalid_setup_token` when the refusal is the first-run setup token's.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "const": "invalid_setup_token",
                       "type": "string"
                     }
                   }
@@ -3892,17 +3900,21 @@
             }
           },
           "401": {
-            "description": "Unauthorized: missing or invalid credentials.",
+            "description": "Unauthorized: missing or invalid credentials. `code` is `invalid_setup_token` when the refusal is the first-run setup token's.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Unauthorized: missing or invalid credentials.",
+                  "description": "Unauthorized: missing or invalid credentials. `code` is `invalid_setup_token` when the refusal is the first-run setup token's.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "const": "invalid_setup_token",
                       "type": "string"
                     }
                   }
@@ -34052,7 +34064,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Returns `{ data }` with the task's reminders, each with `{ id, taskId, user, kind, remindAt, relativeTo, relativeSeconds, nextFireAt, createdById, createdAt }`. `ABSOLUTE` fires once at `remindAt`. `RELATIVE` uses the due (`DUE`) or start (`START`) date plus `relativeSeconds`, with negative offsets firing before that date. `nextFireAt` is the next scheduled instant or `null` when there is no scheduled firing, such as for a closed task, a missing date or a time already past."
+            "description": "Returns `{ data }` with the task's reminders, each with `{ id, taskId, user, kind, remindAt, relativeTo, relativeSeconds, nextFireAt, notFiringBecause, createdById, createdAt }`. `ABSOLUTE` fires once at `remindAt`. `RELATIVE` uses the due (`DUE`) or start (`START`) date plus `relativeSeconds`, with negative offsets firing before that date. `nextFireAt` is the next scheduled instant or `null` when there is no scheduled firing. `notFiringBecause` then says why: `closed` (the task is closed), `no_date` (the task lacks the date), `past` (the time has passed) or `already_fired` (the time is ahead, but the reminder already fired for this date). It is `null` when the reminder will fire."
           },
           "401": {
             "description": "Unauthorized: missing or invalid credentials.",
@@ -34315,7 +34327,7 @@
         },
         "responses": {
           "201": {
-            "description": "Returns the created reminder. `nextFireAt` is the next scheduled instant or `null` if the reminder will not fire for the current occurrence."
+            "description": "Returns the created reminder. `nextFireAt` is the next scheduled instant or `null` if the reminder will not fire for the current occurrence, and `notFiringBecause` says why, as in the list."
           },
           "400": {
             "description": "Bad request: the body could not be parsed as JSON. Answered before the route runs.",
@@ -34638,7 +34650,7 @@
         },
         "responses": {
           "200": {
-            "description": "Returns the updated reminder with the same `id`. `nextFireAt` is the next scheduled instant or `null` if the reminder will not fire for the current occurrence."
+            "description": "Returns the updated reminder with the same `id`. `nextFireAt` is the next scheduled instant or `null` if the reminder will not fire for the current occurrence, and `notFiringBecause` says why, as in the list."
           },
           "400": {
             "description": "Bad request: the body could not be parsed as JSON. Answered before the route runs.",

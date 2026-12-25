@@ -72,6 +72,14 @@ describe("launchDirOf", () => {
     ).toBe("C:\\Users\\ana\\site");
   });
 
+  test("a session opened at the root of a network share, which has a last separator", () => {
+    const root = "\\\\host\\share\\";
+    const transcript = transcriptOf(root).replaceAll("/", "\\");
+    expect(launchDirOf(root, transcript)).toBe(root);
+    expect(launchDirOf("\\\\host\\share\\docs\\api", transcript)).toBe(root);
+    expect(launchDirOf("\\\\host\\share", transcriptOf("\\\\host"))).toBeNull();
+  });
+
   test("no ancestor matching (an --add-dir folder), or no usable transcript, is no launch directory", () => {
     expect(
       launchDirOf(

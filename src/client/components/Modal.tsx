@@ -1184,9 +1184,6 @@ export function Modal({
                 e.preventDefault();
               }
             }}
-            // NOTE: fazer-ai/projects#1252. Below 30rem the dialog scrolls, and a control Tab wraps
-            // around to is brought into view (src/client/lib/tabScroll.ts).
-            {...scrollToTabbed}
             // NOTE: Radix Dialog warns in dev when Content has no Description
             // child, and `aria-describedby={undefined}` is its documented way to
             // acknowledge the absence. It is an OVERRIDE, not a default: Radix
@@ -1227,15 +1224,6 @@ export function Modal({
                 "lg:left-0 lg:w-full lg:border-l-0":
                   variant === "side" && fullWidth,
               },
-              // NOTE: fazer-ai/projects#1252 (fullstack-master#867). Below 30rem of height (a short
-              // landscape screen, a high zoom) the title, the description and the footer may not fit
-              // together, and a long name with no spaces wraps the title into many lines. There the
-              // dialog itself scrolls and its parts keep their natural height (the title uncapped,
-              // the description and the body unshrunk): one scroll that reaches every action. The
-              // same media query is written out on each part, since Tailwind only generates what it
-              // finds as a literal in the source. Only for a dialog with a title: one without (the
-              // attachment viewer) lays out its own body, bounded, with a scroll of its own.
-              { "[@media(max-height:30rem)]:overflow-y-auto": !!title },
               className,
             )}
             style={
@@ -1247,90 +1235,116 @@ export function Modal({
             }
           >
             <PortalContainerProvider>
-              {title && (
-                <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-6 py-4">
-                  {/* NOTE: fazer-ai/projects#1252 (fullstack-master#850). A long name with no spaces
+              {/* NOTE: fazer-ai/projects#1252 (fullstack-master#867). Below 30rem of height (a short
+                  landscape screen, a high zoom) the title, the description and the footer may not fit
+                  together, and a long name with no spaces wraps the title into many lines. There the
+                  dialog's parts keep their natural height (the title uncapped, the description and the
+                  body unshrunk) and scroll together: one scroll that reaches every action, a control
+                  Tab wraps around to included (src/client/lib/tabScroll.ts). The same media query is
+                  written out on each part, since Tailwind only generates what it finds as a literal in
+                  the source. Only for a dialog with a title: one without (the attachment viewer) lays
+                  out its own body, bounded, with a scroll of its own.
+                  fazer-ai/projects#1292. The scroll is on this box and not on the dialog, whose
+                  `translate` makes it the containing block of the layers portaled into it: scrolling,
+                  the dialog clipped a picker taller than itself, its search field included. */}
+              <div
+                data-modal-scroll=""
+                {...scrollToTabbed}
+                className={cn(
+                  "flex min-h-0 flex-1 flex-col rounded-[inherit]",
+                  {
+                    "[@media(max-height:30rem)]:overflow-y-auto": !!title,
+                  },
+                )}
+              >
+                {title && (
+                  <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-6 py-4">
+                    {/* NOTE: fazer-ai/projects#1252 (fullstack-master#850). A long name with no spaces
                       wraps into many lines; capped, the title scrolls on its own and never pushes the
                       footer's actions off a short screen. */}
-                  <DialogPrimitive.Title
-                    ref={titleRef}
-                    className={cn(
-                      "max-h-[25dvh] min-w-0 overflow-y-auto text-xl font-semibold break-words text-text-primary",
-                      "[@media(max-height:30rem)]:max-h-none",
-                    )}
-                  >
-                    {title}
-                  </DialogPrimitive.Title>
-                  <div className="flex shrink-0 items-center gap-2">
-                    {headerActions}
-                    <DialogPrimitive.Close
-                      ref={closeButton}
-                      // NOTE: fazer-ai/projects#447. A press does not take the focus: a field that
-                      // saves on blur (the task's title, its dates) stays focused until the click
-                      // asks whether to discard it, so it is not saved on the way out (the
-                      // verifier on #449 saw the title saved 39 ms after the press). Reaching the
-                      // X by keyboard still leaves the field, and leaving it saves.
-                      onMouseDown={(event) => event.preventDefault()}
-                      // t('common.close', 'Close')
-                      aria-label={t("common.close", "Close")}
-                      disabled={closeDisabled}
+                    <DialogPrimitive.Title
+                      ref={titleRef}
                       className={cn(
-                        "rounded-lg p-1 text-text-muted transition-colors",
-                        {
-                          "hover:bg-bg-tertiary hover:text-text-primary":
-                            !closeDisabled,
-                          "cursor-not-allowed opacity-50": !!closeDisabled,
-                        },
+                        "max-h-[25dvh] min-w-0 overflow-y-auto text-xl font-semibold break-words text-text-primary",
+                        "[@media(max-height:30rem)]:max-h-none",
                       )}
                     >
-                      <X className="h-5 w-5" aria-hidden="true" />
-                    </DialogPrimitive.Close>
+                      {title}
+                    </DialogPrimitive.Title>
+                    <div className="flex shrink-0 items-center gap-2">
+                      {headerActions}
+                      <DialogPrimitive.Close
+                        ref={closeButton}
+                        // NOTE: fazer-ai/projects#447. A press does not take the focus: a field that
+                        // saves on blur (the task's title, its dates) stays focused until the click
+                        // asks whether to discard it, so it is not saved on the way out (the
+                        // verifier on #449 saw the title saved 39 ms after the press). Reaching the
+                        // X by keyboard still leaves the field, and leaving it saves.
+                        onMouseDown={(event) => event.preventDefault()}
+                        // t('common.close', 'Close')
+                        aria-label={t("common.close", "Close")}
+                        disabled={closeDisabled}
+                        className={cn(
+                          "rounded-lg p-1 text-text-muted transition-colors",
+                          {
+                            "hover:bg-bg-tertiary hover:text-text-primary":
+                              !closeDisabled,
+                            "cursor-not-allowed opacity-50": !!closeDisabled,
+                          },
+                        )}
+                      >
+                        <X className="h-5 w-5" aria-hidden="true" />
+                      </DialogPrimitive.Close>
+                    </div>
                   </div>
-                </div>
-              )}
-              {description && (
-                // NOTE: fazer-ai/projects#1252 (fullstack-master#850 and #866). With no body the
-                // description shrinks and scrolls in the room the title and the footer leave, so a long
-                // one never pushes the actions out. Beside a body it keeps its height up to a cap
-                // instead, since the body, the one that grows, would otherwise squeeze a short
-                // description into a one-line scroll.
-                <DialogPrimitive.Description
-                  ref={descriptionRef}
-                  className={cn(
-                    "min-h-0 overflow-y-auto px-6 pt-4 text-sm break-words text-text-secondary",
-                    "[@media(max-height:30rem)]:max-h-none [@media(max-height:30rem)]:shrink-0",
-                    {
-                      "shrink pb-4": !hasBody,
-                      "max-h-[25dvh] shrink-0": hasBody,
-                    },
-                  )}
-                >
-                  {description}
-                </DialogPrimitive.Description>
-              )}
-              {hasBody && (
-                <div
-                  // NOTE: fazer-ai/projects#1252, how the layout check finds the body: the title and
-                  // the description scroll too, so `.overflow-y-auto` no longer names it.
-                  data-modal-body=""
-                  className={cn("flex-1 overflow-y-auto", {
-                    "px-6 py-4 [@media(max-height:30rem)]:flex-none": !!title,
-                  })}
-                >
-                  <ModalDirtyContext.Provider value={dirtyCtx}>
-                    {children}
-                  </ModalDirtyContext.Provider>
-                </div>
-              )}
-              {footer && (
-                <div className="shrink-0 border-t border-border px-6 py-4">
-                  <ModalDirtyContext.Provider value={dirtyCtx}>
-                    {typeof footer === "function"
-                      ? footer({ requestClose })
-                      : footer}
-                  </ModalDirtyContext.Provider>
-                </div>
-              )}
+                )}
+                {description && (
+                  // NOTE: fazer-ai/projects#1252 (fullstack-master#850 and #866). With no body the
+                  // description shrinks and scrolls in the room the title and the footer leave, so a long
+                  // one never pushes the actions out. Beside a body it keeps its height up to a cap
+                  // instead, since the body, the one that grows, would otherwise squeeze a short
+                  // description into a one-line scroll.
+                  <DialogPrimitive.Description
+                    ref={descriptionRef}
+                    className={cn(
+                      "min-h-0 overflow-y-auto px-6 pt-4 text-sm break-words text-text-secondary",
+                      "[@media(max-height:30rem)]:max-h-none [@media(max-height:30rem)]:shrink-0",
+                      {
+                        "shrink pb-4": !hasBody,
+                        "max-h-[25dvh] shrink-0": hasBody,
+                      },
+                    )}
+                  >
+                    {description}
+                  </DialogPrimitive.Description>
+                )}
+                {hasBody && (
+                  <div
+                    // NOTE: fazer-ai/projects#1252, how the layout check finds the body: the title and
+                    // the description scroll too, so `.overflow-y-auto` no longer names it.
+                    data-modal-body=""
+                    className={cn("flex-1 overflow-y-auto", {
+                      "px-6 py-4 [@media(max-height:30rem)]:flex-none": !!title,
+                    })}
+                  >
+                    <ModalDirtyContext.Provider value={dirtyCtx}>
+                      {children}
+                    </ModalDirtyContext.Provider>
+                  </div>
+                )}
+                {footer && (
+                  // NOTE: fazer-ai/projects#1292. The row each dialog passes wraps: at 320px two long
+                  // labels do not fit one line, and `justify-end` pushed the first past the left edge,
+                  // where no scroll reaches.
+                  <div className="shrink-0 border-t border-border px-6 py-4 *:flex-wrap">
+                    <ModalDirtyContext.Provider value={dirtyCtx}>
+                      {typeof footer === "function"
+                        ? footer({ requestClose })
+                        : footer}
+                    </ModalDirtyContext.Provider>
+                  </div>
+                )}
+              </div>
             </PortalContainerProvider>
           </DialogPrimitive.Content>
         </DialogPrimitive.Portal>

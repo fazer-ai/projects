@@ -143,7 +143,7 @@ export function McpConnectionsCard({ version = 0 }: { version?: number }) {
             title={t("mcp.connections.empty", "No app connected yet")}
             description={t(
               "mcp.connections.emptyHint",
-              "Add the server in Claude Code with the command below; the browser opens here to approve it.",
+              "To connect one, use “Connect an agent”, above. Only apps that sign in through the browser show up here.",
             )}
           />
         }

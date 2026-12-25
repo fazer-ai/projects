@@ -33,14 +33,22 @@ import { useProjectTitle } from "@/client/hooks/useProjectTitle";
 import { useResource } from "@/client/hooks/useResource";
 import { CAPTURES_ESCAPE_ATTR } from "@/client/lib/keyboard";
 import {
+  LINK_KIND_FROM_OTHER_SIDE,
+  type LinkedTaskAnswer,
+  withAnsweredTask,
+} from "@/client/lib/linkKinds";
+import {
   isOfflineFailure,
   isQueuedResult,
   isTemporaryId,
+  onServerTask,
   type QueuedWrite,
   queuedCreateState,
+  realIdOf,
   sameTaskId,
   useQueuedWrites,
   useRealIdOf,
+  withQueued,
 } from "@/client/lib/offlineQueue";
 import { openTaskAt, taskPath } from "@/client/lib/taskLinks";
 import {
@@ -48,7 +56,6 @@ import {
   createLinkedTask,
   fetchLinks,
   fetchRecentTasks,
-  LINK_KIND_FROM_OTHER_SIDE,
   type LinkKind,
   LinkParentPendingError,
   newKey,
@@ -560,6 +567,41 @@ export function TaskLinks({
   const links = useResource(() => fetchLinks(taskId), [taskId]);
   useTasksLive(links.reload);
   const queued = useQueuedLinks(taskId);
+  // NOTE: fazer-ai/projects#1362. A create the queue sent leaves the rows that wait, and its link
+  // comes with the reread: it takes its place from the create's own answer, so a reread that fails
+  // does not take the row away. An edit sent changes its row the same way: a 429 holds the rereads.
+  // With no list read yet, the reread is the one to bring it. Only an answer that just came
+  // (`startedAt`) is used: a refusal's task is as old as the refusal.
+  const linksRef = useRef(links);
+  linksRef.current = links;
+  useEffect(
+    () =>
+      onServerTask((answered, _origin, _wrote, _taskId, startedAt) => {
+        const { data, setData } = linksRef.current;
+        if (startedAt === undefined || !data) return;
+        if (!Array.isArray(answered?.links)) return;
+        const next = withAnsweredTask(
+          data,
+          realIdOf(taskId),
+          answered as unknown as LinkedTaskAnswer,
+        );
+        // NOTE: a read already out is dropped by it, and the same notice asks for the one after.
+        if (next !== data) setData(() => next);
+      }),
+    [taskId],
+  );
+  // NOTE: with what the person changed on each task and the queue has not sent yet, as every list
+  // shows it: a rename made while the create waited outlives it.
+  const rows = (links.data ?? []).map((link) => ({
+    ...link,
+    task: withQueued(link.task),
+  }));
+  // NOTE: a reread the server refused is said over the rows there are. One with no connection is the
+  // app's own notice to give.
+  const rereadFailed =
+    links.data !== undefined &&
+    links.error !== null &&
+    !isOfflineFailure(links.error);
   const ownDraft = useLinkedTaskDraft(taskId);
   const draft = liftedDraft ?? ownDraft;
   const { kind, creating } = draft.state;
@@ -887,7 +929,7 @@ export function TaskLinks({
           <span className="sr-only">{t("common.loading", "Loading...")}</span>
           <Skeleton className="h-4 w-2/3" />
         </div>
-      ) : links.error && !links.data ? (
+      ) : links.error && (!links.data || rereadFailed) ? (
         // NOTE: checked BEFORE the empty branch below, or a failed fetch (`links.data` stays
         // `undefined`) fell into the `links.data && ...length > 0` check's `false` side and
         // rendered "No links yet.", indistinguishable from a task that genuinely has none, with no
@@ -909,35 +951,41 @@ export function TaskLinks({
           </Button>
         </div>
       ) : null}
-      {(links.data ?? []).length > 0 || queued.length > 0 ? (
+      {rows.length > 0 || queued.length > 0 ? (
         <ul className="flex flex-col gap-1">
-          {(links.data ?? []).map((link) => (
+          {rows.map((link) => (
             <li
               key={link.id}
               data-link-kind={link.kind}
               className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-bg-hover"
             >
-              <LinkKindIcon kind={link.kind} className="text-text-muted" />
-              <span className="shrink-0 text-text-secondary">
-                {kindLabel(link.kind)}
-              </span>
-              <Link
-                to={taskPath(link.task.id)}
-                state={location.state}
-                onClick={(e) => openLinked(e, link.task.id)}
-                className={cn(
-                  "min-w-0 flex-1 truncate text-text-primary hover:underline",
-                  { "line-through opacity-70": link.task.doneAt !== null },
-                )}
-              >
-                {`#${link.task.id} ${link.task.title}`}
-              </Link>
-              {link.task.doneAt && (
-                <CheckCircle2
-                  className="h-4 w-4 shrink-0 text-success"
-                  aria-hidden="true"
-                />
-              )}
+              {/* The mark goes under the title where both do not fit. */}
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+                <div className="flex min-w-0 flex-1 basis-60 items-center gap-2">
+                  <LinkKindIcon kind={link.kind} className="text-text-muted" />
+                  <span className="shrink-0 text-text-secondary">
+                    {kindLabel(link.kind)}
+                  </span>
+                  <Link
+                    to={taskPath(link.task.id)}
+                    state={location.state}
+                    onClick={(e) => openLinked(e, link.task.id)}
+                    className={cn(
+                      "min-w-0 flex-1 truncate text-text-primary hover:underline",
+                      { "line-through opacity-70": link.task.doneAt !== null },
+                    )}
+                  >
+                    {`#${link.task.id} ${link.task.title}`}
+                  </Link>
+                  {link.task.doneAt && (
+                    <CheckCircle2
+                      className="h-4 w-4 shrink-0 text-success"
+                      aria-hidden="true"
+                    />
+                  )}
+                </div>
+                <QueuedMark taskId={link.task.id} />
+              </div>
               <button
                 type="button"
                 onClick={() => void remove(link)}
@@ -982,7 +1030,8 @@ export function TaskLinks({
             </li>
           ))}
         </ul>
-      ) : links.loading || (links.error && !links.data) ? null : (
+      ) : links.loading ||
+        (links.error && (!links.data || rereadFailed)) ? null : (
         <EmptyState
           compact
           icon={Link2}

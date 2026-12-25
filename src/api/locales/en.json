@@ -821,6 +821,7 @@
         "summary": "Set a new password",
         "token": "The `resetToken` returned by `POST /auth/password/verify`."
       },
+      "setupTokenRefused": "Unauthorized: missing or invalid credentials. `code` is `invalid_setup_token` when the refusal is the first-run setup token's.",
       "signInWithAGoogleAuthorization": {
         "description": "Signs in with an authorization code from the Google Identity Services popup and applies the account rules of `POST /auth/google`. Send the `X-Requested-With: XmlHttpRequest` header.",
         "signedIn": "Returns `{ user }` with the authentication cookie set. If Google’s profile picture cannot be fetched, the stored picture is preserved.",
@@ -1928,11 +1929,11 @@
         "description": "Removes the reminder and cancels any delivery still scheduled for it.",
         "summary": "Remove a reminder"
       },
-      "theReminder": "Returns the created reminder. `nextFireAt` is the next scheduled instant or `null` if the reminder will not fire for the current occurrence.",
-      "theReminderAfterTheChange": "Returns the updated reminder with the same `id`. `nextFireAt` is the next scheduled instant or `null` if the reminder will not fire for the current occurrence.",
+      "theReminder": "Returns the created reminder. `nextFireAt` is the next scheduled instant or `null` if the reminder will not fire for the current occurrence, and `notFiringBecause` says why, as in the list.",
+      "theReminderAfterTheChange": "Returns the updated reminder with the same `id`. `nextFireAt` is the next scheduled instant or `null` if the reminder will not fire for the current occurrence, and `notFiringBecause` says why, as in the list.",
       "theReminderIsGone": "The reminder is gone.",
       "theReminderRuleTheBody": "The reminder rule the body breaks.",
-      "theTaskSReminders": "Returns `{ data }` with the task's reminders, each with `{ id, taskId, user, kind, remindAt, relativeTo, relativeSeconds, nextFireAt, createdById, createdAt }`. `ABSOLUTE` fires once at `remindAt`. `RELATIVE` uses the due (`DUE`) or start (`START`) date plus `relativeSeconds`, with negative offsets firing before that date. `nextFireAt` is the next scheduled instant or `null` when there is no scheduled firing, such as for a closed task, a missing date or a time already past.",
+      "theTaskSReminders": "Returns `{ data }` with the task's reminders, each with `{ id, taskId, user, kind, remindAt, relativeTo, relativeSeconds, nextFireAt, notFiringBecause, createdById, createdAt }`. `ABSOLUTE` fires once at `remindAt`. `RELATIVE` uses the due (`DUE`) or start (`START`) date plus `relativeSeconds`, with negative offsets firing before that date. `nextFireAt` is the next scheduled instant or `null` when there is no scheduled firing. `notFiringBecause` then says why: `closed` (the task is closed), `no_date` (the task lacks the date), `past` (the time has passed) or `already_fired` (the time is ahead, but the reminder already fired for this date). It is `null` when the reminder will fire.",
       "updateReminderAt": "A future instant that switches the reminder to a one-time schedule and clears its relative settings.",
       "updateReminderRelativeTo": "The date used as the reference for a relative reminder. To switch a one-time reminder to a relative schedule, supply both `relativeTo` and `relativeSeconds`. For an existing relative reminder, either can be changed independently."
     },

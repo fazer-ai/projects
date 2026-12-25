@@ -1,4 +1,4 @@
-import { type FormEvent, useId, useMemo, useState } from "react";
+import { type FormEvent, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/client/components/Button";
 import {
@@ -90,6 +90,7 @@ export function QuickCapture({
   const { timezone, me } = useMe();
   const signedInId = useSignedInId();
   const formId = useId();
+  const formRef = useRef<HTMLFormElement>(null);
   const [text, setText] = useState("");
   const [ignored, setIgnored] = useState<QuickAddRange[]>([]);
   const [manual, setManual] = useState<Manual>({});
@@ -278,7 +279,7 @@ export function QuickCapture({
           : attempted && blockingTag?.why === "failed"
             ? t(
                 "quickCapture.errors.projectsFailed",
-                "Your projects did not load, so {{tag}} could not be checked. Choose the project in the project field.",
+                "Your projects did not load, so {{tag}} could not be checked. Retry, or take the # out to leave it in the title.",
                 { tag: blockingTag.text },
               )
             : undefined;
@@ -356,7 +357,7 @@ export function QuickCapture({
         </div>
       )}
     >
-      <form id={formId} onSubmit={submit} noValidate>
+      <form ref={formRef} id={formId} onSubmit={submit} noValidate>
         <QuickAddInput
           value={text}
           onChange={edit}
@@ -385,6 +386,40 @@ export function QuickCapture({
           errorMessage={errorMessage}
           disabled={busy}
         />
+        {/* NOTE: with no project list, a project named in the line stays in the title and the task goes
+            to this page's project: said before it is created, never blocking the capture. */}
+        <div role="status">
+          {sources.projectsFailed && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-text-secondary">
+              <p className="min-w-0 flex-1 basis-60">
+                {t(
+                  "quickCapture.projectsNotLoaded",
+                  "Your projects did not load, so their names in the line are not recognized. The task goes to {{project}}.",
+                  {
+                    project:
+                      target?.title ?? t("projects.personal", "Personal"),
+                  },
+                )}
+              </p>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                loading={!sources.ready}
+                disabled={busy}
+                onClick={() => {
+                  // NOTE: the button leaves with the notice, so the focus goes back to the line.
+                  formRef.current
+                    ?.querySelector<HTMLElement>("[role=combobox]")
+                    ?.focus();
+                  sources.retry();
+                }}
+              >
+                {t("common.retry", "Retry")}
+              </Button>
+            </div>
+          )}
+        </div>
         {/* NOTE: what the task will be created with, updated as the line is typed: a reading the
             person disagrees with shows here before it becomes a task. */}
         <div

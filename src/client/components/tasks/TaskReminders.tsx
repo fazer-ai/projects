@@ -257,6 +257,13 @@ export function TaskReminders({
             "Will not fire: the task has no start date",
           )
         : t("task.reminders.noDue", "Will not fire: the task has no due date");
+    // NOTE: #828. A reminder moved to a later moment of a date it already fired for. It never says the
+    // person was reminded: who gets it may have changed since.
+    if (reminder.notFiringBecause === "already_fired")
+      return t(
+        "task.reminders.alreadyFired",
+        "Will not fire: this reminder already fired for this date",
+      );
     return t("task.reminders.past", "Will not fire: its moment has passed");
   };
 

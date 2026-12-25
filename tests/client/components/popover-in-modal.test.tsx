@@ -90,6 +90,21 @@ describe("a floating layer opened from inside a modal", () => {
     expect(panel().contains(list)).toBe(true);
   });
 
+  // NOTE: fazer-ai/projects#1292. On a short window the dialog's parts scroll, and a layer inside the
+  // box that scrolls is clipped by it.
+  test("the picker's list is rendered outside the part of the modal that scrolls", async () => {
+    render(
+      <InModal>
+        <Picker />
+      </InModal>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    const list = await screen.findByRole("listbox", { name: "Labels" });
+    const scroller = panel().querySelector("[data-modal-scroll]");
+    expect(scroller).not.toBeNull();
+    expect(scroller?.contains(list)).toBe(false);
+  });
+
   test("a help popover is rendered inside the modal's content", async () => {
     render(
       <InModal>
@@ -458,9 +473,7 @@ describe("the picker acts only while it is shown", () => {
       gate.resolve(OPTIONS.slice(0, 2));
     });
     await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
-    expect(screen.getByRole("listbox", { name: "Labels" })).toHaveClass(
-      "min-h-64",
-    );
+    expect(screen.getByRole("listbox", { name: "Labels" })).toHaveClass("h-64");
   });
 
   test("a fast first load sizes the box to its list", async () => {
@@ -468,7 +481,7 @@ describe("the picker acts only while it is shown", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
     expect(screen.getByRole("listbox", { name: "Labels" })).not.toHaveClass(
-      "min-h-64",
+      "h-64",
     );
   });
 });

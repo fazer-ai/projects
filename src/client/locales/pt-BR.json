@@ -1498,7 +1498,7 @@
       "disconnectMessage": "Ele deixa de agir como @{{handle}} na hora. Para usar de novo, conecte pelo app, que pede a sua aprovação outra vez.",
       "disconnectTitle": "Desconectar {{client}}?",
       "empty": "Nenhum app conectado ainda",
-      "emptyHint": "Adicione o servidor no Claude Code com o comando abaixo; o navegador abre aqui para você aprovar.",
+      "emptyHint": "Para conectar um, use “Conectar um agente”, acima. Aqui só aparecem os apps que entram pelo navegador.",
       "hint": "Apps em que você entrou, pelo MCP ou pela API REST, cada um agindo como um dos seus agentes.",
       "since": "desde",
       "title": "Apps conectados"
@@ -2258,7 +2258,7 @@
     "descriptionProjectWords": "Vai para {{project}}. Escreva a data, o horário ou a repetição com palavras, # para outro projeto e @ para uma pessoa.",
     "errors": {
       "empty": "Escreva o que precisa ser feito.",
-      "projectsFailed": "Seus projetos não carregaram, então não deu para conferir {{tag}}. Escolha o projeto no campo de projeto.",
+      "projectsFailed": "Seus projetos não carregaram, então não deu para conferir {{tag}}. Tente de novo ou tire o # para deixar no título.",
       "sharedProject": "Mais de um projeto se chama {{tag}}. Escolha qual no campo de projeto.",
       "tooLong": "Use no máximo {{max}} caracteres."
     },
@@ -2284,6 +2284,7 @@
     "label": "Título da tarefa",
     "open": "Abrir",
     "placeholderWords": "Pagar o DAS amanhã às 10h #Financeiro",
+    "projectsNotLoaded": "Seus projetos não carregaram, e os nomes deles no texto não são reconhecidos. A tarefa vai para o projeto {{project}}.",
     "queued": "Tarefa salva neste aparelho. Ela é enviada quando a conexão voltar.",
     "submit": "Criar",
     "suggestions": {
@@ -3146,6 +3147,7 @@
       "after": "depois",
       "afterDue": "{{span}} depois do prazo",
       "afterStart": "{{span}} depois do início",
+      "alreadyFired": "Não vai disparar: este lembrete já disparou para esta data",
       "amount": "Quanto tempo",
       "atDue": "no prazo",
       "atStart": "no início",

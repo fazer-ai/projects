@@ -741,11 +741,15 @@ export interface NotificationFilter {
 //
 // NOTE: Answers "which of the entities this Inbox names are hidden", a set bounded by the rows of one
 // person, and filters with a positive `notIn` per type, never a negated visibility predicate.
+// NOTE: fazer-ai/projects#1311. The organization is named here besides row-level security, so an
+// installation without that barrier (RLS_BYPASS_ACCEPTED) never lists, counts or marks in one
+// organization a notification delivered in another.
 async function inboxWhere(
   client: TransactionClient,
   viewer: ProjectViewer,
 ): Promise<Prisma.NotificationWhereInput> {
   const own: Prisma.NotificationWhereInput = {
+    orgId: viewer.orgId,
     userId: viewer.visibleAs,
     channel: "WEB",
   };

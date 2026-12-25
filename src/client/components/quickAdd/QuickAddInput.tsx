@@ -11,6 +11,7 @@ import { Input } from "@/client/components/Input";
 import { usePortalContainer } from "@/client/components/PortalContainer";
 import * as PopoverPrimitive from "@/client/components/RadixPopover";
 import { CAPTURES_ESCAPE_ATTR } from "@/client/lib/keyboard";
+import { POPOVER_MAX_HEIGHT } from "@/client/lib/popoverHeight";
 import { cn } from "@/client/lib/utils";
 import { fold, type QuickAddMatch } from "@/shared/quick-add";
 
@@ -103,6 +104,13 @@ export function QuickAddInput({
   const open = suggestions.length > 0;
   const activeIndex = Math.min(active, Math.max(0, suggestions.length - 1));
 
+  const activate = (index: number) => {
+    setActive(index);
+    document
+      .getElementById(`${listId}-${index}`)
+      ?.scrollIntoView({ block: "nearest" });
+  };
+
   const syncScroll = () => {
     const input = inputRef.current;
     const mirror = mirrorRef.current;
@@ -118,6 +126,13 @@ export function QuickAddInput({
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: the mirror follows every new value.
   useLayoutEffect(syncScroll, [value, matches]);
+  // NOTE: typing makes the first option active again, so a list the arrows scrolled goes back to it.
+  // After the render and not in the handler: the options that come in above would push it down.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the list goes back on every new value.
+  useLayoutEffect(() => {
+    const list = document.getElementById(listId);
+    if (list) list.scrollTop = 0;
+  }, [value]);
 
   const pick = (suggestion: QuickAddSuggestion) => {
     if (!query) return;
@@ -141,7 +156,7 @@ export function QuickAddInput({
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
         const step = event.key === "ArrowDown" ? 1 : -1;
-        setActive(
+        activate(
           (activeIndex + step + suggestions.length) % suggestions.length,
         );
         return;
@@ -284,7 +299,10 @@ export function QuickAddInput({
                 ? t("quickCapture.suggestions.projects", "Projects")
                 : t("quickCapture.suggestions.people", "People")
             }
-            className="z-(--z-popover) flex w-(--radix-popover-trigger-width) max-w-[calc(100vw-2rem)] flex-col gap-0.5 rounded-lg border border-border bg-bg-secondary p-1 shadow-lg"
+            className={cn(
+              POPOVER_MAX_HEIGHT,
+              "z-(--z-popover) flex w-(--radix-popover-trigger-width) max-w-[calc(100vw-2rem)] flex-col gap-0.5 overflow-y-auto rounded-lg border border-border bg-bg-secondary p-1 shadow-lg",
+            )}
           >
             {suggestions.map((suggestion, index) => (
               <div

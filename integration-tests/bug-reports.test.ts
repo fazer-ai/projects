@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { createHmac } from "node:crypto";
 import { BUG_REPORT_LIMITS } from "@/api/features/bug-reports/bug-reports.limits";
 import { getReportForAdmin } from "@/api/features/bug-reports/bug-reports.service";
@@ -10,6 +10,7 @@ import {
 } from "@/api/features/bug-reports/destinations.service";
 import { backgroundSettled } from "@/api/lib/background";
 import { encryptJson } from "@/api/lib/crypto";
+import * as mail from "@/api/lib/mail";
 import { clearMailOutbox, mailOutbox } from "@/api/lib/mail";
 import config from "@/config";
 import {
@@ -712,7 +713,7 @@ describeIntegration("bug reports (fazer-ai/projects#654)", () => {
       expect(await prisma.bugReportDelivery.count()).toBe(1);
 
       // NOTE: the second half: one list of two addresses, and the hide lands after the first email.
-      // The visibility read is stubbed so the hide falls exactly between the two sends.
+      await hide(null);
       clearMailOutbox();
       const pair = await prisma.bugReportDestination.findUniqueOrThrow({
         where: {
@@ -734,20 +735,31 @@ describeIntegration("bug reports (fazer-ai/projects#654)", () => {
       const stored = await getReportForAdmin(report.id);
       if (!stored) throw new Error("report not found");
       const { admin: _admin, ...forDestination } = stored;
-      let reads = 0;
-      const result = await deliverTo(
-        await prisma.bugReportDestination.findUniqueOrThrow({
-          where: { id: pair.id },
-        }),
-        forDestination,
-        async () => {
-          reads += 1;
-          return mailOutbox.length > 0;
+      const sendMail = mail.sendMail;
+      const spy = spyOn(mail, "sendMail").mockImplementation(
+        async (message) => {
+          const sent = await sendMail(message);
+          await hide(new Date());
+          return sent;
         },
       );
-      expect(mailOutbox.map((m) => m.to)).toEqual(["first@example.com"]);
-      expect(reads).toBe(2);
-      expect(result).toMatchObject({ ok: false, sentCount: 1, totalCount: 2 });
+      try {
+        const result = await deliverTo(
+          await prisma.bugReportDestination.findUniqueOrThrow({
+            where: { id: pair.id },
+          }),
+          forDestination,
+        );
+        expect(mailOutbox.map((m) => m.to)).toEqual(["first@example.com"]);
+        expect(result).toMatchObject({
+          ok: false,
+          detail: "Stopped: the organization was hidden for deletion",
+          sentCount: 1,
+          totalCount: 2,
+        });
+      } finally {
+        spy.mockRestore();
+      }
     } finally {
       globalThis.fetch = realFetch;
       globalThis.AbortSignal = realAbortSignal;

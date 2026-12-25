@@ -441,11 +441,6 @@ export interface DeliveryResult {
   stop?: Stop;
 }
 
-const HIDDEN_STOP: Stop = {
-  scope: "destination",
-  reason: "the organization was hidden for deletion",
-};
-
 function sameConfig(a: string, b: string): boolean {
   // NOTE: every save encrypts the config again under a fresh IV, so the ciphertexts differ even when
   // nothing in it changed (a rename, an on/off toggle). What was configured is the decrypted value.
@@ -459,21 +454,32 @@ async function stopBeforeSend(
   destination: BugReportDestination,
 ): Promise<Stop | null> {
   try {
-    // NOTE: one statement, so the report and the destination are read from the same snapshot.
+    // NOTE: one statement, so the report, its organization and the destination are read from the same
+    // snapshot: a hide that lands while the dispatch waits on this read is seen by it
+    // (fazer-ai/projects#1311).
     const [current] = await systemPrisma.$queryRaw<
       {
         report: boolean;
+        hidden: boolean;
         enabled: boolean | null;
         kind: string | null;
         config: string | null;
       }[]
     >`
-      SELECT EXISTS (SELECT 1 FROM bug_reports WHERE id = ${reportId}) AS report,
+      SELECT r.id IS NOT NULL AS report, o.deleted_at IS NOT NULL AS hidden,
         d.enabled, d.kind::text AS kind, d.config
       FROM (SELECT 1) AS one
+      LEFT JOIN bug_reports r ON r.id = ${reportId}
+      LEFT JOIN organizations o ON o.id = r.org_id
       LEFT JOIN bug_report_destinations d ON d.id = ${destination.id}`;
     if (!current?.report) {
       return { scope: "report", reason: "the report was deleted" };
+    }
+    if (current.hidden) {
+      return {
+        scope: "destination",
+        reason: "the organization was hidden for deletion",
+      };
     }
     if (current.config === null) {
       return { scope: "destination", reason: "the destination was deleted" };
@@ -524,19 +530,16 @@ function stoppedDetail(
   ].join("; ");
 }
 
-// NOTE: exported for the tests, which stub `hidden` to land a hide between two addresses.
+// NOTE: exported for the tests, which land a hide between two addresses.
 export async function deliverTo(
   destination: BugReportDestination,
   report: StoredBugReport,
-  hidden: () => Promise<boolean>,
 ): Promise<DeliveryResult> {
   const cfg = decryptJson<AnyConfig>(destination.config);
-  const reportId = BigInt(report.id);
   // NOTE: Codex r10 on #1015 and fazer-ai/projects#1251. Before each send: the organization still
   // visible (a hide that lands while the list is being sent stops the addresses not reached yet,
-  // docs/deletion.md), then the report and the destination as the dispatch read them.
-  const stopNow = async (): Promise<Stop | null> =>
-    (await hidden()) ? HIDDEN_STOP : stopBeforeSend(reportId, destination);
+  // docs/deletion.md), and the report and the destination as the dispatch read them.
+  const stopNow = () => stopBeforeSend(BigInt(report.id), destination);
   if (destination.kind === "EMAIL") {
     const mail = bugReportNewEmail({
       id: report.id,
@@ -672,7 +675,10 @@ export function dispatchNewReport(reportId: string): void {
       // (docs/deletion.md): the visibility is read again before each handoff, so a hide that lands
       // while one destination is in flight stops the destinations after it.
       const orgId = BigInt(report.server.organization.id);
-      const hidden = () => organizationHidden(orgId);
+      // NOTE: fazer-ai/projects#1311. A read that fails here decides nothing: the check before each send
+      // reads it again, and a failure there is this destination's recorded attempt, not the end of the
+      // dispatch with nothing on the report.
+      const hidden = () => organizationHidden(orgId).catch(() => false);
       const { admin: _admin, ...stored } = report;
       for (const destination of destinations) {
         if (await hidden()) return;
@@ -681,7 +687,7 @@ export function dispatchNewReport(reportId: string): void {
         // never stops the destinations after it.
         let result: DeliveryResult;
         try {
-          result = await deliverTo(destination, stored, hidden);
+          result = await deliverTo(destination, stored);
         } catch (error) {
           logger.warn(
             { error, reportId, destinationId: destination.id.toString() },

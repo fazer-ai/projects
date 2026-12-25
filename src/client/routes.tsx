@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { createRoutesFromChildren, Navigate, Route } from "react-router";
 import { ProtectedRoute } from "@/client/components";
 import { AdminAgentsOversight } from "@/client/components/admin/AdminAgentsOversight";
@@ -16,6 +17,7 @@ import { AdminBugReportDestinationsPage } from "@/client/pages/admin/AdminBugRep
 import { AdminBugReportsPage } from "@/client/pages/admin/AdminBugReportsPage";
 import { AdminLayout } from "@/client/pages/admin/AdminLayout";
 import { AdminUsersPage } from "@/client/pages/admin/AdminUsersPage";
+import { OperatorAdmin } from "@/client/pages/admin/OperatorAdmin";
 import { ForgotPasswordPage } from "@/client/pages/ForgotPasswordPage";
 import { InboxPage } from "@/client/pages/InboxPage";
 import { InvitePage } from "@/client/pages/InvitePage";
@@ -40,6 +42,31 @@ import { SettingsProfilePage } from "@/client/pages/settings/SettingsProfilePage
 import { SettingsSecurityPage } from "@/client/pages/settings/SettingsSecurityPage";
 import { SettingsUsagePage } from "@/client/pages/settings/SettingsUsagePage";
 import { TRASH_PATH, TrashPage } from "@/client/pages/TrashPage";
+
+// NOTE: fazer-ai/projects#777. The Admin's sections, registered under `/admin` both inside an
+// organization (`appRoutes`) and outside any (`rootRoutes`). Agents and keys is the organization's, not
+// the instance's, so each names what its address draws.
+const adminSections = (agents: ReactNode) => (
+  <>
+    {/* NOTE: fazer-ai/projects#1112. The root is the panel itself: SectionsLayout opens the first
+        section (the users) where the panel is wide and lists the sections where it is narrow
+        (docs/settings-navigation.md). */}
+    <Route index element={null} />
+    <Route path="users" element={<AdminUsersPage />} />
+    <Route path="organizations" element={<AdminOrganizations />} />
+    <Route path="agents" element={agents} />
+    {/* NOTE: fazer-ai/projects#654. The reports to the operator and where they go; with
+        BUG_REPORTS_ENABLED off the sections are not listed and each sends to the Admin's first. */}
+    <Route path="bug-reports" element={<AdminBugReportsPage />} />
+    <Route
+      path="bug-reports/destinations"
+      element={<AdminBugReportDestinationsPage />}
+    />
+    <Route path="mcp-clients" element={<AdminMcpClients />} />
+    <Route path="limits" element={<AdminLimits />} />
+    <Route path="deletions" element={<AdminDeletions />} />
+  </>
+);
 
 // NOTE: the app's routes as one element, so a test can read the tree the app really registers
 // (`createRoutesFromChildren`): the layout check fails on a route it neither sweeps nor exempts
@@ -162,23 +189,7 @@ export const appRoutes = (
         </ProtectedRoute>
       }
     >
-      {/* NOTE: fazer-ai/projects#1112. The root is the panel itself: SectionsLayout opens the first
-          section (the users) where the panel is wide and lists the sections where it is narrow
-          (docs/settings-navigation.md). */}
-      <Route index element={null} />
-      <Route path="users" element={<AdminUsersPage />} />
-      <Route path="organizations" element={<AdminOrganizations />} />
-      <Route path="agents" element={<AdminAgentsOversight />} />
-      {/* NOTE: fazer-ai/projects#654. The reports to the operator and where they go; with
-          BUG_REPORTS_ENABLED off the sections are not listed and each sends to the Admin's first. */}
-      <Route path="bug-reports" element={<AdminBugReportsPage />} />
-      <Route
-        path="bug-reports/destinations"
-        element={<AdminBugReportDestinationsPage />}
-      />
-      <Route path="mcp-clients" element={<AdminMcpClients />} />
-      <Route path="limits" element={<AdminLimits />} />
-      <Route path="deletions" element={<AdminDeletions />} />
+      {adminSections(<AdminAgentsOversight />)}
     </Route>
     <Route
       path="/settings"
@@ -240,6 +251,11 @@ export const rootRoutes = (
     {/* NOTE: fazer-ai/projects#650. An invite's link names an invite, not an organization: its page
         is a root one, open signed in or not. */}
     <Route path="/convite/:token" element={<InvitePage />} />
+    {/* NOTE: fazer-ai/projects#777. The Admin of an operator who is in no organization; for anyone else
+        `OperatorAdmin` is the redirect below, and no section under it renders. */}
+    <Route path="/admin" element={<OperatorAdmin />}>
+      {adminSections(<Navigate to="/admin" replace />)}
+    </Route>
     <Route path="*" element={<LegacyRedirect />} />
   </>
 );

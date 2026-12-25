@@ -16,6 +16,7 @@ import {
 import { signInExclusive, useAuth } from "@/client/contexts/AuthContext";
 import { useGoogleSignIn } from "@/client/hooks/useGoogleSignIn";
 import { api } from "@/client/lib/api";
+import type { ApiErrorPayload } from "@/client/lib/types";
 import { apiErrorMessage, cn } from "@/client/lib/utils";
 import {
   MAX_PASSWORD_LENGTH,
@@ -50,7 +51,8 @@ export function SetupPage() {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [mismatch, setMismatch] = useState(false);
-  const [tokenMissing, setTokenMissing] = useState(false);
+  const [tokenError, setTokenError] = useState("");
+  const tokenFieldRef = useRef<HTMLDivElement>(null);
   const confirmInputRef = useRef<HTMLInputElement>(null);
   const [passwordPending, setPasswordPending] = useState(false);
   const [error, setError] = useState("");
@@ -60,6 +62,17 @@ export function SetupPage() {
   useEffect(() => {
     if (error) errorRef.current?.scrollIntoView?.({ block: "nearest" });
   }, [error]);
+  // NOTE: fazer-ai/projects#1110. A refused token (the server restarted after the link was opened, say) is
+  // told under its field, like an empty one; every other refusal goes to the line above.
+  const showRefusal = (message: string, code: unknown) => {
+    if (code === "invalid_setup_token" && tokenInputRef.current)
+      setTokenError(message);
+    else setError(message);
+  };
+  const clearRefusals = () => {
+    setError("");
+    setTokenError("");
+  };
   const inFlightRef = useRef(false);
   const organization = useNewOrganizationForm();
   // NOTE: the Google popup has already run when its answer lands, so an address out of format is
@@ -82,15 +95,15 @@ export function SetupPage() {
     // operator on /setup until a manual reload. Refreshing flips the flag and
     // SetupGate moves them on. On an ordinary bad-token error nothing changes
     // but one request.
-    onError: (message) => {
-      setError(message);
+    onError: (message, code) => {
+      showRefusal(message, code);
       void refresh();
     },
   });
 
   const handleGoogleCredential = (credential: string) => {
     if (inFlightRef.current) return;
-    setError("");
+    clearRefusals();
     if (!organizationReady()) return;
     inFlightRef.current = true;
     void signInWithGoogle(
@@ -104,7 +117,7 @@ export function SetupPage() {
 
   const handleGoogleCode = (code: string) => {
     if (inFlightRef.current) return;
-    setError("");
+    clearRefusals();
     if (!organizationReady()) return;
     inFlightRef.current = true;
     void signInWithGoogleCode(
@@ -117,6 +130,13 @@ export function SetupPage() {
   };
 
   const pending = googlePending || passwordPending;
+  // NOTE: the field is disabled while the request is out, which drops its focus, so a refusal waits for
+  // it to be enabled again. The scroll brings the message under the field too, not only the input.
+  useEffect(() => {
+    if (!tokenError || pending) return;
+    tokenInputRef.current?.focus();
+    tokenFieldRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [tokenError, pending]);
 
   // NOTE: fazer-ai/projects#1021. Under the lock every logout takes, like the password login, so a
   // logout still on its way from another tab cannot clear the cookie this sets. A failure re-reads
@@ -124,7 +144,7 @@ export function SetupPage() {
   const handlePasswordSetup = async (event: FormEvent) => {
     event.preventDefault();
     if (inFlightRef.current) return;
-    setError("");
+    clearRefusals();
     // NOTE: the form takes no part in the browser's own check (noValidate), so every refusal comes from
     // here, in this order, in any browser and in the tests alike. First the token, told under its field,
     // which takes focus, so the message and the field are in view together on a short screen: empty or
@@ -132,7 +152,9 @@ export function SetupPage() {
     // credential attempt. A server that does not require the token sets no field, and setup runs
     // without one.
     if (setupTokenRequired && !token.trim()) {
-      setTokenMissing(true);
+      setTokenError(
+        t("setup.tokenMissing", "Enter the setup token from the server log."),
+      );
       tokenInputRef.current?.focus();
       return;
     }
@@ -173,12 +195,13 @@ export function SetupPage() {
       if (apiError) {
         // NOTE: through the status-aware formatter, not a cast: a proxy's JSON object or a 5xx's raw
         // text never reaches the alert, while a 4xx refusal (a wrong token) keeps its reason.
-        setError(
+        showRefusal(
           apiErrorMessage(
             t,
             apiError,
             t("setup.passwordFailed", "Could not create the account."),
           ),
+          (apiError.value as ApiErrorPayload | null)?.code,
         );
         void refresh();
         return;
@@ -216,7 +239,7 @@ export function SetupPage() {
   // right before the Google button instead. Inside the form, Enter in it is an ordinary submit, which
   // the handler refuses while any other field is invalid, and an empty token is caught before the call.
   const tokenField = setupTokenRequired ? (
-    <div>
+    <div ref={tokenFieldRef}>
       <label
         htmlFor="token"
         className="mb-1 block text-sm font-medium text-text-primary"
@@ -230,16 +253,9 @@ export function SetupPage() {
         value={token}
         onChange={(e) => {
           setToken(e.target.value);
-          setTokenMissing(false);
+          setTokenError("");
         }}
-        errorMessage={
-          tokenMissing
-            ? t(
-                "setup.tokenMissing",
-                "Enter the setup token from the server log.",
-              )
-            : undefined
-        }
+        errorMessage={tokenError || undefined}
         required
         disabled={pending}
         helperText={t(
@@ -250,12 +266,7 @@ export function SetupPage() {
       {/* NOTE: Enter in the empty token field leaves the focus where it is, so moving it there says
       nothing, and the message under the field is not a live region: this one announces it. */}
       <p role="status" className="sr-only">
-        {tokenMissing
-          ? t(
-              "setup.tokenMissing",
-              "Enter the setup token from the server log.",
-            )
-          : ""}
+        {tokenError}
       </p>
     </div>
   ) : null;

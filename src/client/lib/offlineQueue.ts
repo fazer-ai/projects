@@ -3,6 +3,10 @@ import { appRequest } from "@/client/lib/api";
 import { ApiError } from "@/client/lib/apiError";
 import { isNetworkFailing, onReconnect } from "@/client/lib/connectivity";
 import {
+  type LinkedTaskAnswer,
+  withAnsweredTask,
+} from "@/client/lib/linkKinds";
+import {
   canKeepQueue,
   keepAnswer,
   listQueueEntries,
@@ -2522,6 +2526,8 @@ async function succeed(
         () => undefined,
       );
   }
+  if (task && typeof task.id === "string")
+    await keepInLinks(owner, task, sentAt, carries).catch(() => undefined);
   // NOTE: kept whether or not this tab knows of an edit behind it: another tab may be adding one
   // right now, and would otherwise find no version and fail it (Codex r14 on #438).
   if (task && typeof task.updatedAt === "string") {
@@ -3980,6 +3986,49 @@ async function keepInLists(
     sentAt,
     carries,
   );
+}
+
+// NOTE: fazer-ai/projects#1362. A task created linked goes into the kept links of the tasks on the
+// other side, which showed it while it waited, and an edit of it changes its row there, so the
+// connection falling again before they are read does not take either from them.
+async function keepInLinks(
+  owner: string,
+  task: Record<string, unknown>,
+  sentAt?: number,
+  carries?: string,
+): Promise<void> {
+  if (!Array.isArray(task.links) || task.links.length === 0) return;
+  if (await isSuperseded(owner, task, sentAt)) return;
+  const answered = task as unknown as LinkedTaskAnswer;
+  const others = new Set(answered.links.map((link) => link.task.id));
+  for (const other of others)
+    await updateKeptAnswers(
+      owner,
+      // NOTE: the task's own copy too, which answers for links never read on their own
+      // (`inferredLinks`) and carries their count.
+      [`GET /api/v1/tasks/${other}/links `, `GET /api/v1/tasks/${other} `],
+      (read, json, keptSentAt) => {
+        const field = read.path.endsWith("/links") ? "data" : "links";
+        const list = isRecord(json) ? json[field] : undefined;
+        if (!isRecord(json) || !Array.isArray(list)) return null;
+        // NOTE: a list read after the request went already says whether the link is there.
+        if (
+          keptSentAt !== undefined &&
+          sentAt !== undefined &&
+          keptSentAt > sentAt
+        )
+          return null;
+        const next = withAnsweredTask(list, other, answered);
+        if (next === list) return null;
+        return {
+          ...json,
+          [field]: next,
+          ...(field === "links" && { linksCount: next.length }),
+        };
+      },
+      sentAt,
+      carries,
+    );
 }
 
 // NOTE: a replayed edit's task replaces its rows in the kept lists, so they do not fall back to the

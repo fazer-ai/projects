@@ -38,6 +38,7 @@ type ReminderView = {
   relativeTo: "DUE" | "START" | null;
   relativeSeconds: number | null;
   nextFireAt: string | null;
+  notFiringBecause: string | null;
   user: { id: string };
 };
 
@@ -392,6 +393,51 @@ describeIntegration("changing a reminder", () => {
       await api(path, { headers: asLucas }),
     );
     expect(listed.data[0]?.nextFireAt).toBeNull();
+    // NOTE: #828. The new moment is still ahead, so "past" would contradict it.
+    expect(listed.data[0]?.notFiringBecause).toBe("already_fired");
+    setClock(new Date("2026-12-01T13:00:00Z"));
+    const later = await okJson<{ data: ReminderView[] }>(
+      await api(path, { headers: asLucas }),
+    );
+    expect(later.data[0]?.notFiringBecause).toBe("past");
+  });
+  test("the list says why each reminder will not fire, and nothing for the one that will", async () => {
+    const { task, path, reminder, asLucas } = await setUp();
+    const reasons = async () => {
+      const listed = await okJson<{ data: ReminderView[] }>(
+        await api(path, { headers: asLucas }),
+      );
+      return Object.fromEntries(
+        listed.data.map((r) => [r.id, r.notFiringBecause]),
+      );
+    };
+    const add = async (body: Record<string, unknown>) =>
+      (await okJson<ReminderView>(await json(path, "POST", body, asLucas), 201))
+        .id;
+    // NOTE: 20 days before a due date 14 days ahead: a moment gone that never reminded anyone.
+    const late = await add({ relativeTo: "DUE", relativeSeconds: -1_728_000 });
+    const start = await add({ relativeTo: "START", relativeSeconds: 0 });
+    await okJson(
+      await json(
+        `/api/v1/tasks/${task.id}`,
+        "PATCH",
+        { startAt: null },
+        asLucas,
+      ),
+    );
+    expect(await reasons()).toEqual({
+      [reminder.id]: null,
+      [late]: "past",
+      [start]: "no_date",
+    });
+    await okJson(
+      await json(`/api/v1/tasks/${task.id}/complete`, "POST", {}, asLucas),
+    );
+    expect(await reasons()).toEqual({
+      [reminder.id]: "closed",
+      [late]: "closed",
+      [start]: "closed",
+    });
   });
   test("a run whose claim a move earlier cancelled does not remind", async () => {
     const { lucas, path, reminder, asLucas } = await setUp();

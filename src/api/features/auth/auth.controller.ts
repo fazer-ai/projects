@@ -175,6 +175,31 @@ const CodeSignInSchema = t.Union([
 const setupAlreadyComplete = () =>
   translate("errors.setupAlreadyComplete", "Setup is already complete");
 
+// NOTE: fazer-ai/projects#1110. A refused setup token carries a code, because on the Google routes a
+// 401 is also Google's own refusal, and `/setup` tells the token's at the token field.
+const invalidSetupToken = () => ({
+  code: "invalid_setup_token" as const,
+  error: translate(
+    "errors.invalidSetupToken",
+    "Invalid or missing setup token",
+  ),
+});
+
+const setupToken401 = {
+  401: t.Object(
+    {
+      error: t.String(),
+      code: t.Optional(t.Literal("invalid_setup_token")),
+    },
+    {
+      description: docText(
+        "openapi.auth.setupTokenRefused",
+        "Unauthorized: missing or invalid credentials. `code` is `invalid_setup_token` when the refusal is the first-run setup token's.",
+      ),
+    },
+  ),
+};
+
 // NOTE: fire-and-forget on purpose. The change already happened; a provider outage must not turn it
 // into an error for the person who made it.
 function notifyPasswordChanged(userId: bigint, email: string) {
@@ -589,13 +614,7 @@ const baseAuthController = () =>
         }
         if (!verifySetupToken(body.setupToken)) {
           logger.warn("Password bootstrap rejected: invalid setup token");
-          set.status = 401;
-          return {
-            error: translate(
-              "errors.invalidSetupToken",
-              "Invalid or missing setup token",
-            ),
-          };
+          return status(401, invalidSetupToken());
         }
         const passwordHash = await hashPassword(body.password);
         try {
@@ -672,7 +691,7 @@ const baseAuthController = () =>
           security: [],
         },
         beforeHandle: jsonRequestOnly,
-        response: errors(401, 403, 415, 422, 503),
+        response: { ...errors(403, 415, 422, 503), ...setupToken401 },
       },
     )
     .post(
@@ -1254,7 +1273,7 @@ const signInFailed = () =>
 // the code route so the two answer the same status and message for the same account rule.
 function googleSignInRefusal(
   error: unknown,
-): { status: number; error: string } | null {
+): { status: number; error: string; code?: "invalid_setup_token" } | null {
   if (error instanceof GoogleEmailNotAllowedError) {
     logger.warn({ error }, "Google sign-in rejected: email not allowed");
     return {
@@ -1281,13 +1300,7 @@ function googleSignInRefusal(
   // NOTE: First-run Google bootstrap with a bad/missing setup token.
   if (error instanceof GoogleSetupTokenInvalidError) {
     logger.warn({ error }, "Google bootstrap rejected: invalid setup token");
-    return {
-      status: 401,
-      error: translate(
-        "errors.invalidSetupToken",
-        "Invalid or missing setup token",
-      ),
-    };
+    return { status: 401, ...invalidSetupToken() };
   }
   // NOTE: GoogleEmailNotVerifiedError, GoogleIdMismatchError,
   // GoogleAccountBlockedError, a code Google's token endpoint refused, and
@@ -1316,7 +1329,7 @@ const REQUESTED_WITH = "xmlhttprequest";
 const googleAuthController = baseAuthController()
   .post(
     "/google",
-    async ({ body, set, setAuthCookie }) => {
+    async ({ body, set, setAuthCookie, status }) => {
       try {
         const profile = await verifyGoogleIdToken(body.credential);
         const user = await upsertGoogleUser(profile, {
@@ -1338,8 +1351,10 @@ const googleAuthController = baseAuthController()
       } catch (error) {
         const refusal = googleSignInRefusal(error);
         if (refusal) {
+          const { code, error } = refusal;
+          if (code) return status(401, { code, error });
           set.status = refusal.status;
-          return { error: refusal.error };
+          return { error };
         }
         // NOTE: Unexpected operational failures (Prisma, JWKS network, cookie
         // signing, etc.) bubble up so they surface as 5xx instead of getting
@@ -1376,7 +1391,7 @@ const googleAuthController = baseAuthController()
         ),
         security: [],
       },
-      response: errors(400, 401, 403, 422, 503),
+      response: { ...errors(400, 403, 422, 503), ...setupToken401 },
     },
   )
   // NOTE: fazer-ai/projects#239. The authorization code flow: the API exchanges the code with the
@@ -1385,7 +1400,7 @@ const googleAuthController = baseAuthController()
   // while no GOOGLE_CLIENT_SECRET is set, like a route that does not exist.
   .post(
     "/google/code",
-    async ({ body, headers, request, set, setAuthCookie }) => {
+    async ({ body, headers, request, set, setAuthCookie, status }) => {
       if (!googleCodeFlowEnabled()) {
         set.status = 404;
         return { error: "Not Found" };
@@ -1418,8 +1433,10 @@ const googleAuthController = baseAuthController()
       } catch (error) {
         const refusal = googleSignInRefusal(error);
         if (refusal) {
+          const { code, error } = refusal;
+          if (code) return status(401, { code, error });
           set.status = refusal.status;
-          return { error: refusal.error };
+          return { error };
         }
         // NOTE: Google's token endpoint or JWKS unreachable, Prisma, cookie signing: a 5xx, not
         // bad credentials. The error never carries the client secret (only the status is in it).
@@ -1458,7 +1475,7 @@ const googleAuthController = baseAuthController()
         ),
         security: [],
       },
-      response: errors(400, 401, 403, 404, 422, 503),
+      response: { ...errors(400, 403, 404, 422, 503), ...setupToken401 },
     },
   );
 

@@ -11,7 +11,8 @@ type SignInResponse =
   | Awaited<ReturnType<typeof api.api.auth.google.code.post>>;
 
 interface UseGoogleSignInOptions {
-  onError: (message: string) => void;
+  // NOTE: `code` is the server's, when it names one (`invalid_setup_token`, fazer-ai/projects#1110).
+  onError: (message: string, code?: string) => void;
   // Where to land after a successful sign-in. Defaults to "/" for the page
   // (Setup) that has no post-login destination of its own; LoginPage
   // passes the validated `?redirect=` target.
@@ -73,9 +74,11 @@ export function useGoogleSignIn({
         },
       );
       if (apiError) {
+        const refusal = apiError.value as ApiErrorPayload | null;
         onError(
-          (apiError.value as ApiErrorPayload)?.error ||
+          refusal?.error ||
             t("auth.googleSignInFailed", "Google sign-in failed"),
+          refusal?.code,
         );
         return;
       }

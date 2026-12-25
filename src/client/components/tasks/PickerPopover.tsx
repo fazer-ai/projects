@@ -14,6 +14,7 @@ import * as PopoverPrimitive from "@/client/components/RadixPopover";
 import { Skeleton } from "@/client/components/Skeleton";
 import { LOADING_REVEAL_MS, useLoadOnOpen } from "@/client/hooks/useLoadOnOpen";
 import { CAPTURES_ESCAPE_ATTR } from "@/client/lib/keyboard";
+import { POPOVER_MAX_HEIGHT } from "@/client/lib/popoverHeight";
 import { cn } from "@/client/lib/utils";
 
 export interface PickerOption {
@@ -286,6 +287,8 @@ export function PickerPopover({
           // field stays focusable meanwhile, so typing ahead works and Escape is the picker's.
           {...contentProps}
           className={cn(
+            // NOTE: on a short window the list gives up its height, never the search field.
+            POPOVER_MAX_HEIGHT,
             "z-(--z-popover) flex w-72 max-w-[calc(100vw-2rem)] flex-col rounded-lg border border-border bg-bg-secondary shadow-lg data-[state=closed]:animate-out data-[state=closed]:fade-out-0",
             revealClassName,
           )}
@@ -306,7 +309,7 @@ export function PickerPopover({
             // NOTE: the attribute stops typing and a paste; the cut also holds for a value set by script.
             onChange={(e) => setQuery(e.target.value.slice(0, maxLength))}
             onKeyDown={onKeyDown}
-            className="border-b border-border bg-transparent px-3 py-2 text-sm text-text-primary outline-none placeholder:text-text-placeholder"
+            className="shrink-0 border-b border-border bg-transparent px-3 py-2 text-sm text-text-primary outline-none placeholder:text-text-placeholder"
           />
           {atLimit && (
             <p
@@ -340,9 +343,10 @@ export function PickerPopover({
             aria-busy={busy || options === null}
             // NOTE: once the loading rows were shown (a slow first load), the list keeps their height
             // until the picker closes: a short or empty answer would otherwise shrink the box, and
-            // above the trigger its top edge would drop by the difference (Codex r2 on #241).
+            // above the trigger its top edge would drop by the difference (Codex r2 on #241). A height
+            // and not a minimum, which would not give way on a short window.
             className={cn("max-h-64 overflow-y-auto", {
-              "min-h-64": slow,
+              "h-64": slow,
               "p-1": !saidAlone,
             })}
           >

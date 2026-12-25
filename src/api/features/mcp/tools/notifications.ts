@@ -282,7 +282,7 @@ const taskNotFound = () => new TaskNotFoundError("task");
 const TASK_REMINDER_ADD = defineTool({
   name: "task_reminder_add",
   description:
-    "Add a reminder to a task. Either `remindAt` (an ISO instant with its offset, in the future: fires once) or `relativeTo` (DUE or START) with `relativeSeconds` (negative is before: -3600 is an hour before the due date), which fires once per occurrence and follows a recurring task to its next date. `userId` names who is reminded (an active person who can see the task); by default your person. It reaches them on the channels they keep for reminders (the web notification Inbox). Returns { created }, with `nextFireAt`.",
+    "Add a reminder to a task. Either `remindAt` (an ISO instant with its offset, in the future: fires once) or `relativeTo` (DUE or START) with `relativeSeconds` (negative is before: -3600 is an hour before the due date), which fires once per occurrence and follows a recurring task to its next date. `userId` names who is reminded (an active person who can see the task); by default your person. It reaches them on the channels they keep for reminders (the web notification Inbox). Returns { created }, with `nextFireAt` and `notFiringBecause` as task_reminders_list gives them.",
   mode: "write",
   scope: "write",
   input: Type.Object({
@@ -329,7 +329,7 @@ const TASK_REMINDER_ADD = defineTool({
 const TASK_REMINDERS_LIST = defineTool({
   name: "task_reminders_list",
   description:
-    "A task's reminders, oldest first: { data: [{ id, taskId, user: { id, handle, name }, kind (ABSOLUTE or RELATIVE), remindAt, relativeTo, relativeSeconds, nextFireAt, createdById, createdAt }] }. nextFireAt is when it fires next, null once an absolute one has fired or a relative one has no date to follow. task_reminder_update and task_reminder_remove take the id. Same answer as GET /api/v1/tasks/:id/reminders.",
+    "A task's reminders, oldest first: { data: [{ id, taskId, user: { id, handle, name }, kind (ABSOLUTE or RELATIVE), remindAt, relativeTo, relativeSeconds, nextFireAt, notFiringBecause, createdById, createdAt }] }. nextFireAt is when it fires next, null when it will not fire, and then notFiringBecause says why: closed (the task), no_date (the task lacks the date it counts from), past, or already_fired (the moment is ahead, but it already fired for this date). task_reminder_update and task_reminder_remove take the id. Same answer as GET /api/v1/tasks/:id/reminders.",
   mode: "read",
   scope: "read",
   input: Type.Object({ taskId: TaskIdArg }),
@@ -391,7 +391,7 @@ const TASK_REMINDER_REMOVE = defineTool({
 const TASK_REMINDER_UPDATE = defineTool({
   name: "task_reminder_update",
   description:
-    "Change a reminder of a task in place (task_reminders_list shows its id): it keeps its id. Any subset of task_reminder_add's fields: `remindAt` makes it absolute and `relativeTo`/`relativeSeconds` relative, replacing the other shape's; a relative one can change only its anchor or only its offset. `remindAt` must be in the future when sent; `userId` is checked like the add's when it changes. What it had scheduled moves with it, so it never fires at the old moment. Returns { before, after }, with `nextFireAt`. Same as PATCH /api/v1/tasks/:id/reminders/:reminderId.",
+    "Change a reminder of a task in place (task_reminders_list shows its id): it keeps its id. Any subset of task_reminder_add's fields: `remindAt` makes it absolute and `relativeTo`/`relativeSeconds` relative, replacing the other shape's; a relative one can change only its anchor or only its offset. `remindAt` must be in the future when sent; `userId` is checked like the add's when it changes. What it had scheduled moves with it, so it never fires at the old moment. Returns { before, after }, with `nextFireAt` and `notFiringBecause` as task_reminders_list gives them. Same as PATCH /api/v1/tasks/:id/reminders/:reminderId.",
   mode: "write",
   scope: "write",
   input: Type.Object({
