@@ -31,17 +31,37 @@ SECRETS="POSTGRES_PASSWORD JWT_SECRET ENCRYPTION_KEY"
 # NOTE: a command that fails with no `die` of its own ends the script by `set -e`, in silence when its
 # error went to /dev/null (fazer-ai/projects#1391). `stopped`, run by the EXIT trap, says at which step.
 # REPORTED is set wherever the reason was already printed: by `die`, by a subshell's `die`, or by the
-# release's own copy of this script. A trap that also removes something does it before calling `stopped`:
-# with the terminal gone the message cannot be written, and nothing after it is sure to run. For the
-# same reason a write that fails here never changes the exit code.
+# release's own copy of this script. A write that fails here never changes the exit code.
 STEP=""
 REPORTED=""
 stopped() {
   local where="before the first step"
   test "$1" -ne 0 && test -z "$REPORTED" || return 0
   test -z "$STEP" || where="at \"$STEP\""
-  trap '' PIPE
   printf 'error: stopped %s (exit code %s)\n' "$where" "$1" >&2 || true
+}
+
+# NOTE: what this run made and nobody keeps, removed by the EXIT trap however the script ends: files with
+# the secrets or part of the database (fazer-ai/projects#1399), the install's folder, check-backup's
+# container. They are globals because a command that fails inside a function ends it, and its locals,
+# before the trap runs. A file already moved to its place is a path that no longer exists. The removal
+# comes before `stopped`: with the terminal gone the message cannot be written, and nothing after it is
+# sure to run.
+TEMP_FILES=()
+INSTALL_TMP=""
+CHECK_ID=""
+finish() {
+  local f
+  # NOTE: before anything else. With the terminal gone bash still reports there the command the hangup
+  # killed, and the SIGPIPE of that line, or a second Ctrl+C, would end the script between two removals.
+  trap '' HUP INT TERM PIPE
+  # NOTE: the test, because an empty list is an unbound variable to `set -u` in bash 3.2 and 4.3.
+  if test "${#TEMP_FILES[@]}" -gt 0; then
+    for f in "${TEMP_FILES[@]}"; do rm -f "$f" || true; done
+  fi
+  test -z "$INSTALL_TMP" || rm -rf "$INSTALL_TMP" || true
+  test -z "$CHECK_ID" || docker rm -fv "$CHECK_ID" >/dev/null 2>&1 </dev/null || true
+  stopped "$1"
 }
 die() {
   REPORTED=1
@@ -89,6 +109,7 @@ env_get() {
 env_set() {
   local key=$1 value=$2 file=${3:-.env} tmp
   tmp=$(mktemp "$file.XXXXXX")
+  TEMP_FILES+=("$tmp")
   KEY="$key" VALUE="$value" awk '
     BEGIN { k = ENVIRON["KEY"]; v = ENVIRON["VALUE"] }
     index($0, k "=") == 1 || index($0, "# " k "=") == 1 {
@@ -163,10 +184,10 @@ run_pinned() {
   fi
   local tmp rc=0
   tmp=$(mktemp "${TMPDIR:-/tmp}/projects-sh.XXXXXX")
+  TEMP_FILES+=("$tmp")
   git -C "$REPO" show "$version:deploy/projects.sh" >"$tmp"
   say "running deploy/projects.sh of $version"
   PROJECTS_SH_PINNED=1 PROJECTS_SOURCE=$REPO bash "$tmp" "$@" || rc=$?
-  rm -f "$tmp"
   REPORTED=1
   exit "$rc"
 }
@@ -388,10 +409,7 @@ cmd_install() {
   local parent tmp
   parent=$(dirname "$DIR")
   mkdir -p "$parent"
-  # NOTE: not a local one: a command that fails here ends the function before the trap runs, and its
-  # locals are gone by then.
   INSTALL_TMP=$(mktemp -d "$parent/.projects-install.XXXXXX")
-  trap 'RC=$?; rm -rf "$INSTALL_TMP" || true; stopped "$RC"' EXIT
   tmp=$INSTALL_TMP
   for f in $FILES; do
     fetch_file "$VERSION" "$f" "$tmp/$f"
@@ -425,7 +443,7 @@ cmd_install() {
   fi
   chmod 755 "$tmp"
   mv "$tmp" "$DIR"
-  trap 'stopped "$?"' EXIT
+  INSTALL_TMP=""
   say "image $image:${OWN_TAG:-$VERSION}, domain $DOMAIN, three new secrets, in $DIR/.env (mode 600)"
 
   if test -n "$NO_START"; then
@@ -528,14 +546,10 @@ do_backup() {
   (umask 077 && mkdir -p "$dir")
   chmod 700 "$dir"
   tmp=$(mktemp "$dir/.dump.XXXXXX")
-  if ! dc exec -T postgres pg_dump -Fc -U projects projects >"$tmp"; then
-    rm -f "$tmp"
+  TEMP_FILES+=("$tmp")
+  dc exec -T postgres pg_dump -Fc -U projects projects >"$tmp" ||
     die "pg_dump failed (is the postgres service running? docker compose ps)"
-  fi
-  test -s "$tmp" || {
-    rm -f "$tmp"
-    die "pg_dump wrote nothing"
-  }
+  test -s "$tmp" || die "pg_dump wrote nothing"
   final="$dir/projects-$(date +%Y-%m-%d-%H%M%S)-${tmp##*.}.dump"
   mv "$tmp" "$final"
   say "backup: $final"
@@ -553,10 +567,8 @@ cmd_check_backup() {
   test -n "$FILE" && test -f "$FILE" || die "pass the .dump file to check"
   check_docker
   step "restoring $FILE in a throwaway database"
-  # NOTE: global, not local: the EXIT trap runs after this function returned.
   CHECK_ID=$(docker run -d --network none -e POSTGRES_PASSWORD=check postgres:18-alpine </dev/null) ||
     die "could not start a throwaway postgres"
-  trap 'RC=$?; docker rm -fv "$CHECK_ID" >/dev/null 2>&1 </dev/null || true; stopped "$RC"' EXIT
   local id=$CHECK_ID
   local i=0
   until docker exec "$id" pg_isready -q -h 127.0.0.1 -U postgres </dev/null; do
@@ -713,5 +725,5 @@ main() {
   esac
 }
 
-trap 'stopped "$?"' EXIT
+trap 'finish "$?"' EXIT
 main "$@"

@@ -86,7 +86,9 @@ case "$*" in
   "ps -q app") cat "$F/running-app" 2>/dev/null || true ;;
   "exec -T app wget"*) echo '{"status":"ok","db":{"ok":true}}' ;;
   "up "*) printf 'up-project %s\nup-pw %s\nup-db %s\nup-cf %s\n' "\${COMPOSE_PROJECT_NAME:-unset}" "\${POSTGRES_PASSWORD:-unset}" "\${DATABASE_URL:-unset}" "\${COMPOSE_FILE:-unset}" >> "$F/calls" ;;
-  "exec -T postgres pg_dump"*) echo DUMP ;;
+  "exec -T postgres pg_dump"*)
+    echo DUMP
+    if test -e "$F/hold-dump"; then exec bash "$F/hold"; fi ;;
   "logs app") echo "First-run setup required: https://projects.example.com/setup?token=tok-SECRET" ;;
 esac
 `;
@@ -194,15 +196,18 @@ function run(
 }
 
 // NOTE: the command that is running when the terminal goes away: it says so, waits, and then fails
-// with a code of its own and no message.
+// with a code of its own and no message. It also ends when the test's folder is gone: a signal to the
+// script alone leaves it running, and nothing would tell it to stop.
 const HOLD = `touch "$FAKE/held"
-while test ! -e "$FAKE/go"; do sleep 0.05; done
+while test -e "$FAKE" && test ! -e "$FAKE/go"; do sleep 0.05; done
 exit 7
 `;
 
 // NOTE: runs the script until the command that holds, takes its output away and then either lets that
-// command fail or sends the SIGHUP a closed terminal sends to every process in it.
-async function cutOff(args: string[], how: "closed output" | "SIGHUP") {
+// command fail or sends a signal: SIGHUP (a closed terminal) and SIGINT (Ctrl+C) reach every process in
+// it, SIGTERM (a `kill`) reaches the script alone, whose command goes on.
+type Cut = "closed output" | "SIGHUP" | "SIGINT" | "SIGTERM";
+async function cutOff(args: string[], how: Cut) {
   writeFileSync(join(fake, "hold"), HOLD);
   const child = spawn("bash", [join(src, "deploy", "projects.sh"), ...args], {
     cwd: root,
@@ -212,6 +217,7 @@ async function cutOff(args: string[], how: "closed output" | "SIGHUP") {
       PATH: `${join(root, "bin")}:${process.env.PATH}`,
       HOME: home,
       FAKE: fake,
+      TMPDIR: join(root, "tmp"),
       GIT_TERMINAL_PROMPT: "0",
     },
   });
@@ -225,8 +231,12 @@ async function cutOff(args: string[], how: "closed output" | "SIGHUP") {
     await Bun.sleep(20);
   child.stdout.destroy();
   child.stderr.destroy();
-  if (how === "SIGHUP") process.kill(-(child.pid as number), "SIGHUP");
-  else writeFileSync(join(fake, "go"), "");
+  if (how === "SIGHUP" || how === "SIGINT")
+    process.kill(-(child.pid as number), how);
+  if (how === "SIGTERM") process.kill(child.pid as number, how);
+  // NOTE: SIGINT too: bash ignores one that lands while the command it waits for ends well, so the loop
+  // that holds goes on when its `sleep` finishes at that moment, and the test would never end.
+  if (how !== "SIGHUP") writeFileSync(join(fake, "go"), "");
   return ended;
 }
 
@@ -289,6 +299,7 @@ beforeEach(() => {
   chmodSync(join(root, "bin", "curl"), 0o755);
   writeFileSync(join(fake, "images"), "img:tag\n");
   mkdirSync(join(root, "remote"));
+  mkdirSync(join(root, "tmp"));
   makeSource();
 });
 
@@ -581,6 +592,139 @@ exec bash "$FAKE/hold"
       expect(ends).toContain(ended as never);
     });
   }
+});
+
+// NOTE: fazer-ai/projects#1399. The copy of .env holds every secret, and the dump a part of the database.
+describe("projects.sh cut short removes the temporary file it was writing", () => {
+  const dir = () => join(home, "projects");
+  // NOTE: everything under the folder, with what each file holds, so a file left behind has a name and
+  // one changed on the way shows.
+  const tree = (folder: string) =>
+    (readdirSync(folder, { recursive: true }) as string[])
+      .filter((f) => statSync(join(folder, f)).isFile())
+      .sort()
+      .map((f) => `${f}: ${readFileSync(join(folder, f), "utf8")}`);
+
+  // NOTE: the chmod of the copy, already written: the last command before it takes the .env's place.
+  const holdEnvCopy = () => {
+    writeFileSync(
+      join(root, "bin", "chmod"),
+      `#!/usr/bin/env bash
+case "$2" in .env.*) ;; *) exec /bin/chmod "$@" ;; esac
+cp "$2" "$FAKE/copy-at-the-cut"
+exec bash "$FAKE/hold"
+`,
+    );
+    chmodSync(join(root, "bin", "chmod"), 0o755);
+  };
+
+  test("the copy of .env, when it is not the first temporary file of the run", async () => {
+    expect(install().code).toBe(0);
+    holdEnvCopy();
+    const backups = join(home, "backups");
+    await cutOff(
+      [
+        "update",
+        "--version",
+        "v1.26.0",
+        "--dir",
+        dir(),
+        "--backup-dir",
+        backups,
+      ],
+      "SIGHUP",
+    );
+    expect(existsSync(join(fake, "copy-at-the-cut"))).toBe(true);
+    // NOTE: the backup, finished before the cut, stays.
+    expect(readdirSync(backups)).toHaveLength(1);
+    expect(
+      readdirSync(dir())
+        .filter((f) => f.startsWith(".env"))
+        .sort(),
+    ).toEqual([".env", ".env.example"]);
+  });
+
+  for (const how of ["closed output", "SIGHUP", "SIGINT", "SIGTERM"] as const) {
+    test(`the copy of .env (${how})`, async () => {
+      expect(install().code).toBe(0);
+      holdEnvCopy();
+      const before = tree(dir());
+      const ended = await cutOff(["https", "--dir", dir()], how);
+      expect(readFileSync(join(fake, "copy-at-the-cut"), "utf8")).toMatch(
+        /^JWT_SECRET=[0-9a-f]{64}$/m,
+      );
+      expect(tree(dir())).toEqual(before);
+      expect(ended).not.toBe(0);
+    });
+
+    test(`the database dump (${how})`, async () => {
+      expect(install().code).toBe(0);
+      const backups = join(home, "backups");
+      writeFileSync(join(fake, "hold-dump"), "");
+      const ended = await cutOff(
+        ["backup", "--dir", dir(), "--backup-dir", backups],
+        how,
+      );
+      expect(readFileSync(join(fake, "calls"), "utf8")).toContain("pg_dump");
+      expect(readdirSync(backups)).toEqual([]);
+      expect(ended).not.toBe(0);
+    });
+
+    test(`the release's own copy of the script (${how})`, async () => {
+      writeFileSync(
+        join(src, "deploy", "projects.sh"),
+        readFileSync(SCRIPT, "utf8").replace(
+          'main "$@"',
+          'ls "$TMPDIR" > "$FAKE/tmp-at-the-cut"; bash "$FAKE/hold"; main "$@"',
+        ),
+      );
+      sh(["git", "commit", "-qam", "r3"], src);
+      sh(["git", "tag", "v1.27.0"], src);
+      writeFileSync(join(src, "deploy", "projects.sh"), readFileSync(SCRIPT));
+      const ended = await cutOff(
+        [
+          "install",
+          "--version",
+          "v1.27.0",
+          "--domain",
+          "projects.example.com",
+          "--no-start",
+        ],
+        how,
+      );
+      expect(readFileSync(join(fake, "tmp-at-the-cut"), "utf8")).toMatch(
+        /^projects-sh\.\w{6}$/m,
+      );
+      expect(readdirSync(join(root, "tmp"))).toEqual([]);
+      expect(ended).not.toBe(0);
+    });
+  }
+
+  test("a backup and an update that end well keep what they made and nothing else", () => {
+    expect(install().code).toBe(0);
+    const backups = join(home, "backups");
+    const r = run([
+      "update",
+      "--version",
+      "v1.26.0",
+      "--dir",
+      dir(),
+      "--backup-dir",
+      backups,
+    ]);
+    expect(r.code).toBe(0);
+    expect(readdirSync(backups)).toEqual([
+      expect.stringMatching(/^projects-[\d-]+-\w{6}\.dump$/),
+    ]);
+    expect(readdirSync(dir()).sort()).toEqual([
+      ".env",
+      ".env.example",
+      "Caddyfile",
+      "Caddyfile.v1.26.0",
+      "compose.caddy.yaml",
+      "compose.yaml",
+    ]);
+  });
 });
 
 describe("projects.sh https", () => {
