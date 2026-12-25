@@ -158,6 +158,16 @@ async function seedFailures(subject: string, ages: number[], now = Date.now()) {
   });
 }
 
+async function isolationOfNew(url: string | undefined): Promise<string> {
+  const connection = new Bun.SQL(url as string, { max: 1 });
+  try {
+    const [row] = await connection`SHOW default_transaction_isolation`;
+    return row.default_transaction_isolation;
+  } finally {
+    await connection.close();
+  }
+}
+
 const repeat = (n: number, age: number) => Array.from({ length: n }, () => age);
 
 // NOTE: a stand-in for a database that refuses a delete. `older` picks which rows it guards: the
@@ -629,10 +639,13 @@ describeIntegration("per-account password budget", () => {
   });
 
   // NOTE: #1196 (fullstack-master#915). A check parked on the lock under REPEATABLE READ keeps the snapshot it took before
-  // the lock was its own, and counts without the failure the holder committed meanwhile. The
-  // database's default is moved for this test only, and the app's pool reconnects so it applies.
-  // NOTE: only the database's owner may move its default, and neither of the suite's roles is it
-  // (tests/utils/test-roles.ts), so the move goes through the superuser URL the suite was given.
+  // the lock was its own, and counts without the failure the holder committed meanwhile. The default is
+  // moved for this test only, and the app's pool reconnects so it applies.
+  // NOTE: fazer-ai/projects#1421. It is moved for the app's role in this database, never for the whole
+  // database: a connection keeps the default it was opened with, so one of the system's pool opened
+  // here by background work stayed in REPEATABLE READ after the reset, and a later file's concurrent
+  // writes answered 500 (40001). The app's pool is the only one that reconnects on the way out.
+  // NOTE: the move goes through the superuser URL the suite was given (tests/utils/test-roles.ts).
   test("on a database that defaults to REPEATABLE READ, a check that waited on the lock counts the failure committed meanwhile", async () => {
     const ana = await createUser("ana@example.com");
     const subject = accountSubject(ana.id, ana.passwordHash);
@@ -640,15 +653,19 @@ describeIntegration("per-account password budget", () => {
       subject,
       repeat(PASSWORD_FAILURES_PER_HOUR - 1, 10 * MINUTE),
     );
-    const [{ db } = { db: "" }] = await prisma.$queryRaw<
-      { db: string }[]
-    >`SELECT current_database() AS db`;
+    const [{ db, role } = { db: "", role: "" }] = await appPrisma.$queryRaw<
+      { db: string; role: string }[]
+    >`SELECT current_database() AS db, current_user AS role`;
     const superuser = new Bun.SQL(process.env.TEST_DATABASE_URL as string);
     await superuser.unsafe(
-      `ALTER DATABASE "${db}" SET default_transaction_isolation = 'repeatable read'`,
+      `ALTER ROLE "${role}" IN DATABASE "${db}" SET default_transaction_isolation = 'repeatable read'`,
     );
     try {
       await appPrisma.$disconnect();
+      expect(await isolationOfNew(config.databaseUrl)).toBe("repeatable read");
+      expect(await isolationOfNew(config.migrationDatabaseUrl)).toBe(
+        "read committed",
+      );
       const holding = await holdSubjectLock(subject);
       let check: Promise<PasswordCheck>;
       try {
@@ -666,7 +683,7 @@ describeIntegration("per-account password budget", () => {
       );
     } finally {
       await superuser.unsafe(
-        `ALTER DATABASE "${db}" RESET default_transaction_isolation`,
+        `ALTER ROLE "${role}" IN DATABASE "${db}" RESET default_transaction_isolation`,
       );
       await superuser.close();
       await passwordPruneSettled();
