@@ -203,18 +203,21 @@ function batchesOf(paths: string[]): string[][] {
 
 // NOTE: one command per process. No files, no command: a `bun test` with no path would discover the whole
 // unit root.
+// NOTE: every root with 30 s a test, unit too, which `bun run test` leaves at Bun's 5 s: a hook runs on a
+// machine with other work, where the tests that start processes of their own passed 5 s with nothing
+// wrong and blocked the commit. CI keeps the 5 s.
 export function commandsFor(run: RootSelection): string[][] {
   const { root } = run;
   const paths = filesToRun(run).map(([path]) => `./${path}`);
   if (paths.length === 0) return [];
-  const timeout = DATABASE_ROOTS.has(root.name) ? ["--timeout", "30000"] : [];
   const batches = root.name === "unit" ? batchesOf(paths) : [paths];
   return batches.map((batch) => [
     "bun",
     "scripts/test-memory-guard.ts",
     "bun",
     "test",
-    ...timeout,
+    "--timeout",
+    "30000",
     ...batch,
   ]);
 }

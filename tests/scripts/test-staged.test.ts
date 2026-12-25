@@ -1021,7 +1021,7 @@ describe("how a root runs", () => {
     ]);
   });
 
-  test("under the memory guard, with paths Bun reads as paths, and the integration timeout", () => {
+  test("under the memory guard, with paths Bun reads as paths, and 30 s a test in every root", () => {
     expect(
       commandsFor(selection("unit", ["tests/b.test.ts", "tests/a.test.ts"])),
     ).toEqual([
@@ -1030,6 +1030,8 @@ describe("how a root runs", () => {
         "scripts/test-memory-guard.ts",
         "bun",
         "test",
+        "--timeout",
+        "30000",
         "./tests/a.test.ts",
         "./tests/b.test.ts",
       ],
@@ -1060,7 +1062,7 @@ describe("how a root runs", () => {
           "bunfig.toml",
         ),
       )[0]?.slice(4),
-    ).toEqual(["./real-module-tests/client/a.test.tsx"]);
+    ).toEqual(["--timeout", "30000", "./real-module-tests/client/a.test.tsx"]);
   });
 
   // NOTE: neighbours in the sorted list go to different processes, which spreads the heavy screens. Only
@@ -1076,7 +1078,7 @@ describe("how a root runs", () => {
         "unit",
         files.map((file) => `tests/${file}`),
       ),
-    ).map((command) => command.slice(4));
+    ).map((command) => command.slice(6));
     expect(batches).toHaveLength(2);
     expect(batches.flat().sort()).toEqual(
       files.map((file) => `./tests/${file}`),
