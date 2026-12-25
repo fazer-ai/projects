@@ -1245,6 +1245,30 @@ function recordToastPointer(): void {
   }
 }
 
+// NOTE: stops the timer of the next toast as it shows, the way Radix stops it when the window loses
+// focus (#316): when it closes is not what the clicks here are about. In the page and not after the
+// test saw the toast: an Undo toast lives 10 s, and on a stalled runner it was gone before the first
+// look, which then waited its whole 30 s (fazer-ai/projects#669). Radix listens to the blur only
+// while a toast is up, so it is sent on every frame until the pause it answers with.
+function holdNextToast(): void {
+  let held = false;
+  document.addEventListener(
+    "toast.viewportPause",
+    () => {
+      held = true;
+    },
+    { capture: true, once: true },
+  );
+  const hold = () => {
+    if (held) return;
+    if (document.querySelector("li[data-swipe-direction]")) {
+      window.dispatchEvent(new Event("blur"));
+    }
+    requestAnimationFrame(hold);
+  };
+  requestAnimationFrame(hold);
+}
+
 function clearToastPointer(): void {
   (window as unknown as { __toastPointer: ToastPointerHit[] }).__toastPointer =
     [];
@@ -6913,8 +6937,10 @@ describeIntegration("no control is painted over on the app's pages", () => {
         await page.waitForLoadState("networkidle");
         await page.evaluate(recordToastPointer);
       },
-      // NOTE: completed on its row, so its Undo toast is on screen before the panel opens.
-      completeOnList: async () => {
+      // NOTE: completed on its row, so its Undo toast is on screen before the panel opens. `held`
+      // is false for a test about the toast's own timer.
+      completeOnList: async ({ held = true } = {}) => {
+        if (held) await page.evaluate(holdNextToast);
         await page
           .locator("main")
           .getByRole("checkbox", { name: "Complete Toast source" })
@@ -6933,12 +6959,6 @@ describeIntegration("no control is painted over on the app's pages", () => {
           '"Move to"',
         );
       },
-      // NOTE: the toast's own timer stopped, the way Radix stops it when the window loses focus
-      // (#316): an Undo toast lives 10 s, and an open that a slow runner stretches past that would
-      // leave nothing to click. When it closes is not what the clicks here are about.
-      holdToast: async () => {
-        await page.evaluate(() => window.dispatchEvent(new Event("blur")));
-      },
       // NOTE: the panel on its own address, the task completed in it, then the move dialog over
       // it: the toast is older than the dialog on top. With a dialog stacked the panel is out of
       // the accessibility tree, so it is read by text.
@@ -6952,6 +6972,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
         );
         await page.waitForLoadState("networkidle");
         await page.evaluate(recordToastPointer);
+        await page.evaluate(holdNextToast);
         await dialogs
           .first()
           .locator("button", { hasText: /^Complete$/ })
@@ -7031,7 +7052,6 @@ describeIntegration("no control is painted over on the app's pages", () => {
           let hit: string[];
           await scene.list();
           await scene.completeOnList();
-          await scene.holdToast();
           await scene.openPanel();
           hit = await scene.press("button:text-is('Undo')", label);
           found.push(...hit);
@@ -7047,7 +7067,6 @@ describeIntegration("no control is painted over on the app's pages", () => {
           label = `Dismiss over the panel @${width}px`;
           await scene.list();
           await scene.completeOnList();
-          await scene.holdToast();
           await scene.openPanel();
           hit = await scene.press("button[aria-label='Dismiss']", label);
           found.push(...hit);
@@ -7059,7 +7078,6 @@ describeIntegration("no control is painted over on the app's pages", () => {
 
           label = `Undo over a dialog on the panel @${width}px`;
           await scene.completeInPanelThenStack();
-          await scene.holdToast();
           hit = await scene.press("button:text-is('Undo')", label);
           found.push(...hit);
           found.push(
@@ -7073,7 +7091,6 @@ describeIntegration("no control is painted over on the app's pages", () => {
 
           label = `Dismiss over a dialog on the panel @${width}px`;
           await scene.completeInPanelThenStack();
-          await scene.holdToast();
           hit = await scene.press("button[aria-label='Dismiss']", label);
           found.push(...hit);
           found.push(...(await scene.gone(label, hit.length === 0)));
@@ -7106,7 +7123,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
       const panel = dialogs.locator("button", { hasText: "Move to" });
       try {
         await scene.list();
-        await scene.completeOnList();
+        await scene.completeOnList({ held: false });
         await scene.openPanel();
         await page.evaluate(() => {
           const w = window as unknown as { __toastTimer: string[] };
@@ -7217,7 +7234,6 @@ describeIntegration("no control is painted over on the app's pages", () => {
       try {
         await scene.list();
         await scene.completeOnList();
-        await scene.holdToast();
         await scene.openPanel();
         await scene.settled();
         const start = await focus();
@@ -7250,7 +7266,6 @@ describeIntegration("no control is painted over on the app's pages", () => {
         }
 
         await scene.completeInPanelThenStack();
-        await scene.holdToast();
         await scene.settled();
         await page.keyboard.press("F8");
         await page.keyboard.press("Tab");
@@ -7298,7 +7313,6 @@ describeIntegration("no control is painted over on the app's pages", () => {
       try {
         await scene.list();
         await scene.completeOnList();
-        await scene.holdToast();
         await scene.openPanel();
         await scene.settled();
         // NOTE: the dialog's element holding the focus before each F8, where leaving must land.
@@ -7560,7 +7574,6 @@ describeIntegration("no control is painted over on the app's pages", () => {
       try {
         await scene.list();
         await scene.completeOnList();
-        await scene.holdToast();
         await scene.openPanel();
         await scene.settled();
 
