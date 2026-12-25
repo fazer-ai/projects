@@ -35,6 +35,13 @@ export function securityHeaderOptions(
     ...(opts.googleOAuthEnabled && {
       crossOriginOpenerPolicy: { policy: "same-origin-allow-popups" },
     }),
+    // NOTE: fazer-ai/projects#837. `elysia-helmet` 3.1.0 writes Origin-Agent-Cluster's `?1` under this
+    // header's name, over whatever policy is set here, so that one is off (browsers key agent clusters
+    // by origin without it). `cross-origin` is what the invalid value amounted to, so nothing that loads
+    // stops loading: an icon or a stylesheet another origin takes from here (a CDN's copy included).
+    // What is private takes the session cookie, which another site's request does not carry.
+    crossOriginResourcePolicy: { policy: "cross-origin" },
+    originAgentCluster: false,
     // NOTE: X-Frame-Options takes DENY or SAMEORIGIN and nothing else, so with another origin
     // allowed to frame the app it would block that origin in every browser that still reads it
     // alongside the CSP. Dropped then: every current browser enforces `frame-ancestors` and ignores

@@ -109,6 +109,14 @@ describe("the headers helmet sends", () => {
     expect(headers.get("x-frame-options")).toBe("SAMEORIGIN");
   });
 
+  // NOTE: fazer-ai/projects#837.
+  test("Cross-Origin-Resource-Policy is cross-origin, with the env and without it", async () => {
+    for (const ancestors of [[], [COLLAB]]) {
+      const headers = await headersFor(ancestors);
+      expect(headers.get("cross-origin-resource-policy")).toBe("cross-origin");
+    }
+  });
+
   test("with the env: the listed origin is allowed, no X-Frame-Options, and an origin outside the list never appears", async () => {
     const headers = await headersFor([COLLAB]);
     expect(frameAncestorsOf(headers)).toEqual(["'self'", COLLAB]);
