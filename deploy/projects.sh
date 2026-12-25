@@ -659,9 +659,11 @@ cmd_update() {
 
   # NOTE: no copy of the files in use: compose.yaml and compose.caddy.yaml were just checked to be
   # the release's own, a Caddyfile is never replaced, and .env only gets PROJECTS_VERSION (and
-  # PROJECTS_IMAGE with --image), whose values before are printed at the end to go back by hand.
+  # PROJECTS_IMAGE with --image), whose values before are printed here, to go back by hand when the
+  # new version does not start and the closing line never comes.
   local image_before
   image_before=$(env_get PROJECTS_IMAGE)
+  say "in use before this update: $current ($image_before)"
   step "applying $target"
   test -e Caddyfile || cp "$r/Caddyfile" .
   cp "$r/compose.yaml" "$r/compose.caddy.yaml" "$r/.env.example" .

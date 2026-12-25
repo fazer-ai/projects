@@ -85,7 +85,8 @@ case "$*" in
   "ps -a -q app") echo appid ;;
   "ps -q app") cat "$F/running-app" 2>/dev/null || true ;;
   "exec -T app wget"*) echo '{"status":"ok","db":{"ok":true}}' ;;
-  "up "*) printf 'up-project %s\nup-pw %s\nup-db %s\nup-cf %s\n' "\${COMPOSE_PROJECT_NAME:-unset}" "\${POSTGRES_PASSWORD:-unset}" "\${DATABASE_URL:-unset}" "\${COMPOSE_FILE:-unset}" >> "$F/calls" ;;
+  "up "*) test ! -e "$F/up-fails" || exit 1
+    printf 'up-project %s\nup-pw %s\nup-db %s\nup-cf %s\n' "\${COMPOSE_PROJECT_NAME:-unset}" "\${POSTGRES_PASSWORD:-unset}" "\${DATABASE_URL:-unset}" "\${COMPOSE_FILE:-unset}" >> "$F/calls" ;;
   "exec -T postgres pg_dump"*)
     echo DUMP
     if test -e "$F/hold-dump"; then exec bash "$F/hold"; fi ;;
@@ -954,6 +955,26 @@ describe("projects.sh update", () => {
     expect(r.out).toContain(
       "updated from v1.25.0 (harbor.fazer.ai/projects-pro/projects) to v1.26.0-mine.1 (registry.example.com/mine/projects)",
     );
+  });
+
+  test("an update whose app does not start has already told the tag and image to go back to", () => {
+    writeFileSync(join(fake, "up-fails"), "");
+    const r = update([
+      "--no-backup",
+      "--image",
+      "registry.example.com/mine/projects",
+      "--tag",
+      "v1.26.0-mine.1",
+    ]);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("the services did not become healthy");
+    expect(env(dir()).PROJECTS_VERSION).toBe("v1.26.0-mine.1");
+    expect(r.out).not.toContain("updated from");
+    const before = r.out.indexOf(
+      "in use before this update: v1.25.0 (harbor.fazer.ai/projects-pro/projects)",
+    );
+    expect(before).toBeGreaterThan(-1);
+    expect(before).toBeLessThan(r.out.indexOf("applying v1.26.0-mine.1"));
   });
 
   test("an update already written to .env is finished by running it again, not reported as done", () => {
