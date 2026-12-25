@@ -127,6 +127,7 @@ afterEach(() => {
   remembered.length = 0;
   reactivated.length = 0;
   toasts.length = 0;
+  localStorage.removeItem("@app:last-organization");
 });
 
 test("each account signed in on the page remembers the organization for itself", () => {
@@ -150,6 +151,21 @@ test("each account signed in on the page remembers the organization for itself",
   rerender(view());
   authState = { ...authState, user: { id: "2" } };
   rerender(view());
+  expect(remembered).toEqual(["1:acme", "2:acme"]);
+  // NOTE: fazer-ai/projects#776. And on this device, for an address with no slug opened offline.
+  expect(localStorage.getItem("@app:last-organization")).toBe(
+    JSON.stringify({ user: "2", orgId: "7" }),
+  );
+
+  // NOTE: signing out drops it, and the same person back on this page has it again.
+  authState = { ...authState, user: null };
+  rerender(view());
+  localStorage.removeItem("@app:last-organization");
+  authState = { ...authState, user: { id: "2" } };
+  rerender(view());
+  expect(localStorage.getItem("@app:last-organization")).toBe(
+    JSON.stringify({ user: "2", orgId: "7" }),
+  );
   expect(remembered).toEqual(["1:acme", "2:acme"]);
 });
 

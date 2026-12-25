@@ -1232,6 +1232,41 @@ describe("indexedDbStore", () => {
     return () => closed;
   }
 
+  // NOTE: fazer-ai/projects#781.
+  test("asking whether a store is there makes none, and one that will not open is not taken for missing", async () => {
+    const ask = (steps: (req: Record<string, () => void>) => void) => {
+      let undone = 0;
+      let closed = 0;
+      globalThis.indexedDB = {
+        open() {
+          const req = {
+            error: new Error("no"),
+            result: { close: () => (closed += 1) },
+            transaction: { abort: () => (undone += 1) },
+          } as unknown as Record<string, () => void>;
+          setTimeout(() => steps(req), 0);
+          return req;
+        },
+      } as unknown as IDBFactory;
+      return (indexedDbStore.exists as (user: string) => Promise<boolean>)(
+        "7~o3",
+      ).then(
+        (there) => [there, undone, closed],
+        () => ["rejected", undone, closed],
+      );
+    };
+    const failed = (req: Record<string, (event?: unknown) => void>) =>
+      req.onerror?.({ preventDefault() {} });
+    expect(await ask((req) => req.onsuccess?.())).toEqual([true, 0, 1]);
+    expect(
+      await ask((req) => {
+        req.onupgradeneeded?.();
+        failed(req);
+      }),
+    ).toEqual([false, 1, 0]);
+    expect(await ask(failed)).toEqual(["rejected", 0, 0]);
+  });
+
   // NOTE: Codex r52 on #437. An open queued behind a blocked drop is given up, and the connection it
   // brings later is closed.
   test("a read whose database does not open in time fails, and the late connection is closed", async () => {

@@ -3,6 +3,7 @@ import {
   DEFAULT_ORGANIZATION_ID,
   knownOrganizationIds,
   pageOrganizationId,
+  pageOrganizationSlug,
   rememberOrganizations,
 } from "@/client/lib/pageOrganization";
 import { clockNow } from "@/client/lib/taskParts";
@@ -219,6 +220,9 @@ export interface AnswerStore {
   get(user: string, key: string): Promise<CachedAnswer | undefined>;
   put(user: string, key: string, value: CachedAnswer): Promise<void>;
   drop(user: string): Promise<void>;
+  // NOTE: fazer-ai/projects#781. Whether the store is there, without making it. Rejects when it cannot
+  // tell.
+  exists?(user: string): Promise<boolean>;
   // NOTE: fazer-ai/projects#434. The write queue keeps one entry per write, so two tabs adding
   // writes never overwrite each other's (Codex r1 on #438).
   list?(user: string, prefix: string): Promise<[string, CachedAnswer][]>;
@@ -345,6 +349,32 @@ export function resetPruneForTests(): void {
 export const DROP_WAIT_MS = 3000;
 
 export const indexedDbStore: AnswerStore = {
+  async exists(user) {
+    const open = indexedDB.open(`${DB_PREFIX}${user}`);
+    return new Promise<boolean>((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error("offline store did not open in time")),
+        OPEN_WAIT_MS,
+      );
+      // NOTE: opening one that is not there would make it: the upgrade is undone, and it is not.
+      let missing = false;
+      open.onupgradeneeded = () => {
+        missing = true;
+        open.transaction?.abort();
+      };
+      open.onsuccess = () => {
+        clearTimeout(timer);
+        open.result.close();
+        resolve(true);
+      };
+      open.onerror = (event) => {
+        event.preventDefault();
+        clearTimeout(timer);
+        if (missing) resolve(false);
+        else reject(open.error);
+      };
+    });
+  },
   async get(user, key) {
     const db = await openDb(user);
     try {
@@ -519,6 +549,31 @@ export function organizationScope(user: string): string | null {
   return orgId === DEFAULT_ORGANIZATION_ID ? user : `${user}~o${orgId}`;
 }
 
+// NOTE: fazer-ai/projects#781. Whose store a call means: a person, for the one of the page's
+// organization, or a person in a named organization, for another one's, which the write queue sends
+// from any page. Each names its own slots in memory too, so neither is taken for the other.
+const OWNER_MARK = "~o";
+
+export function organizationOwner(user: string, orgId: string): string {
+  return `${user}${OWNER_MARK}${orgId}`;
+}
+
+export function isOtherOrganization(owner: string): boolean {
+  return owner.includes(OWNER_MARK);
+}
+
+export function personOf(owner: string): string {
+  return owner.split(OWNER_MARK, 1)[0] ?? owner;
+}
+
+function scopeOf(owner: string): string | null {
+  if (!isOtherOrganization(owner)) return organizationScope(owner);
+  const person = personOf(owner);
+  return owner === organizationOwner(person, DEFAULT_ORGANIZATION_ID)
+    ? person
+    : owner;
+}
+
 function unknownOrganization(): never {
   throw new Error("offline store: this page's organization is not known");
 }
@@ -526,8 +581,7 @@ function unknownOrganization(): never {
 // NOTE: a proxy, so a method is looked up on the inner store at each call: a store whose methods change
 // after it was installed (a test's) is still the one called.
 function scoped(inner: AnswerStore): AnswerStore {
-  const at = (user: string): string =>
-    organizationScope(user) ?? unknownOrganization();
+  const at = (user: string): string => scopeOf(user) ?? unknownOrganization();
   const dropEverywhere = async (user: string) => {
     const scopes = [
       user,
@@ -555,11 +609,20 @@ function scoped(inner: AnswerStore): AnswerStore {
         } catch (error) {
           return Promise.reject(error);
         }
-        return (value as (...args: unknown[]) => unknown).call(
-          target,
-          scope,
-          ...rest,
-        );
+        const run = () =>
+          (value as (...args: unknown[]) => unknown).call(
+            target,
+            scope,
+            ...rest,
+          );
+        // NOTE: fazer-ai/projects#781. Another organization's store is only used while it is there: one
+        // dropped meanwhile (the person removed from it) is never made again from this page.
+        if (!isOtherOrganization(user) || prop === "exists" || !target.exists)
+          return run();
+        return target.exists(scope).then((there) => {
+          if (!there) throw new StoreNotThereError();
+          return run();
+        });
       };
     },
   });
@@ -684,6 +747,8 @@ function forgetSuspensionTracking(user: string): void {
       if (key?.startsWith(prefix)) keys.push(key);
     }
     for (const key of keys) localStorage.removeItem(key);
+    if (lastOrganizationOf(user) !== null)
+      localStorage.removeItem(LAST_ORGANIZATION_KEY);
     const signal = localStorage.getItem(ORGANIZATION_SUSPENDED_SIGNAL);
     if (signal && (JSON.parse(signal) as { user?: unknown }).user === user)
       localStorage.removeItem(ORGANIZATION_SUSPENDED_SIGNAL);
@@ -747,9 +812,9 @@ export async function readCachedJson<T>(
   method: string,
   path: string,
   body = "",
+  user: string | null = readUser(),
 ): Promise<T | null> {
-  const user = readUser();
-  if (!store || user === null) return null;
+  if (!store || user === null || readUser() !== personOf(user)) return null;
   const cached = await store
     .get(user, `${method} ${path} ${body}`)
     .catch(() => undefined);
@@ -769,6 +834,8 @@ export async function readCachedJson<T>(
 export function canKeepQueue(): boolean {
   return !!store?.list && !!store.remove && organizationScope("probe") !== null;
 }
+
+export class StoreNotThereError extends Error {}
 
 export async function listQueueEntries(
   user: string,
@@ -811,7 +878,7 @@ export async function updateKeptAnswers(
   carries?: string,
 ): Promise<void> {
   const target = store;
-  if (!target?.list || readUser() !== user) return;
+  if (!target?.list || readUser() !== personOf(user)) return;
   for (const prefix of prefixes)
     for (const [key] of await target.list(user, prefix)) {
       const [method = "", rest = ""] = key.split(/ (.*)/s);
@@ -822,7 +889,8 @@ export async function updateKeptAnswers(
       const change = (
         kept: CachedAnswer | undefined,
       ): CachedAnswer | undefined => {
-        if (!kept || kept.gone || readUser() !== user) return undefined;
+        if (!kept || kept.gone || readUser() !== personOf(user))
+          return undefined;
         let json: unknown;
         try {
           json = JSON.parse(kept.body);
@@ -887,10 +955,10 @@ export async function keepAnswer(
   carries?: string,
 ): Promise<void> {
   const target = store;
-  if (!target || readUser() !== user) return;
+  if (!target || readUser() !== personOf(user)) return;
   const key = `GET ${path} `;
   const change = (kept: CachedAnswer | undefined): CachedAnswer | undefined => {
-    if (readUser() !== user) return undefined;
+    if (readUser() !== personOf(user)) return undefined;
     const refused = kept?.gone
       ? (kept.sentAt ?? kept.savedAt)
       : refusedAt.get(`${user} ${key}`);
@@ -1014,6 +1082,23 @@ function overlaid(read: OverlaidRead, answer: string): string | null {
   return text === JSON.stringify(json) ? null : text;
 }
 
+// NOTE: fazer-ai/projects#781. For a request that goes past `offlineCaching`: its 401 drops the copy all
+// the same, while whoever it was sent for is still the one signed in.
+export async function droppingOnSignOut(
+  send: () => Promise<Response>,
+): Promise<Response> {
+  const sentUnder = generation;
+  const sentFor = readUser();
+  const response = await send();
+  if (
+    response.status === 401 &&
+    generation === sentUnder &&
+    readUser() === sentFor
+  )
+    await clearOfflineData();
+  return response;
+}
+
 export async function clearOfflineData(): Promise<void> {
   generation += 1;
   const user = readUser();
@@ -1096,6 +1181,60 @@ export function announceOrganizationSuspended(orgId: string): void {
     );
   } catch {
     // NOTE: storage refused (a private window): the tab open at it learns from its own next answer.
+  }
+}
+
+// NOTE: fazer-ai/projects#776. The organization the person was in last on this device, where an address
+// with no slug (the installed app's) opens with no connection. The server keeps its own
+// (`lastOrganizationId`), which a copy only knows as of when it was read.
+const LAST_ORGANIZATION_KEY = "@app:last-organization";
+
+export function rememberLastOrganization(user: string, orgId: string): void {
+  try {
+    localStorage.setItem(
+      LAST_ORGANIZATION_KEY,
+      JSON.stringify({ user, orgId }),
+    );
+  } catch {
+    // NOTE: storage refused (a private window): such an address opens organization 1's copy.
+  }
+}
+
+function lastOrganizationOf(user: string): string | null {
+  try {
+    const kept = JSON.parse(
+      localStorage.getItem(LAST_ORGANIZATION_KEY) ?? "null",
+    ) as { user?: unknown; orgId?: unknown } | null;
+    return kept?.user === user && typeof kept.orgId === "string"
+      ? kept.orgId
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+// NOTE: fazer-ai/projects#776. The session as that organization's copy has it, for a page with no slug,
+// naming it as the last one: the page then goes to its address, as it does online.
+async function sessionOfLastOrganization(
+  target: AnswerStore,
+  user: string,
+  key: string,
+): Promise<CachedAnswer | undefined> {
+  if (pageOrganizationSlug() !== null) return undefined;
+  const orgId = lastOrganizationOf(user);
+  if (orgId === null) return undefined;
+  const kept = await target
+    .get(organizationOwner(user, orgId), key)
+    .catch(() => undefined);
+  if (!kept || kept.gone) return undefined;
+  try {
+    const body = JSON.stringify({
+      ...(JSON.parse(kept.body) as object),
+      lastOrganizationId: orgId,
+    });
+    return { ...kept, body };
+  } catch {
+    return undefined;
   }
 }
 
@@ -1440,7 +1579,12 @@ export function offlineCaching(inner: typeof fetch): typeof fetch {
             : undefined;
         // NOTE: a refusal kept for this very read answers nothing, not an empty page inferred from
         // the task (Codex r28 on #437).
-        const own = await store.get(sentFor, key).catch(() => undefined);
+        const last =
+          path === AUTH_ME_PATH
+            ? fresh(await sessionOfLastOrganization(store, sentFor, key))
+            : undefined;
+        const own =
+          last ?? (await store.get(sentFor, key).catch(() => undefined));
         // NOTE: a refusal kept only in memory, of a read never kept, stops the inference too (Codex
         // r55 on #437).
         const slot = `${sentFor} ${key}`;

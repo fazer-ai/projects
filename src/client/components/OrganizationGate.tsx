@@ -34,6 +34,7 @@ import {
   useAuth,
 } from "@/client/contexts/AuthContext";
 import { api } from "@/client/lib/api";
+import { rememberLastOrganization } from "@/client/lib/offlineCache";
 import {
   appHref,
   DEFAULT_ORGANIZATION_ID,
@@ -84,6 +85,8 @@ export function OrganizationGate({ children }: { children: ReactNode }) {
       moving
     )
       return;
+    // NOTE: on every sign-in, not once per page: signing out drops what this device remembers.
+    rememberLastOrganization(user.id, organization.id);
     // NOTE: per person and organization: another account signed in on this page without a reload
     // remembers its own (Codex r14 on #771).
     const key = `${user.id}:${organization.id}`;

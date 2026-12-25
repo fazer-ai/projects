@@ -9,10 +9,11 @@ import {
   liveFetch,
   nextLiveOrigin,
 } from "@/client/lib/liveOrigin";
-import { offlineCaching } from "@/client/lib/offlineCache";
+import { droppingOnSignOut, offlineCaching } from "@/client/lib/offlineCache";
 import {
   ORGANIZATION_HEADER,
   ORGANIZATION_ID_HEADER,
+  organizationHeaders,
   pageOrganizationPin,
   pageOrganizationSlug,
 } from "@/client/lib/pageOrganization";
@@ -101,7 +102,8 @@ const requestHeaders = (): Record<string, string> => {
 // Response the treaty returns (`onResponse` gets a clone of it).
 // NOTE: fazer-ai/projects#654. And keeping the last failed ones for the bug report panel
 // (recentActivity.ts), which offers them and never sends them unasked.
-const cachedFetch = offlineCaching(recordingFetch(reporting(liveFetch)));
+const reportedFetch = reporting(liveFetch);
+const cachedFetch = offlineCaching(recordingFetch(reportedFetch));
 const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const response = await cachedFetch(input, init);
   markAnswered(response);
@@ -118,10 +120,29 @@ export const api = treaty<App>(window.location.origin, {
 // NOTE: fazer-ai/projects#434. A queued write replayed as it was made: the same headers and fetcher
 // as every request, and the answer whatever its status (the queue reads a 409's `current`). A
 // request nobody answered rejects.
+// NOTE: fazer-ai/projects#781. With `organization`, a write made in another one than the page's: it goes
+// with that one's slug and pinned to its id, past the page's cache and its record of what failed, and
+// what the server says of that organization is the caller's, never announced as the page's.
 export async function appRequest(
   path: string,
   init: RequestInit,
+  organization?: { id: string; slug: string },
 ): Promise<Response> {
+  if (organization) {
+    const response = await droppingOnSignOut(() =>
+      reportedFetch(`${window.location.origin}${path}`, {
+        ...init,
+        headers: {
+          ...requestHeaders(),
+          ...organizationHeaders(organization.slug, organization.id),
+          ...(init.headers as Record<string, string>),
+        },
+      }),
+    );
+    if (response.status === 401 || response.status === 429)
+      announceResponse(response);
+    return response;
+  }
   const response = await fetcher(`${window.location.origin}${path}`, {
     ...init,
     headers: {

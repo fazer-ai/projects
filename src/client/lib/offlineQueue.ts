@@ -8,23 +8,32 @@ import {
 } from "@/client/lib/linkKinds";
 import {
   canKeepQueue,
+  isOtherOrganization,
   keepAnswer,
   listQueueEntries,
+  OFFLINE_CACHED_HEADER,
   type OverlaidRead,
   offlineUser,
   onOfflineIdentity,
   onPageOrganizationKnown,
+  organizationOwner,
+  personOf,
   putQueueEntry,
   readCachedJson,
   refusedReadAt,
   removeQueueEntry,
   SESSION_LOCK,
+  StoreNotThereError,
   setAnswerOverlay,
   setLocalRoute,
   setOfflineFallback,
   updateKeptAnswers,
   writeConfirmation,
 } from "@/client/lib/offlineCache";
+import {
+  knownOrganizationIds,
+  pageOrganizationId,
+} from "@/client/lib/pageOrganization";
 import {
   forgetPostedComment,
   replacePostedComment,
@@ -34,6 +43,7 @@ import { tick } from "@/client/lib/taskParts";
 import type { Comment, Task } from "@/client/lib/tasks";
 import { serverErrorString } from "@/client/lib/utils";
 import type { FilterNode } from "@/shared/filter-dsl";
+import { ORGANIZATION_ERROR_HEADER } from "@/shared/organization-slugs";
 import { dayIn as dayInZone, taskDay } from "@/shared/task-day";
 import { KEY_UNUSED_HEADER } from "@/shared/text-limits";
 import {
@@ -165,7 +175,26 @@ const EMPTY: QueueState = {
   keptAt: {},
 };
 
+// NOTE: the queue of the page's organization, the only one the screens read.
 let state: QueueState = EMPTY;
+// NOTE: fazer-ai/projects#781. The queues of the person's other organizations, each only while a pass
+// here sends it. A pass names its queue by its owner (`organizationOwner`), so what an answer leaves
+// goes to the queue and the store the write came from.
+const others = new Map<string, QueueState>();
+
+function stateOf(owner: string): QueueState {
+  return isOtherOrganization(owner) ? (others.get(owner) ?? EMPTY) : state;
+}
+
+function setStateOf(owner: string, next: QueueState) {
+  if (isOtherOrganization(owner)) others.set(owner, next);
+  else state = next;
+}
+
+function signedIn(owner: string): boolean {
+  return offlineUser() === personOf(owner);
+}
+
 let loadedFor: string | null = null;
 let lastAt = 0;
 const listeners = new Set<() => void>();
@@ -218,6 +247,7 @@ if (channel)
           state.writes.some((w) => w.state === "pending")
         )
           void replayQueue();
+        else void replayOtherOrganizations();
       })
       .catch(() => undefined);
   };
@@ -229,6 +259,8 @@ type PostedNews = {
   owner: string;
   from: string;
   comment: Record<string, unknown> | null;
+  // NOTE: fazer-ai/projects#781. The organization it was written in: no thread of another one takes it.
+  organization?: string | null;
 };
 
 function isPostedNews(value: unknown): value is PostedNews {
@@ -237,6 +269,7 @@ function isPostedNews(value: unknown): value is PostedNews {
 
 function applyPosted(news: PostedNews) {
   if (offlineUser() !== news.owner) return;
+  if (news.organization && news.organization !== pageOrganizationId()) return;
   if (news.comment)
     replacePostedComment(news.from, news.comment as unknown as Comment);
   else forgetPostedComment(news.from);
@@ -247,7 +280,18 @@ function settlePosted(
   from: string,
   comment: Record<string, unknown> | null,
 ) {
-  const news: PostedNews = { kind: "posted", owner, from, comment };
+  const organization = isOtherOrganization(owner)
+    ? (knownOrganizationIds().find(
+        (id) => organizationOwner(personOf(owner), id) === owner,
+      ) ?? null)
+    : pageOrganizationId();
+  const news: PostedNews = {
+    kind: "posted",
+    owner: personOf(owner),
+    from,
+    comment,
+    organization,
+  };
   applyPosted(news);
   try {
     channel?.postMessage(news);
@@ -256,8 +300,8 @@ function settlePosted(
   }
 }
 
-function told() {
-  emit();
+function told(owner: string | null = null) {
+  if (owner === null || !isOtherOrganization(owner)) emit();
   try {
     channel?.postMessage("changed");
   } catch {
@@ -285,6 +329,58 @@ export function queueUnreadable(): boolean {
   return unreadable;
 }
 
+async function readQueue(owner: string): Promise<QueueState> {
+  const [entries, ids, commentIds, versions] = await Promise.all([
+    listQueueEntries(owner, ENTRY),
+    listQueueEntries(owner, IDS),
+    listQueueEntries(owner, COMMENT_IDS),
+    listQueueEntries(owner, VERSIONS),
+  ]);
+  return {
+    writes: entries
+      .flatMap(([, body]) => parse<QueuedWrite>(body) ?? [])
+      .sort(byOrder),
+    ids: Object.fromEntries(
+      ids.flatMap(([key, body]) => {
+        const id = parse<string>(body);
+        return id === null ? [] : [[key.slice(IDS.length), id]];
+      }),
+    ),
+    commentIds: Object.fromEntries(
+      commentIds.flatMap(([key, body]) => {
+        const id = parse<string>(body);
+        return id === null ? [] : [[key.slice(COMMENT_IDS.length), id]];
+      }),
+    ),
+    versions: Object.fromEntries(
+      versions.flatMap(([key, body]) => {
+        const kept = parse<KeptVersion | string>(body);
+        const version = typeof kept === "string" ? kept : kept?.updatedAt;
+        return typeof version === "string"
+          ? [[key.slice(VERSIONS.length), version]]
+          : [];
+      }),
+    ),
+    answered: Object.fromEntries(
+      versions.flatMap(([key, body]) => {
+        const kept = parse<KeptVersion | string>(body);
+        return kept && typeof kept === "object" && kept.task
+          ? [[key.slice(VERSIONS.length), kept.task]]
+          : [];
+      }),
+    ),
+    keptAt: Object.fromEntries(
+      versions.map(([key, body]) => {
+        const kept = parse<KeptVersion | string>(body);
+        return [
+          key.slice(VERSIONS.length),
+          kept && typeof kept === "object" ? (kept.at ?? 0) : 0,
+        ];
+      }),
+    ),
+  };
+}
+
 // NOTE: what the store holds for whoever is signed in now; null when nobody is, or this browser
 // cannot keep the queue.
 async function load(): Promise<string | null> {
@@ -301,56 +397,9 @@ async function load(): Promise<string | null> {
   // drop what it read (Codex r85 on #438).
   const loadingIn = identity;
   try {
-    const [entries, ids, commentIds, versions] = await Promise.all([
-      listQueueEntries(owner, ENTRY),
-      listQueueEntries(owner, IDS),
-      listQueueEntries(owner, COMMENT_IDS),
-      listQueueEntries(owner, VERSIONS),
-    ]);
+    const read = await readQueue(owner);
     if (offlineUser() !== owner || identity !== loadingIn) return null;
-    state = {
-      writes: entries
-        .flatMap(([, body]) => parse<QueuedWrite>(body) ?? [])
-        .sort(byOrder),
-      ids: Object.fromEntries(
-        ids.flatMap(([key, body]) => {
-          const id = parse<string>(body);
-          return id === null ? [] : [[key.slice(IDS.length), id]];
-        }),
-      ),
-      commentIds: Object.fromEntries(
-        commentIds.flatMap(([key, body]) => {
-          const id = parse<string>(body);
-          return id === null ? [] : [[key.slice(COMMENT_IDS.length), id]];
-        }),
-      ),
-      versions: Object.fromEntries(
-        versions.flatMap(([key, body]) => {
-          const kept = parse<KeptVersion | string>(body);
-          const version = typeof kept === "string" ? kept : kept?.updatedAt;
-          return typeof version === "string"
-            ? [[key.slice(VERSIONS.length), version]]
-            : [];
-        }),
-      ),
-      answered: Object.fromEntries(
-        versions.flatMap(([key, body]) => {
-          const kept = parse<KeptVersion | string>(body);
-          return kept && typeof kept === "object" && kept.task
-            ? [[key.slice(VERSIONS.length), kept.task]]
-            : [];
-        }),
-      ),
-      keptAt: Object.fromEntries(
-        versions.map(([key, body]) => {
-          const kept = parse<KeptVersion | string>(body);
-          return [
-            key.slice(VERSIONS.length),
-            kept && typeof kept === "object" ? (kept.at ?? 0) : 0,
-          ];
-        }),
-      ),
-    };
+    state = read;
     // NOTE: a write this tab adds goes after every one loaded, from any tab (Codex r8 on #438).
     for (const write of state.writes) lastAt = Math.max(lastAt, write.at);
     unreadable = false;
@@ -391,12 +440,12 @@ async function loadFor(expected: string | null | undefined): Promise<boolean> {
 // NOTE: every write to the store names whose it is, and is refused once that person is not the one
 // signed in: a sign-out in another tab never gets the old person's writes written back.
 async function persist(owner: string, write: QueuedWrite): Promise<void> {
-  if (offlineUser() !== owner) throw new Error("signed out");
+  if (!signedIn(owner)) throw new Error("signed out");
   await putQueueEntry(owner, entryKey(write), JSON.stringify(write));
 }
 
 async function forget(owner: string, write: QueuedWrite): Promise<void> {
-  if (offlineUser() !== owner) throw new Error("signed out");
+  if (!signedIn(owner)) throw new Error("signed out");
   await removeQueueEntry(owner, entryKey(write));
 }
 
@@ -733,8 +782,16 @@ function findTask(json: unknown, id: string): Record<string, unknown> | null {
   return null;
 }
 
-async function cachedList<T>(path: string): Promise<T[]> {
-  const answer = await readCachedJson<T[] | { data?: T[] }>("GET", path);
+async function cachedList<T>(
+  path: string,
+  owner = offlineUser(),
+): Promise<T[]> {
+  const answer = await readCachedJson<T[] | { data?: T[] }>(
+    "GET",
+    path,
+    "",
+    owner,
+  );
   if (Array.isArray(answer)) return answer;
   return answer?.data ?? [];
 }
@@ -743,8 +800,7 @@ type Me = { user?: Record<string, unknown> | null };
 
 // NOTE: every people list kept on this device: the picker asks with `kind` and `limit`, so the copy
 // is under those keys, not the bare path (Codex r3 on #438).
-async function cachedPeople(): Promise<{ id: string }[]> {
-  const owner = offlineUser();
+async function cachedPeople(owner = offlineUser()): Promise<{ id: string }[]> {
   if (owner === null) return [];
   const lists = await listQueueEntries(owner, "GET /api/v1/people").catch(
     () => [] as [string, string][],
@@ -767,8 +823,11 @@ type CachedStatus = {
 // first DONE by order), as the server picks them, in the workflow given (a task's is its status's,
 // a project's is on its tree node); without one, the default workflow, whose statuses come first in
 // the list the board keeps (`GET /statuses?all=true`).
-async function cachedStatuses(workflowId?: string) {
-  const all = await cachedList<CachedStatus>("/api/v1/statuses?all=true");
+async function cachedStatuses(workflowId?: string, owner = offlineUser()) {
+  const all = await cachedList<CachedStatus>(
+    "/api/v1/statuses?all=true",
+    owner,
+  );
   const workflow = workflowId ?? all[0]?.workflowId;
   const statuses = all.filter((s) => s.workflowId === workflow);
   const byOrder = [...statuses].sort(
@@ -785,8 +844,8 @@ async function cachedStatuses(workflowId?: string) {
   };
 }
 
-async function myZone(): Promise<string | null> {
-  const me = await readCachedJson<Me>("GET", "/api/v1/me");
+async function myZone(owner = offlineUser()): Promise<string | null> {
+  const me = await readCachedJson<Me>("GET", "/api/v1/me", "", owner);
   const zone = me?.user?.timezone;
   return typeof zone === "string" ? zone : null;
 }
@@ -796,6 +855,7 @@ async function myZone(): Promise<string | null> {
 async function applyPatch(
   task: Record<string, unknown>,
   patch: Record<string, unknown>,
+  owner = offlineUser(),
 ): Promise<Record<string, unknown>> {
   const next = { ...task };
   for (const field of ["title", "description", "allDay"])
@@ -803,7 +863,7 @@ async function applyPatch(
   if ("priority" in patch) next.priority = patch.priority ?? 0;
   const zone =
     (typeof task.timezone === "string" ? task.timezone : null) ??
-    (await myZone()) ??
+    (await myZone(owner)) ??
     "UTC";
   const dates = (["dueAt", "startAt"] as const).filter((f) => f in patch);
   for (const field of dates) next[field] = dateValue(patch[field], zone);
@@ -817,7 +877,7 @@ async function applyPatch(
     else if (sent.length > 0) next.allDay = false;
   }
   if (typeof patch.statusId === "string") {
-    const statuses = (await cachedStatuses()).all;
+    const statuses = (await cachedStatuses(undefined, owner)).all;
     const status = statuses.find((s) => s.id === patch.statusId);
     next.statusId = patch.statusId;
     if (status) {
@@ -832,7 +892,7 @@ async function applyPatch(
   // cached lists name.
   const labelIds = editedSet(task.labels, patch, "labelIds", "LabelIds");
   if (labelIds) {
-    const labels = await cachedList<{ id: string }>("/api/v1/labels");
+    const labels = await cachedList<{ id: string }>("/api/v1/labels", owner);
     const known = new Map(
       [...((task.labels as { id: string }[]) ?? []), ...labels].map((l) => [
         l.id,
@@ -851,14 +911,14 @@ async function applyPatch(
     "AssigneeIds",
   );
   if (assigneeIds) {
-    const people = await cachedPeople();
+    const people = await cachedPeople(owner);
     const known = new Map(
       [...people, ...((task.assignees as { id: string }[]) ?? [])].map((a) => [
         a.id,
         a,
       ]),
     );
-    const me = await readCachedJson<Me>("GET", "/api/v1/me");
+    const me = await readCachedJson<Me>("GET", "/api/v1/me", "", owner);
     if (me?.user && typeof me.user.id === "string")
       known.set(me.user.id, me.user as { id: string });
     next.assignees = assigneeIds.flatMap((id) => {
@@ -1051,8 +1111,9 @@ async function withEdit(
     occurrence: _occurrence,
     ...patch
   }: Record<string, unknown>,
+  owner = offlineUser(),
 ): Promise<QueuedWrite> {
-  const local = await applyPatch(create.local, patch);
+  const local = await applyPatch(create.local, patch, owner);
   const unsure = create.sentAt !== undefined;
   // NOTE: fazer-ai/projects#1369. A repeating task made already done is born closed, with nothing recorded
   // and its date where it was. Its completion goes after the create, where the server records the
@@ -1082,6 +1143,7 @@ async function withEdit(
   const born = await applyPatch(
     { ...create.local, ...create.edits?.seen },
     taken,
+    owner,
   );
   const seen: Record<string, unknown> = {};
   for (const field of Object.keys(kept).map(taskFieldOf))
@@ -1522,8 +1584,7 @@ export function queueCreate(
 
 // NOTE: the tree as the sidebar asks it, `?includeArchived=false` or `true`: every copy kept, under
 // whatever query (Codex r6 on #438).
-async function cachedTree(): Promise<TreeNode[]> {
-  const owner = offlineUser();
+async function cachedTree(owner = offlineUser()): Promise<TreeNode[]> {
   if (owner === null) return [];
   const copies = await listQueueEntries(
     owner,
@@ -1545,8 +1606,11 @@ type TreeNode = {
 
 // NOTE: a project the kept tree shows and does not mark archived; one it does not show is not taken
 // for active. Archiving reads the task's own project only (`activeProjectFilter`).
-async function projectActive(projectId: string): Promise<boolean> {
-  const node = (await cachedTree()).find((n) => n.id === projectId);
+async function projectActive(
+  projectId: string,
+  owner = offlineUser(),
+): Promise<boolean> {
+  const node = (await cachedTree(owner)).find((n) => n.id === projectId);
   return node !== undefined && (node.archivedAt ?? null) === null;
 }
 
@@ -1802,6 +1866,7 @@ export function replayQueue(): Promise<void> {
     } finally {
       replaying = null;
       if (replayAgain) void replayQueue();
+      else void replayOtherOrganizations();
     }
   })();
   return replaying;
@@ -1820,30 +1885,148 @@ async function replayAs(owner: string) {
     clearTimeout(retry);
     retry = null;
   }
+  await drain(owner);
+}
+
+async function drain(owner: string, organization?: OrganizationRef) {
   for (;;) {
-    if (offlineUser() !== owner) return;
+    if (!signedIn(owner)) return;
+    const { writes } = stateOf(owner);
     // NOTE: never a write before the one it was made after, whatever order the entries loaded in.
-    const write = state.writes.find(
+    const write = writes.find(
       (w) =>
         w.state === "pending" &&
-        !state.writes.some((p) => p.id === w.after && p.state === "pending"),
+        !writes.some((p) => p.id === w.after && p.state === "pending"),
     );
     if (!write) {
       // NOTE: a write being added waits behind the last answer's bookkeeping: it is let in before
       // the pass decides the queue is empty (Codex r4 on #438).
       await serial(async () => undefined);
-      if (state.writes.some((w) => w.state === "pending")) continue;
-      retryMs = 0;
+      if (stateOf(owner).writes.some((w) => w.state === "pending")) continue;
       return;
     }
     // NOTE: a write the store could not keep or drop (a transaction that aborted) is tried again
     // later: the connection may be healthy, so no reconnect comes to resume it (Codex r74 on #438).
-    const outcome = await send(write, owner).catch(() => {
+    const outcome = await send(write, owner, organization).catch(() => {
       retryLater();
       return "stop" as const;
     });
     if (outcome === "stop") return;
+    // NOTE: the server is answering again: the next delay starts over.
+    retryMs = 0;
   }
+}
+
+type OrganizationRef = { id: string; slug: string };
+
+// NOTE: fazer-ai/projects#781. What waits in the person's other organizations on this device goes from
+// this page too, each queue with its own organization's slug and into its own store: a tab that moved
+// to another organization offline does not hold back what was written in the one it left. By the
+// queue's own code, on the state its owner names, and under the person's one lock, so a tab open at
+// that organization never sends the same write. The page's screens are told nothing. After the page's
+// own queue, on the same occasions.
+let replayingOthers: Promise<void> | null = null;
+let othersAgain = false;
+
+export function replayOtherOrganizations(): Promise<void> {
+  if (replayingOthers) {
+    othersAgain = true;
+    return replayingOthers;
+  }
+  const person = offlineUser();
+  const here = pageOrganizationId();
+  if (person === null || here === null || !canKeepQueue())
+    return Promise.resolve();
+  // NOTE: the reconnect starts it. Asked now, a read that answers would count as one, and a write of the
+  // page that gets no answer would go again at once, over and over.
+  if (isNetworkFailing()) return Promise.resolve();
+  const ids = knownOrganizationIds().filter((id) => id !== here);
+  if (ids.length === 0) return Promise.resolve();
+  othersAgain = false;
+  replayingOthers = replayOthers(person, ids)
+    .catch(() => undefined)
+    .finally(() => {
+      replayingOthers = null;
+      if (othersAgain) void replayOtherOrganizations();
+    });
+  return replayingOthers;
+}
+
+async function replayOthers(person: string, ids: string[]) {
+  const waiting: string[] = [];
+  for (const id of ids) {
+    const entries = await listQueueEntries(
+      organizationOwner(person, id),
+      ENTRY,
+    ).catch((error: unknown) => {
+      // NOTE: as for the page's own queue: one that could not be read is tried again later.
+      if (!(error instanceof StoreNotThereError)) retryLater();
+      return [];
+    });
+    if (
+      entries.some(([, body]) => parse<QueuedWrite>(body)?.state === "pending")
+    )
+      waiting.push(id);
+  }
+  if (waiting.length === 0) return;
+  const slugs = await organizationSlugsNow();
+  for (const id of waiting) {
+    const slug = slugs?.get(id);
+    // NOTE: the person is not in it any more, or it is suspended: what waits there stays as it is.
+    if (!slug) continue;
+    const owner = organizationOwner(person, id);
+    await exclusively(person, async () => {
+      if (!signedIn(owner)) return;
+      const signedUnder = identity;
+      const read = await readQueue(owner);
+      if (identity !== signedUnder) return;
+      others.set(owner, read);
+      await drain(owner, { id, slug });
+    })
+      .catch(() => retryLater())
+      .finally(() => others.delete(owner));
+    if (isNetworkFailing()) return;
+  }
+}
+
+// NOTE: the organizations the person is in now, by id, asked of the server: the slugs this device knows
+// may be old ones, and its copy may be from before they left. Null when the server did not say.
+async function organizationSlugsNow(): Promise<Map<string, string> | null> {
+  let response: Response;
+  try {
+    response = await appRequest("/api/auth/me", {
+      method: "GET",
+      signal: AbortSignal.timeout(sendWaitMs),
+    });
+  } catch {
+    return null;
+  }
+  if (response.headers.has(OFFLINE_CACHED_HEADER)) return null;
+  if (response.status >= 500 || response.status === 429) retryLater(response);
+  if (!response.ok) return null;
+  const answer = (await response.json().catch(() => null)) as unknown;
+  // NOTE: an answer about someone else, or nobody, has already changed whose queue this is
+  // (`setOfflineUser`), and the pass stops on that.
+  if (!isRecord(answer) || !Array.isArray(answer.organizations)) return null;
+  return new Map(
+    answer.organizations.flatMap((item: unknown) =>
+      isRecord(item) &&
+      typeof item.id === "string" &&
+      typeof item.slug === "string" &&
+      item.suspended !== true
+        ? [[item.id, item.slug] as const]
+        : [],
+    ),
+  );
+}
+
+// NOTE: fazer-ai/projects#781. Another organization's store may be dropped while its write is out (a tab
+// open there learned the person was removed), and made again empty by that tab: nothing of the write
+// goes back into it.
+async function mustStillWait(owner: string, write: QueuedWrite) {
+  if (!isOtherOrganization(owner)) return;
+  if ((await listQueueEntries(owner, entryKey(write))).length === 0)
+    throw new Error("the write is gone");
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -1883,7 +2066,8 @@ function stillSeen(
 
 // NOTE: why a write cannot go yet, if it cannot: the write it was made after was refused, or that
 // one landed with no version for an edit made on it.
-function blockedBy(write: QueuedWrite): QueuedFailure | null {
+function blockedBy(owner: string, write: QueuedWrite): QueuedFailure | null {
+  const state = stateOf(owner);
   if (write.after !== null) {
     const before = state.writes.find((w) => w.id === write.after);
     if (before?.state === "failed")
@@ -1916,7 +2100,10 @@ function answeredTask(
 // send and kept in the body, which every retry sends as it is: a body already sent is never changed,
 // since its key's ledger refuses another. Undefined when the write needs none, null when the task
 // never got its id.
-function expectedTaskOf(write: QueuedWrite): string | null | undefined {
+function expectedTaskOf(
+  owner: string,
+  write: QueuedWrite,
+): string | null | undefined {
   if (
     write.kind !== "comment" ||
     !write.path.endsWith("/replies") ||
@@ -1925,28 +2112,31 @@ function expectedTaskOf(write: QueuedWrite): string | null | undefined {
   )
     return undefined;
   if (!isTemporaryId(write.taskId)) return write.taskId;
-  return state.ids[write.taskId] ?? null;
+  return stateOf(owner).ids[write.taskId] ?? null;
 }
 
 async function send(
   write: QueuedWrite,
   owner: string,
+  organization?: OrganizationRef,
 ): Promise<"next" | "stop"> {
   const sentUnder = identity;
-  const gone = () => offlineUser() !== owner || identity !== sentUnder;
+  const gone = () => !signedIn(owner) || identity !== sentUnder;
   // NOTE: what the answer leaves goes in only while the same sign-in holds (Codex r79 on #438).
   const settle = (step: () => Promise<void>) =>
     serial(async () => {
-      if (!gone()) await step();
+      if (gone()) return;
+      await mustStillWait(owner, write);
+      await step();
     });
-  const blocked = blockedBy(write);
+  const blocked = blockedBy(owner, write);
   if (blocked) {
     await settle(() => fail(owner, write, blocked));
     return "next";
   }
   const body = { ...write.body };
   if (write.kind === "patch" && write.after !== null) {
-    const landedOn = state.answered[write.after];
+    const landedOn = stateOf(owner).answered[write.after];
     if (
       landedOn &&
       (write.behind || (write.seen && !stillSeen(landedOn, write.seen)))
@@ -1956,7 +2146,7 @@ async function send(
       );
       return "next";
     }
-    body.ifUpdatedAt = state.versions[write.after];
+    body.ifUpdatedAt = stateOf(owner).versions[write.after];
   }
   if (gone()) return "stop";
   if (write.kind !== "patch") {
@@ -1969,14 +2159,17 @@ async function send(
       );
       return "next";
     }
-    if (write.sentAt !== undefined && expectedTaskOf(write) !== undefined) {
+    if (
+      write.sentAt !== undefined &&
+      expectedTaskOf(owner, write) !== undefined
+    ) {
       await settle(() =>
         fail(owner, write, { status: REPLY_UNCHECKED, message: null }),
       );
       return "next";
     }
     if (write.sentAt === undefined) {
-      const seenOn = expectedTaskOf(write);
+      const seenOn = expectedTaskOf(owner, write);
       if (seenOn === null) {
         await settle(() =>
           fail(owner, write, { status: DEPENDENCY_FAILED, message: null }),
@@ -1992,11 +2185,13 @@ async function send(
         }),
       };
       await serial(async () => {
+        await mustStillWait(owner, write);
         await persist(owner, sent);
-        state = {
+        const state = stateOf(owner);
+        setStateOf(owner, {
           ...state,
           writes: state.writes.map((w) => (w.id === write.id ? sent : w)),
-        };
+        });
       });
     }
   }
@@ -2011,7 +2206,8 @@ async function send(
     // this write sent under their session (Codex r80 on #438).
     if (gone()) return "stop" as const;
     try {
-      return await appRequest(withRealIds(write.path, realIdsOf(state)), {
+      const path = withRealIds(write.path, realIdsOf(stateOf(owner)));
+      const init: RequestInit = {
         method: write.method,
         headers: {
           "content-type": "application/json",
@@ -2023,7 +2219,10 @@ async function send(
         // (`expectedTaskOf`).
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(sendWaitMs),
-      });
+      };
+      return await (organization
+        ? appRequest(path, init, organization)
+        : appRequest(path, init));
     } catch {
       return "stop" as const;
     }
@@ -2031,6 +2230,10 @@ async function send(
   if (sentOrStop === "stop") return "stop";
   const response = sentOrStop;
   if (gone()) return "stop";
+  // NOTE: fazer-ai/projects#781. The organization's door is shut (left, suspended, or its slug moved since
+  // it was asked): nothing was said of the write, which stays as it is.
+  if (organization && response.headers.has(ORGANIZATION_ERROR_HEADER))
+    return "stop";
   if (response.status >= 500 || response.status === 429) {
     retryLater(response);
     return "stop";
@@ -2103,9 +2306,11 @@ async function send(
     const temp = write.taskId;
     const real = task.id as string;
     await serial(async () => {
-      if (offlineUser() !== owner) throw new Error("signed out");
+      if (!signedIn(owner)) throw new Error("signed out");
+      await mustStillWait(owner, write);
       await putQueueEntry(owner, `${IDS}${temp}`, JSON.stringify(real));
-      state = { ...state, ids: { ...state.ids, [temp]: real } };
+      const state = stateOf(owner);
+      setStateOf(owner, { ...state, ids: { ...state.ids, [temp]: real } });
     });
   }
   if (
@@ -2117,9 +2322,14 @@ async function send(
     const temp = String(write.local.id);
     const real = answer.id;
     await serial(async () => {
-      if (offlineUser() !== owner) throw new Error("signed out");
+      if (!signedIn(owner)) throw new Error("signed out");
+      await mustStillWait(owner, write);
       await putQueueEntry(owner, `${COMMENT_IDS}${temp}`, JSON.stringify(real));
-      state = { ...state, commentIds: { ...state.commentIds, [temp]: real } };
+      const state = stateOf(owner);
+      setStateOf(owner, {
+        ...state,
+        commentIds: { ...state.commentIds, [temp]: real },
+      });
     });
   }
   if (write.kind === "comment" && isRecord(answer)) {
@@ -2166,7 +2376,8 @@ async function keepCommentInThread(
   carries?: string,
 ): Promise<void> {
   if (write.local.entityType === "PROJECT") return;
-  const taskId = realIdOf(String(write.local.entityId));
+  const entityId = String(write.local.entityId);
+  const taskId = stateOf(owner).ids[entityId] ?? entityId;
   const path = `/api/v1/tasks/${taskId}/comments`;
   // NOTE: the comments a kept page says the thread has, roots and replies: its total counts roots
   // only, each root its replies (fazer-ai/projects#491). A page short of every root makes it a floor.
@@ -2307,6 +2518,8 @@ async function keepCommentInThread(
       const task = await readCachedJson<{ commentsCount?: unknown }>(
         "GET",
         `/api/v1/tasks/${taskId}`,
+        "",
+        owner,
       );
       if (task?.commentsCount !== 0) return;
       await keepAnswer(
@@ -2422,11 +2635,12 @@ async function fail(owner: string, write: QueuedWrite, failure: QueuedFailure) {
       next = await withEdit(
         { ...next, edits: { patch: {}, seen: edits.seen } },
         edits.patch,
+        owner,
       );
     // NOTE: and what waited behind it goes with it, so sending it again sends all of it: the edits, and a
     // completion or a reopen, which on this task are changes of its status.
     const behind = new Set([write.id]);
-    for (const edit of state.writes.filter(
+    for (const edit of stateOf(owner).writes.filter(
       (w) =>
         w.id !== write.id &&
         w.state === "pending" &&
@@ -2441,21 +2655,23 @@ async function fail(owner: string, write: QueuedWrite, failure: QueuedFailure) {
         if (statusId === next.local.statusId) break;
         patch = { statusId };
       }
-      next = await withEdit(next, patch);
+      next = await withEdit(next, patch, owner);
       behind.add(edit.id);
       folded.add(edit.id);
     }
   }
   await persist(owner, next);
-  for (const edit of state.writes)
+  for (const edit of stateOf(owner).writes)
     if (folded.has(edit.id)) await forget(owner, edit);
-  state = {
+  const state = stateOf(owner);
+  setStateOf(owner, {
     ...state,
     writes: state.writes
       .filter((w) => !folded.has(w.id))
       .map((w) => (w.id === write.id ? next : w)),
-  };
-  told();
+  });
+  told(owner);
+  if (isOtherOrganization(owner)) return;
   // NOTE: the screens read the refused value back: the task the 409 carried, or a reread (Codex r5
   // on #438).
   if (write.kind !== "comment")
@@ -2469,6 +2685,7 @@ async function completingBorn(
   create: QueuedWrite,
   patch: Record<string, unknown>,
   task: Record<string, unknown> | null,
+  owner: string,
 ): Promise<Record<string, unknown>> {
   if (
     !create.body.recurrence ||
@@ -2478,7 +2695,7 @@ async function completingBorn(
     return patch;
   const zone =
     (typeof task?.timezone === "string" ? task.timezone : null) ??
-    (await myZone()) ??
+    (await myZone(owner)) ??
     "UTC";
   const born = create.body.dueAt ?? create.body.startAt ?? task?.dueAt;
   return typeof born === "string"
@@ -2531,19 +2748,20 @@ async function succeed(
   // NOTE: kept whether or not this tab knows of an edit behind it: another tab may be adding one
   // right now, and would otherwise find no version and fail it (Codex r14 on #438).
   if (task && typeof task.updatedAt === "string") {
-    if (offlineUser() !== owner) throw new Error("signed out");
+    if (!signedIn(owner)) throw new Error("signed out");
     // NOTE: the task kept for every write, a PATCH's too: its answer may be a replay's (the
     // task as it is now, someone's change included), so an edit behind it is checked against it
     // (Codex r18 on #438).
     const at = Date.now();
     const kept: KeptVersion = { updatedAt: task.updatedAt, task, at };
     await putQueueEntry(owner, `${VERSIONS}${write.id}`, JSON.stringify(kept));
-    state = {
+    const state = stateOf(owner);
+    setStateOf(owner, {
       ...state,
       versions: { ...state.versions, [write.id]: task.updatedAt },
       answered: { ...state.answered, [write.id]: task },
       keptAt: { ...state.keptAt, [write.id]: at },
-    };
+    });
   }
   // NOTE: fazer-ai/projects#1366. What the create could not take goes as an edit made behind it, kept
   // before the create goes, under an id of its own so a pass cut in between does not keep it twice.
@@ -2554,7 +2772,7 @@ async function succeed(
         kind: "patch",
         method: "PATCH",
         path: `/api/v1/tasks/${write.taskId}`,
-        body: await completingBorn(write, write.edits.patch, task),
+        body: await completingBorn(write, write.edits.patch, task, owner),
         taskId: write.taskId,
         at: write.at,
         state: "pending",
@@ -2571,22 +2789,24 @@ async function succeed(
   // create went: this answer is a replay's, and it is written again.
   const moved = new Map<string, QueuedWrite>();
   if (edits)
-    for (const w of state.writes)
+    for (const w of stateOf(owner).writes)
       if (w.after === write.id && w.id !== edits.id)
         moved.set(w.id, { ...w, after: edits.id });
   if (edits) await persist(owner, edits);
   for (const w of moved.values()) await persist(owner, w);
   await forget(owner, write);
-  state = {
+  const state = stateOf(owner);
+  setStateOf(owner, {
     ...state,
     writes: state.writes
       .filter((w) => w.id !== edits?.id)
       .flatMap((w) =>
         w.id === write.id ? (edits ? [edits] : []) : [moved.get(w.id) ?? w],
       ),
-  };
+  });
   await pruneVersions(owner);
-  told();
+  told(owner);
+  if (isOtherOrganization(owner)) return;
   if (write.kind !== "comment")
     tellServerTask(
       task,
@@ -2610,15 +2830,17 @@ async function succeed(
 
 // NOTE: a version is kept while an edit made on it is still in the queue.
 async function pruneVersions(owner: string) {
+  const before = stateOf(owner);
   const now = Date.now();
-  const stale = Object.keys(state.versions).filter(
+  const stale = Object.keys(before.versions).filter(
     (id) =>
-      !state.writes.some((w) => w.after === id) &&
-      now - (state.keptAt[id] ?? 0) > VERSION_GRACE_MS,
+      !before.writes.some((w) => w.after === id) &&
+      now - (before.keptAt[id] ?? 0) > VERSION_GRACE_MS,
   );
   if (stale.length === 0) return;
   for (const id of stale)
     await removeQueueEntry(owner, `${VERSIONS}${id}`).catch(() => undefined);
+  const state = stateOf(owner);
   const versions = { ...state.versions };
   const answered = { ...state.answered };
   const keptAt = { ...state.keptAt };
@@ -2627,7 +2849,7 @@ async function pruneVersions(owner: string) {
     delete answered[id];
     delete keptAt[id];
   }
-  state = { ...state, versions, answered, keptAt };
+  setStateOf(owner, { ...state, versions, answered, keptAt });
 }
 
 // NOTE: "Keep the server's": the write goes, and what showed it goes with it: the screens take the
@@ -3954,7 +4176,8 @@ async function keepInLists(
 ): Promise<void> {
   if (await isSuperseded(owner, task, sentAt)) return;
   const active =
-    typeof task.projectId === "string" && (await projectActive(task.projectId));
+    typeof task.projectId === "string" &&
+    (await projectActive(task.projectId, owner));
   return updateKeptAnswers(
     owner,
     ["GET /api/v1/views/mine", "POST /api/v1/tasks/search"],
@@ -4046,6 +4269,8 @@ async function isSuperseded(
   const own = await readCachedJson<{ updatedAt?: unknown }>(
     "GET",
     `/api/v1/tasks/${task.id}`,
+    "",
+    owner,
   ).catch(() => null);
   const refused = await refusedReadAt(owner, `/api/v1/tasks/${task.id}`);
   return (
@@ -4064,7 +4289,7 @@ async function refreshInLists(
 ): Promise<void> {
   const active =
     zone !== undefined && typeof task.projectId === "string"
-      ? await projectActive(task.projectId)
+      ? await projectActive(task.projectId, owner)
       : false;
   const fields = new Set([...TASK_FIELDS, "updatedAt"]);
   const superseded = await isSuperseded(owner, task, sentAt);
@@ -4210,6 +4435,7 @@ function loadAndReplay(): void {
         state.writes.some((w) => w.state === "pending")
       )
         void replayQueue();
+      else if (!isNetworkFailing()) void replayOtherOrganizations();
     })
     .catch(() => undefined);
 }
@@ -4240,6 +4466,8 @@ export function resetOfflineQueueForTests(): void {
   state = EMPTY;
   loadedFor = null;
   replaying = null;
+  replayingOthers = null;
+  others.clear();
   chain = Promise.resolve();
   emit();
 }

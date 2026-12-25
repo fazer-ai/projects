@@ -457,3 +457,118 @@ describe("the organization a page holds", () => {
     expect(knownOrganizationIds().sort()).toEqual(["7", "8"]);
   });
 });
+
+// NOTE: fazer-ai/projects#776. The installed app opens at an address with no slug. With no connection it
+// reads the session from the copy of the organization the person was in last on this device, which it
+// names as the last one, so the page goes there as it does online.
+describe("an address with no slug opened with no connection", () => {
+  const ME = "GET /api/auth/me ";
+  const session = (id: string, last: string | null) => ({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({
+      user: { id: "5" },
+      organization: { id, slug: `org-${id}` },
+      lastOrganizationId: last,
+    }),
+    savedAt: Date.now(),
+  });
+  let kept: Map<string, CachedAnswer>;
+
+  async function opened(): Promise<{
+    organization: { id: string };
+    lastOrganizationId: string | null;
+  } | null> {
+    const { offlineCaching } = await import("@/client/lib/offlineCache");
+    const fetcher = offlineCaching((async () => {
+      throw new TypeError("Failed to fetch");
+    }) as unknown as typeof fetch);
+    return fetcher("http://localhost/api/auth/me").then(
+      (response) => response.json(),
+      () => null,
+    );
+  }
+
+  beforeEach(async () => {
+    const { setOfflineUser } = await import("@/client/lib/offlineCache");
+    await setOfflineUser(null);
+    localStorage.clear();
+    kept = new Map();
+    setAnswerStoreForTests({
+      get: async (user, key) => (key === ME ? kept.get(user) : undefined),
+      put: async () => {},
+      drop: async (user) => {
+        kept.delete(user);
+      },
+    });
+    await setOfflineUser("5");
+  });
+  afterEach(async () => {
+    const { setOfflineUser } = await import("@/client/lib/offlineCache");
+    await setOfflineUser(null);
+  });
+
+  test("goes to the last organization used here, organization 1's copy or none beside it", async () => {
+    const { rememberLastOrganization } = await import(
+      "@/client/lib/offlineCache"
+    );
+    kept.set("5~o7", session("7", null));
+    expect(await opened()).toBeNull();
+    rememberLastOrganization("5", "7");
+    expect(await opened()).toMatchObject({
+      organization: { id: "7" },
+      lastOrganizationId: "7",
+    });
+    kept.set("5", session("1", "1"));
+    expect((await opened())?.organization.id).toBe("7");
+    // NOTE: and organization 1's own, when it was the last one, whatever its copy says.
+    kept.set("5", session("1", "7"));
+    rememberLastOrganization("5", "1");
+    expect(await opened()).toMatchObject({
+      organization: { id: "1" },
+      lastOrganizationId: "1",
+    });
+  });
+
+  test("opens organization 1's copy as before when the last one has none left, or was someone else's", async () => {
+    const { rememberLastOrganization } = await import(
+      "@/client/lib/offlineCache"
+    );
+    kept.set("5", session("1", "1"));
+    rememberLastOrganization("5", "7");
+    expect((await opened())?.organization.id).toBe("1");
+    kept.set("5~o7", {
+      ...session("7", null),
+      savedAt: Date.now() - 8 * 24 * 60 * 60 * 1000,
+    });
+    expect((await opened())?.organization.id).toBe("1");
+    kept.set("5~o7", session("7", null));
+    rememberLastOrganization("6", "7");
+    expect((await opened())?.organization.id).toBe("1");
+  });
+
+  test("a page inside an organization reads its own copy, never the last one's", async () => {
+    const { rememberLastOrganization } = await import(
+      "@/client/lib/offlineCache"
+    );
+    rememberOrganizations([
+      { id: "7", slug: "acme" },
+      { id: "9", slug: "beta" },
+    ]);
+    kept.set("5~o7", session("7", null));
+    kept.set("5~o9", session("9", null));
+    rememberLastOrganization("5", "7");
+    setPageOrganizationSlugForTests("beta");
+    expect((await opened())?.organization.id).toBe("9");
+  });
+
+  test("signing out forgets it", async () => {
+    const { clearOfflineData, rememberLastOrganization } = await import(
+      "@/client/lib/offlineCache"
+    );
+    rememberLastOrganization("5", "7");
+    expect(localStorage.getItem("@app:last-organization")).not.toBeNull();
+    await clearOfflineData();
+    expect(localStorage.getItem("@app:last-organization")).toBeNull();
+  });
+});
