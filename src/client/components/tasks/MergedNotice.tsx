@@ -7,7 +7,9 @@ import { useGuardedAction } from "@/client/components/Modal";
 import { useToast } from "@/client/components/Toast";
 import { useTasksLive } from "@/client/contexts/TasksLiveContext";
 import { type TaskLocationState, taskPath } from "@/client/lib/taskLinks";
+import { tick } from "@/client/lib/taskParts";
 import { unmergeTask } from "@/client/lib/tasks";
+import { afterHistorySettles } from "@/client/lib/unsavedGuard";
 import { errorMessage } from "@/client/lib/utils";
 
 // NOTE: fazer-ai/projects#1241. The address of a merged task leads to the task it was merged into,
@@ -17,11 +19,19 @@ import { errorMessage } from "@/client/lib/utils";
 export function useMergedRedirect(
   taskId: string,
   mergedInto: { id: string } | null | undefined,
+  // NOTE: when the read that brought `mergedInto` was sent (`taskParts.ts`). One sent before an undo
+  // was answered says nothing about the merge now, and the reread the undo asks for does
+  // (fazer-ai/projects#1415).
+  asOf: number | undefined,
 ): boolean {
   const location = useLocation();
   const navigate = useNavigate();
   const guard = useGuardedAction();
-  const target = mergedInto?.id ?? null;
+  const target = standingTarget(taskId, mergedInto, asOf);
+  // NOTE: asked again when the discard question is answered: the merge may have been undone while it
+  // was open, before any read says so.
+  const targetNow = useRef(() => target);
+  targetNow.current = () => standingTarget(taskId, mergedInto, asOf);
   const locationRef = useRef(location);
   locationRef.current = location;
   const guardRef = useRef(guard);
@@ -43,6 +53,7 @@ export function useMergedRedirect(
     if (asked.current === key) return;
     asked.current = key;
     void guardRef.current(() => {
+      if (targetNow.current() !== target) return;
       const { state, hash } = locationRef.current;
       navigate(
         { pathname: taskPath(target), hash },
@@ -60,21 +71,42 @@ export function useMergedRedirect(
   return target !== null;
 }
 
-// NOTE: fazer-ai/projects#1314. The notices on screen, by "source>target", each with the history
-// entry it is drawn on. An Undo outside the notice (the toast the merge screen shows) retires that
-// entry's notice: it is no longer drawn, whatever the discard guard answers, and it leaves for the
-// task it brought back once the guard lets it (Keep editing stays on the target, without the notice).
-// The retirement is kept by entry, outside the component, so the panel's remount on Discard
-// (`TaskPanelHost.discardBody`) draws a notice that is still retired and leaves from there. A merge
-// undone with no notice on screen retires nothing.
-const liveNotices = new Map<string, string>();
+// NOTE: fazer-ai/projects#1314. By "source>target", the history entries a notice of that merge is or
+// was on, counted from before the target is read, and kept after the panel left them, since Forward
+// comes back to one (fazer-ai/projects#1415). An undo retires them all: the notice is no longer drawn,
+// whatever the discard guard answers, and the one on screen, or the one a person comes back to,
+// leaves for the task the undo brought back once the guard lets it (Keep editing stays on the target,
+// without the notice). The retirement is kept by entry, outside the component, so the panel's remount
+// on Discard (`TaskPanelHost.discardBody`) draws a notice that is still retired and leaves from there.
+const noticeEntries = new Map<string, Set<string>>();
 const retiredEntries = new Set<string>();
+// NOTE: by "source>target", when the last undo of that merge was answered, on the clock of the task
+// reads: the same two merged again are read after it, and lead to the target as any merge does.
+const undoneAt = new Map<string, number>();
 const retiredListeners = new Set<() => void>();
 
-export function noteMergeUndone(sourceId: string, targetId: string): void {
-  const entry = liveNotices.get(`${sourceId}>${targetId}`);
-  if (entry === undefined) return;
-  retiredEntries.add(entry);
+// NOTE: the task a merged one leads to, null when what says so was read before the merge was undone.
+function standingTarget(
+  taskId: string,
+  mergedInto: { id: string } | null | undefined,
+  asOf: number | undefined,
+): string | null {
+  if (!mergedInto) return null;
+  const undone = undoneAt.get(`${taskId}>${mergedInto.id}`);
+  return undone !== undefined && (asOf ?? 0) < undone ? null : mergedInto.id;
+}
+
+// NOTE: `leaving` is the entry whose notice undid the merge and opens the source itself.
+export function noteMergeUndone(
+  sourceId: string,
+  targetId: string,
+  leaving?: string,
+): void {
+  const key = `${sourceId}>${targetId}`;
+  undoneAt.set(key, tick());
+  for (const entry of noticeEntries.get(key) ?? [])
+    if (entry !== leaving) retiredEntries.add(entry);
+  noticeEntries.delete(key);
   for (const listener of retiredListeners) listener();
 }
 
@@ -89,9 +121,13 @@ function subscribeRetired(listener: () => void): () => void {
 // brings the merged task back and opens it.
 export function MergedNotice({
   taskId,
+  loaded,
   onUndoing,
 }: {
   taskId: string;
+  // NOTE: whether the task is on screen. Until then nothing is drawn, and an Undo in the toast still
+  // finds this notice to retire (fazer-ai/projects#1415).
+  loaded: boolean;
   // NOTE: told while the undo is in flight, so the panel holds the task still meanwhile.
   onUndoing?: (undoing: boolean) => void;
 }) {
@@ -130,16 +166,14 @@ export function MergedNotice({
   const key = shown ? `${sourceId}>${taskId}` : null;
   useEffect(() => {
     if (key === null) return;
-    const at = location.key;
-    liveNotices.set(key, at);
-    return () => {
-      if (liveNotices.get(key) === at) liveNotices.delete(key);
-    };
+    const entries = noticeEntries.get(key) ?? new Set();
+    noticeEntries.set(key, entries.add(location.key));
   }, [key, location.key]);
+  // NOTE: Discard remounts the panel with its guard's traversal still queued.
   useEffect(() => {
-    if (shown && retired) leave.current();
+    if (shown && retired) return afterHistorySettles(() => leave.current());
   }, [shown, retired]);
-  if (!shown || !sourceId || retired) return null;
+  if (!loaded || !shown || !sourceId || retired) return null;
 
   // NOTE: the undo leaves this task for the one it brings back, so a draft here is asked about first,
   // and the task is held still while the request runs. A refusal (403, 409) is told here, inside the
@@ -163,8 +197,12 @@ export function MergedNotice({
           );
           return false;
         }
+        // NOTE: a Discard remounted the panel before the request was sent: the notice drawn since on
+        // this same entry is the one that leaves (fazer-ai/projects#1415).
+        const here = entry.current === from;
+        noteMergeUndone(sourceId, taskId, here ? from : undefined);
         void invalidate();
-        if (entry.current !== from) return true;
+        if (!here) return true;
         const { mergedFrom: _, mergedInto: __, ...rest } = state ?? {};
         navigate(taskPath(sourceId), { replace: true, state: rest });
         return true;

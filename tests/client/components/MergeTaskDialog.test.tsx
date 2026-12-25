@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -15,6 +16,7 @@ import {
   Route,
   Routes,
   useLocation,
+  useNavigate,
   useParams,
 } from "react-router";
 import { Modal, type ModalController } from "@/client/components/Modal";
@@ -26,16 +28,21 @@ import {
 } from "@/client/components/tasks/TaskPanelBody";
 import { MeContext } from "@/client/contexts/MeContext";
 import { TasksLiveProvider } from "@/client/contexts/TasksLiveContext";
-import { OFFLINE_CACHED_HEADER } from "@/client/lib/offlineCache";
+import {
+  OFFLINE_CACHED_HEADER,
+  OFFLINE_READ_STAMP_HEADER,
+} from "@/client/lib/offlineCache";
 import { resetOfflineQueueForTests } from "@/client/lib/offlineQueue";
 import { resetPendingTicksForTests } from "@/client/lib/pendingTicks";
 import { resetTaskMutationsForTests } from "@/client/lib/taskMutations";
+import { tick } from "@/client/lib/taskParts";
 import type { Task } from "@/client/lib/tasks";
 import { expectEmptyState } from "@/tests/utils/empty-state";
 import {
   cutMidBody,
   deferred,
   type FakeReply,
+  fakeCallsInFlight,
   installFakeApi,
   reply,
 } from "../utils/fakeApi";
@@ -53,7 +60,18 @@ function RoutedPanel() {
 
 function LocationProbe() {
   const location = useLocation();
-  return <output data-testid="location">{location.pathname}</output>;
+  const navigate = useNavigate();
+  return (
+    <>
+      <output data-testid="location">{location.pathname}</output>
+      <button type="button" onClick={() => navigate(-1)}>
+        history back
+      </button>
+      <button type="button" onClick={() => navigate(1)}>
+        history forward
+      </button>
+    </>
+  );
 }
 
 raiseWaitCeiling();
@@ -108,6 +126,7 @@ function setup({
   merge,
   landsBeforeAnswer = false,
   readAfterMerge,
+  heldRead,
   search,
   host = false,
 }: {
@@ -117,6 +136,9 @@ function setup({
   landsBeforeAnswer?: boolean;
   // NOTE: how a read of the source answers once a merge was sent.
   readAfterMerge?: (task: Task) => Response | undefined;
+  // NOTE: what a read of the task sent after the merge waits for. It answers what the server had when
+  // it was asked.
+  heldRead?: (id: string) => Promise<void> | undefined;
   search?: (body: Record<string, unknown>) => unknown;
   // NOTE: the app's own panel host, whose Discard remounts the body (`discardBody`).
   host?: boolean;
@@ -134,7 +156,11 @@ function setup({
     }),
     "GET /api/v1/tasks/:id": (call) => {
       const task = tasks[call.path.split("/").pop() as string] as Task;
-      return (mergeSent && readAfterMerge?.(task)) || task;
+      const answer = (mergeSent && readAfterMerge?.(task)) || task;
+      const held = mergeSent ? heldRead?.(task.id) : undefined;
+      if (!held) return answer;
+      const asked = answer instanceof Response ? answer : { ...answer };
+      return held.then(() => asked);
     },
     "GET /api/v1/statuses": () => ({ data: [] }),
     "GET /api/v1/labels": () => ({ data: [] }),
@@ -171,7 +197,7 @@ function setup({
     close: mock(() => {}),
   };
   render(
-    <MemoryRouter initialEntries={["/t/12"]}>
+    <MemoryRouter initialEntries={["/", "/t/12"]}>
       <ToastProvider>
         <TooltipPrimitive.Provider>
           <MeContext.Provider
@@ -313,6 +339,160 @@ describe("Merge into… on the task panel", () => {
       expect(screen.getByTestId("location").textContent).toBe("/t/12"),
     );
   });
+
+  // NOTE: fazer-ai/projects#1415. The undo used to find no notice to retire until the target was read.
+  test("the toast's Undo before the target is read goes back to the task it brought back", async () => {
+    const gate = deferred();
+    setup({
+      dryRun: () => preview(),
+      heldRead: (id) => (id === "70" ? gate.promise : undefined),
+    });
+    const dialog = await pickSeventy();
+    await within(dialog).findByText(/No comments, files or subtasks go to #70/);
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: /Merge into #70/ }),
+    );
+    const toast = (await screen.findByText("#12 merged into #70")).closest(
+      "li",
+    ) as HTMLElement;
+    await waitFor(() =>
+      expect(screen.getByTestId("location").textContent).toBe("/t/70"),
+    );
+    expect(screen.queryByText("#12 was merged here")).toBeNull();
+    fireEvent.click(within(toast).getByRole("button", { name: "Undo" }));
+    await screen.findByText("Merge undone");
+    gate.resolve();
+    await screen.findByDisplayValue("Login quebra no Safari");
+    await waitFor(() => expect(fakeCallsInFlight()).toBe(0));
+    expect(screen.getByTestId("location").textContent).toBe("/t/12");
+    expect(screen.queryByText("#12 was merged here")).toBeNull();
+  });
+
+  // NOTE: the read asked for before the undo still says merged, and lands after it, on its own: the
+  // reread the undo asks for is still out, as on a slow network.
+  test("the toast's Undo before the merged task is read again stays on it, and merging the two again shows the notice", async () => {
+    const stale = deferred();
+    const fresh = deferred();
+    let gate: { promise: Promise<void> } | null = stale;
+    const api = setup({
+      dryRun: () => preview(),
+      heldRead: (id) => (id === "12" ? gate?.promise : undefined),
+    });
+    const mergeIntoSeventy = async () => {
+      const dialog = await pickSeventy();
+      await within(dialog).findByText(
+        /No comments, files or subtasks go to #70/,
+      );
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: /Merge into #70/ }),
+      );
+    };
+    const readsOfTwelve = () =>
+      api.calls.filter(
+        (call) => call.method === "GET" && call.path === "/api/v1/tasks/12",
+      ).length;
+    await mergeIntoSeventy();
+    const toast = (await screen.findByText("#12 merged into #70")).closest(
+      "li",
+    ) as HTMLElement;
+    fireEvent.click(within(toast).getByRole("button", { name: "Undo" }));
+    await screen.findByText("Merge undone");
+    expect(screen.getByTestId("location").textContent).toBe("/t/12");
+    const before = readsOfTwelve();
+    gate = fresh;
+    await act(async () => {
+      stale.resolve();
+      await waitFor(() => expect(readsOfTwelve()).toBeGreaterThan(before));
+    });
+    expect(screen.getByTestId("location").textContent).toBe("/t/12");
+    gate = null;
+    fresh.resolve();
+    await waitFor(() => expect(fakeCallsInFlight()).toBe(0));
+    expect(screen.getByTestId("location").textContent).toBe("/t/12");
+    expect(screen.queryByText("#12 was merged here")).toBeNull();
+
+    await mergeIntoSeventy();
+    await screen.findByText("#12 was merged here");
+    expect(screen.getByTestId("location").textContent).toBe("/t/70");
+  });
+
+  // NOTE: the redirect was asked for before the undo, and the question about the draft holds it.
+  test("the toast's Undo while the redirect asks about a draft stays on the task it brought back after Discard", async () => {
+    setup({ dryRun: () => preview(), host: true });
+    const dialog = await pickSeventy();
+    await within(dialog).findByText(/No comments, files or subtasks go to #70/);
+    fireEvent.change(screen.getByDisplayValue("Login quebra no Safari"), {
+      target: { value: "Rascunho na origem" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: /Merge into #70/ }),
+    );
+    const toast = (await screen.findByText("#12 merged into #70")).closest(
+      "li",
+    ) as HTMLElement;
+    await screen.findByText("Discard changes?");
+    fireEvent.click(within(toast).getByRole("button", { name: "Undo" }));
+    await screen.findByText("Merge undone");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    });
+    await screen.findByDisplayValue("Login quebra no Safari");
+    await waitFor(() => expect(fakeCallsInFlight()).toBe(0));
+    expect(screen.getByTestId("location").textContent).toBe("/t/12");
+    expect(screen.queryByText("#12 was merged here")).toBeNull();
+  });
+
+  // NOTE: the connection drops right after the undo, and the copy was kept while the task was merged.
+  test.each(["toast", "notice"])(
+    "the %s's Undo stays on the task it brought back when only its offline copy answers",
+    async (from) => {
+      let undone = false;
+      // NOTE: after the undos of the tests before this one, which the page still remembers.
+      const copiedAt = tick();
+      const api = setup({
+        dryRun: () => preview(),
+        readAfterMerge: (task) =>
+          undone && task.id === "12"
+            ? new Response(
+                JSON.stringify({
+                  ...task,
+                  merged: true,
+                  mergedInto: { id: "70", title: "Login falha no Safari" },
+                }),
+                {
+                  status: 200,
+                  headers: {
+                    "Content-Type": "application/json",
+                    [OFFLINE_CACHED_HEADER]: "2026-12-20T12:00:00.000Z",
+                    [OFFLINE_READ_STAMP_HEADER]: String(copiedAt),
+                  },
+                },
+              )
+            : undefined,
+      });
+      const dialog = await pickSeventy();
+      await within(dialog).findByText(
+        /No comments, files or subtasks go to #70/,
+      );
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: /Merge into #70/ }),
+      );
+      const text =
+        from === "toast" ? "#12 merged into #70" : "#12 was merged here";
+      await screen.findByText("#12 was merged here");
+      const place = (await screen.findByText(text)).closest(
+        from === "toast" ? "li" : "[role=status]",
+      ) as HTMLElement;
+      undone = true;
+      fireEvent.click(within(place).getByRole("button", { name: "Undo" }));
+      await screen.findByDisplayValue("Login quebra no Safari");
+      await waitFor(() => expect(fakeCallsInFlight()).toBe(0));
+      expect(screen.getByTestId("location").textContent).toBe("/t/12");
+      expect(
+        api.calls.some((call) => call.path === "/api/v1/tasks/12/unmerge"),
+      ).toBe(true);
+    },
+  );
 
   test("a preview the merge would refuse says why, and Merge stays off", async () => {
     setup({
@@ -664,7 +844,7 @@ describe("Merge into… after the first review (Codex r1 on #1338)", () => {
   });
 
   describe("the toast's Undo while the target holds a draft (Codex r2 on #1338)", () => {
-    async function mergedWithDraft() {
+    async function mergedWithDraft(from: "toast" | "notice" = "toast") {
       setup({ dryRun: () => preview(), host: true });
       const dialog = await pickSeventy();
       await within(dialog).findByText(
@@ -686,7 +866,13 @@ describe("Merge into… after the first review (Codex r1 on #1338)", () => {
         await screen.findByDisplayValue("Login falha no Safari"),
         { target: { value: "Rascunho no alvo" } },
       );
-      fireEvent.click(within(toast).getByRole("button", { name: "Undo" }));
+      const place =
+        from === "toast"
+          ? toast
+          : (screen
+              .getByText("#12 was merged here")
+              .closest("[role=status]") as HTMLElement);
+      fireEvent.click(within(place).getByRole("button", { name: "Undo" }));
       expect(await screen.findByText("Discard changes?")).toBeInTheDocument();
     }
 
@@ -710,6 +896,42 @@ describe("Merge into… after the first review (Codex r1 on #1338)", () => {
         expect(screen.getByTestId("location").textContent).toBe("/t/12"),
       );
     });
+
+    // NOTE: fazer-ai/projects#1415. Discard remounts the panel, and the undo is only sent then.
+    test("Discard after the notice's own Undo leaves for the task it brought back", async () => {
+      await mergedWithDraft("notice");
+      fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+      await waitFor(() =>
+        expect(screen.getByTestId("location").textContent).toBe("/t/12"),
+      );
+      await screen.findByDisplayValue("Login quebra no Safari");
+      expect(screen.queryByText("#12 was merged here")).toBeNull();
+    });
+  });
+
+  // NOTE: fazer-ai/projects#1415. The entry the merge left in the history still says "merged from".
+  test("coming back to the target after the merge was undone from another page shows no notice of it", async () => {
+    setup({ dryRun: () => preview(), host: true });
+    const dialog = await pickSeventy();
+    await within(dialog).findByText(/No comments, files or subtasks go to #70/);
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: /Merge into #70/ }),
+    );
+    const toast = (await screen.findByText("#12 merged into #70")).closest(
+      "li",
+    ) as HTMLElement;
+    await screen.findByText("#12 was merged here");
+    fireEvent.click(screen.getByText("history back"));
+    await waitFor(() =>
+      expect(screen.getByTestId("location").textContent).toBe("/"),
+    );
+    fireEvent.click(within(toast).getByRole("button", { name: "Undo" }));
+    await screen.findByText("Merge undone");
+    fireEvent.click(screen.getByText("history forward"));
+    await screen.findByDisplayValue("Login quebra no Safari");
+    await waitFor(() => expect(fakeCallsInFlight()).toBe(0));
+    expect(screen.getByTestId("location").textContent).toBe("/t/12");
+    expect(screen.queryByText("#12 was merged here")).toBeNull();
   });
 
   describe("the account that asked for the preview (Codex r3 on #1338)", () => {

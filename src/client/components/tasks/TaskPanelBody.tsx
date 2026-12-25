@@ -140,6 +140,7 @@ import { taskReadSettled, taskReadStarted } from "@/client/lib/taskParts";
 import {
   ApiError,
   ChecklistConflictError,
+  copyReadStamp,
   createLabel,
   fetchLabels,
   fetchTaskRead,
@@ -340,6 +341,8 @@ export function TaskPanelBody({ taskId }: { taskId: string }) {
   const redirecting = useMergedRedirect(
     taskId,
     resource.data?.task.id === taskId ? resource.data.task.mergedInto : null,
+    // NOTE: a task from the offline copy is as old as the read the copy kept (fazer-ai/projects#1415).
+    copyReadStamp(resource.data?.task) ?? resource.data?.asOf,
   );
   // NOTE: fazer-ai/projects#1241. A task found merged on its first read shows the skeleton until the
   // redirect lands. One already on screen stays mounted: a draft in it is the discard guard's to ask
@@ -368,79 +371,83 @@ export function TaskPanelBody({ taskId }: { taskId: string }) {
   if (redirecting && shownUnmerged.current !== taskId)
     return <TaskPanelSkeleton />;
   return (
-    <DataBoundary
-      loading={resource.loading}
-      error={!!resource.error && !resource.data}
-      errorStatus={resource.error?.status}
-      onRetry={() => void resource.reload()}
-      skeleton={<TaskPanelSkeleton />}
-    >
-      {resource.data && (
-        <MergedNotice taskId={resource.data.task.id} onUndoing={setUndoing} />
-      )}
-      {/* NOTE: fazer-ai/projects#1241. While the undo is in flight the task cannot be edited: it is
+    <>
+      <MergedNotice
+        taskId={taskId}
+        loaded={!resource.loading && resource.data?.task.id === taskId}
+        onUndoing={setUndoing}
+      />
+      <DataBoundary
+        loading={resource.loading}
+        error={!!resource.error && !resource.data}
+        errorStatus={resource.error?.status}
+        onRetry={() => void resource.reload()}
+        skeleton={<TaskPanelSkeleton />}
+      >
+        {/* NOTE: fazer-ai/projects#1241. While the undo is in flight the task cannot be edited: it is
           about to leave for the task the undo brings back, and a draft begun now would go with it. */}
-      {resource.data && (
-        <div inert={undoing} aria-busy={undoing} className="contents">
-          <TaskDetail
-            task={resource.data.task}
-            countsAsOf={resource.data.asOf}
-            // NOTE: `TaskDetail` is not remounted per task (this panel keeps the same instance across
-            // `/t/:id` changes), so a save started against A can still be in flight after the panel has
-            // switched to B. `resource`'s own `seq` guard only protects reads (`reload`); `setData` is a
-            // direct write with no notion of which task it is for, so it would otherwise splice A's
-            // response into B's fields. The response itself carries the truth: only apply it while it is
-            // still the task this instance shows (round 2 review).
-            //
-            // NOTE: `merge` (not the response itself) is what `TaskDetail` hands up, because it already
-            // decided WHICH keys of that response are still current for their own field (round 19
-            // review, see `mergeKeys`/`FIELD_KEYS` below); resolving it against the LATEST `resource.data`
-            // here, through `setData`'s own functional form, is what keeps a field this write never
-            // touched from being clobbered by whatever `resource.data` looked like back when this
-            // write's closure captured it (a live reread, or another field's OWN more recent save,
-            // could both have moved it since).
-            //
-            // NOTE: a merged task keeps the `asOf` it had. A save's answer brings at most the completions
-            // count (`COMPLETION_KEYS`) and leaves the others as they were read, so the older stamp is
-            // the one true of every count; and the write that brought it marked the part changed
-            // (`changingPart`), so its own count is not trusted alone either way.
-            onSaved={(responseId, merge, version, queued) => {
-              // NOTE: a save answered for an earlier session lays nothing (Codex r48 on #437).
-              if (session !== confirmedSession()) return;
-              const confirmed = confirmedRef.current.get(responseId);
-              if (
-                !queued &&
-                version &&
-                !(confirmed !== undefined && confirmed >= version)
-              )
-                confirmedRef.current.set(responseId, version);
-              // NOTE: at once, not at the next render: the save's reread starts before it.
-              const shown = shownRef.current;
-              if (shown && responseId === taskIdRef.current)
-                shownRef.current = {
-                  task: merge(shown.task),
-                  asOf: shown.asOf,
-                };
-              const left =
-                confirmedTasks.get(responseId) ??
-                lastShownTasks.get(responseId);
-              const base =
-                shown && shown.task.id === responseId
-                  ? shownRef.current?.task
-                  : left && merge(left);
-              // NOTE: a write the queue kept is not a save the server confirmed: it shows, and is not
-              // held over a later read, which shows it while it waits (Codex r78 on #438).
-              if (base && !queued) confirmedTasks.set(responseId, base);
-              resource.setData((current) =>
-                current && sameTaskId(responseId, taskIdRef.current)
-                  ? { task: merge(current.task), asOf: current.asOf }
-                  : current,
-              );
-            }}
-          />
-        </div>
-      )}
-    </DataBoundary>
+        {resource.data && (
+          <div inert={undoing} aria-busy={undoing} className="contents">
+            <TaskDetail
+              task={resource.data.task}
+              countsAsOf={resource.data.asOf}
+              // NOTE: `TaskDetail` is not remounted per task (this panel keeps the same instance across
+              // `/t/:id` changes), so a save started against A can still be in flight after the panel has
+              // switched to B. `resource`'s own `seq` guard only protects reads (`reload`); `setData` is a
+              // direct write with no notion of which task it is for, so it would otherwise splice A's
+              // response into B's fields. The response itself carries the truth: only apply it while it is
+              // still the task this instance shows (round 2 review).
+              //
+              // NOTE: `merge` (not the response itself) is what `TaskDetail` hands up, because it already
+              // decided WHICH keys of that response are still current for their own field (round 19
+              // review, see `mergeKeys`/`FIELD_KEYS` below); resolving it against the LATEST `resource.data`
+              // here, through `setData`'s own functional form, is what keeps a field this write never
+              // touched from being clobbered by whatever `resource.data` looked like back when this
+              // write's closure captured it (a live reread, or another field's OWN more recent save,
+              // could both have moved it since).
+              //
+              // NOTE: a merged task keeps the `asOf` it had. A save's answer brings at most the completions
+              // count (`COMPLETION_KEYS`) and leaves the others as they were read, so the older stamp is
+              // the one true of every count; and the write that brought it marked the part changed
+              // (`changingPart`), so its own count is not trusted alone either way.
+              onSaved={(responseId, merge, version, queued) => {
+                // NOTE: a save answered for an earlier session lays nothing (Codex r48 on #437).
+                if (session !== confirmedSession()) return;
+                const confirmed = confirmedRef.current.get(responseId);
+                if (
+                  !queued &&
+                  version &&
+                  !(confirmed !== undefined && confirmed >= version)
+                )
+                  confirmedRef.current.set(responseId, version);
+                // NOTE: at once, not at the next render: the save's reread starts before it.
+                const shown = shownRef.current;
+                if (shown && responseId === taskIdRef.current)
+                  shownRef.current = {
+                    task: merge(shown.task),
+                    asOf: shown.asOf,
+                  };
+                const left =
+                  confirmedTasks.get(responseId) ??
+                  lastShownTasks.get(responseId);
+                const base =
+                  shown && shown.task.id === responseId
+                    ? shownRef.current?.task
+                    : left && merge(left);
+                // NOTE: a write the queue kept is not a save the server confirmed: it shows, and is not
+                // held over a later read, which shows it while it waits (Codex r78 on #438).
+                if (base && !queued) confirmedTasks.set(responseId, base);
+                resource.setData((current) =>
+                  current && sameTaskId(responseId, taskIdRef.current)
+                    ? { task: merge(current.task), asOf: current.asOf }
+                    : current,
+                );
+              }}
+            />
+          </div>
+        )}
+      </DataBoundary>
+    </>
   );
 }
 
