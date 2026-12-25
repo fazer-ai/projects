@@ -18,6 +18,11 @@ export function deletionWarningAt(dueAt: Date): Date {
   return new Date(dueAt.getTime() - DELETION_WARNING_DAYS * DAY_MS);
 }
 
+// NOTE: the date a warning sent at `warnedAt` still gives its whole week to.
+export function dueAtAfterWarning(warnedAt: Date): Date {
+  return new Date(warnedAt.getTime() + DELETION_WARNING_DAYS * DAY_MS);
+}
+
 export function deletionViaOf(via: PrincipalVia): DeletionVia {
   if (via === "API_KEY") return "api";
   if (via === "MCP") return "mcp";

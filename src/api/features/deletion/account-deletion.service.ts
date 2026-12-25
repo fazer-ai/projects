@@ -515,10 +515,14 @@ export async function notifyPerson(
         ? accountDeletionScheduledEmail({ ...values, goesWith })
         : accountDeletionCanceledEmail(values);
     });
+    // NOTE: fazer-ai/projects#1050. A late warning is tried again with a later date, which is another
+    // text: under the same key the provider would refuse it.
+    const key = `account-deletion:${row.id}:${notice}`;
     await sendMail({
       to: person.email,
       ...message,
-      idempotencyKey: `account-deletion:${row.id}:${notice}`,
+      idempotencyKey:
+        notice === "warning" ? `${key}:${row.dueAt.getTime()}` : key,
     });
     return true;
   } catch (error) {

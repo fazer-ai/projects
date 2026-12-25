@@ -17,7 +17,10 @@ import {
   ERASED_NAME,
   redactPayload,
 } from "@/api/features/deletion/account-erasure";
-import { deletionWarningAt } from "@/api/features/deletion/deletion.rules";
+import {
+  deletionWarningAt,
+  formatDeletionDate,
+} from "@/api/features/deletion/deletion.rules";
 import { ORGANIZATION_DELETION_KIND } from "@/api/features/deletion/organization-deletion.service";
 import { backgroundSettled } from "@/api/lib/background";
 import { clearMailOutbox, mailOutbox } from "@/api/lib/mail";
@@ -1495,17 +1498,110 @@ describeIntegration("account erasure at the due date", () => {
     );
     const requestId = BigInt(created.deletion.id);
     await makeDue(requestId);
+    await backgroundSettled();
+    clearMailOutbox();
+    config.mail.enabled = false;
     expect(await executeAccountDeletion(requestId, new Date())).toEqual({
       kind: "held",
       reason: "unwarned",
     });
-    await prisma.deletionRequest.update({
-      where: { id: requestId },
-      data: { warnedAt: new Date(Date.now() - 2 * DAY) },
+
+    // NOTE: fazer-ai/projects#1050. With mail back, the date moves a week ahead and the warning's job,
+    // over since the date, is due again.
+    config.mail.enabled = original.mailEnabled;
+    const now = new Date();
+    const dueAt = new Date(now.getTime() + 7 * DAY);
+    const warningOf = () =>
+      prisma.job.findFirstOrThrow({
+        where: {
+          kind: ACCOUNT_DELETION_WARNING_KIND,
+          dedupeKey: accountDeletionJobKey(requestId),
+        },
+      });
+    await prisma.job.updateMany({
+      where: { id: (await warningOf()).id },
+      data: { status: "DONE" },
     });
-    expect((await executeAccountDeletion(requestId, new Date())).kind).toBe(
+    expect(await executeAccountDeletion(requestId, now)).toEqual({
+      kind: "early",
+      runAt: dueAt,
+    });
+    expect(await warningOf()).toMatchObject({ status: "PENDING", runAt: now });
+
+    // NOTE: the e-mail only gets out six days later. The week counts from it, and so does the date it
+    // carries.
+    const sentAt = new Date(now.getTime() + 6 * DAY);
+    const movedTo = new Date(sentAt.getTime() + 7 * DAY);
+    expect(await sendAccountDeletionWarning(requestId, sentAt)).toBe("done");
+    await backgroundSettled();
+    const mail = mailOutbox.filter((m) => m.to === "ana@example.com");
+    expect(mail).toHaveLength(1);
+    expect(mail[0]?.text).toContain(
+      formatDeletionDate(movedTo, "en", "America/Sao_Paulo"),
+    );
+    expect(await executeAccountDeletion(requestId, dueAt)).toEqual({
+      kind: "early",
+      runAt: movedTo,
+    });
+    expect((await executeAccountDeletion(requestId, movedTo)).kind).toBe(
       "executed",
     );
+  });
+
+  test("a review someone asked of the erased person ends, and whoever asked is told", async () => {
+    // NOTE: an id no other number in the database is, for the scan at the end.
+    await prisma.$executeRaw`SELECT setval(pg_get_serial_sequence('users', 'id'), GREATEST(7340000000, (SELECT max(id) FROM users)))`;
+    const { user: ana } = await signUp("ana@example.com", "time-a");
+    const { user: bia, orgId } = await signUp("bia@example.com", "time-b");
+    await prisma.organizationMember.create({
+      data: { orgId, userId: ana.id, role: "member" },
+    });
+    const asBia = await headersFor(bia, "time-b");
+    const project = await okJson<{ id: string }>(
+      await json("/api/v1/projects", "POST", { title: "Time B" }, asBia),
+      201,
+    );
+    const task = await okJson<{ id: string }>(
+      await json(
+        "/api/v1/tasks",
+        "POST",
+        { title: "Contrato", projectId: project.id },
+        asBia,
+      ),
+      201,
+    );
+    await okJson(
+      await json(
+        `/api/v1/tasks/${task.id}/review`,
+        "POST",
+        { approverId: ana.id.toString(), note: "@ana, confira a cláusula 3" },
+        asBia,
+      ),
+      201,
+    );
+    const { deletion } = await schedule(await headersFor(ana, "time-a"));
+    await makeDue(BigInt(deletion.id));
+    expect(
+      (await executeAccountDeletion(BigInt(deletion.id), new Date())).kind,
+    ).toBe("executed");
+    const wait = await prisma.taskWait.findFirstOrThrow({
+      where: { orgId },
+      include: { approver: { select: { name: true, handle: true } } },
+    });
+    expect(wait.note).toBe(`@${wait.approver?.handle}, confira a cláusula 3`);
+    expect(wait.outcome).toBe("ACCESS_LOST");
+    expect(wait.approver?.name).toBe(ERASED_NAME);
+    const told = await prisma.activity.findFirstOrThrow({
+      where: { orgId, action: "review.cleared" },
+    });
+    expect(told.meta).toMatchObject({
+      event: "access_lost",
+      notifyUserIds: [bia.id.toString()],
+    });
+    expect(
+      await okJson(await api(`/api/v1/tasks/${task.id}`, { headers: asBia })),
+    ).toMatchObject({ review: null });
+    expect(await traces([ana.id], ["ana@example.com"])).toEqual([]);
   });
 
   test("a cancelled request runs nothing at its date", async () => {

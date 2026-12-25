@@ -781,8 +781,15 @@ export async function eraseAccount(
   await tx.commentReaction.deleteMany({ where: { userId: everyone } });
   await tx.requestWindow.deleteMany({ where: { userId: everyone } });
   await tx.requestUsageDaily.deleteMany({ where: { userId: everyone } });
+  // NOTE: fazer-ai/projects#1050. Only a review between the person and their own agents, which has
+  // nobody left to tell. One someone else asked of them moves to the tombstone still open, and the
+  // caller has `sweepReviews` end it once this commits, so whoever asked is told.
   await tx.taskWait.deleteMany({
-    where: { approverId: everyone, resolvedAt: null },
+    where: {
+      approverId: everyone,
+      requestedById: everyone,
+      resolvedAt: null,
+    },
   });
   await tx.taskAssignee.deleteMany({ where: { userId: everyone } });
 
@@ -1018,6 +1025,25 @@ export async function eraseAccount(
       await tx.comment.update({
         where: { id: comment.id },
         data: { body: next },
+      });
+  }
+  // NOTE: fazer-ai/projects#1050. The note of a review they were part of, open or answered. It has no
+  // mention list, so it reads like its copy in the history: a handle someone else holds now stays.
+  const reviewing = await tx.taskWait.findMany({
+    where: {
+      note: { not: null },
+      OR: [{ approverId: everyone }, { requestedById: everyone }],
+    },
+    select: { id: true, note: true },
+    orderBy: { id: "asc" },
+  });
+  for (const wait of reviewing) {
+    if (wait.note === null) continue;
+    const next = replaceMentions(wait.note, textHandles, tombstoneHandle);
+    if (next !== wait.note)
+      await tx.taskWait.update({
+        where: { id: wait.id },
+        data: { note: next },
       });
   }
   for (const [table, column] of MOVED)

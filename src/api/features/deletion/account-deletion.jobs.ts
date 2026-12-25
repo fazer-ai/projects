@@ -25,6 +25,7 @@ import { eraseAccount } from "@/api/features/deletion/account-erasure";
 import {
   bucketOf,
   deletionWarningAt,
+  dueAtAfterWarning,
 } from "@/api/features/deletion/deletion.rules";
 import {
   DELETION_OBJECT_TIMEOUT_MS,
@@ -40,6 +41,7 @@ import {
 } from "@/api/features/deletion/organization-deletion.service";
 import { invalidateEntitlements } from "@/api/features/plans/plans";
 import { closeUserSockets } from "@/api/features/realtime/realtime.service";
+import { sweepReviews } from "@/api/features/tasks/reviews/reviews.service";
 import { instanceTransaction } from "@/api/lib/cross-org";
 import logger from "@/api/lib/logger";
 import { isMailEnabled } from "@/api/lib/mail";
@@ -233,8 +235,9 @@ async function deleteOrganizationNow(
 //   (another owner left). Erasing would leave those people with no owner, so it waits for another owner
 //   or the organization's own deletion, and the section in the profile lists the organization again.
 // - `last_operator`: the instance would be left with no administrator.
-// - `unwarned`: a key or an OAuth grant asked, and the warning a week before never reached the person
-//   (mail turned off after the request). The browser session is the person; a credential is not.
+// - `unwarned`: a key or an OAuth grant asked, the warning a week before never reached the person, and
+//   mail is off. The browser session is the person; a credential is not. With mail on, the warning
+//   goes and the date moves a week ahead (`early`).
 export async function executeAccountDeletion(
   requestId: bigint,
   now: Date,
@@ -253,8 +256,28 @@ export async function executeAccountDeletion(
       });
       if (!row || row.userId === null) return { kind: "gone" as const };
       if (row.dueAt > now) return { kind: "early" as const, runAt: row.dueAt };
-      if (isCredential(row) && row.warnedAt === null)
-        return { kind: "held" as const, reason: "unwarned" as const };
+      if (isCredential(row) && row.warnedAt === null) {
+        if (!isMailEnabled())
+          return { kind: "held" as const, reason: "unwarned" as const };
+        // NOTE: fazer-ai/projects#1050. The warning's job ended at the date, so with mail back the
+        // warning goes now, for a date a week ahead: the person still gets the week to cancel.
+        const dueAt = dueAtAfterWarning(now);
+        await tx.deletionRequest.update({
+          where: { id: row.id },
+          data: { dueAt },
+        });
+        await upsertJob(tx, {
+          kind: ACCOUNT_DELETION_WARNING_KIND,
+          dedupeKey: accountDeletionJobKey(row.id),
+          payload: {
+            requestId: row.id.toString(),
+            userId: row.userId.toString(),
+          },
+          runAt: now,
+          orgId: null,
+        });
+        return { kind: "early" as const, runAt: dueAt };
+      }
       const personId = row.userId;
       const standing = await lockAndJudge(tx, personId);
       if (standing.blockers.length > 0)
@@ -331,6 +354,9 @@ export async function executeAccountDeletion(
     invalidateEntitlements(orgId);
   for (const photo of result.erased.photos) await afterCommit(photo);
   for (const id of result.erased.ids) closeUserSockets(id);
+  // NOTE: fazer-ai/projects#1050. The reviews asked of the person, on the tombstone now: ended here
+  // instead of at the planner's next pass, which ends whatever this one does not reach.
+  await sweepReviews({ approverId: result.erased.tombstoneId }, now);
   return { kind: "executed", ids: result.erased.ids };
 }
 
@@ -367,7 +393,8 @@ const runExecution: JobHandler = async (job, { now }) => {
 };
 
 // NOTE: the e-mail goes before `warned_at` is stamped, so a worker that dies in between leaves the
-// request unwarned and the retry sends it with the same idempotency key. With mail off there is
+// request unwarned and the retry sends it with the same idempotency key while the date is the same (a
+// late one, whose date moves with the send, goes again with the new date). With mail off there is
 // nobody to send it to: the job ends unstamped, which is what holds a credential's request.
 // Verifier on #962: run before the window opens (a week before the date), it sends nothing and stamps
 // nothing, and answers when the window opens, so the warning never goes out early and is never spent
@@ -398,12 +425,20 @@ export async function sendAccountDeletionWarning(
   // NOTE: Codex r1 on #962. With mail off now it is tried again, so mail turned back on before the due
   // date still warns the person (and lets a credential's request run).
   if (!isMailEnabled()) return "retry";
-  if (!(await notifyPerson(found.row, "warning", found.goesWith)))
+  // NOTE: fazer-ai/projects#1050. A credential's request runs only on this warning, so one that goes
+  // late takes the date with it: the person has the week counted from the e-mail, which carries the
+  // new date. Within one retry of the opening it is on time, and the date stays. The execution's job
+  // finds the date ahead and moves with it.
+  const late =
+    isCredential(found.row) &&
+    now.getTime() - opensAt.getTime() > ACCOUNT_DELETION_WARNING_RETRY_MS;
+  const dueAt = late ? dueAtAfterWarning(now) : found.row.dueAt;
+  if (!(await notifyPerson({ ...found.row, dueAt }, "warning", found.goesWith)))
     return "retry";
   await instanceTransaction((tx) =>
     tx.deletionRequest.updateMany({
       where: { id: found.row.id, warnedAt: null },
-      data: { warnedAt: now },
+      data: { warnedAt: now, ...(late && { dueAt }) },
     }),
   );
   return "done";
