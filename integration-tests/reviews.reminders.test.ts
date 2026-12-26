@@ -58,6 +58,24 @@ const reminders = async (taskId: string) =>
       return `${meta.event}:${meta.notifyUserIds.join(",")}`;
     });
 
+// NOTE: a zone at a fixed offset where it is now that hour, and a person moved there.
+const zoneAt = (hour: number) => {
+  const shift = (hour - new Date().getUTCHours() + 24) % 24;
+  const offset = shift > 12 ? shift - 24 : shift;
+  return offset >= 0 ? `Etc/GMT-${offset}` : `Etc/GMT+${-offset}`;
+};
+const place = (id: bigint, hour: number) =>
+  prisma.user.update({ where: { id }, data: { timezone: zoneAt(hour) } });
+
+// NOTE: fazer-ai/projects#1330. The nudge's limit is the approver's day, read from the server's clock and
+// from the database's (`task_waits.created_at`), so a clock pinned here would not hold both. A test that
+// expects a refusal for the rest of the day puts the approver where it is noon now.
+async function sceneAtNoon(): Promise<Scene> {
+  const ctx = await scene();
+  await place(ctx.gabriel.id, 12);
+  return ctx;
+}
+
 const nudge = (headers: Record<string, string>, id: string, reviewId: string) =>
   json(`${TASKS}/${id}/review/nudge`, "POST", { reviewId }, headers);
 
@@ -306,7 +324,7 @@ describeIntegration("Cobrar: whoever asked tells the approver again", () => {
   });
 
   test("once a day: a second one, or one on the day the approver already heard, is a 409", async () => {
-    const ctx = await scene();
+    const ctx = await sceneAtNoon();
     const fresh = await taskOfLucas(ctx, { title: "De hoje" });
     const today = await inReview(ctx, fresh);
     const sameDay = await nudge(
@@ -339,15 +357,7 @@ describeIntegration("Cobrar: whoever asked tells the approver again", () => {
 
   test("the day is the approver's, not the requester's nor the server's", async () => {
     const ctx = await scene();
-    // NOTE: a zone at a fixed offset where it is now two in the morning, or two in the afternoon.
-    const zoneAt = (hour: number) => {
-      const shift = (hour - new Date().getUTCHours() + 24) % 24;
-      const offset = shift > 12 ? shift - 24 : shift;
-      return offset >= 0 ? `Etc/GMT-${offset}` : `Etc/GMT+${-offset}`;
-    };
     const told = () => new Date(Date.now() - 6 * 3600_000);
-    const place = (id: bigint, hour: number) =>
-      prisma.user.update({ where: { id }, data: { timezone: zoneAt(hour) } });
     // NOTE: six hours ago was yesterday for an approver at 2 a.m., whatever it was for whoever
     // asked, at 2 p.m.
     await place(ctx.gabriel.id, 2);
@@ -422,7 +432,7 @@ describeIntegration("Cobrar: whoever asked tells the approver again", () => {
   });
 
   test("through MCP: task_review_nudge, with the routes' refusals", async () => {
-    const ctx = await scene();
+    const ctx = await sceneAtNoon();
     const { task, reviewId } = await askedAt(ctx, old());
     const key = async (cookie: string) =>
       (
@@ -517,14 +527,15 @@ describeIntegration("what a review notification says about its request", () => {
       nudgeAvailableAt: null,
     });
 
+    const { timezone } = await place(ctx.gabriel.id, 12);
     // NOTE: the approver heard today: the nudge would be refused, and the task says so too.
     await toldAt(reviewId, new Date());
     // NOTE: and when a nudge can go again: the start of the approver's next day (Codex r4 on
     // #277), the same instant on the notification and on the task.
-    const next = Temporal.Now.zonedDateTimeISO("America/Sao_Paulo")
+    const next = Temporal.Now.zonedDateTimeISO(timezone)
       .toPlainDate()
       .add({ days: 1 })
-      .toZonedDateTime({ timeZone: "America/Sao_Paulo" });
+      .toZonedDateTime({ timeZone: timezone });
     const nextAt = new Date(next.epochMilliseconds).toISOString();
     expect(await heard(ctx.asLucas, "stalled")).toEqual({
       event: "stalled",
@@ -574,13 +585,6 @@ describeIntegration("what a review notification says about its request", () => {
     const { reviewId } = await askedAt(ctx, MONDAY);
     expect(await remindReviews(at("2026-10-12T09:05:00-03:00"))).toBe(2);
     await dispatch();
-    const zoneAt = (hour: number) => {
-      const shift = (hour - new Date().getUTCHours() + 24) % 24;
-      const offset = shift > 12 ? shift - 24 : shift;
-      return offset >= 0 ? `Etc/GMT-${offset}` : `Etc/GMT+${-offset}`;
-    };
-    const place = (id: bigint, hour: number) =>
-      prisma.user.update({ where: { id }, data: { timezone: zoneAt(hour) } });
     await toldAt(reviewId, new Date(Date.now() - 6 * 3600_000));
     await place(ctx.gabriel.id, 2);
     await place(ctx.lucas.id, 14);
@@ -591,7 +595,7 @@ describeIntegration("what a review notification says about its request", () => {
   });
 
   test("a refused nudge is said in the reader's language", async () => {
-    const ctx = await scene();
+    const ctx = await sceneAtNoon();
     const task = await taskOfLucas(ctx);
     const asked = await inReview(ctx, task);
     const refused = await nudge(
@@ -630,7 +634,7 @@ describeIntegration("what a nudge and a reminder tell the tabs", () => {
   }
 
   test("a nudge publishes the task as changed, and a refused one does not", async () => {
-    const ctx = await scene();
+    const ctx = await sceneAtNoon();
     const { task, reviewId } = await askedAt(ctx, MONDAY);
     expect(
       await publishedFor(task.id, async () => {

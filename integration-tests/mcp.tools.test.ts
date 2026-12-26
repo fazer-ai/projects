@@ -24,6 +24,7 @@ function forModel(task: Task) {
 
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import { ageChanges } from "./helpers/changes";
+import { holdMidday, todayOf } from "./helpers/clock";
 import type { Change, Comment, Link } from "./helpers/collaboration";
 import { callTool, toolData, toolError, withoutAvatars } from "./helpers/mcp";
 import {
@@ -58,7 +59,7 @@ import {
 // cannot drift apart in what they answer or in what a key may see.
 
 const TZ = "America/Sao_Paulo";
-const today = () => Temporal.Now.plainDateISO(TZ);
+const today = () => todayOf(TZ);
 // NOTE: São Paulo has had no daylight saving since 2019, so its noon is always -03:00.
 const noon = (date: Temporal.PlainDate) => `${date.toString()}T12:00:00-03:00`;
 
@@ -140,6 +141,7 @@ async function changes(headers: Headers): Promise<Change[]> {
 }
 
 describeIntegration("the MCP domain tools against their REST twins", () => {
+  holdMidday();
   beforeAll(snapshotSeedStatuses);
   beforeEach(resetTaskFixtures);
   afterAll(resetTaskFixtures);

@@ -16,6 +16,7 @@ import {
   inOrganization,
   prisma,
 } from "@/tests/utils/integration-db";
+import { holdMidday, MIDDAY, todayOf } from "./helpers/clock";
 import {
   api,
   createHuman,
@@ -43,13 +44,13 @@ import {
   taskActivities,
 } from "./helpers/tasks";
 
-// NOTE: The dates here are relative to the real today, in the zone of the person asking: the roll
-// reads the server's clock, so a fixed date would test a different branch of the reference (due day
-// against today) depending on the day the suite runs. The engine's own suite pins exact dates with
-// an injected `now`; this one pins what the routes do with them.
+// NOTE: The dates here are relative to today, in the zone of the person asking, because the roll's
+// reference depends on whether the due day is before or after it. Today is the API clock's, held at
+// midday. The engine's own suite pins exact dates with an injected `now`; this one pins what the routes
+// do with them.
 
 const TZ = "America/Sao_Paulo";
-const today = () => Temporal.Now.plainDateISO(TZ);
+const today = () => todayOf(TZ);
 // NOTE: São Paulo has had no daylight saving since 2019, so its noon is always -03:00.
 const noon = (date: Temporal.PlainDate) => `${date.toString()}T12:00:00-03:00`;
 
@@ -140,6 +141,7 @@ async function waitForLockWaiters(count: number, timeoutMs = 10_000) {
 }
 
 describeIntegration("recurring tasks through the real app", () => {
+  holdMidday();
   beforeAll(snapshotSeedStatuses);
   beforeEach(resetTaskFixtures);
   afterAll(resetTaskFixtures);
@@ -457,7 +459,7 @@ describeIntegration("recurring tasks through the real app", () => {
   });
 
   // NOTE: fazer-ai/projects#46. Kiritimati (+14) and Pago Pago (-11) are 25 hours apart, so at any
-  // moment this suite runs they disagree on the date: an all-day task in one under a rule in the other
+  // moment they disagree on the date: an all-day task in one under a rule in the other
   // always completes across a day boundary. Its dates are read on its own calendar either way.
   test.each([
     ["Pacific/Pago_Pago", "-11:00", "Pacific/Kiritimati"],
@@ -466,7 +468,7 @@ describeIntegration("recurring tasks through the real app", () => {
     "an all-day task in %s under a rule in another zone rolls on its own calendar",
     async (taskZone, offset, ruleZone) => {
       const { asGabriel, project } = await setup();
-      const todayThere = Temporal.Now.plainDateISO(taskZone);
+      const todayThere = todayOf(taskZone);
       const noonThere = (date: Temporal.PlainDate) =>
         `${date.toString()}T12:00:00${offset}`;
       const roll = async (spec: string) => {
@@ -1647,7 +1649,7 @@ describeIntegration("recurring tasks through the real app", () => {
         completeOccurrence(tx, rollingTask, {
           seen: staleSeen,
           actor,
-          now: new Date(),
+          now: MIDDAY,
         }),
       ),
     );
@@ -2550,7 +2552,7 @@ describeIntegration("recurring tasks through the real app", () => {
             recurrenceId: staleRule.id,
           },
           actor,
-          now: new Date(),
+          now: MIDDAY,
         }),
       ),
     );

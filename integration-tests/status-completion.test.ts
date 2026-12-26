@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { describeIntegration } from "@/tests/utils/integration-db";
+import { holdMidday, todayOf } from "./helpers/clock";
 import {
   createHuman,
   json,
@@ -24,10 +25,10 @@ import {
 // path as `/complete` (docs/recurrence.md), and now answers the same way: `rolled` when it rolled a
 // recurring task, next to the `completionId` it already carried. Like `completionId`, it is absent
 // otherwise, so an ordinary PATCH still answers exactly what a GET reads. That is what lets the
-// panel's status field follow it with the checkbox's own toast and Undo. Dates relative to the
-// real today, as in recurrence.test.ts: the roll reads the server's clock.
+// panel's status field follow it with the checkbox's own toast and Undo. Dates relative to
+// today, the API clock's, as in recurrence.test.ts.
 const TZ = "America/Sao_Paulo";
-const tomorrow = () => Temporal.Now.plainDateISO(TZ).add({ days: 1 });
+const tomorrow = () => todayOf(TZ).add({ days: 1 });
 const noon = (date: Temporal.PlainDate) => `${date.toString()}T12:00:00-03:00`;
 
 type Rolled = { previousDueAt: string; nextDueAt: string } | null;
@@ -60,6 +61,7 @@ async function setup() {
 }
 
 describeIntegration("a status PATCH into DONE answers like /complete", () => {
+  holdMidday();
   beforeAll(snapshotSeedStatuses);
   beforeEach(resetTaskFixtures);
   afterAll(resetTaskFixtures);

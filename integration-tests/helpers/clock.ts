@@ -1,3 +1,4 @@
+import { afterEach, beforeEach } from "bun:test";
 import { clock } from "@/api/lib/clock";
 
 const originalNow = clock.now;
@@ -12,3 +13,17 @@ export function setClock(at: Date): void {
 export function restoreClock(): void {
   clock.now = originalNow;
 }
+
+// NOTE: noon in São Paulo and mid-afternoon in UTC.
+export const MIDDAY = new Date("2026-10-15T15:00:00.000Z");
+
+// NOTE: fazer-ai/projects#1330. A file that counts its dates from today reads the day more than once, and so
+// do the routes it calls: a midnight between two of those readings puts them a day apart. This holds the
+// API clock at midday for each test, and `todayOf` is that clock's day.
+export function holdMidday(): void {
+  beforeEach(() => setClock(MIDDAY));
+  afterEach(restoreClock);
+}
+
+export const todayOf = (timeZone: string): Temporal.PlainDate =>
+  clock.now().toZonedDateTimeISO(timeZone).toPlainDate();

@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  test,
+} from "bun:test";
 import { setPublisher } from "@/api/features/realtime/realtime.service";
 import {
   defaultWorkflowId,
@@ -11,6 +18,7 @@ import {
   prisma,
 } from "@/tests/utils/integration-db";
 import { ageChanges } from "./helpers/changes";
+import { restoreClock, setClock } from "./helpers/clock";
 import {
   holdTransaction,
   postLink,
@@ -125,11 +133,8 @@ async function waitForLockWaiter(timeoutMs = 10_000): Promise<void> {
   throw new Error("no backend blocked on a lock within the timeout");
 }
 
-function tomorrowIn(timezone: string): string {
-  return Temporal.Now.plainDateISO(timezone).add({ days: 1 }).toString();
-}
-
 describeIntegration("tasks through the real app", () => {
+  afterEach(restoreClock);
   beforeAll(snapshotSeedStatuses);
   beforeEach(resetTaskFixtures);
   afterAll(resetTaskFixtures);
@@ -420,14 +425,14 @@ describeIntegration("tasks through the real app", () => {
     `;
     expect(row?.due.toISOString()).toBe("2026-10-01T15:00:00.000Z");
 
+    // NOTE: 22:00 of the 15th in São Paulo and already the 16th in UTC, whose tomorrow is the 17th.
+    setClock(new Date("2026-10-16T01:00:00.000Z"));
     const tomorrow = await createTask(asGabriel, {
       title: "amanhã",
       projectId: project.id,
       dueAt: "amanhã",
     });
-    expect(tomorrow.dueAt).toBe(
-      `${tomorrowIn("America/Sao_Paulo")}T12:00:00-03:00`,
-    );
+    expect(tomorrow.dueAt).toBe("2026-10-16T12:00:00-03:00");
     expect(tomorrow.allDay).toBe(true);
 
     const exact = await createTask(asGabriel, {
