@@ -180,12 +180,10 @@ function ToastItemView({
 }) {
   const { t } = useTranslation();
   const assertive = toast.type === "error" || toast.type === "warning";
-  // NOTE: Radix keeps the toast mounted (and its action clickable) through the whole exit
-  // animation once it starts closing, so a double-click, or a click that lands right as it starts
-  // closing on its own, could fire the action a second time. For a recurring task's Undo, each
-  // call generates its own idempotency key and undoes another completion, not the same one twice
-  // (a review finding on this round's PR). Latching it makes every action here single-use, once.
-  const usedRef = useRef(false);
+  // NOTE: Radix keeps the button clickable through the exit animation. The action runs once (each call
+  // of a recurring task's Undo undoes another completion) and never after a swipe that dismissed the
+  // toast, but a tap just as the time ran out still counts.
+  const spentRef = useRef(false);
   const resolve = (text: ToastText) =>
     // biome-ignore lint/plugin/no-dynamic-i18n-key: keys come from TranslatableText, extracted via magic comments at each call site
     typeof text === "string" ? text : t(text.key, text.defaultValue);
@@ -205,6 +203,9 @@ function ToastItemView({
     <ToastPrimitive.Root
       open={toast.open}
       onOpenChange={onOpenChange}
+      onSwipeEnd={() => {
+        spentRef.current = true;
+      }}
       type={assertive ? "foreground" : "background"}
       duration={
         toast.persistent
@@ -288,10 +289,14 @@ function ToastItemView({
               sentenceBreak(description || message) +
               resolve(toast.action.label)
             }
-            onClick={() => {
-              if (usedRef.current) return;
-              usedRef.current = true;
+            // NOTE: Radix cancels a click that dragged a few pixels and does not close the toast on it,
+            // so that close is ours (fazer-ai/projects#1464). Any other stays Radix's, which hands the
+            // focus to the toasts' list: closing here too would tell `onDismiss` twice.
+            onClick={(event) => {
+              if (spentRef.current) return;
               toast.action?.onClick();
+              spentRef.current = true;
+              if (event.defaultPrevented && toast.open) onOpenChange(false);
             }}
             className={cn(
               "min-h-7 max-w-full rounded-md px-2.5 py-1 text-xs font-medium wrap-anywhere transition-colors",
@@ -527,6 +532,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <ToastPrimitive.Provider
         duration={TOAST_DURATION}
         swipeDirection="right"
+        // NOTE: Radix dismisses past this distance, not at it, so 50 px is the first that does.
+        swipeThreshold={49}
         label={t("toast.label", "Notification")}
       >
         {children}

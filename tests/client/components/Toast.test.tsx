@@ -1,6 +1,14 @@
 /// <reference lib="dom" />
 
-import { afterEach, describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  jest,
+  mock,
+  test,
+} from "bun:test";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   act,
@@ -192,7 +200,8 @@ describe("Toast", () => {
     fire();
     return { fire };
   }
-  const undo = { label: "Undo", onClick: () => {} };
+  const undoWith = (onClick: () => void) => ({ label: "Undo", onClick });
+  const undo = undoWith(() => {});
 
   test("a replacement shows its own description, and none when it brings none", () => {
     const { fire } = raiseInTurn(
@@ -264,46 +273,85 @@ describe("Toast", () => {
     ]);
   });
 
-  test("an action button is single-use: a second click (during the exit animation) does not fire it again", () => {
-    // NOTE: Radix keeps the toast mounted, and its action clickable, through the whole exit
-    // animation once it starts closing; a double-click, or a click landing right as it starts
-    // closing, could otherwise fire the action twice. For a recurring task's Undo, each call
-    // generates its own idempotency key and undoes ANOTHER completion, not the same one twice (a
-    // review finding on this round's PR).
-    let calls = 0;
-    function WithAction() {
-      const { showToast } = useToast();
-      return (
-        <button
-          type="button"
-          onClick={() =>
-            showToast("Task completed", "success", {
-              stack: true,
-              action: { label: "Undo", onClick: () => calls++ },
-            })
-          }
-        >
-          fire
-        </button>
-      );
-    }
-    render(
-      <ToastProvider>
-        <WithAction />
-      </ToastProvider>,
+  // NOTE: fazer-ai/projects#1464. Radix cancels the click of a press that moved to the right, so it does
+  // not close the toast on it, and from 50 px on the move itself dismisses the toast.
+  describe("the action, whatever the mouse does", () => {
+    const press = (button: HTMLElement, moved: number) => {
+      button.setPointerCapture = () => {};
+      button.hasPointerCapture = () => false;
+      const at = (clientX: number) => ({ button: 0, clientX, clientY: 0 });
+      fireEvent.pointerDown(button, at(0));
+      fireEvent.pointerMove(button, at(moved));
+      fireEvent.pointerUp(button, at(moved));
+      fireEvent.click(button);
+    };
+    // NOTE: an exit animation, which is what keeps the button on screen after the first click.
+    const exit = document.createElement("style");
+    exit.textContent = "[data-state=closed] { animation-name: exit }";
+    beforeEach(() => document.head.append(exit));
+    afterEach(() => exit.remove());
+
+    test.each([
+      ["a click", [0], 1],
+      ["a double click", [0, 0], 1],
+      ["a click that drags", [49], 1],
+      ["a swipe that dismisses the toast", [50], 0],
+    ] as [string, number[], number][])(
+      "%s closes the toast, and `onDismiss` is told once",
+      async (_, moves, runs) => {
+        const onClick = mock(() => {});
+        const onDismiss = mock(() => {});
+        raiseInTurn({
+          message: "New version",
+          options: { action: undoWith(onClick), onDismiss },
+        });
+        const button = screen.getByRole("button", { name: "Undo" });
+        for (const moved of moves) press(button, moved);
+        expect(onClick).toHaveBeenCalledTimes(runs);
+        expect(onDismiss).toHaveBeenCalledTimes(1);
+        await waitFor(() => expect(button).not.toBeInTheDocument());
+      },
     );
-    act(() => screen.getByRole("button", { name: "fire" }).click());
-    const undo = screen.getByRole("button", { name: "Undo" });
-    // NOTE: dispatched back-to-back in the SAME `act()`, before React processes the close the
-    // first click's own `onClose` (composed into Radix's `Toast.Action`) triggers: this is the
-    // window where a real double-click, or a click landing right as the exit animation starts,
-    // reaches the same still-mounted button twice. A single `act()` per click would let the first
-    // one's unmount land before the second is dispatched, missing the race entirely.
-    act(() => {
-      undo.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-      undo.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+
+    test("the action hands the focus it held to the toasts' list", () => {
+      raiseInTurn({ message: "Discarded", options: { action: undo } });
+      const button = screen.getByRole("button", { name: "Undo" });
+      act(() => button.focus());
+      fireEvent.click(button);
+      expect(document.activeElement).toBe(button.closest("ol"));
     });
-    expect(calls).toBe(1);
+
+    test("a tap on a toast whose time just ran out still runs the action", () => {
+      jest.useFakeTimers();
+      try {
+        const onClick = mock(() => {});
+        const onDismiss = mock(() => {});
+        raiseInTurn({
+          message: "Discarded",
+          options: { action: undoWith(onClick), onDismiss },
+        });
+        const button = screen.getByRole("button", { name: "Undo" });
+        act(() => jest.advanceTimersByTime(10_000));
+        expect(button.closest("li")).toHaveAttribute("data-state", "closed");
+        press(button, 0);
+        expect(onClick).toHaveBeenCalledTimes(1);
+        expect(onDismiss).toHaveBeenCalledTimes(1);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    test("a toast the action raises in the same slot stays", () => {
+      const { fire } = raiseInTurn(
+        { message: "First", options: { action: undoWith(() => fire()) } },
+        { message: "Second" },
+      );
+      press(screen.getByRole("button", { name: "Undo" }), 15);
+      expect(screen.getByText("Second").closest("li")).toHaveAttribute(
+        "data-state",
+        "open",
+      );
+    });
   });
 
   // NOTE: fazer-ai/projects#61, Codex r6. A modal opened before any toast hides everything outside
