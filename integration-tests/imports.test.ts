@@ -555,6 +555,11 @@ async function clearRuns() {
   await prisma.$executeRaw`DELETE FROM "activities" WHERE org_id <> 1`;
 }
 
+// NOTE: fazer-ai/projects#669. Two tests below export and import a whole organization more than once, and passed
+// the 30 s of the run (33.8 s and 31.4 s) at a load average between 55 and 88, with nothing wrong. A test's own
+// limit wins over the command's `--timeout`.
+const HEAVY = 120_000;
+
 describeIntegration("import of an organization's archive (#947)", () => {
   beforeAll(async () => {
     await snapshotSeedStatuses();
@@ -874,26 +879,30 @@ describeIntegration("import of an organization's archive (#947)", () => {
     expect(task?.detail).toContain("Bia Exemplo");
   });
 
-  test("a task purged at the destination and recreated by an import is skipped by the next one", async () => {
-    const w = await world();
-    await seed(w.headers, w.biaHeaders, w.bia.id);
-    const first = await exportTo(w.headers, "a.zip");
-    await importFile(2n, w.dona.id, first.path);
-    const victim = await prisma.task.findFirstOrThrow({
-      where: { orgId: 2n, title: "Gravar a aula" },
-      select: { id: true, externalId: true },
-    });
-    await prisma.$executeRaw`DELETE FROM tasks WHERE id = ${victim.id}`;
-    const recreated = await importFile(2n, w.dona.id, first.path);
-    expect(recreated.report.created.tasks).toBe(1);
-    const third = await importFile(2n, w.dona.id, first.path);
-    expect(third.report.created.tasks).toBe(0);
-    expect(
-      await prisma.task.count({
-        where: { orgId: 2n, externalId: victim.externalId },
-      }),
-    ).toBe(1);
-  });
+  test(
+    "a task purged at the destination and recreated by an import is skipped by the next one",
+    async () => {
+      const w = await world();
+      await seed(w.headers, w.biaHeaders, w.bia.id);
+      const first = await exportTo(w.headers, "a.zip");
+      await importFile(2n, w.dona.id, first.path);
+      const victim = await prisma.task.findFirstOrThrow({
+        where: { orgId: 2n, title: "Gravar a aula" },
+        select: { id: true, externalId: true },
+      });
+      await prisma.$executeRaw`DELETE FROM tasks WHERE id = ${victim.id}`;
+      const recreated = await importFile(2n, w.dona.id, first.path);
+      expect(recreated.report.created.tasks).toBe(1);
+      const third = await importFile(2n, w.dona.id, first.path);
+      expect(third.report.created.tasks).toBe(0);
+      expect(
+        await prisma.task.count({
+          where: { orgId: 2n, externalId: victim.externalId },
+        }),
+      ).toBe(1);
+    },
+    HEAVY,
+  );
 
   test("an organization suspended or with a deletion scheduled refuses the import", async () => {
     const w = await world();
@@ -945,34 +954,38 @@ describeIntegration("import of an organization's archive (#947)", () => {
     ).rejects.toMatchObject({ code: "not_member" });
   });
 
-  test("a newer export of a recurring task already imported, with one more completion, brings neither the completion nor a new rule", async () => {
-    const w = await world();
-    const seeded = await seed(w.headers, w.biaHeaders, w.bia.id);
-    const first = await exportTo(w.headers, "a.zip");
-    await importFile(2n, w.dona.id, first.path);
-    const imported = await prisma.task.findFirstOrThrow({
-      where: { orgId: 2n, title: "Gravar a aula" },
-      include: { recurrence: true, completions: true },
-    });
-    await okJson(
-      await json(
-        `/api/v1/tasks/${seeded.second.id}/complete`,
-        "POST",
-        {},
-        w.headers,
-      ),
-    );
-    const newer = await exportTo(w.headers, "newer.zip");
-    const { report } = await importFile(2n, w.dona.id, newer.path);
-    expect(report.created.completions).toBe(0);
-    const after = await prisma.task.findFirstOrThrow({
-      where: { id: imported.id },
-      include: { recurrence: true, completions: true },
-    });
-    expect(after.completions.length).toBe(imported.completions.length);
-    expect(after.recurrence).toEqual(imported.recurrence);
-    expect(after.dueAt).toEqual(imported.dueAt);
-  });
+  test(
+    "a newer export of a recurring task already imported, with one more completion, brings neither the completion nor a new rule",
+    async () => {
+      const w = await world();
+      const seeded = await seed(w.headers, w.biaHeaders, w.bia.id);
+      const first = await exportTo(w.headers, "a.zip");
+      await importFile(2n, w.dona.id, first.path);
+      const imported = await prisma.task.findFirstOrThrow({
+        where: { orgId: 2n, title: "Gravar a aula" },
+        include: { recurrence: true, completions: true },
+      });
+      await okJson(
+        await json(
+          `/api/v1/tasks/${seeded.second.id}/complete`,
+          "POST",
+          {},
+          w.headers,
+        ),
+      );
+      const newer = await exportTo(w.headers, "newer.zip");
+      const { report } = await importFile(2n, w.dona.id, newer.path);
+      expect(report.created.completions).toBe(0);
+      const after = await prisma.task.findFirstOrThrow({
+        where: { id: imported.id },
+        include: { recurrence: true, completions: true },
+      });
+      expect(after.completions.length).toBe(imported.completions.length);
+      expect(after.recurrence).toEqual(imported.recurrence);
+      expect(after.dueAt).toEqual(imported.dueAt);
+    },
+    HEAVY,
+  );
 
   test("the import writes nothing outside its organization, and a trashed task comes back trashed with its file restorable", async () => {
     const w = await world();

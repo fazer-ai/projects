@@ -1010,6 +1010,30 @@ describe("this repository's scripts and their tests", () => {
     );
     expect(reasons(inputs)).toEqual(listed.map(([path]) => [path, "fence"]));
   });
+
+  // NOTE: the guard names the running test file from what a preload writes, and its test imports neither the
+  // preload nor `bunfig.toml`, so only the list can select it.
+  test.each<[string, "fence" | undefined]>([
+    ["scripts/test-memory-guard.ts", "fence"],
+    ["bunfig.toml", "fence"],
+    ["tests/test-progress.ts", "fence"],
+    ["tests/utils/test-file-load.ts", "fence"],
+    ["tests/happy-dom.ts", undefined],
+  ])(
+    "%s staged selects the memory guard's test as %p",
+    async (path, reason) => {
+      const files = await readIndex();
+      expect(files.has(path)).toBe(true);
+      const { roots } = selectTests({
+        files,
+        staged: [{ path, deleted: false }],
+      });
+      const unit = roots.find((root) => root.root.name === "unit");
+      expect(unit?.files.get("tests/scripts/test-memory-guard.test.ts")).toBe(
+        reason,
+      );
+    },
+  );
 });
 
 // NOTE: each root runs the way `bun run test` runs it.

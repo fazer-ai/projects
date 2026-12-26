@@ -630,7 +630,9 @@ describeIntegration("an organization deletion that meets a refusal", () => {
     expect(job.attempts).toBe(0);
     expect((await read(requestId)).executedAt).toBeNull();
     await dropFailingTrigger();
-    await ticks(2, new Date(NOW.getTime() + DAY));
+    // NOTE: the pool can still hand the first run a connection that was ended above, and the job then asks for five
+    // more minutes: the clock moves between runs.
+    await ticks(4, new Date(NOW.getTime() + DAY), HOUR);
     expect((await read(requestId)).executedAt).not.toBeNull();
   });
 

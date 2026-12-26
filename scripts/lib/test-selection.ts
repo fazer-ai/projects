@@ -139,7 +139,8 @@ export const OWN_INPUTS: ReadonlyMap<string, RegExp> = new Map([
   ],
   [
     "tests/scripts/test-memory-guard.test.ts",
-    /^scripts\/test-memory-guard\.ts$/,
+    // NOTE: the guard names the running test file through the preload `bunfig.toml` starts.
+    /^(scripts\/test-memory-guard\.ts|bunfig\.toml|tests\/test-progress\.ts|tests\/utils\/test-file-load\.ts)$/,
   ],
 ]);
 // NOTE: a call that lists a directory. A test-side file that makes one reads a tree without naming
