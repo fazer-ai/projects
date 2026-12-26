@@ -1043,20 +1043,40 @@ describe("AttachmentViewer, text and media (#294)", () => {
   // NOTE: Codex r6 on #299: the budget check parses, so it never runs in the render that puts the text
   // on screen; the stage shows loading until it answers.
   test("a markdown's budget check runs after the text arrives, not in that render: loading first, then the markdown", async () => {
-    const late = deferred<Response>();
-    const { dialog } = await openFile(
-      [attachment("56", "notas.md", "text/markdown", "markdown")],
-      { "GET /api/v1/attachments/:id/text": () => late.promise },
-    );
-    await act(async () => {
+    const { requestIdleCallback, cancelIdleCallback } = window;
+    // NOTE: the idle moment is held here, since a timer can fire before the assertion on a loaded machine.
+    const idle = new Map<number, IdleRequestCallback>();
+    let handles = 0;
+    window.requestIdleCallback = (run) => {
+      handles += 1;
+      idle.set(handles, run);
+      return handles;
+    };
+    window.cancelIdleCallback = (handle) => void idle.delete(handle);
+    try {
+      const late = deferred<Response>();
+      const { dialog } = await openFile(
+        [attachment("56", "notas.md", "text/markdown", "markdown")],
+        { "GET /api/v1/attachments/:id/text": () => late.promise },
+      );
+      expect(idle.size).toBe(0);
       late.resolve(textReply("# Título\n\nTexto.\n"));
-    });
-    expect(dialog.querySelector("[data-preview]")).toBeNull();
-    expect(within(dialog).getByRole("status")).toBeInTheDocument();
-    const view = await stage(dialog, "markdown");
-    expect(
-      within(view).getByRole("heading", { name: "Título" }),
-    ).toBeInTheDocument();
+      await waitFor(() => expect(idle.size).toBe(1));
+      expect(dialog.querySelector("[data-preview]")).toBeNull();
+      expect(within(dialog).getByRole("status")).toBeInTheDocument();
+      act(() => {
+        for (const run of idle.values())
+          run({ didTimeout: false, timeRemaining: () => 50 });
+      });
+      const view = await stage(dialog, "markdown");
+      expect(
+        within(view).getByRole("heading", { name: "Título" }),
+      ).toBeInTheDocument();
+    } finally {
+      cleanup();
+      window.requestIdleCallback = requestIdleCallback;
+      window.cancelIdleCallback = cancelIdleCallback;
+    }
   });
 
   test("SVG and HTML still never reach the text route nor the preview route", async () => {
