@@ -4494,8 +4494,10 @@ describeIntegration("no control is painted over on the app's pages", () => {
           url: origin,
         },
       ]);
+      // NOTE: a task's mentions ask its project who sees it (fazer-ai/projects#1126), and the plain search only
+      // when that has no answer.
       await context.route(
-        (url) => url.pathname === "/api/v1/people",
+        (url) => /^\/api\/v1\/(projects\/\d+\/)?people$/.test(url.pathname),
         async (route) => {
           const response = await route.fetch();
           await Bun.sleep(600);
