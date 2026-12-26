@@ -94,7 +94,11 @@ describeIntegration(
       });
       expect(result.isError).toBeFalsy();
       const answer = result.structuredContent as Record<string, unknown>;
-      expect(Object.keys(answer).sort()).toEqual(["changed", "task"]);
+      expect(Object.keys(answer).sort()).toEqual([
+        "changed",
+        "task",
+        "withoutAccess",
+      ]);
       expect(answer.changed).toEqual({ priority: { before: 0, after: 3 } });
       const row = answer.task as Record<string, unknown>;
       expect(row.title).toBe("Descrição longa");

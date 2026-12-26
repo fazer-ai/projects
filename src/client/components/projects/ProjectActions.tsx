@@ -3,6 +3,7 @@ import {
   type ReactNode,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
 } from "react";
 import { useTranslation } from "react-i18next";
@@ -20,6 +21,7 @@ import {
   isRetryableIdempotentWriteStatus,
   type SubmissionAttempt,
 } from "@/client/lib/idempotency";
+import { publishProjectAccess } from "@/client/lib/projectAccess";
 import { uploadProjectIcon } from "@/client/lib/projectIcons";
 import {
   childCount,
@@ -547,6 +549,9 @@ export function ProjectActionsProvider({ children }: { children: ReactNode }) {
       nodes.find((other) => other.id === node.parentId) ?? null,
     [nodes],
   );
+
+  const { share } = value;
+  useEffect(() => publishProjectAccess({ nodes, share }), [nodes, share]);
 
   return (
     <ProjectActionsContext.Provider value={value}>

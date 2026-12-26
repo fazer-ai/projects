@@ -9,6 +9,7 @@ import {
 import { serializeApiKey } from "@/api/features/core/api-keys/api-keys.http";
 import { avatarUrlOf } from "@/api/features/core/principals/avatar";
 import {
+  serializePeopleOfProject,
   serializePeoplePage,
   whoamiOf,
 } from "@/api/features/core/principals/principals.http";
@@ -19,7 +20,11 @@ import {
   PEOPLE_MAX_LIMIT,
   searchPeople,
 } from "@/api/features/core/principals/principals.service";
+import { IdArg, requireProjectToolId } from "@/api/features/mcp/tools/args";
 import { defineTool, McpToolError } from "@/api/features/mcp/tools/define";
+import { searchPeopleOfProject } from "@/api/features/tasks/projects/access.service";
+import { viewerOf } from "@/api/features/tasks/projects/projects.service";
+import { TaskNotFoundError } from "@/api/features/tasks/tasks/tasks.service";
 import { translate } from "@/api/lib/i18n";
 import { ID_PATTERN, MAX_BIGINT_ID, parseCursor } from "@/shared/ids";
 import { literalUnion } from "@/shared/literal-union";
@@ -39,12 +44,15 @@ const WHOAMI = defineTool({
   handler: async (_args, { principal }) => whoamiOf(principal),
 });
 
+const projectNotFound = () => new TaskNotFoundError("project");
+
 const PEOPLE_SEARCH = defineTool({
   name: "people_search",
-  description: `Find the members of the organization and their agents, by a case-insensitive substring of name, email or handle; without \`q\` lists everyone. \`kind\` (HUMAN or AGENT) keeps one of the two. Deactivated users are never returned. Use it to turn a name into the \`handle\` other tools take (assignees, mentions). Paginated: \`limit\` (default ${PEOPLE_DEFAULT_LIMIT}, at most ${PEOPLE_MAX_LIMIT}) and \`offset\`; \`total\` counts every match.`,
+  description: `Find the members of the organization and their agents, by a case-insensitive substring of name, email or handle; without \`q\` lists everyone. \`kind\` (HUMAN or AGENT) keeps one of the two. Deactivated users are never returned. Use it to turn a name into the \`handle\` other tools take (assignees, mentions). Paginated: \`limit\` (default ${PEOPLE_DEFAULT_LIMIT}, at most ${PEOPLE_MAX_LIMIT}) and \`offset\`; \`total\` counts every match. With \`projectId\`, each row also carries \`hasAccess\`: whether that person sees the project and its tasks. Someone without access can still be assigned or mentioned, but hears nothing of it; a project you cannot see is not_found.`,
   mode: "read",
   scope: "read",
   input: Type.Object({
+    projectId: Type.Optional(IdArg("A project you can see.")),
     q: Type.Optional(Type.String({ maxLength: 200 })),
     kind: Type.Optional(literalUnion(Object.values(UserKind))),
     limit: Type.Optional(
@@ -54,10 +62,19 @@ const PEOPLE_SEARCH = defineTool({
       Type.Integer({ minimum: 0, maximum: MAX_PAGINATION_OFFSET }),
     ),
   }),
-  handler: async (args, { principal }) =>
-    serializePeoplePage(
-      await searchPeople({ ...args, orgId: principal.orgId }),
-    ),
+  handler: async ({ projectId, ...search }, { principal }) => {
+    if (projectId === undefined)
+      return serializePeoplePage(
+        await searchPeople({ ...search, orgId: principal.orgId }),
+      );
+    const page = await searchPeopleOfProject(
+      viewerOf(principal),
+      await requireProjectToolId(principal.orgId, projectId, projectNotFound),
+      search,
+    );
+    if (!page) throw projectNotFound();
+    return serializePeopleOfProject(page);
+  },
 });
 
 const CHANGES_SINCE = defineTool({

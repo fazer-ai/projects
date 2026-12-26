@@ -63,6 +63,10 @@ import {
 } from "@/client/components/tasks/MergeTaskDialog";
 import { MoveTaskDialog } from "@/client/components/tasks/MoveTaskDialog";
 import {
+  NoAccessMark,
+  NoAccessNotice,
+} from "@/client/components/tasks/NoAccessNotice";
+import {
   type PickerOption,
   PickerPopover,
 } from "@/client/components/tasks/PickerPopover";
@@ -124,7 +128,7 @@ import {
   tickLanded,
   usePendingTick,
 } from "@/client/lib/pendingTicks";
-import { searchPeople } from "@/client/lib/people";
+import { searchPeopleIn } from "@/client/lib/people";
 import { occurrenceIdentity } from "@/client/lib/taskDates";
 import { matchTaskPath } from "@/client/lib/taskLinks";
 import {
@@ -1343,6 +1347,7 @@ function TaskDetail({
                 {tab === "comments" && (
                   <TaskComments
                     taskId={task.id}
+                    projectId={task.projectId}
                     count={task.commentsCount}
                     countAsOf={countsAsOf}
                     draft={newCommentDraft}
@@ -1670,6 +1675,10 @@ function DescriptionField({
     setEditing(true);
   };
   const pasteFiles = usePastedFiles(task.id);
+  const searchPeople = useMemo(
+    () => searchPeopleIn(task.projectId),
+    [task.projectId],
+  );
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(task.description ?? "");
   const [saving, setSaving] = useState(false);
@@ -1710,6 +1719,7 @@ function DescriptionField({
       {editing ? (
         <div className="flex flex-col gap-2">
           <MarkdownEditor
+            searchPeople={searchPeople}
             label={t("task.fields.description", "Description")}
             maxLength={TASK_DESCRIPTION_MAX_LENGTH}
             value={draft}
@@ -1751,6 +1761,13 @@ function DescriptionField({
           <Plus className="h-4 w-4" aria-hidden="true" />
           {t("task.description.add", "Add a description")}
         </button>
+      )}
+      {!editing && (
+        <NoAccessNotice
+          spot={`description:${task.id}`}
+          projectId={task.projectId}
+          stillNamed={task.mentionUserIds}
+        />
       )}
     </section>
   );
@@ -1855,10 +1872,10 @@ function AssigneesField({
         onPatch(pickedIds(picks, "addAssigneeIds", "removeAssigneeIds")),
     );
   const load = async (query: string): Promise<PickerOption[]> =>
-    (await searchPeople(query)).map((person) => ({
+    (await searchPeopleIn(task.projectId)(query)).map((person) => ({
       id: person.id,
       label: person.name ?? person.handle,
-      // NOTE: people first, agents under their own heading (fazer-ai/projects#211); searchPeople
+      // NOTE: people first, agents under their own heading (fazer-ai/projects#211); the search
       // already answers in that order.
       section:
         person.kind === "AGENT"
@@ -1877,13 +1894,20 @@ function AssigneesField({
       // NOTE: whose agent it is (fazer-ai/projects#80): two people's "Agente de Ana" are told
       // apart by their owner, as in the @mention list.
       trailing:
-        person.kind === "AGENT"
-          ? person.owner
-            ? t("markdown.mentions.agentOf", "agent of @{{owner}}", {
-                owner: person.owner.handle,
-              })
-            : t("markdown.mentions.agent", "agent")
-          : undefined,
+        person.kind === "AGENT" || person.hasAccess === false ? (
+          <span className="flex min-w-0 items-center gap-2">
+            {person.kind === "AGENT" && (
+              <span className="min-w-0 truncate">
+                {person.owner
+                  ? t("markdown.mentions.agentOf", "agent of @{{owner}}", {
+                      owner: person.owner.handle,
+                    })
+                  : t("markdown.mentions.agent", "agent")}
+              </span>
+            )}{" "}
+            {person.hasAccess === false && <NoAccessMark />}
+          </span>
+        ) : undefined,
     }));
   return (
     <div className="flex flex-wrap items-center gap-1.5 pt-1">
@@ -1924,6 +1948,13 @@ function AssigneesField({
         load={load}
         onToggle={(option, select) => pick(option.id, option.label, select)}
       />
+      <div className="w-full empty:hidden">
+        <NoAccessNotice
+          spot={`assignees:${task.id}`}
+          projectId={task.projectId}
+          stillNamed={task.assignees.map((person) => person.id)}
+        />
+      </div>
     </div>
   );
 }

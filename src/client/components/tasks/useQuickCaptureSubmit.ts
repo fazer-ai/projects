@@ -3,6 +3,10 @@ import { useTranslation } from "react-i18next";
 import type { QuickCaptureSubmit } from "@/client/components/QuickCapture";
 import { useToast } from "@/client/components/Toast";
 import { useTasksLive } from "@/client/contexts/TasksLiveContext";
+import {
+  assignedWithoutAccess,
+  withoutAccessSentence,
+} from "@/client/lib/noAccess";
 import { isQueuedResult } from "@/client/lib/offlineQueue";
 import { addDays, todayIn, zonedIso } from "@/client/lib/taskDates";
 import { useOpenTask } from "@/client/lib/taskLinks";
@@ -104,7 +108,14 @@ export function useQuickCaptureSubmit(): QuickCaptureSubmit {
                       "quickCapture.createdPersonal",
                       "Task created in Personal",
                     );
-        showToast(message, "success", {
+        // NOTE: fazer-ai/projects#1126. The task is not on screen yet, so the toast says it here, and the
+        // panel's notice once the task is opened.
+        const left = assignedWithoutAccess(task);
+        const told =
+          left.length > 0
+            ? `${message}. ${withoutAccessSentence(t, i18n.language, left, "task")}`
+            : message;
+        showToast(told, "success", {
           stack: true,
           action: {
             label: t("quickCapture.open", "Open"),

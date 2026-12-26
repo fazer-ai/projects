@@ -191,7 +191,12 @@ export async function createTask(
   if (res.status !== 201) {
     throw new Error(`task creation failed: ${res.status} ${await res.text()}`);
   }
-  return (await res.json()) as Task;
+  // NOTE: the task alone, as every read answers it: `withoutAccess` belongs to the write
+  // (fazer-ai/projects#1126).
+  const { withoutAccess: _, ...task } = (await res.json()) as Task & {
+    withoutAccess: unknown[];
+  };
+  return task;
 }
 
 export const getTask = (headers: Headers, id: string) =>

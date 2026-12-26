@@ -279,7 +279,7 @@ Which HTTP route has a tool, and why the others do not, is `src/api/features/mcp
 - **People and labels by name.** `assigneeHandles` (and `addAssigneeHandles`/`removeAssigneeHandles`) take `@lucas` or `lucas`, without regard to case, next to or instead of the id lists; the two are merged. `labels` (and `addLabels`/`removeLabels`) take existing titles, without regard to case. A handle or a title nobody has is `unprocessable`, naming it, and nothing is written: a label is never created by a typo. Names are resolved inside the write's transaction.
 - **Dates** take what REST takes: an ISO timestamp with an offset, a `YYYY-MM-DD` date (a whole day, stored as 12:00 in the task's zone), or `hoje`, `amanhã`, `today`, `tomorrow` in the caller's zone. The issue's `due`/`start` and the REST spellings `dueAt`/`startAt` are both accepted; sending both spellings of one date is `invalid_arguments`. `null` clears.
 - **`task_get` leaves out what only the web app reads** (fazer-ai/projects#1239): every `avatarUrl`, at any depth, and `descriptionText`, the description again without markdown. A Google avatar URL is about 1,100 characters, and two of them were 55% of a `task_get`. The comment writes (`task_comment`, `project_comment`, `comment_update`, `comment_checklist_toggle`, `comment_react`, `comment_delete`) leave out `avatarUrl` the same way. REST keeps both.
-- **A task write returns `{ task, changed }`** (fazer-ai/projects#1239): `task_update`, `task_complete`, `task_reopen`, `task_move`, `task_checklist_toggle` and the five review writes. `task` is the task as it is now, as a list row (the compact row above, short description included), and `changed` holds only the fields the call moved, each `{ before, after }` in the row's form, `updatedAt` aside. A description that changed is `{ before: { length }, after: { length } }`, never its text. Changing a task's priority used to return its description twice. What else a tool returns stays beside them (`rolled`, `effect`, `comment`). `task_delete` returns `{ task, deleted: true }` with the row as it was, `task_restore` `{ task, restored: true }`, and `task_create` `{ task }` alone. `task_get` reads the whole task. The ledger still records the full `before` and `after`, so a replay answers the same.
+- **A task write returns `{ task, changed }`** (fazer-ai/projects#1239): `task_update`, `task_complete`, `task_reopen`, `task_move`, `task_checklist_toggle` and the five review writes. `task` is the task as it is now, as a list row (the compact row above, short description included), and `changed` holds only the fields the call moved, each `{ before, after }` in the row's form, `updatedAt` aside. A description that changed is `{ before: { length }, after: { length } }`, never its text. Changing a task's priority used to return its description twice. What else a tool returns stays beside them (`rolled`, `effect`, `comment`). `task_delete` returns `{ task, deleted: true }` with the row as it was, `task_restore` `{ task, restored: true }`, and `task_create` `{ task }`. `task_create`, `task_update` and `task_review_request_changes` add `withoutAccess` (`task_create` below). `task_get` reads the whole task. The ledger still records the full `before` and `after`, so a replay answers the same.
 - **Every other write returns `before` and `after`**, or `created` for a creation. `before` is read when the call starts, from the key's point of view. For a project, `before` omits `path`, `accessFromId` and `canManage` (each is computed for whoever reads it, and a replay may be read by a narrower key) and `after` is read again for the key asking, as the REST routes do. `task_recurrence_remove` returns `after: null`; the recurrence tools return the rule, not the task. `task_link` returns `before: null` for a new link and the existing link when it was already there. `task_subscribe` and `project_subscribe` return the caller's own subscription, `null` when there is none, so an unsubscribe returns `after: null`. A call that changes nothing returns `before` equal to `after`.
 - **Realtime.** A task write publishes the same `tasks.changed` events as REST, after its transaction commits and never for a replay.
 - **Attachments are off without a bucket.** Without the `ATTACHMENTS_S3_*` variables every attachment tool but `attachment_limits` answers `unavailable` with a message that says so ([`attachments.md`](attachments.md)); `attachment_limits` answers `configured: false`, which is how an agent learns the feature is off, and `task_get` carries an empty `attachments`. The transport reads a request of up to twice the base64 of the `attachment_upload` limit (`mcpMaxRequestBodySize`), so a call somewhat over that limit still reaches the tool and is refused with the pointer to `attachment_upload_begin`. The batch guard in `mcp.controller.ts` reads the body up to the same bound (`src/api/features/mcp/mcp.limits.ts`), the one size every check of an MCP request reads, so a batch padded past the SDK's 4 MiB default is still refused as a batch (Codex r4 on #234); a unit test fails on any file that names the SDK's own constant.
@@ -316,6 +316,8 @@ Identical to `GET /api/v1/me` with the same key, except `via` (`API_KEY` there).
 ```
 
 Same payload and same visibility as `GET /api/v1/people`: deactivated users are in neither. An agent carries its `owner`, so a mention can say whose agent it is; a human has `owner: null`.
+
+With `projectId`, the payload is that of `GET /api/v1/projects/:id/people`: the same people, each with `hasAccess`, whether they see that project and its tasks (fazer-ai/projects#1126). A project the key may not see is `not_found`.
 
 ### `organization_get`
 
@@ -623,8 +625,10 @@ The task's own history, newest first, in the shape of `changes_since`: every act
 ```
 
 ```json
-{ "task": { "id": "1", "project": { "id": "1", "title": "Pessoal", "kind": "PERSONAL" }, "title": "Ligar para o cliente", "dueAt": "2026-09-24T12:00:00-03:00", "allDay": true, "assignees": [{ "id": "2", "handle": "lucas", "kind": "HUMAN" }], "hasDescription": false, "...": "..." } }
+{ "task": { "id": "1", "project": { "id": "1", "title": "Pessoal", "kind": "PERSONAL" }, "title": "Ligar para o cliente", "dueAt": "2026-09-24T12:00:00-03:00", "allDay": true, "assignees": [{ "id": "2", "handle": "lucas", "kind": "HUMAN" }], "hasDescription": false, "...": "..." }, "withoutAccess": [{ "id": "2", "handle": "lucas", "name": "Lucas Moreira", "kind": "HUMAN", "as": ["assigned"] }] }
 ```
+
+`withoutAccess` lists the people the call assigned or mentioned who cannot see the task, `[]` when there is none (fazer-ai/projects#1126, docs/collaboration.md). The write is kept, but they are not notified, so the agent tells the person it works for. `task_update`, `task_comment`, `project_comment`, `comment_update` and `task_review_request_changes` answer it too, and an edit lists only the people it adds.
 
 Without `projectId` the task lands in the personal project of the person the key sees as: an agent's goes to its owner's, authored by the agent. `recurrence` takes a spec (`daily`, `weekly:sex`, `monthly-last`, `every:30d`, a raw RRULE) and is set in the same transaction: a spec that does not parse, or a task with no date to anchor it, creates nothing. The same call again with the same `idempotencyKey` returns the same task, flagged `_meta.idempotentReplayed`.
 
@@ -642,7 +646,8 @@ Without `projectId` the task lands in the personal project of the person the key
     "dueAt": { "before": null, "after": "2026-10-05T12:00:00-03:00" },
     "allDay": { "before": false, "after": true },
     "assignees": { "before": [], "after": [{ "id": "2", "handle": "lucas", "kind": "HUMAN" }] }
-  }
+  },
+  "withoutAccess": []
 }
 ```
 
@@ -770,7 +775,8 @@ Only a task in the trash; anything else is `not_found`. Without `confirm: true` 
 ```json
 {
   "created": { "id": "1", "entityType": "TASK", "entityId": "4", "author": { "id": "1", "handle": "gabriel", "name": "Gabriel", "kind": "HUMAN" }, "authorVia": "MCP", "body": "@lucas consegue olhar até sexta?", "mentionUserIds": ["2"], "mentionedHandles": ["lucas"], "editedAt": null, "createdAt": "2026-09-23T20:39:08.322Z", "...": "..." },
-  "mentionedHandles": ["lucas"]
+  "mentionedHandles": ["lucas"],
+  "withoutAccess": []
 }
 ```
 
@@ -799,7 +805,8 @@ The root comments, oldest first, `limit` up to 200 and `offset` like `GET /tasks
 ```json
 {
   "created": { "id": "12", "entityType": "PROJECT", "entityId": "8", "parentId": null, "authorVia": "MCP", "body": "@lucas fechamos o escopo?", "mentionedHandles": ["lucas"], "...": "..." },
-  "mentionedHandles": ["lucas"]
+  "mentionedHandles": ["lucas"],
+  "withoutAccess": []
 }
 ```
 
@@ -832,7 +839,7 @@ Every reply of a root, oldest first, without deleted ones, for a thread whose `r
 ```
 
 ```json
-{ "before": { "id": "1", "body": "@lucas consegue olhar até sexta?", "editedAt": null, "editedBy": null, "...": "..." }, "after": { "id": "1", "body": "@lucas @ana conseguem olhar até sexta?", "editedAt": "2026-09-23T20:41:02.104Z", "editedBy": { "id": "7", "handle": "gabriel-claude", "name": "Claude do Gabriel", "kind": "AGENT" }, "...": "..." }, "mentionedHandles": ["lucas", "ana"], "notifications": [] }
+{ "before": { "id": "1", "body": "@lucas consegue olhar até sexta?", "editedAt": null, "editedBy": null, "...": "..." }, "after": { "id": "1", "body": "@lucas @ana conseguem olhar até sexta?", "editedAt": "2026-09-23T20:41:02.104Z", "editedBy": { "id": "7", "handle": "gabriel-claude", "name": "Claude do Gabriel", "kind": "AGENT" }, "...": "..." }, "mentionedHandles": ["lucas", "ana"], "notifications": [], "withoutAccess": [] }
 ```
 
 Who may change a comment: its author, the author's owner (a person changes their own agents' comments), the author's own agent (an agent changes its owner's comments), or an admin key. A sibling agent of the same person may not: `forbidden`. A deleted comment is `not_found`. Only a handle the edit adds is notified, like the REST PATCH; sending the same body changes nothing and returns it as both `before` and `after`. `notifications` says what taking a mention out did to the notifications it had caused (see `comment_delete`), `[]` when the edit took none out.

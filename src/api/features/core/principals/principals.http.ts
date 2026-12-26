@@ -157,6 +157,22 @@ export const PEOPLE_QUERY = t.Object({
   ),
 });
 
+// NOTE: fazer-ai/projects#1126. The same page, each row with whether that person sees the project.
+export function serializePeopleOfProject(
+  page: Parameters<typeof serializePeoplePage>[0] & {
+    data: Array<PersonSummary & { hasAccess: boolean }>;
+  },
+) {
+  const { data, ...rest } = serializePeoplePage(page);
+  return {
+    data: data.map((person, index) => ({
+      ...person,
+      hasAccess: page.data[index]?.hasAccess ?? false,
+    })),
+    ...rest,
+  };
+}
+
 export function serializePeoplePage(page: {
   data: PersonSummary[];
   total: number;

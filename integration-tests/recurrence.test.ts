@@ -229,7 +229,10 @@ describeIntegration("recurring tasks through the real app", () => {
       },
       asGabriel,
     );
-    const created = await okJson<Task>(res, 201);
+    const { withoutAccess, ...created } = await okJson<
+      Task & { withoutAccess: unknown[] }
+    >(res, 201);
+    expect(withoutAccess).toEqual([]);
     expect(created.recurrence).toMatchObject({
       rrule: "FREQ=WEEKLY;BYDAY=MO,WE",
       dtstart: due.toString(),

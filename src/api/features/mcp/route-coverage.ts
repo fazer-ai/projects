@@ -272,6 +272,7 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   "POST /api/v1/projects/:id/move": { tool: "project_move" },
   "POST /api/v1/projects/:id/merge": { tool: "project_merge" },
   "GET /api/v1/projects/:id/audience": { tool: "project_audience" },
+  "GET /api/v1/projects/:id/people": { tool: "people_search" },
   "GET /api/v1/projects/:id/comments": { tool: "project_comments" },
   "POST /api/v1/projects/:id/comments": { tool: "project_comment" },
   "GET /api/v1/projects/:id/tasks": { tool: "tasks_search" },

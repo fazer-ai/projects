@@ -10,7 +10,12 @@ import {
   PHOTO_SIZES,
   PhotoRuleError,
 } from "@/api/features/core/principals/photos.service";
+import {
+  PEOPLE_QUERY,
+  serializePeopleOfProject,
+} from "@/api/features/core/principals/principals.http";
 import { visibilityUserIdOf } from "@/api/features/core/principals/principals.service";
+import { searchPeopleOfProject } from "@/api/features/tasks/projects/access.service";
 import { servedProjectIcon } from "@/api/features/tasks/projects/projects.icon";
 import {
   COLOR_PATTERN,
@@ -604,6 +609,49 @@ export const projectsController = new Elysia({
             docText(
               "openapi.projects.theProjectSAudience",
               "Returns `{ everyone, admins, people }`. `everyone` indicates public access for every active user, and `admins` is true except for personal projects. Each active person is listed as `{ id, handle, name, kind, sources }`, with sources of `owner`, `member`, `ancestorOwner` or `ancestorMember`. An inaccessible ancestor has null `projectId` and `title`.",
+            ),
+          ),
+        }),
+      },
+      response: errors(401, 403, 404, 503),
+    },
+  )
+  .get(
+    "/:id/people",
+    async ({ requirePrincipal, params, query, set }) => {
+      const principal = await requirePrincipal();
+      const id = await idOfNumber("project", principal.orgId, params.id);
+      const page =
+        id === null
+          ? null
+          : await searchPeopleOfProject(viewerOf(principal), id, query);
+      if (!page) {
+        const { status, error } = notFound();
+        set.status = status;
+        return { error };
+      }
+      return serializePeopleOfProject(page);
+    },
+    {
+      requireScope: "read",
+      params: IdParam,
+      query: PEOPLE_QUERY,
+      detail: {
+        ...doc(
+          docText(
+            "openapi.projects.searchPeopleOfAProject.summary",
+            "Search people, with their access to a project",
+          ),
+          docText(
+            "openapi.projects.searchPeopleOfAProject.description",
+            "Lists the same people and agents as `GET /people`, each with `hasAccess`. People without access can still be assigned or mentioned, but they are not notified.",
+          ),
+        ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.projects.aPageOfPeopleWithAccess",
+              "A page of people and agents in the shape of `GET /people`. `hasAccess` tells whether the person can see the project and its tasks. An agent has the access of its owner.",
             ),
           ),
         }),

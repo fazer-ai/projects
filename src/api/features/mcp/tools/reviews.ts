@@ -4,7 +4,10 @@ import {
   idOfHandle,
   requireToolId,
 } from "@/api/features/mcp/tools/args";
-import { TASK_WRITE_ANSWER } from "@/api/features/mcp/tools/compact-task";
+import {
+  TASK_WRITE_ANSWER,
+  WITHOUT_ACCESS_NOTE,
+} from "@/api/features/mcp/tools/compact-task";
 import { defineTool, McpToolError } from "@/api/features/mcp/tools/define";
 import {
   existingTask,
@@ -142,7 +145,7 @@ const TASK_REVIEW_APPROVE = defineTool({
 
 const TASK_REVIEW_REQUEST_CHANGES = defineTool({
   name: "task_review_request_changes",
-  description: `Send a task that is waiting on your review back for changes. comment is required and says what to change: it is written as a comment on the task, the request is cleared and the task stays open with its assignees, who are notified along with whoever asked. Nothing is completed and a recurring task does not roll. forbidden unless the request is with you; conflict when the task has no open request. ${WHO_NOTE} Returns ${TASK_WRITE_ANSWER}, plus comment. ${REVIEW_ID_NOTE}`,
+  description: `Send a task that is waiting on your review back for changes. comment is required and says what to change: it is written as a comment on the task, the request is cleared and the task stays open with its assignees, who are notified along with whoever asked. Nothing is completed and a recurring task does not roll. forbidden unless the request is with you; conflict when the task has no open request. ${WHO_NOTE} Returns ${TASK_WRITE_ANSWER}, plus comment and withoutAccess. ${WITHOUT_ACCESS_NOTE} ${REVIEW_ID_NOTE}`,
   mode: "write",
   scope: "write",
   input: Type.Object({
@@ -156,7 +159,10 @@ const TASK_REVIEW_REQUEST_CHANGES = defineTool({
   }),
   prepare: (args, { principal }) => existingTask(principal, args.taskId),
   handler: async (args, { principal, client, changes, prepared }) => {
-    const { task, comment } = await requestReviewChanges(
+    const {
+      task,
+      comment: { withoutAccess, ...comment },
+    } = await requestReviewChanges(
       prepared.id,
       {
         reviewId: requireToolId(args.reviewId, staleRequest),
@@ -166,7 +172,7 @@ const TASK_REVIEW_REQUEST_CHANGES = defineTool({
       client,
       changes,
     );
-    return { before: prepared.before, after: task, comment };
+    return { before: prepared.before, after: task, comment, withoutAccess };
   },
   present: (recorded, { principal }) =>
     reauthorizeTaskSnapshot(recorded, principal),

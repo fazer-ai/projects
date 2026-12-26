@@ -286,11 +286,15 @@ export const tasksController = new Elysia({
             );
             return created;
           }),
-        async (_prepared, created) =>
-          reauthorizedTask(
+        // NOTE: `withoutAccess` is what this create did, so it comes from the recorded answer; one
+        // recorded before fazer-ai/projects#1126 has none.
+        async (_prepared, created) => ({
+          ...(await reauthorizedTask(
             actor,
             await taskPathId(principal.orgId, created.id),
-          ),
+          )),
+          withoutAccess: created.withoutAccess ?? [],
+        }),
       );
     },
     {
@@ -342,7 +346,7 @@ export const tasksController = new Elysia({
           201: jsonResponse(
             docText(
               "openapi.tasks.theNewTask",
-              "The new task. Dates use ISO timestamps with the task's offset. `mentionUserIds` identifies existing users mentioned by `@handle` in the Markdown description, and `descriptionText` contains the description without markup.",
+              "The new task. Dates use ISO timestamps with the task's offset. `mentionUserIds` identifies existing users mentioned by `@handle` in the Markdown description, and `descriptionText` contains the description without markup. `withoutAccess` lists the assigned or mentioned people who cannot see the task, each as `{ id, handle, name, kind, as }`, with `assigned`, `mentioned` or both in `as`. They are not notified.",
             ),
           ),
         }),
@@ -604,6 +608,7 @@ export const tasksController = new Elysia({
         // from the CURRENT viewer, so it is merged back in here rather than dropped.
         async (id, result) => ({
           ...(await reauthorizedTask(actor, id)),
+          withoutAccess: result.withoutAccess ?? [],
           completionId: result.completionId,
           ...(result.rolled ? { rolled: result.rolled } : {}),
         }),
@@ -669,7 +674,7 @@ export const tasksController = new Elysia({
           200: jsonResponse(
             docText(
               "openapi.tasks.thePatchedTask",
-              "Dates use ISO timestamps with the task's offset. Completing a recurring task can include `completionId`. If the task advanced, `rolled` contains `{ previousDueAt, nextDueAt }`.",
+              "Dates use ISO timestamps with the task's offset. Completing a recurring task can include `completionId`. If the task advanced, `rolled` contains `{ previousDueAt, nextDueAt }`. `withoutAccess` lists the people this change assigned or mentioned who cannot see the task, each as `{ id, handle, name, kind, as }`, with `assigned`, `mentioned` or both in `as`. They are not notified.",
             ),
           ),
         }),

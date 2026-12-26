@@ -152,6 +152,10 @@ export const SHORT_DESCRIPTION_MAX_LENGTH = 280;
 export const TASK_WRITE_ANSWER =
   "{ task, changed }: task is the task now as a list row shows it (task_get reads it whole), and changed holds only the task's own fields this call moved, each { before, after } (a description that changed gives its lengths, not its text). A write whose effect is elsewhere, such as a review nudge's notification, answers changed: {}";
 
+// NOTE: fazer-ai/projects#1126. Said once for the tools that assign or mention people.
+export const WITHOUT_ACCESS_NOTE =
+  "withoutAccess lists the people the call assigned or mentioned who cannot see the task or project, [] when there is none: { id, handle, name, kind, as }, as holding assigned, mentioned or both. The write is kept, but they are not notified: tell the person you work for.";
+
 function shortDescriptionOf(
   description: string | null,
 ): { description: string } | Record<string, never> {

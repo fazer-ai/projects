@@ -29,6 +29,7 @@ import {
 } from "@/client/components/TableGrid";
 import { Tabs } from "@/client/components/Tabs";
 import { Textarea } from "@/client/components/Textarea";
+import { NoAccessMark } from "@/client/components/tasks/NoAccessNotice";
 import { LOADING_REVEAL_MS, useTypeahead } from "@/client/hooks/useLoadOnOpen";
 import { useProjectTitle } from "@/client/hooks/useProjectTitle";
 import { getCaretCoordinates } from "@/client/lib/caret";
@@ -498,11 +499,12 @@ export function MarkdownEditor({
     }
     const seq = ++requestSeqRef.current;
     const epoch = readerEpochRef.current;
+    const cache = cacheRef.current;
     const timer = setTimeout(() => {
       searchPeople(query)
         .then((found) => {
           if (epoch !== readerEpochRef.current) return;
-          cacheRef.current.set(query, found);
+          cache.set(query, found);
           if (seq === requestSeqRef.current) {
             setResults({
               kind: "person",
@@ -519,6 +521,14 @@ export function MarkdownEditor({
     }, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [query, active, kind, searchPeople, reader]);
+
+  // NOTE: fazer-ai/projects#1126. What a mention read goes with it: the next one asks again, since who
+  // has access may have changed in between. A new map, not a cleared one: a search still out keeps its
+  // answer in the old one.
+  const mentioning = mention !== null;
+  useEffect(() => {
+    if (!mentioning) cacheRef.current = new Map();
+  }, [mentioning]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: restarts at the top whenever the list changes
   useEffect(() => {
@@ -1230,9 +1240,19 @@ export function MarkdownEditor({
                           avatarUrl={person.avatarUrl}
                           owner={person.owner}
                         />
-                        <span className="min-w-0 flex-1 truncate text-text-primary">
-                          {person.name ?? person.handle}{" "}
-                          <span className="text-text-muted">{`@${person.handle}`}</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-text-primary">
+                            {person.name ?? person.handle}{" "}
+                            <span className="text-text-muted">{`@${person.handle}`}</span>
+                          </span>
+                          {/* NOTE: on its own line, as in the assignee picker, so it never takes the
+                              name's room beside an agent's badge. */}
+                          {person.hasAccess === false && (
+                            <>
+                              {" "}
+                              <NoAccessMark />
+                            </>
+                          )}
                         </span>
                         {person.kind === "AGENT" && (
                           <>

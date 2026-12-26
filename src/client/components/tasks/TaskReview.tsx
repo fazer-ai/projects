@@ -7,7 +7,7 @@ import {
   UserCheck,
   X,
 } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PersonAvatar } from "@/client/components/Avatar";
 import { Button } from "@/client/components/Button";
@@ -26,7 +26,7 @@ import {
 import { useTaskActions } from "@/client/components/tasks/useTaskActions";
 import { useMe } from "@/client/contexts/MeContext";
 import { useSharedReachScheduler } from "@/client/hooks/useReachedAt";
-import { searchApprovers } from "@/client/lib/people";
+import { searchApprovers, searchPeopleIn } from "@/client/lib/people";
 import {
   approveLabel,
   defaultOnApproveFor,
@@ -100,6 +100,10 @@ export function TaskReview({
   onChanged: () => unknown;
 }) {
   const { t, i18n } = useTranslation();
+  const searchPeople = useMemo(
+    () => searchPeopleIn(task.projectId),
+    [task.projectId],
+  );
   const { showToast } = useToast();
   const { me, timezone } = useMe();
   const meId = me?.user.id;
@@ -451,6 +455,7 @@ export function TaskReview({
           {/* NOTE: what is typed becomes a comment, so it is written in the comments' own editor:
               markdown with a preview, and people offered after an @ (Codex r7 on #262). */}
           <MarkdownEditor
+            searchPeople={searchPeople}
             label={t("review.changes.label", "What needs to change")}
             maxLength={COMMENT_BODY_MAX_LENGTH}
             value={comment}

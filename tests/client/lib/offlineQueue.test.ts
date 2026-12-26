@@ -420,6 +420,73 @@ describe("the offline write queue", () => {
     ]);
   });
 
+  // NOTE: fazer-ai/projects#1126.
+  test("whom an offline write names without access is told once the write is sent", async () => {
+    const { withoutAccessAt } = await import("@/client/lib/noAccess");
+    const bruno = { id: "8", handle: "bruno", name: "Bruno", kind: "HUMAN" };
+    offline.on = true;
+    await tasks.patchTask("12", { addAssigneeIds: ["8"] } as never, "kp");
+    await tasks.postComment("12", "@bruno", "kc");
+    expect(withoutAccessAt("assignees:12")).toEqual([]);
+    server = (req) =>
+      req.method === "PATCH"
+        ? Response.json({
+            ...TASK,
+            withoutAccess: [{ ...bruno, as: ["assigned"] }],
+          })
+        : Response.json(
+            { id: "c88", withoutAccess: [{ ...bruno, as: ["mentioned"] }] },
+            { status: 201 },
+          );
+    await queue.replayQueue();
+    expect(withoutAccessAt("assignees:12").map((p) => p.id)).toEqual(["8"]);
+    expect(withoutAccessAt("description:12")).toEqual([]);
+    expect(withoutAccessAt("comment:c88").map((p) => p.id)).toEqual(["8"]);
+    // NOTE: a page that has just loaded replays before it knows who is signed in.
+    const { clearPostedComments } = await import("@/client/lib/postedComments");
+    clearPostedComments();
+    expect(withoutAccessAt("comment:c88").map((p) => p.id)).toEqual(["8"]);
+    await cache.setOfflineUser("9");
+    expect(withoutAccessAt("comment:c88")).toEqual([]);
+  });
+
+  test("the tab that wrote is told whom the write names when another tab sent it", async () => {
+    const { withoutAccessAt } = await import("@/client/lib/noAccess");
+    const { pageOrganizationId } = await import(
+      "@/client/lib/pageOrganization"
+    );
+    const named = (owner: string, id: string) => ({
+      kind: "named",
+      owner,
+      on: "comment",
+      answer: {
+        id,
+        withoutAccess: [
+          { id: "8", handle: "bruno", name: "Bruno", as: ["mentioned"] },
+        ],
+      },
+      organization: pageOrganizationId(),
+    });
+    const other = new BroadcastChannel("projects-offline-queue");
+    const heard: unknown[] = [];
+    other.onmessage = (event: MessageEvent) => heard.push(event.data);
+    other.postMessage(named("7", "c90"));
+    other.postMessage(named("9", "c91"));
+    offline.on = true;
+    await tasks.postComment("12", "@bruno", "kc");
+    server = () =>
+      Response.json(
+        { id: "c92", withoutAccess: named("7", "c92").answer.withoutAccess },
+        { status: 201 },
+      );
+    await queue.replayQueue();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    other.close();
+    expect(withoutAccessAt("comment:c90").map((p) => p.id)).toEqual(["8"]);
+    expect(withoutAccessAt("comment:c91")).toEqual([]);
+    expect(heard).toContainEqual(named("7", "c92"));
+  });
+
   test("a comment waiting shows in the thread's copy with the local time", async () => {
     seed("/api/v1/tasks/12/comments", {
       data: [],
@@ -1538,27 +1605,30 @@ describe("the offline write queue", () => {
     expect(told).toEqual([{ type: "TASK", id: "12" }]);
   });
 
-  test("an assignee comes from the people lists the picker kept, whatever their query", async () => {
-    const map = users.get("7") ?? new Map();
-    map.set("GET /api/v1/people?kind=HUMAN&limit=50 ", {
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        data: [{ id: "9", handle: "lucas", name: "Lucas" }],
-      }),
-      savedAt: Date.now(),
-    });
-    users.set("7", map);
-    offline.on = true;
-    const shown = await tasks.patchTask(
-      "12",
-      { assigneeIds: ["9"] } as never,
-      "k1",
-    );
-    expect((shown.assignees as { id: string }[]).map((a) => a.id)).toEqual([
-      "9",
-    ]);
-  });
+  test.each(["/api/v1/people", "/api/v1/projects/5/people"])(
+    "an assignee comes from the people lists the picker kept, whatever their query (%s)",
+    async (path) => {
+      const map = users.get("7") ?? new Map();
+      map.set(`GET ${path}?kind=HUMAN&limit=50 `, {
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          data: [{ id: "9", handle: "lucas", name: "Lucas" }],
+        }),
+        savedAt: Date.now(),
+      });
+      users.set("7", map);
+      offline.on = true;
+      const shown = await tasks.patchTask(
+        "12",
+        { assigneeIds: ["9"] } as never,
+        "k1",
+      );
+      expect((shown.assignees as { id: string }[]).map((a) => a.id)).toEqual([
+        "9",
+      ]);
+    },
+  );
 
   // NOTE: Codex r4 on #438.
   test("a write whose request fails after someone else signed in is not queued for them", async () => {

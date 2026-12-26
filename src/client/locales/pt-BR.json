@@ -1638,6 +1638,15 @@
     "upcoming": "Próximos 7 dias",
     "userMenu": "Menu do usuário"
   },
+  "noAccess": {
+    "mark": "Sem acesso",
+    "project_one": "{{names}} não tem acesso a este projeto e não recebe notificações dele.",
+    "project_many": "{{names}} não têm acesso a este projeto e não recebem notificações dele.",
+    "project_other": "{{names}} não têm acesso a este projeto e não recebem notificações dele.",
+    "task_one": "{{names}} não tem acesso a esta tarefa e não recebe notificações dela.",
+    "task_many": "{{names}} não têm acesso a esta tarefa e não recebem notificações dela.",
+    "task_other": "{{names}} não têm acesso a esta tarefa e não recebem notificações dela."
+  },
   "notifications": {
     "commentDeleted": "Comentário apagado"
   },

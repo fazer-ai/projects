@@ -24,6 +24,7 @@ import {
   TASK_WRITE_ANSWER,
   taskForModel,
   taskWriteAnswer,
+  WITHOUT_ACCESS_NOTE,
 } from "@/api/features/mcp/tools/compact-task";
 import { defineTool, writeClient } from "@/api/features/mcp/tools/define";
 import {
@@ -253,7 +254,7 @@ const TASK_GET = defineTool({
 
 const TASK_CREATE = defineTool({
   name: "task_create",
-  description: `Create a task. Without projectId the task lands in the personal project of your owner (the person this key works for), authored by you. statusId must be a status of the project's workflow (GET /api/v1/statuses?projectId=) and defaults to its default status. Assignees by id and/or handle (@ana or ana), labels by id and/or title (existing labels only; labels_list shows them). recurrence is a spec such as daily, weekly:sex, monthly-last, every:30d or a raw RRULE (it needs a date on the task). links creates it already linked, all or nothing. ${DATES_NOTE} Pass idempotencyKey if you might retry. Returns { task }, the task as a list row shows it (task_get reads it whole).`,
+  description: `Create a task. Without projectId the task lands in the personal project of your owner (the person this key works for), authored by you. statusId must be a status of the project's workflow (GET /api/v1/statuses?projectId=) and defaults to its default status. Assignees by id and/or handle (@ana or ana), labels by id and/or title (existing labels only; labels_list shows them). recurrence is a spec such as daily, weekly:sex, monthly-last, every:30d or a raw RRULE (it needs a date on the task). links creates it already linked, all or nothing. ${DATES_NOTE} Pass idempotencyKey if you might retry. Returns { task, withoutAccess }: the task as a list row shows it (task_get reads it whole). ${WITHOUT_ACCESS_NOTE}`,
   mode: "write",
   scope: "write",
   input: Type.Object({
@@ -345,7 +346,7 @@ const TASK_CREATE = defineTool({
         prepared.projectId,
       );
       const actor = actorOf(principal);
-      const task = await createTask(
+      const { withoutAccess, ...task } = await createTask(
         {
           title: args.title,
           projectId: prepared.projectId,
@@ -371,7 +372,7 @@ const TASK_CREATE = defineTool({
         changes,
       );
       if (args.recurrence === undefined && prepared.links.length === 0) {
-        return { created: task };
+        return { created: task, withoutAccess };
       }
       const createdId =
         (await idOfNumber("task", principal.orgId, task.id, client)) ??
@@ -384,7 +385,8 @@ const TASK_CREATE = defineTool({
         writeClient({ client }),
         changes,
       );
-      if (args.recurrence === undefined) return { created: task };
+      if (args.recurrence === undefined)
+        return { created: task, withoutAccess };
       // NOTE: In the same transaction: a spec that does not parse, or a task with no date to anchor
       // it, rolls the task back too, so a refused call leaves nothing half made. `next` is dropped;
       // `present` below rereads the task (and its rule) fresh, so the merge here never has to be
@@ -396,7 +398,7 @@ const TASK_CREATE = defineTool({
         client,
         changes,
       );
-      return { created: task };
+      return { created: task, withoutAccess };
     });
   },
   // NOTE: The REST twin's own last step (`reauthorizedTask` in tasks.controller.ts): reread the
@@ -415,13 +417,16 @@ const TASK_CREATE = defineTool({
       (await idOfNumber("task", principal.orgId, id)) ?? NO_SUCH_ID,
     );
     if (!fresh) throw taskNotFound();
-    return { task: compactTask(fresh) };
+    return {
+      task: compactTask(fresh),
+      withoutAccess: recorded.withoutAccess ?? [],
+    };
   },
 });
 
 const TASK_UPDATE = defineTool({
   name: "task_update",
-  description: `Change a task, partially like the REST PATCH: an omitted field never changes; null clears description and the dates and sets priority back to 0. assigneeIds/assigneeHandles replace the assignees and addAssignee*/removeAssignee* edit them (not both kinds in one call); the same for labels (labelIds/labels, addLabel*/removeLabel*). Moving statusId into a DONE status completes the task and out of it reopens it. ${DATES_NOTE} A call that changes nothing records nothing. ifUpdatedAt makes it conditional (conflict, with current, when the task changed since). Returns ${TASK_WRITE_ANSWER}.`,
+  description: `Change a task, partially like the REST PATCH: an omitted field never changes; null clears description and the dates and sets priority back to 0. assigneeIds/assigneeHandles replace the assignees and addAssignee*/removeAssignee* edit them (not both kinds in one call); the same for labels (labelIds/labels, addLabel*/removeLabel*). Moving statusId into a DONE status completes the task and out of it reopens it. ${DATES_NOTE} A call that changes nothing records nothing. ifUpdatedAt makes it conditional (conflict, with current, when the task changed since). Returns ${TASK_WRITE_ANSWER}, plus withoutAccess. ${WITHOUT_ACCESS_NOTE} Here only of the people this call added.`,
   mode: "write",
   scope: "write",
   input: Type.Object({
@@ -457,9 +462,8 @@ const TASK_UPDATE = defineTool({
     ),
   }),
   prepare: (args, { principal }) => existingTask(principal, args.taskId),
-  handler: async (args, { principal, client, changes, prepared }) => ({
-    before: prepared.before,
-    after: await updateTask(
+  handler: async (args, { principal, client, changes, prepared }) => {
+    const { withoutAccess, ...after } = await updateTask(
       prepared.id,
       {
         title: args.title,
@@ -506,8 +510,9 @@ const TASK_UPDATE = defineTool({
       actorOf(principal),
       client,
       changes,
-    ),
-  }),
+    );
+    return { before: prepared.before, after, withoutAccess };
+  },
   present: (recorded, { principal }) =>
     reauthorizeTaskSnapshot(recorded, principal),
 });

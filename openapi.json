@@ -17695,6 +17695,212 @@
         "operationId": "getV1ProjectsByIdAudience"
       }
     },
+    "/v1/projects/{id}/people": {
+      "get": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Search people, with their access to a project",
+        "description": "Lists the same people and agents as `GET /people`, each with `hasAccess`. People without access can still be assigned or mentioned, but they are not notified.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9]{1,40}$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "description": "Matches part of a name, email, or handle without regard to case. Omit to list all results for the selected kind.",
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "HUMAN",
+                "AGENT"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "minimum": 1,
+              "maximum": 200,
+              "multipleOf": 1,
+              "anyOf": [
+                {
+                  "format": "numeric",
+                  "default": 0,
+                  "type": "string"
+                },
+                {
+                  "minimum": 1,
+                  "maximum": 200,
+                  "multipleOf": 1,
+                  "type": "number"
+                }
+              ]
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "multipleOf": 1,
+              "anyOf": [
+                {
+                  "format": "numeric",
+                  "default": 0,
+                  "type": "string"
+                },
+                {
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "multipleOf": 1,
+                  "type": "number"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of people and agents in the shape of `GET /people`. `hasAccess` tells whether the person can see the project and its tasks. An agent has the access of its owner."
+          },
+          "401": {
+            "description": "Unauthorized: missing or invalid credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Unauthorized: missing or invalid credentials.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden: authenticated but not allowed, or the action is disabled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Forbidden: authenticated but not allowed, or the action is disabled.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Not found.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable: the request failed the route's schema (a required field missing, or a field of the wrong type). Answered before the route runs, with an error naming the field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests: a budget is exhausted. Every /api path is under RATE_LIMIT_PER_MIN per client IP, or USER_RATE_LIMIT_PER_MIN per person for a verified session, or API_KEY_RATE_LIMIT_PER_MIN per key for a valid API key; the credential endpoint (POST /auth/google) carries a second, tighter STRICT_RATE_LIMIT_PER_MIN budget per IP on top of it. Answered by the rate limiter before the route runs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable: a dependency is down, retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Service unavailable: a dependency is down, retry.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getV1ProjectsByIdPeople"
+      }
+    },
     "/v1/projects/{id}/move": {
       "post": {
         "tags": [
@@ -19434,7 +19640,7 @@
         },
         "responses": {
           "201": {
-            "description": "The new task. Dates use ISO timestamps with the task's offset. `mentionUserIds` identifies existing users mentioned by `@handle` in the Markdown description, and `descriptionText` contains the description without markup."
+            "description": "The new task. Dates use ISO timestamps with the task's offset. `mentionUserIds` identifies existing users mentioned by `@handle` in the Markdown description, and `descriptionText` contains the description without markup. `withoutAccess` lists the assigned or mentioned people who cannot see the task, each as `{ id, handle, name, kind, as }`, with `assigned`, `mentioned` or both in `as`. They are not notified."
           },
           "400": {
             "description": "Bad request: the body could not be parsed as JSON. Answered before the route runs.",
@@ -20662,7 +20868,7 @@
         },
         "responses": {
           "200": {
-            "description": "Dates use ISO timestamps with the task's offset. Completing a recurring task can include `completionId`. If the task advanced, `rolled` contains `{ previousDueAt, nextDueAt }`."
+            "description": "Dates use ISO timestamps with the task's offset. Completing a recurring task can include `completionId`. If the task advanced, `rolled` contains `{ previousDueAt, nextDueAt }`. `withoutAccess` lists the people this change assigned or mentioned who cannot see the task, each as `{ id, handle, name, kind, as }`, with `assigned`, `mentioned` or both in `as`. They are not notified."
           },
           "400": {
             "description": "Bad request: the body could not be parsed as JSON. Answered before the route runs.",
@@ -25382,7 +25588,7 @@
         },
         "responses": {
           "201": {
-            "description": "The new comment, with recognized mentions in `mentionUserIds` and `mentionedHandles`."
+            "description": "The new comment, with recognized mentions in `mentionUserIds` and `mentionedHandles`. `withoutAccess` lists the mentioned people who cannot see where it was posted, each as `{ id, handle, name, kind, as }`. They are not notified."
           },
           "400": {
             "description": "Bad request: the body could not be parsed as JSON. Answered before the route runs.",
@@ -25826,7 +26032,7 @@
         },
         "responses": {
           "201": {
-            "description": "The new comment, with recognized mentions in `mentionUserIds` and `mentionedHandles`."
+            "description": "The new comment, with recognized mentions in `mentionUserIds` and `mentionedHandles`. `withoutAccess` lists the mentioned people who cannot see where it was posted, each as `{ id, handle, name, kind, as }`. They are not notified."
           },
           "400": {
             "description": "Bad request: the body could not be parsed as JSON. Answered before the route runs.",
@@ -26217,7 +26423,7 @@
         },
         "responses": {
           "200": {
-            "description": "The edited comment, with `editedAt` and `editedBy`. The `notifications` array reports what happened to notifications for removed mentions and is empty when no mentions were removed. Entries contain `handle`, `channel` (`WEB`, `PUSH`, `EMAIL` or null for `not_sent`) and `outcome`. The outcomes are `removed` (unread and removed from the inbox), `kept_read` (already read and kept without the excerpt), `kept_as_comment` (kept as a comment notification), `not_sent` (no notification was sent), `pushed` (already delivered to the device) and `emailed` (already sent by email)."
+            "description": "The edited comment, with `editedAt` and `editedBy`. The `notifications` array reports what happened to notifications for removed mentions and is empty when no mentions were removed. Entries contain `handle`, `channel` (`WEB`, `PUSH`, `EMAIL` or null for `not_sent`) and `outcome`. The outcomes are `removed` (unread and removed from the inbox), `kept_read` (already read and kept without the excerpt), `kept_as_comment` (kept as a comment notification), `not_sent` (no notification was sent), `pushed` (already delivered to the device) and `emailed` (already sent by email). `withoutAccess` lists the people the edit newly mentions who cannot see where the comment is, each as `{ id, handle, name, kind, as }`."
           },
           "400": {
             "description": "Bad request: the body could not be parsed as JSON. Answered before the route runs.",
@@ -26837,7 +27043,7 @@
         },
         "responses": {
           "201": {
-            "description": "The new reply, with the root comment ID in `parentId` and recognized mentions in `mentionUserIds` and `mentionedHandles`."
+            "description": "The new reply, with the root comment ID in `parentId` and recognized mentions in `mentionUserIds` and `mentionedHandles`. `withoutAccess` lists the mentioned people who cannot see where it was posted, each as `{ id, handle, name, kind, as }`. They are not notified."
           },
           "400": {
             "description": "Bad request: the body could not be parsed as JSON. Answered before the route runs.",
@@ -36700,7 +36906,7 @@
         },
         "responses": {
           "200": {
-            "description": "Returns `{ task, comment }` with `task.review` set to `null` and the same assignees."
+            "description": "Returns `{ task, comment }` with `task.review` set to `null` and the same assignees. `comment.withoutAccess` lists the mentioned people who cannot see the task."
           },
           "400": {
             "description": "Bad request: the body could not be parsed as JSON. Answered before the route runs.",

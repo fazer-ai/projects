@@ -18,6 +18,10 @@ import {
   retractMentionsNow,
 } from "@/api/features/notifications/comment-retraction";
 import {
+  type PersonWithoutAccess,
+  peopleWithoutAccess,
+} from "@/api/features/tasks/projects/access.service";
+import {
   type ProjectViewer,
   privacyWhere,
   visibleWhere,
@@ -848,6 +852,29 @@ export async function listReplies(
   );
 }
 
+export type WrittenComment = CommentView & {
+  // NOTE: fazer-ai/projects#1126. Whom it mentions that cannot see where it was written.
+  withoutAccess: PersonWithoutAccess[];
+};
+
+async function withoutAccessTo(
+  tx: TransactionClient,
+  target: CommentTarget,
+  mentioned: readonly bigint[],
+): Promise<PersonWithoutAccess[]> {
+  if (mentioned.length === 0) return [];
+  const projectId =
+    target.type === "PROJECT"
+      ? target.id
+      : (
+          await tx.task.findUniqueOrThrow({
+            where: { id: target.id },
+            select: { projectId: true },
+          })
+        ).projectId;
+  return peopleWithoutAccess(tx, projectId, { mentioned });
+}
+
 export async function createComment(
   target: CommentTarget,
   body: string,
@@ -859,7 +886,7 @@ export async function createComment(
   changes?: TaskChange[],
   // NOTE: fazer-ai/projects#458. The root it answers, already checked by `createReply`.
   parentId: bigint | null = null,
-): Promise<CommentView> {
+): Promise<WrittenComment> {
   requireText(body);
   const { viewer } = actor;
   await requireTarget(tx, viewer, target);
@@ -894,6 +921,7 @@ export async function createComment(
     )),
   ];
   const view = await serializeComment(tx, row, viewer);
+  const withoutAccess = await withoutAccessTo(tx, target, mentions.userIds);
   await recordActivity(tx, {
     orgId: viewer.orgId,
     entityType: target.type,
@@ -914,7 +942,7 @@ export async function createComment(
     orgId: viewer.orgId,
   });
   await announce(tx, changes, target);
-  return view;
+  return { ...view, withoutAccess };
 }
 
 // NOTE: fazer-ai/projects#458. A reply, on the root the answered comment belongs to (a reply to a
@@ -929,7 +957,7 @@ export async function createReply(
   tx: TransactionClient,
   changes?: TaskChange[],
   expectedTaskId?: bigint,
-): Promise<CommentView> {
+): Promise<WrittenComment> {
   requireText(body);
   const { viewer } = actor;
   await tx.$queryRaw`SELECT "id" FROM "comments" WHERE "id" = ${answeredId} FOR SHARE`;
@@ -1059,6 +1087,7 @@ export async function updateComment(
   before: CommentView;
   after: CommentView;
   notifications: CommentNotificationOutcome[];
+  withoutAccess: PersonWithoutAccess[];
 }> {
   const { viewer } = actor;
   const { row, target } = await lockChangeableComment(tx, viewer, id);
@@ -1066,7 +1095,12 @@ export async function updateComment(
   requireText(body);
   const found = await serializeComment(tx, row, viewer);
   if (body === row.body)
-    return { before: found, after: found, notifications: [] };
+    return {
+      before: found,
+      after: found,
+      notifications: [],
+      withoutAccess: [],
+    };
   const mentions = await resolveMentions(tx, body, viewer.orgId);
   const added = mentions.userIds.filter(
     (userId) => !row.mentionUserIds.includes(userId),
@@ -1092,6 +1126,7 @@ export async function updateComment(
     "MENTIONED",
   );
   const view = await serializeComment(tx, updated, viewer);
+  const withoutAccess = await withoutAccessTo(tx, target, added);
   // NOTE: before the activities, which stay the write's last statements (docs/api.md).
   const retraction = await retractMentionsNow(
     tx,
@@ -1133,6 +1168,7 @@ export async function updateComment(
     before: found,
     after: view,
     notifications: await outcomesByHandle(tx, retraction.outcomes),
+    withoutAccess,
   };
 }
 

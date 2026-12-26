@@ -147,9 +147,10 @@ describeIntegration("tasks through the real app", () => {
       labelIds: [label.id],
     });
 
-    const patched = await okJson<Task>(
-      await patchTask(asGabriel, task.id, { title: "novo" }),
-    );
+    const { withoutAccess, ...patched } = await okJson<
+      Task & { withoutAccess: unknown[] }
+    >(await patchTask(asGabriel, task.id, { title: "novo" }));
+    expect(withoutAccess).toEqual([]);
     expect(patched.title).toBe("novo");
     expect(patched.dueAt).toBe("2026-10-01T12:00:00-03:00");
     expect(patched.allDay).toBe(true);
@@ -394,7 +395,10 @@ describeIntegration("tasks through the real app", () => {
       { timezone: "America/Sao_Paulo" },
     ]) {
       const res = await patchTask(asGabriel, task.id, body);
-      expect(await okJson<Task>(res)).toEqual(task);
+      expect(await okJson<Task>(res)).toEqual({
+        ...task,
+        withoutAccess: [],
+      } as Task);
     }
     expect(await taskActivities(task.id)).toHaveLength(before.length);
   });

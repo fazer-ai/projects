@@ -4,7 +4,10 @@ type PeopleResponse = Awaited<ReturnType<typeof api.api.v1.people.get>>["data"];
 // NOTE: the `{ error }` member comes from the auth macro, which can answer before the handler; a
 // 2xx never carries it, so it is excluded from the success shape rather than checked at each use.
 type PeoplePage = Exclude<NonNullable<PeopleResponse>, { error: string }>;
-export type Person = PeoplePage["data"][number];
+export type Person = PeoplePage["data"][number] & {
+  // NOTE: fazer-ai/projects#1126. Only in a search made for a project; absent, nothing is known.
+  hasAccess?: boolean;
+};
 
 export type SearchPeople = (query: string) => Promise<Person[]>;
 
@@ -49,6 +52,46 @@ function bothKinds(
 export const searchPeople: SearchPeople = bothKinds((query) =>
   api.api.v1.people.get({ query }),
 );
+
+// `GET /api/v1/projects/:id/people?q=`: the same search, each person with whether they see that
+// project (fazer-ai/projects#1126).
+// NOTE: a list without the mark is worth more than none, so when that read has no answer (offline, a
+// project gone meanwhile) the plain search answers in its place.
+export function searchPeopleIn(projectId: string | undefined): SearchPeople {
+  if (projectId === undefined) return searchPeople;
+  const marked = bothKinds((query) =>
+    api.api.v1.projects({ id: projectId }).people.get({ query }),
+  );
+  return async (query) => {
+    try {
+      const found = await marked(query);
+      // NOTE: keeps the plain list on the device, for a project whose own was never read before the
+      // connection went.
+      if (query === "") void searchPeople(query).catch(() => undefined);
+      return found;
+    } catch {
+      return searchPeople(query);
+    }
+  };
+}
+
+// NOTE: of these people, the ids of those who see the project now.
+export async function whoSeesProject(
+  projectId: string,
+  people: readonly { id: string; handle: string }[],
+): Promise<Set<string>> {
+  const found = await Promise.all(
+    people.map(async ({ id, handle }) => {
+      const { data, error } = await api.api.v1
+        .projects({ id: projectId })
+        .people.get({ query: { q: handle, limit: PEOPLE_LIST_LIMIT } });
+      if (error) throw error;
+      if (!data || "error" in data) throw new Error(data?.error ?? "No data");
+      return data.data.find((person) => person.id === id && person.hasAccess);
+    }),
+  );
+  return new Set(found.flatMap((person) => (person ? [person.id] : [])));
+}
 
 // NOTE: fazer-ai/projects#1075. Everyone the quick add can name, people and agents, up to the API's
 // page limit: the line is read against the whole list as it is typed, with no request per keystroke.

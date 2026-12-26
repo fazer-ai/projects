@@ -10,8 +10,8 @@ import {
 } from "@/api/features/core/principals/active-user";
 import { publishTaskChange } from "@/api/features/realtime/realtime.service";
 import {
-  type CommentView,
   createComment,
+  type WrittenComment,
 } from "@/api/features/tasks/comments/comments.service";
 import type { ProjectViewer } from "@/api/features/tasks/projects/projects.service";
 import type { OccurrenceOutcome } from "@/api/features/tasks/recurrence/recurrence.roll";
@@ -494,7 +494,7 @@ export async function requestReviewChanges(
   actor: TaskActor,
   client?: TransactionClient,
   changes?: TaskChange[],
-): Promise<{ task: TaskDetail; comment: CommentView }> {
+): Promise<{ task: TaskDetail; comment: WrittenComment }> {
   const { viewer } = actor;
   return inTransaction(client, changes, async (tx, emit) => {
     const row = await lockVisibleTask(tx, viewer, id);

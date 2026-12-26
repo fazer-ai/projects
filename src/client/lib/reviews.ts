@@ -1,6 +1,8 @@
 import type { TFunction } from "i18next";
 import { api } from "@/client/lib/api";
+import { noteCommentWithoutAccess } from "@/client/lib/noAccess";
 import { holdNudge } from "@/client/lib/nudgeHolds";
+import { postedSession } from "@/client/lib/postedComments";
 import {
   readAllPages,
   SEARCH_PAGE_SIZE,
@@ -420,7 +422,8 @@ export async function requestReviewChanges(
   comment: string,
 ) {
   // NOTE: the changes asked for are a comment in the task's thread (`taskParts.ts`).
-  return changingPart(taskId, "comments", async () =>
+  const session = postedSession();
+  const answer = await changingPart(taskId, "comments", async () =>
     unwrap(
       await api.api.v1
         .tasks({ id: taskId })
@@ -430,6 +433,8 @@ export async function requestReviewChanges(
         ),
     ),
   );
+  noteCommentWithoutAccess(answer.comment, session);
+  return answer;
 }
 
 // NOTE: "Cobrar": whoever asked has the approver told again. The task reads the same afterwards.

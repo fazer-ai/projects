@@ -68,7 +68,7 @@ const CACHEABLE: ReadonlyArray<readonly [string, RegExp]> = [
   // NOTE: fazer-ai/projects#489. A root's replies past the newest few its thread page brings.
   ["GET", /^\/api\/v1\/comments\/\d+\/replies$/],
   ["GET", /^\/api\/v1\/(statuses|labels)$/],
-  ["GET", /^\/api\/v1\/people$/],
+  ["GET", /^\/api\/v1\/(projects\/\d+\/)?people$/],
   ["GET", /^\/api\/v1\/attachments\/limits$/],
   ["POST", /^\/api\/v1\/tasks\/search$/],
 ];

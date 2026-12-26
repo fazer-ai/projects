@@ -17695,6 +17695,212 @@
         "operationId": "getV1ProjectsByIdAudience"
       }
     },
+    "/v1/projects/{id}/people": {
+      "get": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Buscar pessoas, com o acesso delas a um projeto",
+        "description": "Lista as mesmas pessoas e agentes de `GET /people`, cada um com `hasAccess`. Quem não tem acesso ainda pode ser atribuído ou mencionado, mas não é notificado.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9]{1,40}$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "description": "Busca por trecho do nome, e-mail ou handle, sem distinguir maiúsculas de minúsculas. Omita para listar todos os resultados do tipo selecionado.",
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "HUMAN",
+                "AGENT"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "minimum": 1,
+              "maximum": 200,
+              "multipleOf": 1,
+              "anyOf": [
+                {
+                  "format": "numeric",
+                  "default": 0,
+                  "type": "string"
+                },
+                {
+                  "minimum": 1,
+                  "maximum": 200,
+                  "multipleOf": 1,
+                  "type": "number"
+                }
+              ]
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "multipleOf": 1,
+              "anyOf": [
+                {
+                  "format": "numeric",
+                  "default": 0,
+                  "type": "string"
+                },
+                {
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "multipleOf": 1,
+                  "type": "number"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Uma página de pessoas e agentes no formato de `GET /people`. `hasAccess` informa se a pessoa enxerga o projeto e as tarefas dele. Um agente tem o acesso do dono."
+          },
+          "401": {
+            "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Acesso proibido. Há autenticação, mas falta permissão, ou a ação está desativada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Acesso proibido. Há autenticação, mas falta permissão, ou a ação está desativada.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso não encontrado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Recurso não encontrado.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Não foi possível processar a requisição. Ela não passou na validação do esquema da rota porque falta um campo obrigatório ou um campo tem o tipo errado. A resposta é enviada antes da execução da rota e identifica o campo no erro.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Requisições demais. Um dos limites foi atingido. Cada caminho sob /api está sujeito a RATE_LIMIT_PER_MIN por IP do cliente, a USER_RATE_LIMIT_PER_MIN por pessoa para uma sessão verificada ou a API_KEY_RATE_LIMIT_PER_MIN por chave de API válida. O endpoint de credenciais (POST /auth/google) também está sujeito ao limite adicional mais restrito STRICT_RATE_LIMIT_PER_MIN por IP. O limitador de requisições envia a resposta antes da execução da rota.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Serviço indisponível. Uma dependência está fora do ar. Tente novamente.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Serviço indisponível. Uma dependência está fora do ar. Tente novamente.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getV1ProjectsByIdPeople"
+      }
+    },
     "/v1/projects/{id}/move": {
       "post": {
         "tags": [
@@ -19434,7 +19640,7 @@
         },
         "responses": {
           "201": {
-            "description": "A nova tarefa. As datas usam timestamps ISO com o offset da tarefa. `mentionUserIds` identifica usuários existentes mencionados por `@handle` na descrição em Markdown, e `descriptionText` contém a descrição sem marcação."
+            "description": "A nova tarefa. As datas usam timestamps ISO com o offset da tarefa. `mentionUserIds` identifica usuários existentes mencionados por `@handle` na descrição em Markdown, e `descriptionText` contém a descrição sem marcação. `withoutAccess` lista as pessoas atribuídas ou mencionadas que não enxergam a tarefa, cada uma como `{ id, handle, name, kind, as }`, com `assigned`, `mentioned` ou ambos em `as`. Elas não são notificadas."
           },
           "400": {
             "description": "Requisição inválida. Não foi possível interpretar o corpo como JSON. A resposta é enviada antes da execução da rota.",
@@ -20662,7 +20868,7 @@
         },
         "responses": {
           "200": {
-            "description": "As datas usam timestamps ISO com o offset da tarefa. A conclusão de uma tarefa recorrente pode incluir `completionId`. Se a tarefa avançou, `rolled` contém `{ previousDueAt, nextDueAt }`."
+            "description": "As datas usam timestamps ISO com o offset da tarefa. A conclusão de uma tarefa recorrente pode incluir `completionId`. Se a tarefa avançou, `rolled` contém `{ previousDueAt, nextDueAt }`. `withoutAccess` lista as pessoas que esta alteração atribuiu ou mencionou e que não enxergam a tarefa, cada uma como `{ id, handle, name, kind, as }`, com `assigned`, `mentioned` ou ambos em `as`. Elas não são notificadas."
           },
           "400": {
             "description": "Requisição inválida. Não foi possível interpretar o corpo como JSON. A resposta é enviada antes da execução da rota.",
@@ -25382,7 +25588,7 @@
         },
         "responses": {
           "201": {
-            "description": "O novo comentário, com as menções reconhecidas em `mentionUserIds` e `mentionedHandles`."
+            "description": "O novo comentário, com as menções reconhecidas em `mentionUserIds` e `mentionedHandles`. `withoutAccess` lista as pessoas mencionadas que não enxergam o lugar do comentário, cada uma como `{ id, handle, name, kind, as }`. Elas não são notificadas."
           },
           "400": {
             "description": "Requisição inválida. Não foi possível interpretar o corpo como JSON. A resposta é enviada antes da execução da rota.",
@@ -25826,7 +26032,7 @@
         },
         "responses": {
           "201": {
-            "description": "O novo comentário, com as menções reconhecidas em `mentionUserIds` e `mentionedHandles`."
+            "description": "O novo comentário, com as menções reconhecidas em `mentionUserIds` e `mentionedHandles`. `withoutAccess` lista as pessoas mencionadas que não enxergam o lugar do comentário, cada uma como `{ id, handle, name, kind, as }`. Elas não são notificadas."
           },
           "400": {
             "description": "Requisição inválida. Não foi possível interpretar o corpo como JSON. A resposta é enviada antes da execução da rota.",
@@ -26217,7 +26423,7 @@
         },
         "responses": {
           "200": {
-            "description": "O comentário editado, com `editedAt` e `editedBy`. A lista `notifications` informa o que aconteceu com as notificações das menções removidas e fica vazia quando nenhuma menção foi removida. As entradas contêm `handle`, `channel` (`WEB`, `PUSH`, `EMAIL` ou null para `not_sent`) e `outcome`. Os resultados são `removed` (não lida e removida da caixa de entrada), `kept_read` (já lida e mantida sem o trecho), `kept_as_comment` (mantida como notificação de comentário), `not_sent` (nenhuma notificação enviada), `pushed` (já entregue ao dispositivo) e `emailed` (já enviada por e-mail)."
+            "description": "O comentário editado, com `editedAt` e `editedBy`. A lista `notifications` informa o que aconteceu com as notificações das menções removidas e fica vazia quando nenhuma menção foi removida. As entradas contêm `handle`, `channel` (`WEB`, `PUSH`, `EMAIL` ou null para `not_sent`) e `outcome`. Os resultados são `removed` (não lida e removida da caixa de entrada), `kept_read` (já lida e mantida sem o trecho), `kept_as_comment` (mantida como notificação de comentário), `not_sent` (nenhuma notificação enviada), `pushed` (já entregue ao dispositivo) e `emailed` (já enviada por e-mail). `withoutAccess` lista as pessoas que a edição passou a mencionar e que não enxergam o lugar do comentário, cada uma como `{ id, handle, name, kind, as }`."
           },
           "400": {
             "description": "Requisição inválida. Não foi possível interpretar o corpo como JSON. A resposta é enviada antes da execução da rota.",
@@ -26837,7 +27043,7 @@
         },
         "responses": {
           "201": {
-            "description": "A nova resposta, com o ID do comentário raiz em `parentId` e as menções reconhecidas em `mentionUserIds` e `mentionedHandles`."
+            "description": "A nova resposta, com o ID do comentário raiz em `parentId` e as menções reconhecidas em `mentionUserIds` e `mentionedHandles`. `withoutAccess` lista as pessoas mencionadas que não enxergam o lugar do comentário, cada uma como `{ id, handle, name, kind, as }`. Elas não são notificadas."
           },
           "400": {
             "description": "Requisição inválida. Não foi possível interpretar o corpo como JSON. A resposta é enviada antes da execução da rota.",
@@ -36700,7 +36906,7 @@
         },
         "responses": {
           "200": {
-            "description": "Retorna `{ task, comment }` com `task.review` igual a `null` e os mesmos responsáveis."
+            "description": "Retorna `{ task, comment }` com `task.review` igual a `null` e os mesmos responsáveis. `comment.withoutAccess` lista as pessoas mencionadas que não enxergam a tarefa."
           },
           "400": {
             "description": "Requisição inválida. Não foi possível interpretar o corpo como JSON. A resposta é enviada antes da execução da rota.",

@@ -321,7 +321,7 @@ export const commentsController = new Elysia({
           201: jsonResponse(
             docText(
               "openapi.comments.theNewComment",
-              "The new comment, with recognized mentions in `mentionUserIds` and `mentionedHandles`.",
+              "The new comment, with recognized mentions in `mentionUserIds` and `mentionedHandles`. `withoutAccess` lists the mentioned people who cannot see where it was posted, each as `{ id, handle, name, kind, as }`. They are not notified.",
             ),
           ),
         }),
@@ -395,7 +395,7 @@ export const commentsController = new Elysia({
           201: jsonResponse(
             docText(
               "openapi.comments.theNewComment",
-              "The new comment, with recognized mentions in `mentionUserIds` and `mentionedHandles`.",
+              "The new comment, with recognized mentions in `mentionUserIds` and `mentionedHandles`. `withoutAccess` lists the mentioned people who cannot see where it was posted, each as `{ id, handle, name, kind, as }`. They are not notified.",
             ),
           ),
         }),
@@ -533,7 +533,7 @@ export const commentsController = new Elysia({
           201: jsonResponse(
             docText(
               "openapi.comments.theNewReply",
-              "The new reply, with the root comment ID in `parentId` and recognized mentions in `mentionUserIds` and `mentionedHandles`.",
+              "The new reply, with the root comment ID in `parentId` and recognized mentions in `mentionUserIds` and `mentionedHandles`. `withoutAccess` lists the mentioned people who cannot see where it was posted, each as `{ id, handle, name, kind, as }`. They are not notified.",
             ),
           ),
         }),
@@ -556,7 +556,7 @@ export const commentsController = new Elysia({
           return id;
         },
         async (tx, id, changes) => {
-          const { after, notifications } = await updateComment(
+          const { after, notifications, withoutAccess } = await updateComment(
             id,
             body.body,
             actor,
@@ -564,7 +564,7 @@ export const commentsController = new Elysia({
             changes,
             await expectedTask(principal.orgId, body.taskId, tx),
           );
-          return { ...after, notifications };
+          return { ...after, notifications, withoutAccess };
         },
         (_, answer) => visibleMergedFrom(actor.viewer, answer),
       );
@@ -585,7 +585,7 @@ export const commentsController = new Elysia({
           200: jsonResponse(
             docText(
               "openapi.comments.theEditedCommentWithNotifications",
-              "The edited comment, with `editedAt` and `editedBy`. The `notifications` array reports what happened to notifications for removed mentions and is empty when no mentions were removed. Entries contain `handle`, `channel` (`WEB`, `PUSH`, `EMAIL` or null for `not_sent`) and `outcome`. The outcomes are `removed` (unread and removed from the inbox), `kept_read` (already read and kept without the excerpt), `kept_as_comment` (kept as a comment notification), `not_sent` (no notification was sent), `pushed` (already delivered to the device) and `emailed` (already sent by email).",
+              "The edited comment, with `editedAt` and `editedBy`. The `notifications` array reports what happened to notifications for removed mentions and is empty when no mentions were removed. Entries contain `handle`, `channel` (`WEB`, `PUSH`, `EMAIL` or null for `not_sent`) and `outcome`. The outcomes are `removed` (unread and removed from the inbox), `kept_read` (already read and kept without the excerpt), `kept_as_comment` (kept as a comment notification), `not_sent` (no notification was sent), `pushed` (already delivered to the device) and `emailed` (already sent by email). `withoutAccess` lists the people the edit newly mentions who cannot see where the comment is, each as `{ id, handle, name, kind, as }`.",
             ),
           ),
         }),

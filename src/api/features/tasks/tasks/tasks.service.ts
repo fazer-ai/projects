@@ -39,10 +39,14 @@ import {
   linksOfTasks,
   type TaskLinkView,
 } from "@/api/features/tasks/links/links.read";
-import { PROJECT_TREE_LOCK_KEY } from "@/api/features/tasks/projects/projects.lock";
 // NOTE: A deliberate import cycle: the projects service calls the three hooks at the bottom of this
 // file, and tasks reuse THE visibility predicate and the Inbox from it instead of restating them.
 // Both sides only touch the other's exports inside function bodies, so evaluation order is moot.
+import {
+  type PersonWithoutAccess,
+  peopleWithoutAccess,
+} from "@/api/features/tasks/projects/access.service";
+import { PROJECT_TREE_LOCK_KEY } from "@/api/features/tasks/projects/projects.lock";
 import {
   type AudienceSnapshot,
   audienceBeforeSql,
@@ -2127,12 +2131,18 @@ export interface CreateTaskInput {
   labelIds?: bigint[];
 }
 
+// NOTE: fazer-ai/projects#1126. Whom the write assigned, or mentioned in the description, that cannot
+// see the task.
+export interface NamedWithoutAccess {
+  withoutAccess: PersonWithoutAccess[];
+}
+
 export async function createTask(
   input: CreateTaskInput,
   actor: TaskActor,
   client?: TransactionClient,
   changes?: TaskChange[],
-): Promise<TaskDetail> {
+): Promise<TaskDetail & NamedWithoutAccess> {
   const title = normalizeTitle(input.title);
   const timezone = canonicalTimezone(input.timezone ?? actor.timezone);
   const { viewer } = actor;
@@ -2236,6 +2246,10 @@ export async function createTask(
     });
     const row = await readTask(tx, created.id);
     const detail = await detailOf(tx, viewer, row);
+    const withoutAccess = await peopleWithoutAccess(tx, projectId, {
+      assigned: assigneeIds,
+      mentioned: derived.mentionUserIds,
+    });
     // NOTE: Whoever created the task, whoever it is assigned to and whoever its description
     // mentions follow it from the start.
     const entity = { type: "TASK" as const, id: row.id };
@@ -2299,7 +2313,7 @@ export async function createTask(
       orgId: viewer.orgId,
     });
     emit({ taskId: row.id, projectId, action: "created" });
-    return detail;
+    return { ...detail, withoutAccess };
   });
 }
 
@@ -2337,7 +2351,10 @@ export async function updateTask(
   actor: TaskActor,
   client?: TransactionClient,
   changes?: TaskChange[],
-): Promise<TaskDetail & { completionId?: string; rolled?: Rolled | null }> {
+): Promise<
+  TaskDetail &
+    NamedWithoutAccess & { completionId?: string; rolled?: Rolled | null }
+> {
   const { viewer } = actor;
   return inTransaction(client, changes, async (tx, emit) => {
     const seen =
@@ -2558,7 +2575,8 @@ export async function updateTask(
       Object.keys(dateData).length === 0 &&
       !assigneesChanged &&
       !labelsChanged;
-    if (nothingElse && !rolling) return detailOf(tx, viewer, row);
+    if (nothingElse && !rolling)
+      return { ...(await detailOf(tx, viewer, row)), withoutAccess: [] };
     // NOTE: Not rolling: nothing downstream can supersede this request's own date, so it applies now,
     // same as any other field. Rolling: deferred to the outcome branches below.
     if (!rolling && Object.keys(dateData).length > 0) {
@@ -2656,6 +2674,7 @@ export async function updateTask(
       if (nothingSurvivesTheDuplicate) {
         return {
           ...(await detailOf(tx, viewer, row)),
+          withoutAccess: [],
           completionId: outcomeCompletionId(outcome),
         };
       }
@@ -2713,6 +2732,10 @@ export async function updateTask(
       );
     }
     const updated = await detailOf(tx, viewer, await readTask(tx, id));
+    const withoutAccess = await peopleWithoutAccess(tx, row.projectId, {
+      assigned: assignees.added,
+      mentioned: newlyMentioned,
+    });
     // NOTE: Only what this patch ADDED subscribes: a person assigned or mentioned before, who has
     // since unsubscribed, is not put back by an edit that merely keeps them.
     const entity = { type: "TASK" as const, id };
@@ -2771,6 +2794,7 @@ export async function updateTask(
     // `/complete` does (`rolled`), so the client follows it with the same toast and Undo.
     return {
       ...updated,
+      withoutAccess,
       completionId: outcomeCompletionId(outcome),
       ...(outcome?.kind === "rolled" ? { rolled: outcome.rolled } : {}),
     };
@@ -2805,6 +2829,7 @@ export async function toggleTaskChecklistItem(
   const {
     completionId: _completion,
     rolled: _rolled,
+    withoutAccess: _withoutAccess,
     ...task
   } = await updateTask(id, { description }, actor, tx, changes);
   return task;

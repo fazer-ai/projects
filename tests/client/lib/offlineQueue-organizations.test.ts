@@ -755,6 +755,41 @@ describe("two tabs", () => {
       tab.close();
     }
   });
+
+  // NOTE: fazer-ai/projects#1126. The number 12 is another task here.
+  test("whom a write names without access is told only on a page of its organization", async () => {
+    const { forgetWithoutAccess, withoutAccessAt } = await import(
+      "@/client/lib/noAccess"
+    );
+    for (const id of ["12", "13", "14"]) forgetWithoutAccess(`assignees:${id}`);
+    const withoutAccess = [
+      { id: "8", handle: "bruno", name: "Bruno", as: ["assigned"] },
+    ];
+    const news = (id: string, organization: string) => ({
+      kind: "named",
+      owner: "7",
+      on: "task",
+      answer: { id, withoutAccess },
+      organization,
+    });
+    const tab = new BroadcastChannel("projects-offline-queue");
+    const heard: unknown[] = [];
+    tab.onmessage = (event: MessageEvent) => heard.push(event.data);
+    try {
+      wait(BETA, {});
+      server = () => Response.json(task({ updatedAt: V1, withoutAccess }));
+      await queue.replayOtherOrganizations();
+      tab.postMessage(news("13", "3"));
+      tab.postMessage(news("14", "2"));
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(heard).toContainEqual(news("12", "3"));
+      const told = (id: string) =>
+        withoutAccessAt(`assignees:${id}`).map((person) => person.id);
+      expect([told("12"), told("13"), told("14")]).toEqual([[], [], ["8"]]);
+    } finally {
+      tab.close();
+    }
+  });
 });
 
 test("the connection coming back sends them, with nothing waiting on the page", async () => {

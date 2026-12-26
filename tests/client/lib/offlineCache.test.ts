@@ -96,6 +96,8 @@ describe("offlineCaching", () => {
     expect(isCacheable("GET", "/api/v1/tasks/12")).toBe(true);
     expect(isCacheable("GET", "/api/v1/tasks/12/comments")).toBe(true);
     expect(isCacheable("GET", "/api/v1/projects/tree")).toBe(true);
+    expect(isCacheable("GET", "/api/v1/people")).toBe(true);
+    expect(isCacheable("GET", "/api/v1/projects/10/people")).toBe(true);
     expect(isCacheable("POST", "/api/v1/tasks/search")).toBe(true);
     expect(isCacheable("PATCH", "/api/v1/tasks/12")).toBe(false);
     expect(isCacheable("GET", "/api/admin/users")).toBe(false);

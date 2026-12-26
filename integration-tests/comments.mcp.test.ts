@@ -200,10 +200,10 @@ describeIntegration(
         await postTaskComment(asGabriel, task.id, { body: "fica" }),
         201,
       );
-      const gone = await okJson<Comment>(
-        await postTaskComment(asGabriel, task.id, { body: "sai" }),
-        201,
-      );
+      // NOTE: a post answers `withoutAccess` beside the comment (fazer-ai/projects#1126).
+      const { withoutAccess: _, ...gone } = await okJson<
+        Comment & { withoutAccess: unknown[] }
+      >(await postTaskComment(asGabriel, task.id, { body: "sai" }), 201);
 
       const removed = await toolData<{
         before: Comment;
@@ -263,16 +263,17 @@ describeIntegration(
       expect(byPerson.author.ownerId).toBeNull();
 
       // NOTE: the person, through the web session, on the agent's comment.
-      // NOTE: PATCH answers the comment plus `notifications` (fazer-ai/projects#470), which the list
-      // does not carry.
-      const { notifications, ...fixed } = await okJson<
-        Comment & { notifications: unknown[] }
+      // NOTE: PATCH answers the comment plus `notifications` (fazer-ai/projects#470) and
+      // `withoutAccess` (fazer-ai/projects#1126), which the list does not carry.
+      const { notifications, withoutAccess, ...fixed } = await okJson<
+        Comment & { notifications: unknown[]; withoutAccess: unknown[] }
       >(
         await patchComment(asGabriel, byAgent.id, {
           body: "do agente, revisado",
         }),
       );
       expect(notifications).toEqual([]);
+      expect(withoutAccess).toEqual([]);
       expect(fixed.authorId).toBe(agent.id.toString());
       expect(fixed.editedBy).toEqual({
         id: gabriel.id.toString(),

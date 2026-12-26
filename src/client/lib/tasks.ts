@@ -1,5 +1,9 @@
 import { api } from "@/client/lib/api";
 import { LINK_KIND_FROM_OTHER_SIDE } from "@/client/lib/linkKinds";
+import {
+  noteCommentWithoutAccess,
+  noteTaskWithoutAccess,
+} from "@/client/lib/noAccess";
 import { offlineUser } from "@/client/lib/offlineCache";
 import {
   frozenDates,
@@ -19,6 +23,7 @@ import {
   realIdOf,
   refreshQueue,
 } from "@/client/lib/offlineQueue";
+import { postedSession } from "@/client/lib/postedComments";
 import type { ChecklistToggle } from "@/shared/checklist";
 import type { FilterNode } from "@/shared/filter-dsl";
 
@@ -304,6 +309,7 @@ export async function patchTask(
   madeOn?: string,
 ): Promise<Task> {
   const madeBy = offlineUser();
+  const session = postedSession();
   const madeIn = offlineIdentity();
   // NOTE: Postpone's `tomorrow` as the date it means, before the first attempt (Codex r2 on #438).
   const patch = (
@@ -331,8 +337,13 @@ export async function patchTask(
           versionOn,
         ),
       async () =>
-        unwrap(
-          await api.api.v1.tasks({ id }).patch(patch, idempotencyHeaders(key)),
+        noteTaskWithoutAccess(
+          unwrap(
+            await api.api.v1
+              .tasks({ id })
+              .patch(patch, idempotencyHeaders(key)),
+          ),
+          session,
         ),
       madeBy,
       undefined,
@@ -570,6 +581,7 @@ export async function createTask(
   idempotencyKey?: string,
 ): Promise<Task> {
   const madeBy = offlineUser();
+  const session = postedSession();
   const madeIn = offlineIdentity();
   const key = idempotencyKey ?? newKey();
   // NOTE: `today`/`tomorrow` as dates before the first attempt, so a retry or a replay under this
@@ -589,7 +601,10 @@ export async function createTask(
         sentAt,
       ),
     async () =>
-      unwrap(await api.api.v1.tasks.post(body, idempotencyHeaders(key))),
+      noteTaskWithoutAccess(
+        unwrap(await api.api.v1.tasks.post(body, idempotencyHeaders(key))),
+        session,
+      ),
     madeBy,
     undefined,
     madeIn,
@@ -905,6 +920,7 @@ export async function postComment(
   const { type, id: targetId } = commentTargetOf(target);
   const id = type === "TASK" ? realIdOf(targetId) : targetId;
   const key = idempotencyKey ?? newKey();
+  const session = postedSession();
   const queue = (attempted: boolean, owner: string | null, sentAt?: number) =>
     queueComment({ type, id }, body, key, owner, attempted, sentAt);
   if (type === "PROJECT") {
@@ -912,10 +928,13 @@ export async function postComment(
       null,
       queue,
       async () =>
-        unwrap(
-          await api.api.v1
-            .projects({ id })
-            .comments.post({ body }, idempotencyHeaders(key)),
+        noteCommentWithoutAccess(
+          unwrap(
+            await api.api.v1
+              .projects({ id })
+              .comments.post({ body }, idempotencyHeaders(key)),
+          ),
+          session,
         ),
       offlineUser(),
       () => hasPendingProjectComments(id),
@@ -923,10 +942,13 @@ export async function postComment(
   }
   return changingPart(id, "comments", () =>
     orQueued(id, queue, async () =>
-      unwrap(
-        await api.api.v1
-          .tasks({ id })
-          .comments.post({ body }, idempotencyHeaders(key)),
+      noteCommentWithoutAccess(
+        unwrap(
+          await api.api.v1
+            .tasks({ id })
+            .comments.post({ body }, idempotencyHeaders(key)),
+        ),
+        session,
       ),
     ),
   );
@@ -993,11 +1015,15 @@ export async function postReply(
       attempted,
       sentAt,
     );
+  const session = postedSession();
   const send = async () =>
-    unwrap(
-      await api.api.v1
-        .comments({ id: answeredId })
-        .replies.post({ body, ...seenOn }, idempotencyHeaders(key)),
+    noteCommentWithoutAccess(
+      unwrap(
+        await api.api.v1
+          .comments({ id: answeredId })
+          .replies.post({ body, ...seenOn }, idempotencyHeaders(key)),
+      ),
+      session,
     );
   const waiting = () =>
     isTemporaryId(answeredId) ||
@@ -1031,13 +1057,17 @@ export async function editComment(
   // NOTE: fazer-ai/projects#1317. A task created offline is named by the id the server gave it, once
   // it has one: the panel may still be open on the temporary one.
   const seenOn = taskId === undefined ? undefined : realIdOf(taskId);
-  return unwrap(
-    await route.patch(
-      seenOn === undefined || isTemporaryId(seenOn)
-        ? { body }
-        : { body, taskId: seenOn },
-      idempotencyHeaders(idempotencyKey),
+  const session = postedSession();
+  return noteCommentWithoutAccess(
+    unwrap(
+      await route.patch(
+        seenOn === undefined || isTemporaryId(seenOn)
+          ? { body }
+          : { body, taskId: seenOn },
+        idempotencyHeaders(idempotencyKey),
+      ),
     ),
+    session,
   );
 }
 

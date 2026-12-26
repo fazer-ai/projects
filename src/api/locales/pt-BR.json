@@ -1034,9 +1034,9 @@
       "theCommentIsDeletedNotifications": "Retorna `{ success: true, notifications }`. A lista `notifications` fica vazia se o comentário não gerou notificações. As entradas contêm `handle`, `channel` (`WEB`, `PUSH`, `EMAIL` ou null para `not_sent`) e `outcome`. Os resultados são `removed` (não lida e removida da caixa de entrada), `kept_read` (já lida e mantida sem o trecho), `kept_as_comment` (mantida como notificação de comentário), `not_sent` (nenhuma notificação enviada), `pushed` (já entregue ao dispositivo) e `emailed` (já enviada por e-mail).",
       "theCommentWithItsReactions": "O comentário com `reactions`, uma lista de `{ emoji, count, users }` ordenada pela reação mais antiga ainda presente para cada emoji.",
       "theEditedComment": "O comentário editado, com `editedAt` atualizado.",
-      "theEditedCommentWithNotifications": "O comentário editado, com `editedAt` e `editedBy`. A lista `notifications` informa o que aconteceu com as notificações das menções removidas e fica vazia quando nenhuma menção foi removida. As entradas contêm `handle`, `channel` (`WEB`, `PUSH`, `EMAIL` ou null para `not_sent`) e `outcome`. Os resultados são `removed` (não lida e removida da caixa de entrada), `kept_read` (já lida e mantida sem o trecho), `kept_as_comment` (mantida como notificação de comentário), `not_sent` (nenhuma notificação enviada), `pushed` (já entregue ao dispositivo) e `emailed` (já enviada por e-mail).",
-      "theNewComment": "O novo comentário, com as menções reconhecidas em `mentionUserIds` e `mentionedHandles`.",
-      "theNewReply": "A nova resposta, com o ID do comentário raiz em `parentId` e as menções reconhecidas em `mentionUserIds` e `mentionedHandles`.",
+      "theEditedCommentWithNotifications": "O comentário editado, com `editedAt` e `editedBy`. A lista `notifications` informa o que aconteceu com as notificações das menções removidas e fica vazia quando nenhuma menção foi removida. As entradas contêm `handle`, `channel` (`WEB`, `PUSH`, `EMAIL` ou null para `not_sent`) e `outcome`. Os resultados são `removed` (não lida e removida da caixa de entrada), `kept_read` (já lida e mantida sem o trecho), `kept_as_comment` (mantida como notificação de comentário), `not_sent` (nenhuma notificação enviada), `pushed` (já entregue ao dispositivo) e `emailed` (já enviada por e-mail). `withoutAccess` lista as pessoas que a edição passou a mencionar e que não enxergam o lugar do comentário, cada uma como `{ id, handle, name, kind, as }`.",
+      "theNewComment": "O novo comentário, com as menções reconhecidas em `mentionUserIds` e `mentionedHandles`. `withoutAccess` lista as pessoas mencionadas que não enxergam o lugar do comentário, cada uma como `{ id, handle, name, kind, as }`. Elas não são notificadas.",
+      "theNewReply": "A nova resposta, com o ID do comentário raiz em `parentId` e as menções reconhecidas em `mentionUserIds` e `mentionedHandles`. `withoutAccess` lista as pessoas mencionadas que não enxergam o lugar do comentário, cada uma como `{ id, handle, name, kind, as }`. Elas não são notificadas.",
       "theRootCommentsOldestFirst": "Lista os comentários principais do mais antigo ao mais recente, com uma prévia das últimas respostas de cada um. Use `GET /comments/:id/replies` para buscar as demais respostas. Comentários principais excluídos aparecem sem conteúdo apenas se tiverem respostas, e respostas excluídas são omitidas.",
       "tickABoxOfAComment": {
         "description": "Alterna uma caixa de seleção em Markdown em um comentário que quem chama pode editar. O comentário só é alterado se o item ainda estiver no estado que quem chama viu.",
@@ -1776,6 +1776,7 @@
       }
     },
     "projects": {
+      "aPageOfPeopleWithAccess": "Uma página de pessoas e agentes no formato de `GET /people`. `hasAccess` informa se a pessoa enxerga o projeto e as tarefas dele. Um agente tem o acesso do dono.",
       "aProjectSIcon": {
         "description": "Serve a imagem referenciada pelo `icon.url` de um projeto, em WebP de 256 px ou de 64 px com `?size=64`. O próprio app serve a imagem a partir do bucket ou do banco de dados, apenas a quem pode ver o projeto. Quem não tem acesso ao projeto recebe 404, assim como quem pede um ícone substituído ou removido.",
         "summary": "Obter o ícone de um projeto"
@@ -1808,6 +1809,10 @@
         "description": "Move ou muda a ordem de um projeto na árvore. Um projeto com `INHERIT` passa a seguir as regras de acesso do ramo de destino. Só o dono do projeto ou quem chama com escopo admin pode mudar quem vê o projeto ou qualquer projeto que herde dele.",
         "parentId": "Projeto pai de destino. Envie `null` para mover o projeto para a raiz.",
         "summary": "Mover um projeto"
+      },
+      "searchPeopleOfAProject": {
+        "description": "Lista as mesmas pessoas e agentes de `GET /people`, cada um com `hasAccess`. Quem não tem acesso ainda pode ser atribuído ou mencionado, mas não é notificado.",
+        "summary": "Buscar pessoas, com o acesso delas a um projeto"
       },
       "theArchivedProject": "O projeto arquivado.",
       "theImage": "A imagem.",
@@ -1968,7 +1973,7 @@
         "summary": "Notificar novamente a pessoa responsável pela aprovação sobre um pedido de revisão"
       },
       "theApprovedTask": "Retorna `{ task, rolled, effect }`, com `effect` igual a `onApprove` no pedido. Com `return`, `rolled` vale `null` e os responsáveis permanecem os mesmos. Com `complete`, a resposta também inclui `completionId` quando uma ocorrência recorrente é registrada.",
-      "theTaskAndTheComment": "Retorna `{ task, comment }` com `task.review` igual a `null` e os mesmos responsáveis.",
+      "theTaskAndTheComment": "Retorna `{ task, comment }` com `task.review` igual a `null` e os mesmos responsáveis. `comment.withoutAccess` lista as pessoas mencionadas que não enxergam a tarefa.",
       "theTaskNowUnderReview": "Retorna `{ task }` com o pedido aberto em `task.review`. A tarefa mantém o status e os responsáveis. Se um agente solicitou a revisão, `review.requestedBy.owner` identifica seu dono. `review.approverToldToday` indica se a pessoa responsável pela aprovação já recebeu uma notificação hoje, e `review.nudgeAvailableAt` informa quando será possível cobrar novamente ou vale `null` se a cobrança estiver disponível agora.",
       "theTaskStillUnderReview": "Retorna `{ task }` com o pedido de revisão aberto e `review.approverToldToday` igual a `true`. `review.nudgeAvailableAt` indica o início do próximo dia no calendário da pessoa responsável pela aprovação.",
       "theTaskWithNoReview": "Retorna `{ task }` com `task.review` igual a `null`.",
@@ -2109,8 +2114,8 @@
       "theCompletedTask": "Retorna `{ task, rolled }`. `rolled` contém `{ previousDueAt, nextDueAt }` quando a tarefa avança e é nulo nos demais casos. Para uma tarefa recorrente, `completionId` identifica a conclusão registrada ou encontrada pela chamada e pode ser enviado como `undoCompletionId` para `/reopen`.",
       "theMergedTask": "A tarefa de destino como está agora, com o que foi movido e o que terminou. Com `dryRun`, a prévia.",
       "theMovedTask": "A tarefa movida.",
-      "theNewTask": "A nova tarefa. As datas usam timestamps ISO com o offset da tarefa. `mentionUserIds` identifica usuários existentes mencionados por `@handle` na descrição em Markdown, e `descriptionText` contém a descrição sem marcação.",
-      "thePatchedTask": "As datas usam timestamps ISO com o offset da tarefa. A conclusão de uma tarefa recorrente pode incluir `completionId`. Se a tarefa avançou, `rolled` contém `{ previousDueAt, nextDueAt }`.",
+      "theNewTask": "A nova tarefa. As datas usam timestamps ISO com o offset da tarefa. `mentionUserIds` identifica usuários existentes mencionados por `@handle` na descrição em Markdown, e `descriptionText` contém a descrição sem marcação. `withoutAccess` lista as pessoas atribuídas ou mencionadas que não enxergam a tarefa, cada uma como `{ id, handle, name, kind, as }`, com `assigned`, `mentioned` ou ambos em `as`. Elas não são notificadas.",
+      "thePatchedTask": "As datas usam timestamps ISO com o offset da tarefa. A conclusão de uma tarefa recorrente pode incluir `completionId`. Se a tarefa avançou, `rolled` contém `{ previousDueAt, nextDueAt }`. `withoutAccess` lista as pessoas que esta alteração atribuiu ou mencionou e que não enxergam a tarefa, cada uma como `{ id, handle, name, kind, as }`, com `assigned`, `mentioned` ou ambos em `as`. Elas não são notificadas.",
       "theReopenedTask": "Retorna a tarefa reaberta. Uma tarefa já aberta e sem regra de recorrência é devolvida como está.",
       "theReorderedTasks": "Retorna `{ data }` com as tarefas na ordem solicitada. Uma tarefa que avançou ou foi fechada pela mudança de status solicitada pode incluir `completionId`.",
       "theRestoredTask": "Retorna a tarefa após a restauração ou em seu estado atual se ela já estiver fora da lixeira. Solicitações de revisão encerradas pela exclusão permanecem encerradas.",

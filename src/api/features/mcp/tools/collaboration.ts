@@ -6,7 +6,10 @@ import {
   requireTaskToolId,
   requireToolId,
 } from "@/api/features/mcp/tools/args";
-import { withoutAvatars } from "@/api/features/mcp/tools/compact-task";
+import {
+  WITHOUT_ACCESS_NOTE,
+  withoutAvatars,
+} from "@/api/features/mcp/tools/compact-task";
 import {
   defineTool,
   type McpToolContext,
@@ -127,7 +130,7 @@ async function writeComment(
 ) {
   const { target, replyTo } = context.prepared;
   const actor = actorOf(context.principal);
-  const comment =
+  const { withoutAccess, ...comment } =
     replyTo === null
       ? await createComment(
           target,
@@ -148,13 +151,13 @@ async function writeComment(
   return withoutAvatars({
     created: comment,
     mentionedHandles: comment.mentionedHandles,
+    withoutAccess,
   });
 }
 
 const TASK_COMMENT = defineTool({
   name: "task_comment",
-  description:
-    "Comment on a task. The body is markdown; every @handle of an existing, active user outside code is a mention, which subscribes them to the task (an unknown handle stays text). You are subscribed as a commenter. With replyToCommentId, the comment is a reply in that comment's thread: replies are one level deep, so answering a reply adds to the same root, and its parentId is that root; the root's author and whoever replied in the thread hear of it. A deleted comment is not_found, and one that is on another task now (a merge or its undo moved the conversation) is a conflict whose message names that task. Returns { created, mentionedHandles }: the comment, and the handles it mentioned.",
+  description: `Comment on a task. The body is markdown; every @handle of an existing, active user outside code is a mention, which subscribes them to the task (an unknown handle stays text). You are subscribed as a commenter. With replyToCommentId, the comment is a reply in that comment's thread: replies are one level deep, so answering a reply adds to the same root, and its parentId is that root; the root's author and whoever replied in the thread hear of it. A deleted comment is not_found, and one that is on another task now (a merge or its undo moved the conversation) is a conflict whose message names that task. Returns { created, mentionedHandles, withoutAccess }: the comment, and the handles it mentioned. ${WITHOUT_ACCESS_NOTE}`,
   mode: "write",
   scope: "write",
   input: Type.Object({
@@ -180,8 +183,7 @@ const TASK_COMMENT = defineTool({
 // task's: the tool of each only names its own entity.
 const PROJECT_COMMENT = defineTool({
   name: "project_comment",
-  description:
-    "Comment on a project. The body is markdown; every @handle of an existing, active user outside code is a mention, which subscribes them to the project (an unknown handle stays text). You are subscribed as a commenter. With replyToCommentId, the comment is a reply in that comment's thread: replies are one level deep, so answering a reply adds to the same root, and its parentId is that root; the root's author and whoever replied in the thread hear of it. A deleted comment, or one that is not on this project, is not_found; so is a project you cannot see. Returns { created, mentionedHandles }: the comment, and the handles it mentioned.",
+  description: `Comment on a project. The body is markdown; every @handle of an existing, active user outside code is a mention, which subscribes them to the project (an unknown handle stays text). You are subscribed as a commenter. With replyToCommentId, the comment is a reply in that comment's thread: replies are one level deep, so answering a reply adds to the same root, and its parentId is that root; the root's author and whoever replied in the thread hear of it. A deleted comment, or one that is not on this project, is not_found; so is a project you cannot see. Returns { created, mentionedHandles, withoutAccess }: the comment, and the handles it mentioned. ${WITHOUT_ACCESS_NOTE}`,
   mode: "write",
   scope: "write",
   input: Type.Object({
@@ -313,7 +315,7 @@ const COMMENT_REPLIES = defineTool({
 
 const COMMENT_UPDATE = defineTool({
   name: "comment_update",
-  description: `Rewrite a comment's body (markdown). ${WHO_MAY_CHANGE} Stamps editedAt and editedBy and reads the mentions again: only a mention the edit ADDS subscribes that user and notifies them; the people it already named are not pinged again. The same body again changes nothing. Returns { before, after, mentionedHandles, notifications }: the comment as it was and as it is now, the handles it mentions now, and what taking a mention out did to the notifications it had caused, already done when this returns ([] when no mention was taken out). Each is { handle, channel, outcome }: channel WEB, PUSH or EMAIL (null for not_sent); outcome removed (unread web notification, gone from the Inbox), kept_read (already read: it stays, without the excerpt), kept_as_comment (the person follows the task for another reason, or is in the thread of the reply, and keeps it as a comment notification), not_sent (no notification of this mention was written, and none will be; someone who follows the task still hears of the comment itself, as of any comment), pushed (a Web Push that already reached the person's device: it cannot be taken back), emailed (an email that already went out: it cannot be taken back either). Same rules as PATCH /api/v1/comments/:id.`,
+  description: `Rewrite a comment's body (markdown). ${WHO_MAY_CHANGE} Stamps editedAt and editedBy and reads the mentions again: only a mention the edit ADDS subscribes that user and notifies them; the people it already named are not pinged again. The same body again changes nothing. Returns { before, after, mentionedHandles, notifications, withoutAccess }: the comment as it was and as it is now, the handles it mentions now, and what taking a mention out did to the notifications it had caused, already done when this returns ([] when no mention was taken out). Each is { handle, channel, outcome }: channel WEB, PUSH or EMAIL (null for not_sent); outcome removed (unread web notification, gone from the Inbox), kept_read (already read: it stays, without the excerpt), kept_as_comment (the person follows the task for another reason, or is in the thread of the reply, and keeps it as a comment notification), not_sent (no notification of this mention was written, and none will be; someone who follows the task still hears of the comment itself, as of any comment), pushed (a Web Push that already reached the person's device: it cannot be taken back), emailed (an email that already went out: it cannot be taken back either). ${WITHOUT_ACCESS_NOTE} Here only of the mentions the edit adds. Same rules as PATCH /api/v1/comments/:id.`,
   mode: "write",
   scope: "write",
   input: Type.Object({
@@ -339,7 +341,7 @@ const COMMENT_UPDATE = defineTool({
     };
   },
   handler: async (args, context) => {
-    const { before, after, notifications } = await updateComment(
+    const { before, after, notifications, withoutAccess } = await updateComment(
       context.prepared.id,
       args.body,
       actorOf(context.principal),
@@ -352,6 +354,7 @@ const COMMENT_UPDATE = defineTool({
       after,
       mentionedHandles: after.mentionedHandles,
       notifications,
+      withoutAccess,
     });
   },
   present: (recorded, { principal }) =>

@@ -1405,6 +1405,49 @@ describe("TaskPanelBody", () => {
     expect(options.some((o) => o.classList.contains("bg-bg-hover"))).toBe(true);
   });
 
+  // NOTE: fazer-ai/projects#1126.
+  test("the assignee picker marks who has no access, still pickable, and the field then says so", async () => {
+    const marked = PEOPLE.map((person) => ({
+      ...person,
+      hasAccess: person.handle !== "lucia",
+    }));
+    const lucia = { id: "3", handle: "lucia", name: "Lúcia Andrade" };
+    const assigned = makeTask({
+      assignees: [{ ...lucia, kind: "HUMAN", avatarUrl: null }] as never,
+    });
+    const panel = await open(makeTask(), {
+      "GET /api/v1/projects/:id/people": (call) => ({
+        data: ofKind(call, marked),
+        total: 2,
+        limit: 8,
+        offset: 0,
+      }),
+      "PATCH /api/v1/tasks/:id": () => {
+        panel.setServerTask(assigned);
+        return {
+          ...assigned,
+          withoutAccess: [{ ...lucia, kind: "HUMAN", as: ["assigned"] }],
+        };
+      },
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Assign|Atribuir/ }),
+    );
+    fireEvent.click(
+      await screen.findByRole("option", {
+        name: /Lúcia Andrade.*(No access|Sem acesso)/,
+      }),
+    );
+    expect(
+      screen.getByRole("option", { name: /Lucas Moreira/ }).textContent,
+    ).not.toMatch(/No access|Sem acesso/);
+    expect(
+      await screen.findByText(
+        /^Lúcia Andrade (has no access to this task|não tem acesso a esta tarefa)/,
+      ),
+    ).toBeInTheDocument();
+  });
+
   test("a double click on a label chip's remove sends only one PATCH", async () => {
     // NOTE: neither LabelsField's nor AssigneesField's `onRemove` guarded against a second click
     // before the first PATCH lands, so a double click (or a double dispatch) could fire two

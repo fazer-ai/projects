@@ -94,6 +94,35 @@ describe("the quick capture's submit", () => {
     ).toHaveLength(3);
   });
 
+  // NOTE: fazer-ai/projects#1126. The new task is not on screen, so the toast says it.
+  test("a task assigned to someone without access says so in the toast", async () => {
+    const api = installFakeApi({
+      "POST /api/v1/tasks": () =>
+        reply(201, {
+          ...makeTask({ id: "20" }),
+          withoutAccess: [
+            {
+              id: "7",
+              handle: "bruno",
+              name: "Bruno Lima",
+              kind: "HUMAN",
+              as: ["assigned"],
+            },
+          ],
+        }),
+    });
+    restore = api.restore;
+    mount();
+    await act(async () =>
+      submit?.(line("Fechar o mês", { assigneeIds: ["7"] })),
+    );
+    expect(
+      screen.getByText(
+        /\. Bruno Lima (has no access to this task|não tem acesso a esta tarefa)/,
+      ),
+    ).toBeInTheDocument();
+  });
+
   test("a refusal rejects (the form stays open) and says why", async () => {
     const api = installFakeApi({
       "POST /api/v1/tasks": () => reply(422, { error: "Title is too long" }),

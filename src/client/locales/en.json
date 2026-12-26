@@ -1604,6 +1604,13 @@
     "upcoming": "Next 7 days",
     "userMenu": "User menu"
   },
+  "noAccess": {
+    "mark": "No access",
+    "project_one": "{{names}} has no access to this project and is not notified about it.",
+    "project_other": "{{names}} have no access to this project and are not notified about it.",
+    "task_one": "{{names}} has no access to this task and is not notified about it.",
+    "task_other": "{{names}} have no access to this task and are not notified about it."
+  },
   "notifications": {
     "commentDeleted": "Comment deleted"
   },

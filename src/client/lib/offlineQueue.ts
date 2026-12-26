@@ -7,6 +7,10 @@ import {
   withAnsweredTask,
 } from "@/client/lib/linkKinds";
 import {
+  noteCommentWithoutAccess,
+  noteTaskWithoutAccess,
+} from "@/client/lib/noAccess";
+import {
   canKeepQueue,
   isOtherOrganization,
   keepAnswer,
@@ -226,6 +230,10 @@ if (channel)
       applyPosted(event.data);
       return;
     }
+    if (isNamedNews(event.data)) {
+      applyNamed(event.data);
+      return;
+    }
     const before = new Map(state.writes.map((w) => [w.id, w.state]));
     void serial(() => load())
       .then(() => {
@@ -275,28 +283,76 @@ function applyPosted(news: PostedNews) {
   else forgetPostedComment(news.from);
 }
 
+function organizationOf(owner: string): string | null {
+  if (!isOtherOrganization(owner)) return pageOrganizationId();
+  return (
+    knownOrganizationIds().find(
+      (id) => organizationOwner(personOf(owner), id) === owner,
+    ) ?? null
+  );
+}
+
 function settlePosted(
   owner: string,
   from: string,
   comment: Record<string, unknown> | null,
 ) {
-  const organization = isOtherOrganization(owner)
-    ? (knownOrganizationIds().find(
-        (id) => organizationOwner(personOf(owner), id) === owner,
-      ) ?? null)
-    : pageOrganizationId();
   const news: PostedNews = {
     kind: "posted",
     owner: personOf(owner),
     from,
     comment,
-    organization,
+    organization: organizationOf(owner),
   };
   applyPosted(news);
   try {
     channel?.postMessage(news);
   } catch {
     // NOTE: the other tabs settle on their next read from the server.
+  }
+}
+
+// NOTE: fazer-ai/projects#1126. What was written offline names people without access too, and every tab
+// is told once it is sent, since the one that wrote it may not be the one that replayed it.
+type NamedNews = {
+  kind: "named";
+  owner: string;
+  on: "comment" | "task";
+  answer: { id: string; withoutAccess: unknown };
+  // NOTE: a task's number belongs to its organization, and tabs of several share the channel.
+  organization: string | null;
+};
+
+function isNamedNews(value: unknown): value is NamedNews {
+  return isRecord(value) && value.kind === "named";
+}
+
+function applyNamed({ owner, on, answer, organization }: NamedNews) {
+  if (organization !== pageOrganizationId()) return;
+  if (on === "comment") noteCommentWithoutAccess(answer, owner);
+  else noteTaskWithoutAccess(answer, owner);
+}
+
+function settleNamed(
+  owner: string,
+  on: NamedNews["on"],
+  answer: Record<string, unknown>,
+) {
+  const { id, withoutAccess } = answer;
+  if (typeof id !== "string") return;
+  if (!Array.isArray(withoutAccess) || withoutAccess.length === 0) return;
+  const news: NamedNews = {
+    kind: "named",
+    owner: personOf(owner),
+    on,
+    answer: { id, withoutAccess },
+    organization: organizationOf(owner),
+  };
+  applyNamed(news);
+  try {
+    channel?.postMessage(news);
+  } catch {
+    // NOTE: the other tabs only miss the notice.
   }
 }
 
@@ -802,11 +858,11 @@ type Me = { user?: Record<string, unknown> | null };
 // is under those keys, not the bare path (Codex r3 on #438).
 async function cachedPeople(owner = offlineUser()): Promise<{ id: string }[]> {
   if (owner === null) return [];
-  const lists = await listQueueEntries(owner, "GET /api/v1/people").catch(
+  const lists = await listQueueEntries(owner, "GET /api/v1/p").catch(
     () => [] as [string, string][],
   );
   return lists.flatMap(([key, body]) => {
-    if (!/^GET \/api\/v1\/people[ ?]/.test(key)) return [];
+    if (!/^GET \/api\/v1\/(projects\/\d+\/)?people[ ?]/.test(key)) return [];
     const answer = parse<{ id: string }[] | { data?: { id: string }[] }>(body);
     return Array.isArray(answer) ? answer : (answer?.data ?? []);
   });
@@ -2332,6 +2388,8 @@ async function send(
       });
     });
   }
+  if (isRecord(answer))
+    settleNamed(owner, write.kind === "comment" ? "comment" : "task", answer);
   if (write.kind === "comment" && isRecord(answer)) {
     // NOTE: fenced from its first send: a retry the ledger answers with the comment saved then may
     // meet a thread read since, the comment deleted meanwhile (Codex r77 on #438).

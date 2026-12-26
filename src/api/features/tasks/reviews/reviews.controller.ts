@@ -323,7 +323,7 @@ export const reviewsController = new Elysia({
           200: jsonResponse(
             docText(
               "openapi.reviews.theTaskAndTheComment",
-              "Returns `{ task, comment }` with `task.review` set to `null` and the same assignees.",
+              "Returns `{ task, comment }` with `task.review` set to `null` and the same assignees. `comment.withoutAccess` lists the mentioned people who cannot see the task.",
             ),
           ),
         }),

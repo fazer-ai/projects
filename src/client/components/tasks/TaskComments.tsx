@@ -35,6 +35,7 @@ import {
   CommentReactions,
   useReactionToggle,
 } from "@/client/components/tasks/CommentReactions";
+import { NoAccessNotice } from "@/client/components/tasks/NoAccessNotice";
 import {
   StrandedCommentDrafts,
   type StrandedDraft,
@@ -64,6 +65,7 @@ import {
   tickLanded,
   usePendingTick,
 } from "@/client/lib/pendingTicks";
+import { type SearchPeople, searchPeopleIn } from "@/client/lib/people";
 import type { PersonRef } from "@/client/lib/personPage";
 import {
   type Confirmed,
@@ -182,6 +184,8 @@ function CommentItem({
   onToggleFailed,
   onPasteFiles,
   onReply,
+  searchPeople,
+  notice,
   children,
 }: {
   comment: Comment;
@@ -216,6 +220,9 @@ function CommentItem({
   onPasteFiles?: (files: File[]) => Promise<string[]>;
   // NOTE: fazer-ai/projects#458. Opens the reply composer under the comment's thread.
   onReply?: () => void;
+  searchPeople: SearchPeople;
+  // NOTE: fazer-ai/projects#1126. Whom it mentions without access.
+  notice: ReactNode;
   // NOTE: the replies, under a root.
   children?: ReactNode;
 }) {
@@ -393,6 +400,7 @@ function CommentItem({
         {editing ? (
           <div className="flex flex-col gap-2">
             <MarkdownEditor
+              searchPeople={searchPeople}
               label={t("task.comments.edit", "Edit comment")}
               maxLength={COMMENT_BODY_MAX_LENGTH}
               value={draft}
@@ -431,6 +439,7 @@ function CommentItem({
               className="text-sm"
               onToggleChecklist={canChange ? toggle : undefined}
             />
+            {notice}
             {(!waiting || onReply) && (
               <div className="flex flex-wrap items-center gap-2">
                 {!waiting && (
@@ -477,12 +486,14 @@ function ReplyComposer({
   onCancel,
   onSubmit,
   onPasteFiles,
+  searchPeople,
 }: {
   draft: string;
   onDraftChange: (v: string) => void;
   onCancel: () => void;
   onSubmit: (body: string) => Promise<void>;
   onPasteFiles?: (files: File[]) => Promise<string[]>;
+  searchPeople: SearchPeople;
 }) {
   const { t } = useTranslation();
   const [posting, setPosting] = useState(false);
@@ -503,6 +514,7 @@ function ReplyComposer({
     <div className="flex flex-col gap-2">
       {discard.dialog}
       <MarkdownEditor
+        searchPeople={searchPeople}
         label={t("task.comments.replyLabel", "Reply")}
         maxLength={COMMENT_BODY_MAX_LENGTH}
         placeholder={t(
@@ -592,6 +604,8 @@ type ThreadProps = {
   countAsOf?: number;
   reveal?: CommentReveal | null;
   onRevealed?: (key: string, found: boolean | null) => void;
+  // NOTE: fazer-ai/projects#1126. The project whose access the thread's readers need.
+  projectId?: string;
 };
 
 // The conversation on a task: markdown with @mentions, edit and delete on one's own comments only.
@@ -689,7 +703,11 @@ export function ProjectComments({
   "reveal" | "onRevealed" | "editQueueRef" | "editKeysRef"
 > & { projectId: string }) {
   return (
-    <CommentThread target={{ type: "PROJECT", id: projectId }} {...props} />
+    <CommentThread
+      target={{ type: "PROJECT", id: projectId }}
+      projectId={projectId}
+      {...props}
+    />
   );
 }
 
@@ -713,8 +731,10 @@ function CommentThread({
   countAsOf,
   reveal,
   onRevealed,
+  projectId,
 }: ThreadProps & { target: CommentTarget }) {
   const { t } = useTranslation();
+  const searchPeople = useMemo(() => searchPeopleIn(projectId), [projectId]);
   const { showToast } = useToast();
   const { me } = useMe();
   const { invalidate, invalidateComments } = useTasksLive();
@@ -1699,6 +1719,15 @@ function CommentThread({
       }}
       onToggleFailed={commentsChanged}
       onReply={onReply}
+      searchPeople={searchPeople}
+      notice={
+        <NoAccessNotice
+          spot={`comment:${comment.id}`}
+          projectId={projectId}
+          where={target.type === "TASK" ? "task" : "project"}
+          stillNamed={comment.mentionUserIds}
+        />
+      }
     >
       {children}
     </CommentItem>
@@ -1799,6 +1828,7 @@ function CommentThread({
                     onCancel={() => stopEdit(draftKey)}
                     onSubmit={(body) => sendReply(root, body)}
                     onPasteFiles={pasteFiles}
+                    searchPeople={searchPeople}
                   />
                 )}
               </div>
@@ -1828,6 +1858,7 @@ function CommentThread({
 
       <div className="flex flex-col gap-2">
         <MarkdownEditor
+          searchPeople={searchPeople}
           label={t("task.comments.new", "New comment")}
           maxLength={COMMENT_BODY_MAX_LENGTH}
           placeholder={t(

@@ -1034,9 +1034,9 @@
       "theCommentIsDeletedNotifications": "Returns `{ success: true, notifications }`. The `notifications` array is empty if the comment caused no notifications. Entries contain `handle`, `channel` (`WEB`, `PUSH`, `EMAIL` or null for `not_sent`) and `outcome`. The outcomes are `removed` (unread and removed from the inbox), `kept_read` (already read and kept without the excerpt), `kept_as_comment` (kept as a comment notification), `not_sent` (no notification was sent), `pushed` (already delivered to the device) and `emailed` (already sent by email).",
       "theCommentWithItsReactions": "The comment with `reactions`, an array of `{ emoji, count, users }` ordered by the oldest remaining reaction for each emoji.",
       "theEditedComment": "The edited comment, with its updated `editedAt`.",
-      "theEditedCommentWithNotifications": "The edited comment, with `editedAt` and `editedBy`. The `notifications` array reports what happened to notifications for removed mentions and is empty when no mentions were removed. Entries contain `handle`, `channel` (`WEB`, `PUSH`, `EMAIL` or null for `not_sent`) and `outcome`. The outcomes are `removed` (unread and removed from the inbox), `kept_read` (already read and kept without the excerpt), `kept_as_comment` (kept as a comment notification), `not_sent` (no notification was sent), `pushed` (already delivered to the device) and `emailed` (already sent by email).",
-      "theNewComment": "The new comment, with recognized mentions in `mentionUserIds` and `mentionedHandles`.",
-      "theNewReply": "The new reply, with the root comment ID in `parentId` and recognized mentions in `mentionUserIds` and `mentionedHandles`.",
+      "theEditedCommentWithNotifications": "The edited comment, with `editedAt` and `editedBy`. The `notifications` array reports what happened to notifications for removed mentions and is empty when no mentions were removed. Entries contain `handle`, `channel` (`WEB`, `PUSH`, `EMAIL` or null for `not_sent`) and `outcome`. The outcomes are `removed` (unread and removed from the inbox), `kept_read` (already read and kept without the excerpt), `kept_as_comment` (kept as a comment notification), `not_sent` (no notification was sent), `pushed` (already delivered to the device) and `emailed` (already sent by email). `withoutAccess` lists the people the edit newly mentions who cannot see where the comment is, each as `{ id, handle, name, kind, as }`.",
+      "theNewComment": "The new comment, with recognized mentions in `mentionUserIds` and `mentionedHandles`. `withoutAccess` lists the mentioned people who cannot see where it was posted, each as `{ id, handle, name, kind, as }`. They are not notified.",
+      "theNewReply": "The new reply, with the root comment ID in `parentId` and recognized mentions in `mentionUserIds` and `mentionedHandles`. `withoutAccess` lists the mentioned people who cannot see where it was posted, each as `{ id, handle, name, kind, as }`. They are not notified.",
       "theRootCommentsOldestFirst": "Lists top-level comments from oldest to newest, with a preview of the latest replies to each. Use `GET /comments/:id/replies` to retrieve the remaining replies. Deleted top-level comments appear without content only if they have replies, and deleted replies are omitted.",
       "tickABoxOfAComment": {
         "description": "Toggles a Markdown checkbox in a comment the caller can edit. The comment changes only if the item is still in the state the caller saw.",
@@ -1776,6 +1776,7 @@
       }
     },
     "projects": {
+      "aPageOfPeopleWithAccess": "A page of people and agents in the shape of `GET /people`. `hasAccess` tells whether the person can see the project and its tasks. An agent has the access of its owner.",
       "aProjectSIcon": {
         "description": "The image behind a project's `icon.url`: 256 px, or 64 with `?size=64`, WebP. Served by the app itself, from the bucket or the database, and only to whoever sees the project: anyone else, and an icon that was replaced or removed, gets a 404.",
         "summary": "A project's icon"
@@ -1808,6 +1809,10 @@
         "description": "Moves or reorders a project in the tree. A project with `INHERIT` takes the access rules of its destination branch. Only the owner or an admin can make a move that changes who can see the project or any project that inherits from it.",
         "parentId": "Destination parent. Send `null` to move the project to the root.",
         "summary": "Move a project"
+      },
+      "searchPeopleOfAProject": {
+        "description": "Lists the same people and agents as `GET /people`, each with `hasAccess`. People without access can still be assigned or mentioned, but they are not notified.",
+        "summary": "Search people, with their access to a project"
       },
       "theArchivedProject": "The archived project.",
       "theImage": "The image.",
@@ -1968,7 +1973,7 @@
         "summary": "Tell the approver again about a review request"
       },
       "theApprovedTask": "Returns `{ task, rolled, effect }`, with `effect` matching the request's `onApprove`. For `return`, `rolled` is `null` and the assignees stay the same. For `complete`, the response also includes `completionId` when a recurring occurrence is recorded.",
-      "theTaskAndTheComment": "Returns `{ task, comment }` with `task.review` set to `null` and the same assignees.",
+      "theTaskAndTheComment": "Returns `{ task, comment }` with `task.review` set to `null` and the same assignees. `comment.withoutAccess` lists the mentioned people who cannot see the task.",
       "theTaskNowUnderReview": "Returns `{ task }` with the open request in `task.review`. The task keeps its status and assignees. If an agent requested the review, `review.requestedBy.owner` identifies its owner. `review.approverToldToday` indicates whether the approver has already been notified today, and `review.nudgeAvailableAt` gives the next time a nudge can be sent or is `null` when it is available now.",
       "theTaskStillUnderReview": "Returns `{ task }` with the open review request and `review.approverToldToday` set to `true`. `review.nudgeAvailableAt` gives the start of the approver’s next day.",
       "theTaskWithNoReview": "Returns `{ task }` with `task.review` set to `null`.",
@@ -2109,8 +2114,8 @@
       "theCompletedTask": "Returns `{ task, rolled }`. `rolled` contains `{ previousDueAt, nextDueAt }` when the task advances and is null otherwise. For a recurring task, `completionId` identifies the completion recorded or found by this call and can be sent as `undoCompletionId` to `/reopen`.",
       "theMergedTask": "The target task as it is now, with what moved and what ended; with `dryRun`, the preview.",
       "theMovedTask": "The moved task.",
-      "theNewTask": "The new task. Dates use ISO timestamps with the task's offset. `mentionUserIds` identifies existing users mentioned by `@handle` in the Markdown description, and `descriptionText` contains the description without markup.",
-      "thePatchedTask": "Dates use ISO timestamps with the task's offset. Completing a recurring task can include `completionId`. If the task advanced, `rolled` contains `{ previousDueAt, nextDueAt }`.",
+      "theNewTask": "The new task. Dates use ISO timestamps with the task's offset. `mentionUserIds` identifies existing users mentioned by `@handle` in the Markdown description, and `descriptionText` contains the description without markup. `withoutAccess` lists the assigned or mentioned people who cannot see the task, each as `{ id, handle, name, kind, as }`, with `assigned`, `mentioned` or both in `as`. They are not notified.",
+      "thePatchedTask": "Dates use ISO timestamps with the task's offset. Completing a recurring task can include `completionId`. If the task advanced, `rolled` contains `{ previousDueAt, nextDueAt }`. `withoutAccess` lists the people this change assigned or mentioned who cannot see the task, each as `{ id, handle, name, kind, as }`, with `assigned`, `mentioned` or both in `as`. They are not notified.",
       "theReopenedTask": "Returns the reopened task. An already open task without a recurrence rule is returned unchanged.",
       "theReorderedTasks": "Returns `{ data }` with the tasks in the requested order. A task that was advanced or closed by the requested status change may include `completionId`.",
       "theRestoredTask": "Returns the task after restoration or as it is if it is already outside the trash. Review requests ended by deletion stay ended.",

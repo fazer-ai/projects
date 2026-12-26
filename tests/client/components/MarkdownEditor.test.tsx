@@ -163,6 +163,47 @@ describe("MarkdownEditor mention autocomplete", () => {
     ).toBe(-1);
   });
 
+  // NOTE: fazer-ai/projects#1126. Someone may get access between two mentions.
+  test("a new mention asks for people again, and one still open does not", async () => {
+    const { search, calls } = fakeSearch();
+    render(<Harness search={search} />);
+    type("@luc");
+    await settle();
+    type("@lu");
+    await settle();
+    type("@luc");
+    await settle();
+    expect(calls).toEqual(["luc", "lu"]);
+    type("nada");
+    await settle();
+    type("@luc");
+    await settle();
+    expect(calls).toEqual(["luc", "lu", "luc"]);
+  });
+
+  test("an answer that lands after the mention closed is not kept for the next one", async () => {
+    const calls: string[] = [];
+    let answer: (people: Person[]) => void = () => {};
+    render(
+      <Harness
+        search={(query) => {
+          calls.push(query);
+          return new Promise((resolve) => {
+            answer = resolve;
+          });
+        }}
+      />,
+    );
+    type("@luc");
+    await settle();
+    type("nada");
+    await settle();
+    await act(async () => answer([]));
+    type("@luc");
+    await settle();
+    expect(calls).toEqual(["luc", "luc"]);
+  });
+
   test("the list sits under the caret in the wrapper, below whatever is above the textarea", async () => {
     const { search } = fakeSearch();
     render(<Harness search={search} />);
