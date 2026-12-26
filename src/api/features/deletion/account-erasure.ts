@@ -92,6 +92,7 @@ export const ACCOUNT_ERASURE: Record<string, ErasureFate> = {
   "organization_invites.accepted_by_id": "anonymized",
   "organization_invites.invited_by_id": "anonymized",
   "organization_members.user_id": "deleted",
+  "organizations.agent_instructions_updated_by_id": "anonymized",
   "passkeys.user_id": "deleted",
   "password_reset_codes.user_id": "deleted",
   "profile_photos.user_id": "deleted",
@@ -1044,6 +1045,32 @@ export async function eraseAccount(
       await tx.taskWait.update({
         where: { id: wait.id },
         data: { note: next },
+      });
+  }
+  // NOTE: fazer-ai/projects#1345. An organization's instructions for agents have no mention list either.
+  // Locked in id order and as `lockOrganization` does, with the ones they wrote last, which MOVED
+  // updates below.
+  const instructing = await tx.$queryRaw<
+    { id: bigint; text: string | null; at: Date | null }[]
+  >`
+    SELECT id, agent_instructions AS text, agent_instructions_updated_at AS at FROM organizations
+    WHERE agent_instructions_updated_by_id = ANY(${ids}::bigint[])
+      OR EXISTS (SELECT 1 FROM unnest(${[...textHandles]}::text[]) AS h
+        WHERE strpos(lower(agent_instructions), lower(h)) > 0)
+    ORDER BY id FOR NO KEY UPDATE`;
+  for (const { id, text, at } of instructing) {
+    if (text === null) continue;
+    const next = replaceMentions(text, textHandles, tombstoneHandle);
+    if (next !== text)
+      await tx.organization.update({
+        where: { id },
+        data: {
+          agentInstructions: next,
+          // NOTE: a millisecond on, so a save over the text as it was is a conflict and does not
+          // bring the handle back, and the date still says when a person changed it.
+          agentInstructionsUpdatedAt: at && new Date(at.getTime() + 1),
+        },
+        select: { id: true },
       });
   }
   for (const [table, column] of MOVED)

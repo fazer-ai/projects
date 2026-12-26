@@ -432,6 +432,12 @@ The command can start with `cd {cwd} &&` (on Windows, sit inside the same `if (S
 
 The button copies the command in the form for your current system, so `cd {cwd} && cr {id}` saved on macOS or Linux is copied as `if (Set-Location ...) { cr {id} }` on Windows, and vice versa. Leave the field empty to restore the default.
 
+## The organization's instructions for agents
+
+In **Settings → Organization → Instructions for agents**, owners and admins write the rules every agent receives when it works in the organization, in markdown and up to 2,000 characters. Every member sees the text, who changed it last and when.
+
+A change applies from the agent's next session. If your client cuts or ignores the MCP server's instructions, ask the agent to call `whoami` at the start of the conversation: the answer carries the same rules in `organization.agentInstructions`.
+
 ## What an agent can do
 
 You can ask an agent to look up project information and make changes within its owner’s permissions and the connection’s scopes.

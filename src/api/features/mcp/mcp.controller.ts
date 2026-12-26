@@ -12,6 +12,7 @@ import {
   originOf,
   protectedResourceMetadataUrl,
 } from "@/api/features/mcp/oauth/metadata";
+import { organizationRulesFor } from "@/api/features/organizations/agent-instructions.service";
 import {
   budgetRefusalBody,
   setBudgetRefusalHeaders,
@@ -20,12 +21,14 @@ import { chargePersonRequest } from "@/api/features/usage/request-budget";
 import { track } from "@/api/lib/background";
 import { translate } from "@/api/lib/i18n";
 
+function methodOf(envelope: unknown): unknown {
+  return typeof envelope === "object" && envelope !== null
+    ? (envelope as { method?: unknown }).method
+    : undefined;
+}
+
 function isToolCall(envelope: unknown): boolean {
-  return (
-    typeof envelope === "object" &&
-    envelope !== null &&
-    (envelope as { method?: unknown }).method === "tools/call"
-  );
+  return methodOf(envelope) === "tools/call";
 }
 
 // NOTE: The export's tools are outside the request budget, as `/api/v1/exports` is
@@ -147,7 +150,16 @@ export const mcpController = new Elysia({ prefix: "/mcp" })
       // NOTE: `request` goes to the transport UNREAD, which is why the route declares `parse:
       // "none"`: a parsed body is a consumed stream, and the SDK would see an empty envelope.
       // `peekEnvelope` only ever reads a CLONE, so this is still the pristine, unread original.
-      return handleMcpRequest(request, principal);
+      // NOTE: fazer-ai/projects#1345. Only `initialize` answers with the instructions, so no other call
+      // reads the organization's rules.
+      return handleMcpRequest(
+        request,
+        principal,
+        undefined,
+        methodOf(envelope) === "initialize"
+          ? await organizationRulesFor(principal)
+          : null,
+      );
     },
     { parse: "none", detail: { hide: true } },
   )

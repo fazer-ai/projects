@@ -1,5 +1,10 @@
 import { Elysia, t } from "elysia";
 import {
+  agentInstructionsRefusal,
+  getAgentInstructions,
+  setAgentInstructions,
+} from "@/api/features/organizations/agent-instructions.service";
+import {
   AlreadyMemberError,
   createInvite,
   InviteForbiddenError,
@@ -101,6 +106,11 @@ function refusal(error: unknown, set: { status?: number | string }) {
         "The organization would be left with no active owner",
       ),
     };
+  }
+  const rules = agentInstructionsRefusal(error);
+  if (rules) {
+    set.status = rules.status;
+    return { error: rules.error, ...rules.extra };
   }
   const refused = organizationInputRefusal(error);
   if (refused) {
@@ -204,6 +214,116 @@ export const organizationsController = new Elysia({
         }),
       },
       response: errors(400, 401, 403, 404, 409, 422, 503),
+    },
+  )
+  // NOTE: fazer-ai/projects#1345. Unlike the name and the members, a key writes these: `admin` with an
+  // owner or admin behind it, as the scheduled deletion and the organization's export take.
+  .get(
+    "/organization/agent-instructions",
+    async ({ requirePrincipal }) =>
+      getAgentInstructions(await requirePrincipal()),
+    {
+      requireScope: "read",
+      detail: {
+        ...doc(
+          docText(
+            "openapi.organizations.getTheInstructionsForAgents.summary",
+            "Get the organization's instructions for agents",
+          ),
+          docText(
+            "openapi.organizations.getTheInstructionsForAgents.description",
+            "The rules the MCP server sends to every agent working in the organization. Any member can read them.",
+          ),
+        ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.organizations.theInstructionsForAgents",
+              "`text` is markdown, empty when there are no instructions. `maxLength` is the most characters it takes. `updatedAt` and `updatedBy` say when it last changed and by whom, null if it never did.",
+            ),
+          ),
+        }),
+      },
+      response: errors(400, 401, 403, 404, 409, 503),
+    },
+  )
+  .put(
+    "/organization/agent-instructions",
+    async ({ requirePrincipal, body, set }) => {
+      try {
+        const { after } = await setAgentInstructions(
+          await requirePrincipal(),
+          body.text,
+          body.ifUpdatedAt,
+        );
+        return after;
+      } catch (error) {
+        return refusal(error, set);
+      }
+    },
+    {
+      requireScope: "admin",
+      body: t.Object({
+        text: t.String({
+          description: docText(
+            "openapi.organizations.setTheInstructionsForAgents.text",
+            "The whole text, in markdown, at most 2,000 characters. Empty or only white space removes the instructions.",
+          ),
+        }),
+        ifUpdatedAt: t.Optional(
+          t.Nullable(
+            t.String({
+              maxLength: 64,
+              description: docText(
+                "openapi.organizations.setTheInstructionsForAgents.ifUpdatedAt",
+                "The `updatedAt` you read, null included, to write only if nobody changed the text since. If somebody did, the request returns 409 with `current` and writes nothing.",
+              ),
+            }),
+          ),
+        ),
+      }),
+      detail: {
+        ...doc(
+          docText(
+            "openapi.organizations.setTheInstructionsForAgents.summary",
+            "Replace the organization's instructions for agents",
+          ),
+          docText(
+            "openapi.organizations.setTheInstructionsForAgents.description",
+            "Lets an owner or admin replace the text. An agent gets the new one in its next session.",
+          ),
+        ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.organizations.theSavedInstructions",
+              "The saved instructions, as the GET returns them.",
+            ),
+          ),
+        }),
+      },
+      response: {
+        ...errors(400, 401, 403, 404, 422, 503),
+        409: t.Object(
+          {
+            error: t.String(),
+            current: t.Optional(
+              t.Unknown({
+                description: docText(
+                  "openapi.organizations.theInstructionsNow",
+                  "With `ifUpdatedAt`, when the text changed since: the instructions as they are now, as the GET returns them.",
+                ),
+              }),
+            ),
+          },
+          {
+            description: docText(
+              "openapi.organizations.theInstructionsChanged",
+              "Conflict: the instructions changed since `ifUpdatedAt`, with `current`.",
+            ),
+          },
+        ),
+      },
     },
   )
   // NOTE: fazer-ai/projects#851. The suggestion after a Cloud sign-up, spent by the first page that asks.

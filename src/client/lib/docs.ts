@@ -13,4 +13,5 @@ export function docsUrl(path: string, language: string | undefined): string {
 export const DOCS_PATHS = {
   projects: "/docs/projects",
   selfHosted: "/docs/projects/self-hosted",
+  agents: "/docs/projects/guides/agents-and-mcp",
 } as const;

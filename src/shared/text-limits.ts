@@ -18,6 +18,10 @@ export const RECURRENCE_SPEC_MAX_LENGTH = 500;
 export const WORKFLOW_NAME_MAX_LENGTH = 100;
 // NOTE: fazer-ai/projects#649. An organization's name, as Settings → Organization edits it.
 export const ORGANIZATION_NAME_MAX_LENGTH = 80;
+// NOTE: fazer-ai/projects#1345. The organization's rules for agents. With the product's own instructions
+// and the title over them they fit the 4,096 characters Claude Code reads of an MCP server's
+// instructions (docs/mcp.md, "The organization's rules"), which a test holds.
+export const ORGANIZATION_AGENT_INSTRUCTIONS_MAX_LENGTH = 2000;
 // NOTE: fazer-ai/projects#887. The instance operator's internal reason for suspending an organization.
 export const SUSPENSION_REASON_MAX_LENGTH = 1000;
 // NOTE: fazer-ai/projects#887. The Admin page's organization search.

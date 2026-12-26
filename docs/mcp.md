@@ -115,6 +115,17 @@ A key is minted by its agent's owner in the web app, Settings → Agents (`POST 
 - **Writes** run inside `withRequestIdempotency`, the same wrapper the REST writes use, and accept an optional `idempotencyKey` (1 to 128 characters). The same key with the same arguments replays the first result without running again, flagged with `_meta: { idempotentReplayed: true }`; the same key with different arguments is `unprocessable`; one still running is `conflict`. The ledger is keyed by principal, shared with REST, and the request hash names the tool, so a key reused across transports or tools is refused rather than replayed. Every write returns `before` and `after` (or `created`), except the task writes, which return `{ task, changed }` (below).
 - **Confirmed writes** (`task_delete`, `task_purge`, `attachment_delete`, `project_archive`, `project_merge`, `project_delete`, `label_delete`, `workflow_delete`, `operator_organization_suspend`, `operator_pending_account_verify`, `operator_pending_account_reject`) require `confirm: true`; without it they return `confirmation_required` and do nothing. They are the writes a person should approve first, and not all of them are final: each tool's `confirm` argument says what undoes it (fazer-ai/projects#466), and the refusal says only that `confirm: true` is missing. `task_delete` moves the task to the trash, where `task_restore` brings it back for 30 days; `attachment_delete` removes the file, which `attachment_restore` brings back for 7 days; `project_archive` can be unarchived in the app; `task_purge`, `project_merge`, `project_delete`, `label_delete` and `workflow_delete` cannot be undone (a deleted project's tasks come back from the trash one by one). `operator_organization_suspend` is lifted by `operator_organization_reactivate`, but the changes members made offline and had not synced are discarded from the devices that learn of the suspension (a device offline through the whole suspension sends them after the reactivation) and do not come back. There is no `dry_run`: for task management, doubling every call costs more than it protects.
 
+## The organization's rules
+
+fazer-ai/projects#1345. An organization writes rules for every agent that works in it, in markdown: Settings → Organization, `PUT /api/v1/organization/agent-instructions` or `organization_agent_instructions_set`. Its owners and admins write, every member reads, and each reader sees who changed the text last and when (`organizations.agent_instructions*`). The code is `src/api/features/organizations/agent-instructions.service.ts`.
+
+- **Two deliveries of the same text.** `initialize` answers the product's instructions, then a title with the organization's name and the text (`organizationRulesFor`). `whoami` and `GET /api/v1/me` carry it in `organization.agentInstructions`. Empty text adds nothing to the first and is `null` in the second.
+- **Always the credential's organization** (`principal.orgId`): a person in two has two texts, one per key or grant. A credential without the `read` scope receives neither delivery.
+- **Nobody erases what someone else just wrote.** `ifUpdatedAt`, the `updatedAt` the writer read (null when there was none), makes the write conditional, as on a task: when the text changed since, the answer is 409 (`conflict` in MCP) with `current`, and nothing is saved. The page always sends it, keeps the draft and shows the current text. Without it the write is unconditional.
+- **From the next session on.** A client reads the instructions once, when it connects. `whoami` answers the text as it is now.
+- **Why both.** Clients differ in what they do with a server's instructions. Claude Code cuts them at 4,096 characters, and at 2,048 before v2.1.296 ([its MCP page](https://code.claude.com/docs/en/mcp), read on 26/12/2026). Codex uses them as guidance beside the server's tools and asks that the first 512 characters stand on their own ([its MCP page](https://learn.chatgpt.com/docs/extend/mcp), same day). Others may not read them at all. So the product's instructions name `organization.agentInstructions` within the first 512 characters, and `whoami` is the call they ask for first.
+- **Why 2,000 characters.** The text is in the context of every session of every agent, about 500 tokens. With the product's instructions and the title it fits Claude Code's 4,096, which `tests/api/features/mcp/organization-rules.test.ts` holds: lengthening `INSTRUCTIONS` past that room fails it.
+
 ## Tools
 
 `tools/list` gives exactly these tools, in this order; the ones scoped `admin` only to a key holding `admin`. The scope is checked at the call. A test holds this table, the registry and the definitions to each other.
@@ -125,6 +136,8 @@ A key is minted by its agent's owner in the web app, Settings → Agents (`POST 
 | `people_search` | read | humans and agents by name, email or handle | `GET /people` |
 | `organization_get` | read | the organization the key acts in, its slug and the owner's role there | `GET /organization` |
 | `organization_members_list` | read | the organization's members, their roles and their agents | `GET /organization/members` |
+| `organization_agent_instructions_get` | read | the organization's rules for agents, who changed them last and when | `GET /organization/agent-instructions` |
+| `organization_agent_instructions_set` | admin, confirm | replace the organization's rules for agents (its owners and admins) | `PUT /organization/agent-instructions` |
 | `organization_deletion_get` | read | the organization's scheduled deletion, if any, and whether it can be deleted here | `GET /organization/deletion` |
 | `organization_deletion_schedule` | admin, confirm | schedule the organization's deletion for 30 days later (an owner's) | `POST /organization/deletion` |
 | `organization_deletion_cancel` | admin | cancel the organization's scheduled deletion (an owner's) | `DELETE /organization/deletion` |
@@ -299,11 +312,11 @@ Task payloads below are abridged to the fields that matter for the example; `tas
   "scopes": ["read", "write"],
   "today": "2026-09-23",
   "todayWeekday": "wednesday",
-  "organization": { "slug": "fazer-ai", "name": "fazer.ai", "role": "owner" }
+  "organization": { "slug": "fazer-ai", "name": "fazer.ai", "role": "owner", "agentInstructions": "- Ask for a review when the work is ready." }
 }
 ```
 
-Identical to `GET /api/v1/me` with the same key, except `via` (`API_KEY` there). The user is always an agent; `ownerId` is the person it works for and sees as. Call it first: `today` and the timezone are what relative dates resolve against. `todayWeekday` is the weekday of that `today` (ISO order, lowercase English: `monday` to `sunday`, to be translated by the client), so a client names the day from it and never from its own clock: with the user in `Pacific/Kiritimati` at 12:00 of Thursday 2026-10-01 in São Paulo, `today` is `2026-10-02` and `todayWeekday` is `friday`. Both are read on every call, so a `PATCH /me` that changes the timezone shows on the next one. `organization` is the one the credential acts in (a key opens the organization it was minted in, an OAuth grant the one picked on the consent screen) with the owner's role there, so an agent can say where it is acting (fazer-ai/projects#651).
+Identical to `GET /api/v1/me` with the same key, except `via` (`API_KEY` there). The user is always an agent; `ownerId` is the person it works for and sees as. Call it first: `today` and the timezone are what relative dates resolve against. `todayWeekday` is the weekday of that `today` (ISO order, lowercase English: `monday` to `sunday`, to be translated by the client), so a client names the day from it and never from its own clock: with the user in `Pacific/Kiritimati` at 12:00 of Thursday 2026-10-01 in São Paulo, `today` is `2026-10-02` and `todayWeekday` is `friday`. Both are read on every call, so a `PATCH /me` that changes the timezone shows on the next one. `organization` is the one the credential acts in (a key opens the organization it was minted in, an OAuth grant the one picked on the consent screen) with the owner's role there, so an agent can say where it is acting (fazer-ai/projects#651), and `agentInstructions`, [the organization's rules](#the-organizations-rules), null when it has none.
 
 ### `people_search`
 
@@ -342,6 +355,30 @@ The organization the credential acts in (a key's, an OAuth grant's) and the role
 ```
 
 The same payload as `GET /api/v1/organization/members`: every member with their role and their active agents, owners first, `email` only when the agent's owner is an owner or admin of the organization.
+
+### `organization_agent_instructions_get`
+
+```json
+{ "name": "organization_agent_instructions_get", "arguments": {} }
+```
+
+```json
+{ "text": "- Ask for a review when the work is ready.", "maxLength": 2000, "updatedAt": "2026-12-26T12:00:00.000Z", "updatedBy": { "id": "1", "handle": "gabriel", "name": "Gabriel", "avatarUrl": null, "owner": null } }
+```
+
+The same payload as `GET /api/v1/organization/agent-instructions`, for any member. `text` is empty when there are no rules, and `updatedAt` and `updatedBy` stay after the text is removed. See [the organization's rules](#the-organizations-rules).
+
+### `organization_agent_instructions_set`
+
+```json
+{ "name": "organization_agent_instructions_set", "arguments": { "text": "- Ask for a review when the work is ready.", "confirm": true } }
+```
+
+```json
+{ "before": { "text": "", "maxLength": 2000, "updatedAt": null, "updatedBy": null }, "after": { "text": "- Ask for a review when the work is ready.", "maxLength": 2000, "updatedAt": "2026-12-26T12:00:00.000Z", "updatedBy": { "id": "7", "handle": "gabriel-agente", "name": "Agente", "avatarUrl": null, "owner": { "id": "1", "handle": "gabriel", "name": "Gabriel", "avatarUrl": null } } } }
+```
+
+Replaces the whole text. It needs the `admin` scope with an owner or admin behind the key, as the organization's export and scheduled deletion do, and `confirm: true`, since the text goes into the context of every member's agents. Over 2,000 characters it is `unprocessable`, with the length and the limit in the message. The same text again changes nothing, its author and date included. With `ifUpdatedAt`, a text that changed since is a `conflict` with `current`.
 
 ### `organization_deletion_get`
 

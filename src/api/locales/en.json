@@ -208,6 +208,9 @@
     "adminPendingAccount": "This account is waiting for verification. Verify it first.",
     "adminUnprovenPassword": "This account's password was set through an invite's link and its owner has not proven the address yet. They sign in with Google or reset the password first, or an operator who knows who holds the account runs bun set-admin <email> --keep-password.",
     "agentHandleFixed": "An agent's handle is set when the agent is created and cannot be changed",
+    "agentInstructionsChanged": "The instructions changed since ifUpdatedAt. Nothing was saved",
+    "agentInstructionsTooLong": "The instructions have {{length}} characters and the limit is {{max}}. Shorten the text and save again.",
+    "agentInstructionsVersion": "ifUpdatedAt must be the updatedAt you read, or null when it was null",
     "agentLimit": "You already have {{limit}} active agents, the limit per person. Deactivate one to make room.",
     "agentNotFound": "Agent not found",
     "agentSessionClient": "client is lowercase letters, digits, dots, dashes or underscores, up to 64 (claude-code, codex)",
@@ -1547,6 +1550,10 @@
       "getTheCurrentOrganization": {
         "summary": "Get the current organization"
       },
+      "getTheInstructionsForAgents": {
+        "description": "The rules the MCP server sends to every agent working in the organization. Any member can read them.",
+        "summary": "Get the organization's instructions for agents"
+      },
       "inviteSomeoneByEMail": {
         "description": "Lets an owner or admin send a single-use invitation valid for seven days. Reinviting an address with an open invitation replaces the link and restarts the seven-day period. Open invitations for owners, admins and members reserve a seat.",
         "summary": "Invite someone by e-mail"
@@ -1583,10 +1590,19 @@
         "description": "An owner or admin. The link stops admitting anyone and the invite's seat is free again. 404 for an invite already accepted or revoked.",
         "summary": "Revoke an invite"
       },
+      "setTheInstructionsForAgents": {
+        "description": "Lets an owner or admin replace the text. An agent gets the new one in its next session.",
+        "ifUpdatedAt": "The `updatedAt` you read, null included, to write only if nobody changed the text since. If somebody did, the request returns 409 with `current` and writes nothing.",
+        "summary": "Replace the organization's instructions for agents",
+        "text": "The whole text, in markdown, at most 2,000 characters. Empty or only white space removes the instructions."
+      },
       "spendTheSuggestionToNameThe": {
         "description": "Consumes the one-time prompt for the organization owner to choose a name and address after Cloud signup. Only the owner's first call returns `offer: true`, across all devices. Use `PATCH /organization` to apply the changes.",
         "summary": "Spend the suggestion to name the organization"
       },
+      "theInstructionsChanged": "Conflict: the instructions changed since `ifUpdatedAt`, with `current`.",
+      "theInstructionsForAgents": "`text` is markdown, empty when there are no instructions. `maxLength` is the most characters it takes. `updatedAt` and `updatedBy` say when it last changed and by whom, null if it never did.",
+      "theInstructionsNow": "With `ifUpdatedAt`, when the text changed since: the instructions as they are now, as the GET returns them.",
       "theInvite": "The invite.",
       "theInviteAdmitsNobodyAny": "The invite admits nobody any more: `invite_expired`, `invite_revoked` or `invite_accepted`.",
       "theInviteIsForAnother": "The invite is for another address (`invite_other_email`, with `email` masked), or its organization is suspended (`organization_suspended`).",
@@ -1598,6 +1614,7 @@
       "theOrganizationJoined": "Returns `{ organization: { id, slug, name }, role }` for the membership.",
       "theOrganizations": "The organizations.",
       "theOrganizationTheRequestActs": "Returns the organization selected for the request. With a session, select it using `X-Organization` or `org`. An API key or OAuth token selects its own organization.",
+      "theSavedInstructions": "The saved instructions, as the GET returns them.",
       "whetherToShowTheSuggestion": "Returns `{ offer: boolean }`. Calls by anyone other than the owner and calls after the offer was consumed return `offer: false`."
     },
     "passkeys": {
@@ -1740,7 +1757,7 @@
       "theOwnerSPictureDrawn": "The owner's picture, drawn in a badge on the agent's avatar; null without one.",
       "thePersonAfterThePatch": "The person, after the patch.",
       "thePersonAnAgentWorks": "The person an agent works for. Every response that carries a principal has it as `owner`, null for a human.",
-      "thePrincipal": "The user, effective scopes and authentication mode (`WEB` for a session cookie or `API_KEY` for an API key), with the organization’s `slug`, `name` and `role`. The user’s local date is in `today`, and `todayWeekday` is its lowercase English weekday from `monday` to `sunday`. For agents, `user.owner` is a `PrincipalOwner` with the owner’s profile picture. For people, it is null.",
+      "thePrincipal": "The user, effective scopes and authentication mode (`WEB` for a session cookie or `API_KEY` for an API key), with the organization’s `slug`, `name`, `role` and `agentInstructions` (its rules for agents, null when it has none). The user’s local date is in `today`, and `todayWeekday` is its lowercase English weekday from `monday` to `sunday`. For agents, `user.owner` is a `PrincipalOwner` with the owner’s profile picture. For people, it is null.",
       "thePrincipalAfterThePatch": "The principal, after the patch.",
       "theUpdatedAgent": "The updated agent.",
       "updateMyOwnerSProfile": {

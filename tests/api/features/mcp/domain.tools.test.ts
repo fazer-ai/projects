@@ -78,6 +78,7 @@ describe("the domain tools", () => {
       .map((tool) => tool.name)
       .filter((name) => !PREVIEW_CONFIRM.includes(name));
     expect(withConfirm).toEqual([
+      "organization_agent_instructions_set",
       "organization_deletion_schedule",
       "account_deletion_schedule",
       "project_archive",
@@ -152,6 +153,7 @@ describe("the domain tools", () => {
         (tool.enabled?.() ?? true),
     );
     expect(writes.map((tool) => tool.name)).toEqual([
+      "organization_agent_instructions_set",
       "organization_deletion_schedule",
       "organization_deletion_cancel",
       "profile_update",
@@ -251,6 +253,7 @@ describe("the domain tools", () => {
   test("each confirm-gated tool says what undoes it, and only the final ones say nothing does (#466)", () => {
     const undo: Record<string, RegExp> = {
       task_delete: /trash.*task_restore.*30 days/,
+      organization_agent_instructions_set: /text in `before`/,
       organization_deletion_schedule: /organization_deletion_cancel.*due date/,
       account_deletion_schedule: /account_deletion_cancel.*due date/,
       attachment_delete: /attachment_restore.*7 days/,

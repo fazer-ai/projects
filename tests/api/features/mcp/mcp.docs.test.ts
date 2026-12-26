@@ -14,6 +14,9 @@ const ISSUE_TOOLS = [
   // NOTE: fazer-ai/projects#649: the organization the credential acts in and its members.
   "organization_get",
   "organization_members_list",
+  // NOTE: fazer-ai/projects#1345: the organization's rules for agents.
+  "organization_agent_instructions_get",
+  "organization_agent_instructions_set",
   // NOTE: fazer-ai/projects#885: the organization's scheduled deletion.
   "organization_deletion_get",
   "organization_deletion_schedule",

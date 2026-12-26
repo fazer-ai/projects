@@ -145,8 +145,11 @@ describe("buildPluginFiles", () => {
       const skill = files[`plugins/${client}/skills/projects/SKILL.md`] ?? "";
       expect(skill.startsWith("---\nname: projects\n")).toBe(true);
       expect(skill).toContain("https://projects.fazer.ai/<slug>/t/<id>");
-      // NOTE: only task_update takes ifUpdatedAt, and a forbidden is read, not assumed to be the scope.
-      expect(skill).toContain("No other tool takes `ifUpdatedAt`");
+      // NOTE: only task_update and the organization's instructions take ifUpdatedAt, and a forbidden is read, not assumed to be the scope.
+      expect(skill).toContain(
+        "Only `organization_agent_instructions_set` takes it too.",
+      );
+      expect(skill).toContain("`organization.agentInstructions`");
       expect(skill).not.toContain("this credential is read only");
       // NOTE: an agent that built a link from the REST path (`/tasks/1694`) wrote one that opens
       // nothing, so a task in text is cited by its number and the app draws it.

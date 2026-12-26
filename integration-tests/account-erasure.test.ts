@@ -1604,6 +1604,64 @@ describeIntegration("account erasure at the due date", () => {
     expect(await traces([ana.id], ["ana@example.com"])).toEqual([]);
   });
 
+  test("an organization's instructions for agents name and sign them no more, and keep the rest", async () => {
+    await prisma.$executeRaw`SELECT setval(pg_get_serial_sequence('users', 'id'), GREATEST(7350000000, (SELECT max(id) FROM users)))`;
+    const { user: ana } = await signUp("ana@example.com", "time-a");
+    const { user: bia, orgId } = await signUp("bia@example.com", "time-b");
+    await prisma.organizationMember.create({
+      data: { orgId, userId: ana.id, role: "admin" },
+    });
+    const at = new Date("2026-12-01T12:00:00.000Z");
+    await prisma.organization.update({
+      where: { id: orgId },
+      data: {
+        agentInstructions:
+          "- Cobrança passa por @ana.\n- Contrato passa por @bia.",
+        agentInstructionsUpdatedAt: at,
+        agentInstructionsUpdatedById: ana.id,
+      },
+    });
+    const { user: caio, orgId: orgC } = await signUp(
+      "caio@example.com",
+      "time-c",
+    );
+    await prisma.organization.update({
+      where: { id: orgC },
+      data: {
+        agentInstructions: "Fale com @Ana.",
+        agentInstructionsUpdatedAt: at,
+        agentInstructionsUpdatedById: caio.id,
+      },
+    });
+    const { deletion } = await schedule(await headersFor(ana, "time-a"));
+    await makeDue(BigInt(deletion.id));
+    expect(
+      (await executeAccountDeletion(BigInt(deletion.id), new Date())).kind,
+    ).toBe("executed");
+    const rules = await okJson<{
+      text: string;
+      updatedAt: string;
+      updatedBy: { handle: string; name: string };
+    }>(
+      await api("/api/v1/organization/agent-instructions", {
+        headers: await headersFor(bia, "time-b"),
+      }),
+    );
+    expect(rules.updatedBy.name).toBe(ERASED_NAME);
+    expect(rules.text).toBe(
+      `- Cobrança passa por @${rules.updatedBy.handle}.\n- Contrato passa por @bia.`,
+    );
+    expect(Date.parse(rules.updatedAt)).toBe(at.getTime() + 1);
+    // NOTE: a text somebody else wrote names them too.
+    const other = await prisma.organization.findFirstOrThrow({
+      where: { slug: "time-c" },
+    });
+    expect(other.agentInstructions).toBe(
+      `Fale com @${rules.updatedBy.handle}.`,
+    );
+    expect(await traces([ana.id], ["ana@example.com"])).toEqual([]);
+  });
+
   test("a cancelled request runs nothing at its date", async () => {
     const { user: ana } = await signUp("ana@example.com", "time-a");
     const asAna = await headersFor(ana, "time-a");

@@ -208,6 +208,9 @@
     "adminPendingAccount": "Esta conta aguarda verificação. Verifique-a primeiro.",
     "adminUnprovenPassword": "A senha desta conta foi definida pelo link de um convite, e a posse do endereço ainda não foi provada. A pessoa entra com o Google ou redefine a senha antes, ou um operador que sabe quem tem a conta roda bun set-admin <email> --keep-password.",
     "agentHandleFixed": "O handle de um agente é definido na criação e não pode ser alterado",
+    "agentInstructionsChanged": "As instruções mudaram desde ifUpdatedAt. Nada foi salvo",
+    "agentInstructionsTooLong": "As instruções têm {{length}} caracteres e o limite é {{max}}. Encurte o texto e salve de novo.",
+    "agentInstructionsVersion": "ifUpdatedAt precisa ser o updatedAt que você leu, ou null se era null",
     "agentLimit": "Você já tem {{limit}} agentes ativos, o limite por pessoa. Desative um para abrir espaço.",
     "agentNotFound": "Agente não encontrado",
     "agentSessionClient": "client é feito de letras minúsculas, dígitos, pontos, hífens ou sublinhados, até 64 (claude-code, codex)",
@@ -1547,6 +1550,10 @@
       "getTheCurrentOrganization": {
         "summary": "Consultar a organização atual"
       },
+      "getTheInstructionsForAgents": {
+        "description": "As regras que o servidor MCP envia a todo agente que atua na organização. Qualquer membro pode ler.",
+        "summary": "Consultar as instruções da organização para agentes"
+      },
       "inviteSomeoneByEMail": {
         "description": "Permite que um dono ou admin envie um convite de uso único, válido por sete dias. Convidar novamente um endereço com um convite em aberto substitui o link e reinicia o prazo de sete dias. Convites em aberto para donos, admins e membros reservam um assento.",
         "summary": "Convidar alguém por e-mail"
@@ -1583,10 +1590,19 @@
         "description": "Disponível para donos e administradores. Invalida o link e libera o assento reservado pelo convite. Retorna 404 se o convite já tiver sido aceito ou revogado.",
         "summary": "Revogar um convite"
       },
+      "setTheInstructionsForAgents": {
+        "description": "Permite que um dono ou admin substitua o texto. Um agente recebe o novo na próxima sessão.",
+        "ifUpdatedAt": "O `updatedAt` que você leu, inclusive null, para gravar só se ninguém mudou o texto desde então. Se alguém mudou, a requisição devolve 409 com `current` e nada é gravado.",
+        "summary": "Substituir as instruções da organização para agentes",
+        "text": "O texto inteiro, em markdown, com até 2.000 caracteres. Vazio ou só com espaços remove as instruções."
+      },
       "spendTheSuggestionToNameThe": {
         "description": "Consome a sugestão exibida uma única vez ao dono da organização para escolher um nome e um endereço após o cadastro na Cloud. Só a primeira chamada do dono retorna `offer: true`, independentemente do dispositivo. Use `PATCH /organization` para aplicar as alterações.",
         "summary": "Consultar e consumir a sugestão de nome para a organização"
       },
+      "theInstructionsChanged": "Conflito: as instruções mudaram desde `ifUpdatedAt`, com `current`.",
+      "theInstructionsForAgents": "`text` é markdown, vazio quando não há instruções. `maxLength` é o máximo de caracteres aceito. `updatedAt` e `updatedBy` dizem quando e por quem foi a última mudança, e são null se nunca houve uma.",
+      "theInstructionsNow": "Com `ifUpdatedAt`, se o texto mudou desde então: as instruções como estão agora, no formato do GET.",
       "theInvite": "O convite.",
       "theInviteAdmitsNobodyAny": "O convite não pode mais ser aceito (`invite_expired`, `invite_revoked` ou `invite_accepted`).",
       "theInviteIsForAnother": "O convite é para outro endereço (`invite_other_email`, com `email` mascarado), ou a organização dele está suspensa (`organization_suspended`).",
@@ -1598,6 +1614,7 @@
       "theOrganizationJoined": "Retorna `{ organization: { id, slug, name }, role }` para o vínculo com a organização.",
       "theOrganizations": "As organizações.",
       "theOrganizationTheRequestActs": "Retorna a organização selecionada para a requisição. Em uma sessão, selecione a organização com `X-Organization` ou `org`. Uma chave de API ou um token OAuth seleciona a própria organização.",
+      "theSavedInstructions": "As instruções salvas, como o GET retorna.",
       "whetherToShowTheSuggestion": "Retorna `{ offer: boolean }`. Chamadas de quem não é dono da organização e chamadas após o consumo da oferta retornam `offer: false`."
     },
     "passkeys": {
@@ -1740,7 +1757,7 @@
       "theOwnerSPictureDrawn": "A foto do dono, exibida em um selo no avatar do agente, ou null se não houver foto.",
       "thePersonAfterThePatch": "Os dados da pessoa após o PATCH.",
       "thePersonAnAgentWorks": "A pessoa para quem o agente trabalha. Toda resposta que inclui uma identidade traz esse campo como `owner`, com valor null quando a identidade é de uma pessoa.",
-      "thePrincipal": "O usuário, os escopos efetivos e o modo de autenticação (`WEB` para cookie de sessão ou `API_KEY` para chave de API), com `slug`, `name` e `role` da organização. A data local do usuário fica em `today`, e `todayWeekday` traz o dia da semana em inglês e em minúsculas, de `monday` a `sunday`. Para agentes, `user.owner` é um `PrincipalOwner` com a foto de perfil do dono. Para pessoas, o campo é null.",
+      "thePrincipal": "O usuário, os escopos efetivos e o modo de autenticação (`WEB` para cookie de sessão ou `API_KEY` para chave de API), com `slug`, `name`, `role` e `agentInstructions` (as regras dela para agentes, null quando não há) da organização. A data local do usuário fica em `today`, e `todayWeekday` traz o dia da semana em inglês e em minúsculas, de `monday` a `sunday`. Para agentes, `user.owner` é um `PrincipalOwner` com a foto de perfil do dono. Para pessoas, o campo é null.",
       "thePrincipalAfterThePatch": "A identidade após o PATCH.",
       "theUpdatedAgent": "O agente atualizado.",
       "updateMyOwnerSProfile": {

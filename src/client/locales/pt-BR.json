@@ -321,6 +321,23 @@
     "whereTerminal": "no terminal",
     "whoami": "Depois de conectado, chame whoami e me diga em nome de qual agente e em qual organização você está conectado. Se a chave não tiver o escopo read, o whoami recusa: chame agent_setup, que não exige escopo, e me diga só que a conexão funciona, porque sem read não dá para conferir o agente."
   },
+  "agentRules": {
+    "changed": "Última alteração em {{date}}",
+    "changedBy": "Última alteração por {{name}} em {{date}}",
+    "changedByAgent": "Última alteração por {{name}}, agente de {{owner}}, em {{date}}",
+    "conflict": "Alguém mudou as instruções enquanto você editava, por isso as suas não foram salvas. Aproveite o que precisar do texto atual, abaixo. Salvar de novo o substitui.",
+    "counter": "{{length}} de {{max}} caracteres",
+    "description": "Regras que todo agente recebe ao trabalhar nesta organização. Uma mudança vale a partir da próxima sessão do agente.",
+    "descriptionRead": "Regras que todo agente recebe ao trabalhar nesta organização, incluindo os seus. Donos e admins editam, e uma mudança vale a partir da próxima sessão do agente.",
+    "empty": "Nenhuma instrução para agentes",
+    "loadError": "Não foi possível carregar as instruções para agentes.",
+    "over": "{{length}} de {{max}} caracteres. Remova {{over}} para salvar.",
+    "placeholder": "- Pedido para outra pessoa vira tarefa própria, atribuída a ela.\n- Peça revisão quando o trabalho estiver pronto.",
+    "saved": "Instruções salvas",
+    "saveFailed": "Não foi possível salvar as instruções.",
+    "title": "Instruções para agentes",
+    "write": "Escrever instruções"
+  },
   "agents": {
     "create": "Criar agente",
     "created": "Agente @{{handle}} criado",
@@ -864,6 +881,7 @@
     "discardChangesConfirm": "Descartar",
     "dismiss": "Dispensar",
     "done": "Concluído",
+    "edit": "Editar",
     "email": "Email",
     "hidePassword": "Esconder senha",
     "highlightTooLarge": "Grande demais para destacar, por isso aparece sem cores.",
@@ -1821,6 +1839,7 @@
       "member": "Membro",
       "owner": "Dono"
     },
+    "rulesUnsaved": "Salve ou descarte as instruções para agentes antes de mudar o endereço.",
     "saved": "Organização salva",
     "saveFailed": "Não foi possível salvar a organização.",
     "slug": "Endereço",
@@ -2439,6 +2458,7 @@
       "preferences": "Preferências",
       "tools": "Ferramentas"
     },
+    "guide": "Guia",
     "interfaceLanguage": "Idioma da interface",
     "languageHint": "Aplicado instantaneamente em todo o app.",
     "methodLinked": "Vinculado",

@@ -27,6 +27,7 @@ import {
 } from "@/shared/organization-slugs";
 import { organizationSlugBase } from "@/shared/organizations";
 import { ORGANIZATION_NAME_MAX_LENGTH } from "@/shared/text-limits";
+import { OrganizationAgentInstructionsSection } from "./OrganizationAgentInstructionsSection";
 import { OrganizationDeletionSection } from "./OrganizationDeletionSection";
 import { OrganizationInvitesSection } from "./OrganizationInvitesSection";
 import { SettingsRow, SettingsSection } from "./SettingsSection";
@@ -76,6 +77,7 @@ export function SettingsOrganizationPage() {
   const [slug, setSlug] = useState("");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [rulesDirty, setRulesDirty] = useState(false);
   const [slugServerError, setSlugServerError] = useState<string | null>(null);
   // NOTE: fazer-ai/projects#851. The address follows the name as it is typed until the person writes
   // it by hand in this edit; discarding or saving hands it back to the name.
@@ -148,6 +150,17 @@ export function SettingsOrganizationPage() {
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (!isDirty || slugProblem || nameError || saving || !organization) return;
+    // NOTE: a new address reloads the page, which would drop the instructions being written below
+    // (fazer-ai/projects#1345).
+    if (slugChanged && rulesDirty) {
+      setFormError(
+        t(
+          "organizations.rulesUnsaved",
+          "Save or discard the instructions for agents before changing the address.",
+        ),
+      );
+      return;
+    }
     setSaving(true);
     setFormError(null);
     try {
@@ -421,6 +434,11 @@ export function SettingsOrganizationPage() {
               </div>
             </SettingsSection>
           </form>
+
+          <OrganizationAgentInstructionsSection
+            canManage={canManage}
+            onDirtyChange={setRulesDirty}
+          />
 
           {/* NOTE: an anchor for the plan section's "See members" (#695). */}
           <div id={MEMBERS_ID} className="scroll-mt-4">

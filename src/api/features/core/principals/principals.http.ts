@@ -90,7 +90,7 @@ export async function organizationOfPrincipal(
   const [organization, role] = await Promise.all([
     db.organization.findUnique({
       where: { id: principal.orgId },
-      select: { slug: true, name: true },
+      select: { slug: true, name: true, agentInstructions: true },
     }),
     organizationRoleOf(
       db,
@@ -99,7 +99,17 @@ export async function organizationOfPrincipal(
     ),
   ]);
   return organization
-    ? { slug: organization.slug, name: organization.name, role }
+    ? {
+        slug: organization.slug,
+        name: organization.name,
+        role,
+        // NOTE: fazer-ai/projects#1345. The organization's rules for agents, null when it has none:
+        // whoami is the first call of every agent, and some clients cut or skip the server's
+        // instructions. Never to a key without `read`, which PATCH /me answers too.
+        agentInstructions: principal.scopes.includes("read")
+          ? organization.agentInstructions
+          : null,
+      }
     : null;
 }
 

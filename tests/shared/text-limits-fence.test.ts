@@ -15,6 +15,7 @@ import {
   DELETION_REASON_MAX_LENGTH,
   EMAIL_MAX_LENGTH,
   LABEL_TITLE_MAX_LENGTH,
+  ORGANIZATION_AGENT_INSTRUCTIONS_MAX_LENGTH,
   ORGANIZATION_NAME_MAX_LENGTH,
   ORGANIZATION_SEARCH_MAX_LENGTH,
   PASSKEY_NAME_MAX_LENGTH,
@@ -225,6 +226,15 @@ const LIMITS: Record<string, Limit> = {
       "task_recurrence_preview rrule",
     ],
     client: { "src/client/components/tasks/TaskRecurrence.tsx": 1 },
+  },
+  // NOTE: fazer-ai/projects#1345. No maxLength on the editor on purpose: a pasted text cut short would lose
+  // rules in silence, so it shows by how much the text is over and does not save.
+  ORGANIZATION_AGENT_INSTRUCTIONS_MAX_LENGTH: {
+    value: ORGANIZATION_AGENT_INSTRUCTIONS_MAX_LENGTH,
+    rest: [],
+    mcp: [],
+    client: {},
+    enforcedBy: "setAgentInstructions in agent-instructions.service.ts",
   },
   ORGANIZATION_NAME_MAX_LENGTH: {
     value: ORGANIZATION_NAME_MAX_LENGTH,

@@ -37,6 +37,7 @@ import {
   VIEW_TOOLS,
 } from "@/api/features/mcp/tools/views";
 import { WORKFLOW_TOOLS } from "@/api/features/mcp/tools/workflows";
+import { agentInstructionsRefusal } from "@/api/features/organizations/agent-instructions.service";
 import { exportRefusal } from "@/api/features/portability/exports.controller";
 import { importRefusal } from "@/api/features/portability/imports.controller";
 import { projectError } from "@/api/features/tasks/projects/projects.controller";
@@ -85,6 +86,7 @@ export const MCP_REFUSALS: readonly McpRefusal[] = [
   exportRefusal,
   importRefusal,
   deletionRefusal,
+  agentInstructionsRefusal,
   personRefusal,
   profileRefusal,
   tasksRefusal,

@@ -72,6 +72,18 @@ await stubModule("@/client/lib/api", {
               data: { ...ORG, slug: body.slug ?? ORG.slug },
               error: null,
             }),
+            // NOTE: fazer-ai/projects#1345, pinned in OrganizationAgentInstructionsSection.test.tsx.
+            "agent-instructions": {
+              get: async () => ({
+                data: {
+                  text: "",
+                  maxLength: 2000,
+                  updatedAt: null,
+                  updatedBy: null,
+                },
+                error: null,
+              }),
+            },
             invites: Object.assign(
               (_: { id: string }) => ({
                 delete: async () => ({ data: null, error: null }),
@@ -143,6 +155,41 @@ test("saving a new slug leaves with no unsaved-changes prompt", async () => {
     });
     expect(assign).toHaveBeenCalledWith("/acme-nova/settings/organization");
     expect(promptedAtLeave).toBe(false);
+  } finally {
+    assign.mockRestore();
+  }
+});
+
+// NOTE: fazer-ai/projects#1345. A new address reloads the page, so instructions being written would be lost.
+test("a new address waits for the instructions being written", async () => {
+  const assign = spyOn(window.location, "assign").mockImplementation(() => {});
+  try {
+    renderPage();
+    const slug = await screen.findByDisplayValue("acme");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Write instructions" }),
+    );
+    fireEvent.change(
+      screen.getByLabelText("Instructions for agents", {
+        selector: "textarea",
+      }),
+      { target: { value: "Rule." } },
+    );
+    fireEvent.change(slug, { target: { value: "acme-nova" } });
+    const [save] = screen.getAllByRole("button", { name: "Save" });
+    await act(async () => {
+      fireEvent.click(save as HTMLElement);
+    });
+    expect(assign).not.toHaveBeenCalled();
+    expect(screen.getByText(/before changing the address/)).toBeTruthy();
+    const [, discard] = screen.getAllByRole("button", {
+      name: "Discard changes",
+    });
+    fireEvent.click(discard as HTMLElement);
+    await act(async () => {
+      fireEvent.click(save as HTMLElement);
+    });
+    expect(assign).toHaveBeenCalledWith("/acme-nova/settings/organization");
   } finally {
     assign.mockRestore();
   }

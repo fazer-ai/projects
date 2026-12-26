@@ -41,6 +41,7 @@ const REGISTERED_TOOLS = [
   // NOTE: fazer-ai/projects#649.
   "organization_get",
   "organization_members_list",
+  "organization_agent_instructions_get",
   // NOTE: fazer-ai/projects#885. Its schedule and cancel are `admin`, listed only to an admin key.
   "organization_deletion_get",
   "profile_update",
@@ -165,6 +166,7 @@ const REGISTERED_TOOLS = [
 const ADMIN_TOOLS = ["admin_agents_list"];
 // NOTE: the `admin` tools that sit inside the list, in its order, after the tool named.
 const INNER_ADMIN_TOOLS: Record<string, string[]> = {
+  organization_agent_instructions_get: ["organization_agent_instructions_set"],
   organization_deletion_get: [
     "organization_deletion_schedule",
     "organization_deletion_cancel",

@@ -312,6 +312,23 @@
     "whereTerminal": "in the terminal",
     "whoami": "Once connected, call whoami and tell me which agent and which organization you are connected as. If the key has no read scope, whoami refuses: call agent_setup instead, which needs no scope, and tell me only that the connection works, since the agent cannot be checked without read."
   },
+  "agentRules": {
+    "changed": "Last changed on {{date}}",
+    "changedBy": "Last changed by {{name}} on {{date}}",
+    "changedByAgent": "Last changed by {{name}}, agent of {{owner}}, on {{date}}",
+    "conflict": "Someone changed the instructions while you were editing, so yours were not saved. Bring what you need from the current text below. Saving again replaces it.",
+    "counter": "{{length}} of {{max}} characters",
+    "description": "Rules every agent working in this organization receives. A change applies from the agent's next session.",
+    "descriptionRead": "Rules every agent working in this organization receives, yours included. Owners and admins edit them, and a change applies from the agent's next session.",
+    "empty": "No instructions for agents",
+    "loadError": "Could not load the instructions for agents.",
+    "over": "{{length}} of {{max}} characters. Remove {{over}} to save.",
+    "placeholder": "- A request to someone else is a task of its own, assigned to them.\n- Ask for a review when the work is ready.",
+    "saved": "Instructions saved",
+    "saveFailed": "Could not save the instructions.",
+    "title": "Instructions for agents",
+    "write": "Write instructions"
+  },
   "agents": {
     "create": "Create agent",
     "created": "Agent @{{handle}} created",
@@ -851,6 +868,7 @@
     "discardChangesConfirm": "Discard",
     "dismiss": "Dismiss",
     "done": "Done",
+    "edit": "Edit",
     "email": "Email",
     "hidePassword": "Hide password",
     "highlightTooLarge": "Too large to highlight, so it is shown without colors.",
@@ -1782,6 +1800,7 @@
       "member": "Member",
       "owner": "Owner"
     },
+    "rulesUnsaved": "Save or discard the instructions for agents before changing the address.",
     "saved": "Organization saved",
     "saveFailed": "Could not save the organization.",
     "slug": "Address",
@@ -2387,6 +2406,7 @@
       "preferences": "Preferences",
       "tools": "Tools"
     },
+    "guide": "Guide",
     "interfaceLanguage": "Interface language",
     "languageHint": "Applies instantly across the app.",
     "methodLinked": "Linked",

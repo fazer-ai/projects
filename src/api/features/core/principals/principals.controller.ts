@@ -117,7 +117,7 @@ export const principalsController = new Elysia({
           200: jsonResponse(
             docText(
               "openapi.principals.thePrincipal",
-              "The user, effective scopes and authentication mode (`WEB` for a session cookie or `API_KEY` for an API key), with the organization’s `slug`, `name` and `role`. The user’s local date is in `today`, and `todayWeekday` is its lowercase English weekday from `monday` to `sunday`. For agents, `user.owner` is a `PrincipalOwner` with the owner’s profile picture. For people, it is null.",
+              "The user, effective scopes and authentication mode (`WEB` for a session cookie or `API_KEY` for an API key), with the organization’s `slug`, `name`, `role` and `agentInstructions` (its rules for agents, null when it has none). The user’s local date is in `today`, and `todayWeekday` is its lowercase English weekday from `monday` to `sunday`. For agents, `user.owner` is a `PrincipalOwner` with the owner’s profile picture. For people, it is null.",
             ),
           ),
         }),

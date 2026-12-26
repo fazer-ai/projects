@@ -49,9 +49,9 @@ import config from "@/config";
 
 // NOTE: What a client shows the model at `initialize`, before any tool is called: the only place a
 // rule can arrive in time to shape the first call.
-const INSTRUCTIONS = [
+export const INSTRUCTIONS = [
   "fazer.ai projects: the team's projects and tasks. Humans and agents are both users. Every API key belongs to an agent, and every agent to a person: it sees exactly what that person sees, and what it writes is authored by the agent.",
-  "Call whoami first. It says who this key acts as, which scopes it holds (read, write, admin) and `today` in that user's timezone, which is what relative dates resolve against.",
+  "Call whoami first. Its `organization.agentInstructions` holds this organization's own rules for agents: follow them. It also says who this key acts as, which scopes it holds (read, write, admin) and `today` in that user's timezone, which is what relative dates resolve against.",
   'Ids come back as strings; an id you send can be 123, "123" or "#123". People can be named by handle (`assigneeHandles: ["ana"]`) and labels by title. A task write returns `{ task, changed }`: the task now, as a list row, and only the fields the call moved (task_create returns `{ task }`, task_delete `{ task, deleted: true }`, task_restore `{ task, restored: true }`). Every other write returns `before` and `after` (or `created`). Pass `idempotencyKey` on a write you might retry: the same key replays the first result instead of writing twice.',
   "A refusal is a result with `isError: true` and `{ code, message }`: `forbidden` means this key lacks the scope, `confirmation_required` means the tool runs only with `confirm: true` (its `confirm` argument says what undoes it), `not_found` covers what does not exist and what this key may not see.",
   "In a description, a comment or a review note, cite a task of this organization as `#123` and a project as `##12`: the app draws each with its title. A link to another organization's task stays a link, since a number belongs to its organization. Never write an address of the app by hand. A task's own page is `/<slug>/t/<id>` on this server, with the `organization.slug` of whoami.",
@@ -480,6 +480,9 @@ export function buildMcpServer(
   principal: Principal,
   tools: readonly McpTool[] = MCP_TOOLS,
   refusal?: CallToolResult,
+  // NOTE: fazer-ai/projects#1345. The rules of the principal's organization, after the product's
+  // instructions.
+  organizationRules: string | null = null,
 ): Server {
   const server = new Server(
     {
@@ -487,7 +490,12 @@ export function buildMcpServer(
       title: "fazer.ai projects",
       version: config.packageInfo.version,
     },
-    { capabilities: { tools: {} }, instructions: INSTRUCTIONS },
+    {
+      capabilities: { tools: {} },
+      instructions: organizationRules
+        ? `${INSTRUCTIONS}\n\n${organizationRules}`
+        : INSTRUCTIONS,
+    },
   );
   server.setRequestHandler(ListToolsRequestSchema, () => ({
     tools: listTools(
@@ -516,8 +524,14 @@ export async function handleMcpRequest(
   request: Request,
   principal: Principal,
   refusal?: CallToolResult,
+  organizationRules: string | null = null,
 ): Promise<Response> {
-  const server = buildMcpServer(principal, MCP_TOOLS, refusal);
+  const server = buildMcpServer(
+    principal,
+    MCP_TOOLS,
+    refusal,
+    organizationRules,
+  );
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,

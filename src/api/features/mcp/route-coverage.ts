@@ -231,6 +231,12 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   "GET /api/v1/people": { tool: "people_search" },
   "GET /api/v1/organization": { tool: "organization_get" },
   "GET /api/v1/organization/members": { tool: "organization_members_list" },
+  "GET /api/v1/organization/agent-instructions": {
+    tool: "organization_agent_instructions_get",
+  },
+  "PUT /api/v1/organization/agent-instructions": {
+    tool: "organization_agent_instructions_set",
+  },
   "GET /api/v1/organization/deletion": { tool: "organization_deletion_get" },
   "POST /api/v1/organization/deletion": {
     tool: "organization_deletion_schedule",

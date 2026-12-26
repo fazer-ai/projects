@@ -198,29 +198,36 @@ enum OrgRole {
 // the two triggers on organization_members (people only; at least one active owner, deferred) are
 // raw SQL in the migration, like the users CHECKs.
 model Organization {
-  id                 BigInt    @id @default(autoincrement())
-  slug               String    @unique
-  name               String
-  nextTaskNumber     BigInt    @default(1) @map("next_task_number")
-  nextProjectNumber  BigInt    @default(1) @map("next_project_number")
+  id                           BigInt    @id @default(autoincrement())
+  slug                         String    @unique
+  name                         String
+  nextTaskNumber               BigInt    @default(1) @map("next_task_number")
+  nextProjectNumber            BigInt    @default(1) @map("next_project_number")
   // NOTE: fazer-ai/projects#694 (docs/saas.md, section 3.3). The bytes of the organization's
   // attachments still in the bucket (READY, object not deleted yet), kept by the `attachments_storage_bytes`
   // trigger and recounted nightly by `storage_recount`; the upload's quota reads it.
-  storageBytes       BigInt    @default(0) @map("storage_bytes")
+  storageBytes                 BigInt    @default(0) @map("storage_bytes")
   // NOTE: fazer-ai/projects#851. The suggestion after a Cloud sign-up (name the organization, change
   // its generated address) is still to be shown; cleared when it is.
-  namingOfferPending Boolean   @default(false) @map("naming_offer_pending")
+  namingOfferPending           Boolean   @default(false) @map("naming_offer_pending")
   // NOTE: fazer-ai/projects#677 (docs/portability.md 4.3). The stable id an export's manifest names and
   // an import keys its rows by (`projects:<uuid>`); a rename of the slug never changes it, and a trigger
   // refuses any write to it.
-  uuid               String    @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
-  deletedAt          DateTime? @map("deleted_at") @db.Timestamptz(3)
+  uuid                         String    @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt                    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt                    DateTime? @map("deleted_at") @db.Timestamptz(3)
   // NOTE: fazer-ai/projects#887 (docs/organizations.md, section 8.5). Set while the instance operator
   // has it suspended: every credential of it is refused with 403 `organization_suspended`. Who, when
   // and why is the operator's record in `operator_audit`, which no member reads.
-  suspendedAt        DateTime? @map("suspended_at") @db.Timestamptz(3)
+  suspendedAt                  DateTime? @map("suspended_at") @db.Timestamptz(3)
+  // NOTE: fazer-ai/projects#1345 (docs/mcp.md, "The organization's rules"). The organization's rules for
+  // agents, in markdown, sent with the MCP server's instructions; null while there are none. Who
+  // changed them last and when stay after the text is cleared. The author has no foreign key:
+  // `users` already references this table, and a key back would close a cycle.
+  agentInstructions            String?   @map("agent_instructions")
+  agentInstructionsUpdatedAt   DateTime? @map("agent_instructions_updated_at") @db.Timestamptz(3)
+  agentInstructionsUpdatedById BigInt?   @map("agent_instructions_updated_by_id")
 
   members                          OrganizationMember[]
   // NOTE: fazer-ai/projects#677. Its exports (docs/portability.md, section 3).
