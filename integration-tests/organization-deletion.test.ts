@@ -13,6 +13,7 @@ import { clearMailOutbox, mailOutbox } from "@/api/lib/mail";
 import systemPrisma from "@/api/lib/system-prisma";
 import config from "@/config";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
+import { installNativeAbortSignal } from "@/tests/utils/native-abort-signal";
 import {
   bucket,
   bucketUp,
@@ -71,6 +72,9 @@ const { dispatchBatch } = await import(
 );
 
 const DAY = 24 * 60 * 60_000;
+// NOTE: a purge is a transaction or more per table: on a busy machine the whole of it, run a few times
+// over, outlives the 30 s every test of the suite gets.
+const PURGE_TEST_TIMEOUT_MS = 120_000;
 
 // NOTE: the owners' e-mails go past the response (`inBackground`): what was sent once that work
 // settled.
@@ -226,7 +230,9 @@ async function fill(headers: Record<string, string>, other: Person) {
 }
 
 describeIntegration("scheduled organization deletion", () => {
+  let restoreAbortSignal: () => void;
   beforeAll(async () => {
+    restoreAbortSignal = installNativeAbortSignal();
     await snapshotSeedStatuses();
     registerAppJobs();
   });
@@ -243,6 +249,7 @@ describeIntegration("scheduled organization deletion", () => {
     await resetTaskFixtures();
   });
   afterAll(() => {
+    restoreAbortSignal();
     config.organizationsMode = original.organizationsMode;
   });
 
@@ -370,172 +377,184 @@ describeIntegration("scheduled organization deletion", () => {
     expect((await (await deletion(asAna)).json()).deletion).toBeNull();
   });
 
-  test("the job waits for the due date, warns a week before, and then deletes every row and file of the organization", async () => {
-    const { user: ana, orgId } = await signUp("ana@example.com", "time-b");
-    const { orgId: otherOrg, user: dora } = await signUp(
-      "dora@example.com",
-      "time-a",
-    );
-    const bia = await createGoogleUser({
-      googleId: "google-bia",
-      email: "bia@example.com",
-      name: "Bia",
-    });
-    await join(orgId, bia, "member");
-    const asAna = await headersFor(ana, "time-b");
-    const { attachment } = await fill(asAna, bia);
-    await createProject(await headersFor(dora, "time-a"), { title: "de A" });
-    const files = attachment
-      ? await prisma.attachment.findMany({
-          where: { orgId },
-          select: { storageKey: true, uploadKey: true },
-        })
-      : [];
-    const keys = files.map((a) => a.storageKey);
-    // NOTE: the key the browser was allowed to PUT to, which a late upload writes, apart from the
-    // published copy.
-    const uploadKeys = files.flatMap((a) => (a.uploadKey ? [a.uploadKey] : []));
-    expect(uploadKeys.length).toBe(keys.length);
-    for (const key of keys) expect(await objectExists(key)).toBe(true);
-    await prisma.accessRecord.create({
-      data: {
-        userId: ana.id,
-        principal: "HUMAN",
-        orgId,
-        ip: "203.0.113.7",
-        channel: "api",
-      },
-    });
-    const otherBefore = await rowsOf(otherOrg);
-    // NOTE: the world is what the assertion after the purge is worth: each of these held a row.
-    const filled = await rowsOf(orgId);
-    for (const table of [
-      "projects",
-      "tasks",
-      "labels",
-      "task_labels",
-      "task_assignees",
-      "task_recurrences",
-      "comments",
-      "entity_links",
-      "entity_subscriptions",
-      "reminders",
-      "saved_views",
-      "activities",
-      "organization_members",
-      "task_workflows",
-      "task_statuses",
-      ...(bucketUp ? ["attachments"] : []),
-    ])
-      expect({ table, rows: filled[table] ?? 0 }).not.toEqual({
-        table,
-        rows: 0,
-      });
-
-    expect((await schedule(asAna, "time-b")).status).toBe(201);
-    const request = await prisma.deletionRequest.findFirstOrThrow({
-      where: { orgId },
-    });
-    const due = request.dueAt.getTime();
-    await backgroundSettled();
-    clearMailOutbox();
-
-    // NOTE: fazer-ai/projects#979. Scheduling asks every member, the owner who scheduled included, to
-    // export their own Pessoal, sent at once by its jobs (the fan-out, then one e-mail per person); the
-    // owners' warning still waits for the week before.
-    for (let round = 0; round < 6; round++)
-      await runTickOnce({ now: new Date(), batch: 1 });
-    const asked = (await sent()).map((m) => m.to);
-    expect(asked).toContain("ana@example.com");
-    expect(asked).toContain("bia@example.com");
-    clearMailOutbox();
-
-    await runTickOnce({ now: new Date(due - 8 * DAY), batch: 1 });
-    expect(await sent()).toHaveLength(0);
-    await runTickOnce({ now: new Date(due - 7 * DAY + 1000), batch: 1 });
-    expect((await sent()).map((m) => m.to)).toEqual(["ana@example.com"]);
-    await runTickOnce({ now: new Date(due - 6 * DAY), batch: 1 });
-    expect(await sent()).toHaveLength(1);
-
-    await runTickOnce({ now: new Date(due - DAY), batch: 1 });
-    // NOTE: the job itself reads the due date again, whatever claimed it early.
-    expect(
-      await purgeOrganization(request.id, orgId, new Date(due - 1000)),
-    ).toEqual({
-      kind: "skipped",
-      reason: "not_due",
-    });
-    expect(await prisma.organization.count({ where: { id: orgId } })).toBe(1);
-    expect((await rowsOf(orgId)).tasks).toBe(2);
-
-    // NOTE: the first run hides the organization, the next deletes its files, the last its rows, each
-    // handing the rest to the next run at once, so every run fits in one claim of the queue.
-    await runTickOnce({ now: new Date(due + 1000), batch: 1 });
-    const hiddenOrg = await prisma.organization.findUniqueOrThrow({
-      where: { id: orgId },
-      select: { deletedAt: true },
-    });
-    expect(hiddenOrg.deletedAt).not.toBeNull();
-    expect((await rowsOf(orgId)).tasks).toBe(2);
-    for (const key of keys) expect(await objectExists(key)).toBe(true);
-    if (keys.length > 0) {
-      await runTickOnce({ now: new Date(due + 1000), batch: 1 });
-      expect(await prisma.organization.count({ where: { id: orgId } })).toBe(1);
-      for (const key of keys) expect(await objectExists(key)).toBe(false);
-    }
-    await runTickOnce({ now: new Date(due + 1000), batch: 1 });
-    const after = await rowsOf(orgId);
-    const left = Object.entries(after).filter(
-      ([table, n]) =>
-        n > 0 && !(KEPT_TABLES as readonly string[]).includes(table),
-    );
-    expect(left).toEqual([]);
-    expect(after.access_records).toBe(1);
-    expect(await prisma.organization.count({ where: { id: orgId } })).toBe(0);
-    expect(await rowsOf(otherOrg)).toEqual(otherBefore);
-    expect(
-      await prisma.user.count({ where: { id: { in: [ana.id, bia.id] } } }),
-    ).toBe(2);
-    expect(
-      await prisma.organizationMember.count({ where: { userId: ana.id } }),
-    ).toBe(0);
-
-    const executed = await prisma.deletionRequest.findUniqueOrThrow({
-      where: { id: request.id },
-    });
-    expect(executed.executedAt).not.toBeNull();
-    expect(executed.subjectSlug).toBe("time-b");
-
-    if (keys.length > 0) {
-      expect(executed.objectKeys.sort()).toEqual(
-        expect.arrayContaining([...keys, ...uploadKeys].sort()),
+  test(
+    "the job waits for the due date, warns a week before, and then deletes every row and file of the organization",
+    async () => {
+      const { user: ana, orgId } = await signUp("ana@example.com", "time-b");
+      const { orgId: otherOrg, user: dora } = await signUp(
+        "dora@example.com",
+        "time-a",
       );
-      await runTickOnce({ now: new Date(due + 2000), batch: 1 });
-      for (const key of [...keys, ...uploadKeys])
-        expect(await objectExists(key)).toBe(false);
-      const first = await prisma.deletionRequest.findUniqueOrThrow({
-        where: { id: request.id },
+      const bia = await createGoogleUser({
+        googleId: "google-bia",
+        email: "bia@example.com",
+        name: "Bia",
       });
-      expect(first.objectsFirstDeletedAt).not.toBeNull();
-      expect(first.objectsDeletedAt).toBeNull();
-      // NOTE: a PUT that was still streaming lands after the first delete; the second one, a day
-      // later, takes it too.
-      const late = uploadKeys[0] as string;
-      await bucket.write(late, "chegou depois");
-      await runTickOnce({ now: new Date(due + DAY / 2), batch: 1 });
+      await join(orgId, bia, "member");
+      const asAna = await headersFor(ana, "time-b");
+      const { attachment } = await fill(asAna, bia);
+      await createProject(await headersFor(dora, "time-a"), { title: "de A" });
+      const files = attachment
+        ? await prisma.attachment.findMany({
+            where: { orgId },
+            select: { storageKey: true, uploadKey: true },
+          })
+        : [];
+      const keys = files.map((a) => a.storageKey);
+      // NOTE: the key the browser was allowed to PUT to, which a late upload writes, apart from the
+      // published copy.
+      const uploadKeys = files.flatMap((a) =>
+        a.uploadKey ? [a.uploadKey] : [],
+      );
+      expect(uploadKeys.length).toBe(keys.length);
+      for (const key of keys) expect(await objectExists(key)).toBe(true);
+      await prisma.accessRecord.create({
+        data: {
+          userId: ana.id,
+          principal: "HUMAN",
+          orgId,
+          ip: "203.0.113.7",
+          channel: "api",
+        },
+      });
+      const otherBefore = await rowsOf(otherOrg);
+      // NOTE: the world is what the assertion after the purge is worth: each of these held a row.
+      const filled = await rowsOf(orgId);
+      for (const table of [
+        "projects",
+        "tasks",
+        "labels",
+        "task_labels",
+        "task_assignees",
+        "task_recurrences",
+        "comments",
+        "entity_links",
+        "entity_subscriptions",
+        "reminders",
+        "saved_views",
+        "activities",
+        "organization_members",
+        "task_workflows",
+        "task_statuses",
+        ...(bucketUp ? ["attachments"] : []),
+      ])
+        expect({ table, rows: filled[table] ?? 0 }).not.toEqual({
+          table,
+          rows: 0,
+        });
+
+      expect((await schedule(asAna, "time-b")).status).toBe(201);
+      const request = await prisma.deletionRequest.findFirstOrThrow({
+        where: { orgId },
+      });
+      const due = request.dueAt.getTime();
+      await backgroundSettled();
+      clearMailOutbox();
+
+      // NOTE: fazer-ai/projects#979. Scheduling asks every member, the owner who scheduled included, to
+      // export their own Pessoal, sent at once by its jobs (the fan-out, then one e-mail per person); the
+      // owners' warning still waits for the week before.
+      for (let round = 0; round < 6; round++)
+        await runTickOnce({ now: new Date(), batch: 1 });
+      const asked = (await sent()).map((m) => m.to);
+      expect(asked).toContain("ana@example.com");
+      expect(asked).toContain("bia@example.com");
+      clearMailOutbox();
+
+      await runTickOnce({ now: new Date(due - 8 * DAY), batch: 1 });
+      expect(await sent()).toHaveLength(0);
+      await runTickOnce({ now: new Date(due - 7 * DAY + 1000), batch: 1 });
+      expect((await sent()).map((m) => m.to)).toEqual(["ana@example.com"]);
+      await runTickOnce({ now: new Date(due - 6 * DAY), batch: 1 });
+      expect(await sent()).toHaveLength(1);
+
+      await runTickOnce({ now: new Date(due - DAY), batch: 1 });
+      // NOTE: the job itself reads the due date again, whatever claimed it early.
       expect(
-        await deleteDeletedObjects(request.id, orgId, new Date(due + DAY / 2)),
-      ).toEqual({ done: false, runAt: new Date(due + 1000 + DAY) });
-      expect(await objectExists(late)).toBe(true);
-      await runTickOnce({ now: new Date(due + DAY + 3000), batch: 1 });
-      expect(await objectExists(late)).toBe(false);
-      const done = await prisma.deletionRequest.findUniqueOrThrow({
+        await purgeOrganization(request.id, orgId, new Date(due - 1000)),
+      ).toEqual({
+        kind: "skipped",
+        reason: "not_due",
+      });
+      expect(await prisma.organization.count({ where: { id: orgId } })).toBe(1);
+      expect((await rowsOf(orgId)).tasks).toBe(2);
+
+      // NOTE: the first run hides the organization, the next deletes its files, the last its rows, each
+      // handing the rest to the next run at once, so every run fits in one claim of the queue.
+      await runTickOnce({ now: new Date(due + 1000), batch: 1 });
+      const hiddenOrg = await prisma.organization.findUniqueOrThrow({
+        where: { id: orgId },
+        select: { deletedAt: true },
+      });
+      expect(hiddenOrg.deletedAt).not.toBeNull();
+      expect((await rowsOf(orgId)).tasks).toBe(2);
+      for (const key of keys) expect(await objectExists(key)).toBe(true);
+      if (keys.length > 0) {
+        await runTickOnce({ now: new Date(due + 1000), batch: 1 });
+        expect(await prisma.organization.count({ where: { id: orgId } })).toBe(
+          1,
+        );
+        for (const key of keys) expect(await objectExists(key)).toBe(false);
+      }
+      await runTickOnce({ now: new Date(due + 1000), batch: 1 });
+      const after = await rowsOf(orgId);
+      const left = Object.entries(after).filter(
+        ([table, n]) =>
+          n > 0 && !(KEPT_TABLES as readonly string[]).includes(table),
+      );
+      expect(left).toEqual([]);
+      expect(after.access_records).toBe(1);
+      expect(await prisma.organization.count({ where: { id: orgId } })).toBe(0);
+      expect(await rowsOf(otherOrg)).toEqual(otherBefore);
+      expect(
+        await prisma.user.count({ where: { id: { in: [ana.id, bia.id] } } }),
+      ).toBe(2);
+      expect(
+        await prisma.organizationMember.count({ where: { userId: ana.id } }),
+      ).toBe(0);
+
+      const executed = await prisma.deletionRequest.findUniqueOrThrow({
         where: { id: request.id },
       });
-      expect(done.objectsDeletedAt).not.toBeNull();
-      expect(done.objectKeys).toEqual([]);
-    }
-  });
+      expect(executed.executedAt).not.toBeNull();
+      expect(executed.subjectSlug).toBe("time-b");
+
+      if (keys.length > 0) {
+        expect(executed.objectKeys.sort()).toEqual(
+          expect.arrayContaining([...keys, ...uploadKeys].sort()),
+        );
+        await runTickOnce({ now: new Date(due + 2000), batch: 1 });
+        for (const key of [...keys, ...uploadKeys])
+          expect(await objectExists(key)).toBe(false);
+        const first = await prisma.deletionRequest.findUniqueOrThrow({
+          where: { id: request.id },
+        });
+        expect(first.objectsFirstDeletedAt).not.toBeNull();
+        expect(first.objectsDeletedAt).toBeNull();
+        // NOTE: a PUT that was still streaming lands after the first delete; the second one, a day
+        // later, takes it too.
+        const late = uploadKeys[0] as string;
+        await bucket.write(late, "chegou depois");
+        await runTickOnce({ now: new Date(due + DAY / 2), batch: 1 });
+        expect(
+          await deleteDeletedObjects(
+            request.id,
+            orgId,
+            new Date(due + DAY / 2),
+          ),
+        ).toEqual({ done: false, runAt: new Date(due + 1000 + DAY) });
+        expect(await objectExists(late)).toBe(true);
+        await runTickOnce({ now: new Date(due + DAY + 3000), batch: 1 });
+        expect(await objectExists(late)).toBe(false);
+        const done = await prisma.deletionRequest.findUniqueOrThrow({
+          where: { id: request.id },
+        });
+        expect(done.objectsDeletedAt).not.toBeNull();
+        expect(done.objectKeys).toEqual([]);
+      }
+    },
+    PURGE_TEST_TIMEOUT_MS,
+  );
 
   test.skipIf(!bucketUp)(
     "a bucket that refuses holds the deletion with the organization hidden and its rows intact, and the next try finishes it",
@@ -1012,14 +1031,14 @@ describeIntegration("scheduled organization deletion", () => {
     if (!bucketUp) {
       expect(
         await runInOrg(orgId, () =>
-          deleteKeysFrom(request.id, "first", keys, 0, 0),
+          deleteKeysFrom(request.id, "first", { budgetMs: 0 }),
         ),
       ).toBe("failed");
       return;
     }
     expect(
       await runInOrg(orgId, () =>
-        deleteKeysFrom(request.id, "first", keys, 0, 0),
+        deleteKeysFrom(request.id, "first", { budgetMs: 0 }),
       ),
     ).toBe("paused");
     const first = await prisma.deletionRequest.findUniqueOrThrow({
@@ -1028,26 +1047,22 @@ describeIntegration("scheduled organization deletion", () => {
     expect(first.objectsDone).toBe(25);
     expect(
       await runInOrg(orgId, () =>
-        deleteKeysFrom(request.id, "first", keys, first.objectsDone, 0),
+        deleteKeysFrom(request.id, "first", { budgetMs: 0 }),
       ),
     ).toBe("complete");
     const second = await prisma.deletionRequest.findUniqueOrThrow({
       where: { id: request.id },
     });
     expect(second.objectsDone).toBe(30);
-    // NOTE: a stalled run of the other pass, or one whose position was taken over, writes nothing.
+    // NOTE: a stalled run of the other pass writes nothing. One whose position was taken over is
+    // `organization-deletion.bucket.test.ts`.
     await prisma.deletionRequest.update({
       where: { id: request.id },
       data: { objectsDone: 0 },
     });
     expect(
       await runInOrg(orgId, () =>
-        deleteKeysFrom(request.id, "second", keys, 0, 0),
-      ),
-    ).toBe("paused");
-    expect(
-      await runInOrg(orgId, () =>
-        deleteKeysFrom(request.id, "first", keys, 5, 0),
+        deleteKeysFrom(request.id, "second", { budgetMs: 0 }),
       ),
     ).toBe("paused");
     const untouched = await prisma.deletionRequest.findUniqueOrThrow({
@@ -1406,96 +1421,102 @@ describeIntegration("scheduled organization deletion", () => {
       ).warnedAt,
     ).not.toBeNull();
   });
-  test("the rows go a batch at a time, a reply before its root and a subproject before its parent", async () => {
-    const { user: ana, orgId } = await signUp("ana@example.com", "time-b");
-    const asAna = await headersFor(ana, "time-b");
-    const parent = await createProject(asAna, { title: "pai" });
-    await createProject(asAna, { title: "filho", parentId: parent.id });
-    const task = await createTask(asAna, {
-      title: "conversa",
-      projectId: parent.id,
-    });
-    const root = await okJson<{ id: string }>(
-      await postTaskComment(asAna, task.id, { body: "raiz" }),
-      201,
-    );
-    await okJson(
-      await json(
-        `/api/v1/comments/${root.id}/replies`,
-        "POST",
-        { body: "resposta" },
-        asAna,
-      ),
-      201,
-    );
-    expect((await schedule(asAna, "time-b")).status).toBe(201);
-    const request = await prisma.deletionRequest.findFirstOrThrow({
-      where: { orgId },
-    });
-    const due = new Date(request.dueAt.getTime() + 1000);
-    expect((await purgeOrganization(request.id, orgId, due)).kind).toBe(
-      "retry",
-    );
-    // NOTE: an icon staged after the hide listed the keys is kept by the batch that deletes it.
-    const pai = await prisma.project.findFirstOrThrow({
-      where: { orgId, title: "pai" },
-      select: { id: true },
-    });
-    const lateIcon = "00000000-0000-4000-8000-000000000885";
-    let staged = false;
-    let runs = 0;
-    let result: Awaited<ReturnType<typeof deleteRowBatches>>;
-    do {
-      result = await runInOrg(orgId, () =>
-        deleteRowBatches(request.id, orgId, due, 0),
-      );
-      runs++;
-      if (bucketUp && !staged) {
-        // NOTE: an icon staged while the batches run, after the hide listed the keys: a batch keeps
-        // its renditions (the photo batch here; the project batch when it lands between the two,
-        // which a test cannot place).
-        await prisma.profilePhoto.create({
-          data: {
-            id: lateIcon,
-            orgId,
-            projectId: pai.id,
-            storage: "BUCKET",
-          },
-        });
-        staged = true;
-      }
-    } while (result === "paused" && runs < 500);
-    // NOTE: the late icon needs a bucket to be deleted from; without one only the row order is
-    // checked.
-    expect(staged).toBe(bucketUp);
-    if (bucketUp) {
-      const kept = await prisma.deletionRequest.findUniqueOrThrow({
-        where: { id: request.id },
-        select: { objectKeys: true },
+  test(
+    "the rows go a batch at a time, a reply before its root and a subproject before its parent",
+    async () => {
+      const { user: ana, orgId } = await signUp("ana@example.com", "time-b");
+      const asAna = await headersFor(ana, "time-b");
+      const parent = await createProject(asAna, { title: "pai" });
+      await createProject(asAna, { title: "filho", parentId: parent.id });
+      const task = await createTask(asAna, {
+        title: "conversa",
+        projectId: parent.id,
       });
-      expect(kept.objectKeys.some((k) => k.includes(lateIcon))).toBe(true);
-    }
-    expect(result).toBe("complete");
-    expect(runs).toBeGreaterThan(3);
-    const left = await rowsOf(orgId);
-    expect(left.comments).toBe(0);
-    expect(left.projects).toBe(0);
-    expect(left.tasks).toBe(0);
-    // NOTE: the memberships wait for the last transaction: a batch could take the last owner.
-    expect(left.organization_members).toBe(1);
-    expect(await prisma.organization.count({ where: { id: orgId } })).toBe(1);
-    // NOTE: the late icon's keys were never deleted once: the last transaction hands back to the
-    // bucket pass before it settles anything.
-    let finished = await purgeOrganization(request.id, orgId, due);
-    if (bucketUp) {
-      expect(finished.kind).toBe("retry");
+      const root = await okJson<{ id: string }>(
+        await postTaskComment(asAna, task.id, { body: "raiz" }),
+        201,
+      );
+      await okJson(
+        await json(
+          `/api/v1/comments/${root.id}/replies`,
+          "POST",
+          { body: "resposta" },
+          asAna,
+        ),
+        201,
+      );
+      expect((await schedule(asAna, "time-b")).status).toBe(201);
+      const request = await prisma.deletionRequest.findFirstOrThrow({
+        where: { orgId },
+      });
+      const due = new Date(request.dueAt.getTime() + 1000);
+      expect((await purgeOrganization(request.id, orgId, due)).kind).toBe(
+        "retry",
+      );
+      // NOTE: an icon staged after the hide listed the keys is kept by the batch that deletes it.
+      const pai = await prisma.project.findFirstOrThrow({
+        where: { orgId, title: "pai" },
+        select: { id: true },
+      });
+      const lateIcon = "00000000-0000-4000-8000-000000000885";
+      let staged = false;
+      let runs = 0;
+      let result: Awaited<ReturnType<typeof deleteRowBatches>>;
+      do {
+        result = await runInOrg(orgId, () =>
+          deleteRowBatches(request.id, orgId, due, 0),
+        );
+        runs++;
+        if (bucketUp && !staged) {
+          // NOTE: an icon staged while the batches run, after the hide listed the keys: a batch keeps
+          // its renditions (the photo batch here; the project batch when it lands between the two,
+          // which a test cannot place).
+          await prisma.profilePhoto.create({
+            data: {
+              id: lateIcon,
+              orgId,
+              projectId: pai.id,
+              storage: "BUCKET",
+            },
+          });
+          staged = true;
+        }
+      } while (result === "paused" && runs < 500);
+      // NOTE: the late icon needs a bucket to be deleted from; without one only the row order is
+      // checked.
+      expect(staged).toBe(bucketUp);
+      if (bucketUp) {
+        const kept = await prisma.deletionRequest.findUniqueOrThrow({
+          where: { id: request.id },
+          select: { objectKeys: true },
+        });
+        expect(kept.objectKeys.some((k) => k.includes(lateIcon))).toBe(true);
+      }
+      expect(result).toBe("complete");
+      expect(runs).toBeGreaterThan(3);
+      const left = await rowsOf(orgId);
+      expect(left.comments).toBe(0);
+      expect(left.projects).toBe(0);
+      expect(left.tasks).toBe(0);
+      // NOTE: the memberships wait for the last transaction: a batch could take the last owner.
+      expect(left.organization_members).toBe(1);
       expect(await prisma.organization.count({ where: { id: orgId } })).toBe(1);
-    }
-    for (let run = 0; finished.kind === "retry" && run < 5; run++)
-      finished = await purgeOrganization(request.id, orgId, due);
-    expect(finished.kind).toBe("executed");
-    expect(await prisma.organization.count({ where: { id: orgId } })).toBe(0);
-  });
+      // NOTE: the late icon's keys were never deleted once: the last transaction hands back to the
+      // bucket pass before it settles anything.
+      let finished = await purgeOrganization(request.id, orgId, due);
+      if (bucketUp) {
+        expect(finished.kind).toBe("retry");
+        expect(await prisma.organization.count({ where: { id: orgId } })).toBe(
+          1,
+        );
+      }
+      for (let run = 0; finished.kind === "retry" && run < 5; run++)
+        finished = await purgeOrganization(request.id, orgId, due);
+      expect(finished.kind).toBe("executed");
+      expect(await prisma.organization.count({ where: { id: orgId } })).toBe(0);
+    },
+    PURGE_TEST_TIMEOUT_MS,
+  );
 
   test("a push claimed after the hide sends nothing, whenever it was written", async () => {
     const { user: ana, orgId } = await signUp("ana@example.com", "time-b");

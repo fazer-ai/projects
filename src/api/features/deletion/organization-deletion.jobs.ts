@@ -7,7 +7,8 @@
 //      key the organization holds is listed onto the request a page at a time, each page its own
 //      transaction, going on in the next run when the listing outlives its budget;
 //   2. with no transaction open, those keys are deleted from the bucket in bounded batches, the
-//      progress kept on the request; a bucket that refuses (or is turned off) sends the job back for
+//      progress kept on the request; a key the bucket refuses goes to the end of the list and the
+//      others go on; while one is refused (or the bucket is turned off) the job comes back for
 //      another try in five minutes, with the organization hidden and its rows intact, and a run that
 //      deleted objects hands step 3 to the next run, so each run fits in one claim;
 //   3. one transaction, under the lock again, adds any key that appeared since step 1, deletes every
@@ -16,6 +17,8 @@
 // - `deletion_objects` deletes the keys once more a day later (a PUT that started before its URL
 //   expired may still be streaming at the first delete, as the attachments sweep knows), and clears
 //   them from the request; it keeps trying while the bucket refuses;
+// - in both, only a trouble that passes (`willPass`) sends the job back with its attempts untouched;
+//   any other error is the queue's to retry and then to show as DEAD (docs/jobs.md);
 // - `organization_deletion_warning` a week before the due date: the owners' e-mail.
 // The jobs name no organization (`org_id` null): the purge deletes every job of the organization, and
 // these must outlive it. Each runs its work in the organization, under its row-level policies, so a
@@ -23,11 +26,12 @@
 // transaction, and the keys are on the request before any row goes, so an object never outlives the
 // last row a later pass acts on.
 
-import type { DeletionRequest } from "@/../generated/prisma/client";
 import { CLOCK_SKEW_MS } from "@/api/features/attachments/attachments.jobs";
 import { deleteObject } from "@/api/features/attachments/attachments.storage";
 import {
+  type ClaimedJob,
   type JobHandler,
+  type JobResult,
   registerJobHandler,
   upsertJob,
 } from "@/api/features/core/jobs/jobs.service";
@@ -56,6 +60,11 @@ import {
 } from "@/api/features/portability/exports.storage";
 import { dropOwnedArchive } from "@/api/features/portability/imports.service";
 import { closeUserSocketsIn } from "@/api/features/realtime/realtime.service";
+import {
+  isCommitCutShort,
+  isTransientDatabaseError,
+  isWriteConflictError,
+} from "@/api/lib/errors";
 import logger from "@/api/lib/logger";
 import { runInOrganization } from "@/api/lib/org-context";
 import prisma from "@/api/lib/prisma";
@@ -288,20 +297,12 @@ export async function inventoryKeys(
     if (worked && Date.now() - started >= budgetMs) return "paused";
     const step = await prisma.$transaction(
       async (tx): Promise<"complete" | "more" | Skipped> => {
-        const open = await lockOpen(tx, requestId, orgId, now, false);
+        const open = await lockOpen(tx, requestId, orgId, now);
         if (open.kind !== "open") return open;
         const cursor = cursorOf(open.request.objects_inventory);
         if (!cursor) return "complete";
         const page = await inventoryPage(tx, orgId, cursor, size);
-        const keys = [...new Set(page.keys)];
-        if (keys.length > 0)
-          await tx.$executeRaw`
-            UPDATE deletion_requests SET object_keys = object_keys || ARRAY(
-              SELECT u.k FROM unnest(${keys}::text[]) WITH ORDINALITY AS u(k, n)
-              LEFT JOIN unnest(object_keys) AS e(k) ON e.k = u.k
-              WHERE e.k IS NULL ORDER BY u.n
-            )
-            WHERE id = ${requestId}`;
+        await appendKeys(tx, requestId, page.keys);
         const at = INVENTORY_TABLES.indexOf(cursor.table);
         const next: InventoryCursor | null = page.full
           ? { table: cursor.table, after: page.last }
@@ -349,11 +350,22 @@ async function bucketKeysOf(
   return [...keys];
 }
 
-// NOTE: the keys already on the request, in their order, then any new one at the end: a pass over the
-// bucket counts its progress (`objects_done`) as a position in this list, which appending keeps.
-function withNewKeys(kept: string[], found: string[]): string[] {
-  const seen = new Set(kept);
-  return [...kept, ...found.filter((key) => !seen.has(key))];
+// NOTE: the keys not on the request yet, added at its end in their order, in the database: a pass over
+// the bucket counts its progress (`objects_done`) as a position in this list, which appending keeps.
+async function appendKeys(
+  tx: TransactionClient,
+  requestId: bigint,
+  found: string[],
+): Promise<void> {
+  const keys = [...new Set(found)];
+  if (keys.length === 0) return;
+  await tx.$executeRaw`
+    UPDATE deletion_requests SET object_keys = object_keys || ARRAY(
+      SELECT u.k FROM unnest(${keys}::text[]) WITH ORDINALITY AS u(k, n)
+      LEFT JOIN unnest(object_keys) AS e(k) ON e.k = u.k
+      WHERE e.k IS NULL ORDER BY u.n
+    )
+    WHERE id = ${requestId}`;
 }
 
 type DeletionRequestRow = {
@@ -361,7 +373,7 @@ type DeletionRequestRow = {
   canceled_at: Date | null;
   executed_at: Date | null;
   due_at: Date;
-  object_keys: string[];
+  objects_total: number;
   objects_done: number;
   objects_second_pass_at: Date | null;
   objects_inventory: unknown;
@@ -374,20 +386,17 @@ type Open = { kind: "open"; request: DeletionRequestRow } | Skipped;
 // membership changes' `FOR NO KEY UPDATE`: it also holds off the `KEY SHARE` every insert naming the
 // organization takes through its foreign key, so no row lands in it meanwhile, and no cancel runs
 // beside it.
-// NOTE: `withKeys: false` leaves the key list out (an empty array): a row batch only appends to it,
-// in the database, and need not read it back.
+// NOTE: only how many keys the list has, never the list: whoever needs keys reads a page of them.
 async function lockOpen(
   tx: TransactionClient,
   requestId: bigint,
   orgId: bigint,
   now: Date,
-  withKeys = true,
 ): Promise<Open> {
   await tx.$queryRaw`SELECT id FROM organizations WHERE id = ${orgId} FOR UPDATE`;
   const [request] = await tx.$queryRaw<DeletionRequestRow[]>`
     SELECT id, canceled_at, executed_at, due_at,
-      CASE WHEN ${withKeys} THEN object_keys ELSE ARRAY[]::text[] END AS object_keys,
-      objects_done, objects_second_pass_at, objects_inventory
+      cardinality(object_keys) AS objects_total, objects_done, objects_second_pass_at, objects_inventory
     FROM deletion_requests
     WHERE id = ${requestId} AND org_id = ${orgId} FOR UPDATE`;
   if (!request) return { kind: "skipped", reason: "missing" };
@@ -400,7 +409,7 @@ async function lockOpen(
 
 type Hidden = {
   kind: "hidden";
-  keys: string[];
+  total: number;
   done: number;
   members: bigint[];
   // NOTE: this run hid it (the organization was still live).
@@ -453,6 +462,7 @@ async function hideOrganization(
             objectsInventory: INVENTORY_START,
             ...(bucket ? { objectsBucket: bucket } : {}),
           },
+          select: { id: true },
         });
       const members = (
         await tx.organizationMember.findMany({
@@ -462,7 +472,7 @@ async function hideOrganization(
       ).map((m) => m.userId);
       return {
         kind: "hidden" as const,
-        keys: open.request.object_keys,
+        total: open.request.objects_total,
         done: open.request.objects_done,
         members,
         fresh,
@@ -558,25 +568,31 @@ async function keysOfBatch(
       WHERE ctid = ANY(${ctids}::tid[])`;
     const objects = rows.map(exportObjectsOf);
     const cleaned = await Promise.allSettled(
-      objects.flatMap((o) => [
-        ...o.localKeys.map((key) => removeLocal(key)),
-        ...(o.upload
+      objects.flatMap(({ localKeys, upload }) => [
+        ...localKeys.map((key) => removeLocal(key)),
+        ...(upload
           ? [
-              withDeadline(
-                abortMultipart(o.upload.key, o.upload.uploadId),
-                EXPORT_ABORT_TIMEOUT_MS,
-              ),
+              abortedAfter(EXPORT_ABORT_TIMEOUT_MS, (signal) =>
+                abortMultipart(upload.key, upload.uploadId, signal),
+              ).catch((error: unknown) => {
+                throw new BucketRefusedError(error);
+              }),
             ]
           : []),
       ]),
     );
     // NOTE: Codex r28 on #893. Neither a local file nor an upload's parts is on the request's list,
     // so a refusal fails the batch (its rows stay, and the run is tried again later) instead of
-    // deleting the only row that leads to them.
-    const refused = cleaned.find(
-      (c): c is PromiseRejectedResult => c.status === "rejected",
-    );
-    if (refused) throw refused.reason;
+    // deleting the only row that leads to them. A local file that stays is thrown before a bucket that
+    // refused: the first may never pass, and the operator has to see it.
+    const refused = cleaned
+      .filter((c): c is PromiseRejectedResult => c.status === "rejected")
+      .map((c) => c.reason as unknown);
+    if (refused.length > 0)
+      throw (
+        refused.find((reason) => !(reason instanceof BucketRefusedError)) ??
+        refused[0]
+      );
     return { keys: objects.flatMap((o) => o.bucketKeys), writableUntil: null };
   }
   if (table === "imports") {
@@ -692,7 +708,7 @@ export async function deleteRowBatches(
       if (worked && Date.now() - started >= budgetMs) return "paused";
       const step = await prisma.$transaction(
         async (tx): Promise<number | Skipped> => {
-          const open = await lockOpen(tx, requestId, orgId, now, false);
+          const open = await lockOpen(tx, requestId, orgId, now);
           if (open.kind !== "open") return open;
           const parent = SELF_REFERENCING[table];
           const leaves = parent
@@ -760,20 +776,15 @@ async function deleteRows(
       if (open.kind !== "open") return open;
       // NOTE: a key written between the bucket pass and now (a server write that had already passed
       // its check) is listed here too, so its object is still reached: by the second pass below.
-      const keys = withNewKeys(
-        open.request.object_keys,
-        await bucketKeysOf(tx, orgId),
-      );
+      await appendKeys(tx, requestId, await bucketKeysOf(tx, orgId));
       // NOTE: a key added since the bucket pass (an upload or an icon staged around the hide, kept
       // by a batch or found here) has not been deleted once yet: it is saved and the pass runs
       // again before anything is settled, so no object waits for the second delete to go.
-      if (keys.length > open.request.objects_done) {
-        await tx.deletionRequest.update({
-          where: { id: requestId },
-          data: { objectKeys: keys },
-        });
+      const listed = await lockOpen(tx, requestId, orgId, now);
+      if (listed.kind !== "open") return listed;
+      const total = listed.request.objects_total;
+      if (total > listed.request.objects_done)
         return { kind: "retry", runAt: now };
-      }
       // NOTE: the last moment a signed upload URL of the organization could still write: the second
       // delete waits past it (and the clock margin), as the attachments sweep does, so a PUT that
       // lands late still meets a delete after it.
@@ -797,14 +808,14 @@ async function deleteRows(
         data: {
           executedAt: now,
           settledAt: now,
-          objectKeys: keys,
           objectsDone: 0,
           objectsFirstDeletedAt: now,
           objectsSecondPassAt: secondPassAt,
-          ...(keys.length === 0 ? { objectsDeletedAt: now } : {}),
+          ...(total === 0 ? { objectsDeletedAt: now } : {}),
         },
+        select: { id: true },
       });
-      if (keys.length > 0)
+      if (total > 0)
         await upsertJob(tx, {
           kind: DELETION_OBJECTS_KIND,
           dedupeKey: deletionJobKey(requestId),
@@ -815,7 +826,7 @@ async function deleteRows(
           runAt: secondPassAt,
           orgId: null,
         });
-      return { kind: "executed", members, keys: keys.length };
+      return { kind: "executed", members, keys: total };
     },
     { timeout: PURGE_TIMEOUT_MS, maxWait: 10_000 },
   );
@@ -855,13 +866,8 @@ export async function purgeOrganization(
       if (listed !== "complete" && listed !== "paused") return listed;
       return { kind: "retry", runAt: now };
     }
-    if (hidden.done < hidden.keys.length) {
-      const pass = await deleteKeysFrom(
-        requestId,
-        "first",
-        hidden.keys,
-        hidden.done,
-      );
+    if (hidden.done < hidden.total) {
+      const pass = await deleteKeysFrom(requestId, "first");
       return {
         kind: "retry",
         runAt:
@@ -890,29 +896,64 @@ function payloadOf(raw: unknown): Payload | null {
   }
 }
 
+// NOTE: fazer-ai/projects#900. A bucket that refused work a row batch needed. It waits like any bucket
+// that refuses, for as long as it takes, and never spends the job's attempts.
+class BucketRefusedError extends Error {
+  constructor(cause: unknown) {
+    super("the bucket refused to abort an export's upload", { cause });
+    this.name = "BucketRefusedError";
+  }
+}
+
+// NOTE: fazer-ai/projects#900. What passes by itself: the database away or busy, a race lost to another
+// transaction, a bucket that refuses. A transaction that outlived its own budget is not here, although
+// a slow database can cause it: one that never fits its budget would come back forever with nobody
+// told, and the queue's attempts already give a slow spell its retries.
+function willPass(error: unknown): boolean {
+  return (
+    error instanceof BucketRefusedError ||
+    isTransientDatabaseError(error) ||
+    isCommitCutShort(error) ||
+    isWriteConflictError(error)
+  );
+}
+
+// NOTE: the end of a run that threw. Once the hide committed nobody can cancel or reach the
+// organization, and past the rows the job is all that knows the keys, so a trouble that passes never
+// spends the attempts: the run is tried again later from the saved progress. Anything else is thrown
+// for the queue to count: retried with its backoff, then DEAD with the error, where the operator sees
+// it and `retryJob` carries on from the same progress.
+function retryIfItPasses(
+  error: unknown,
+  job: ClaimedJob,
+  now: Date,
+  what: string,
+): JobResult {
+  const about = { err: error, jobId: job.id.toString(), payload: job.payload };
+  if (!willPass(error)) {
+    logger.error(
+      { ...about, attempt: job.attempts, maxAttempts: job.maxAttempts },
+      `organization deletion: ${what} failed`,
+    );
+    throw error;
+  }
+  logger.warn(
+    about,
+    `organization deletion: ${what} failed, trying again later`,
+  );
+  return {
+    result: "reschedule",
+    runAt: new Date(now.getTime() + DELETION_OBJECTS_RETRY_MS),
+  };
+}
+
 const runPurge: JobHandler = async (job, { now }) => {
   const payload = payloadOf(job.payload);
   if (!payload) return { result: "fail", error: "bad payload" };
-  // NOTE: once the hide committed nobody can cancel or reach the organization, so an error of the
-  // app's database (its pool down while the queue's is up) never spends the job's attempts: the run
-  // is tried again later and goes on from the saved progress and the batches already committed.
   let outcome: Awaited<ReturnType<typeof purgeOrganization>>;
   try {
     outcome = await purgeOrganization(payload.requestId, payload.orgId, now);
-  } catch (error) {
-    logger.warn(
-      { err: error, requestId: payload.requestId.toString() },
-      "organization deletion: a purge run failed, trying again later",
-    );
-    return {
-      result: "reschedule",
-      runAt: new Date(now.getTime() + DELETION_OBJECTS_RETRY_MS),
-    };
-  }
-  if (outcome.kind === "retry")
-    return { result: "reschedule", runAt: outcome.runAt };
-  if (outcome.kind === "skipped") {
-    if (outcome.reason === "not_due") {
+    if (outcome.kind === "skipped" && outcome.reason === "not_due") {
       const due = await runInOrganization(payload.orgId, null, () =>
         prisma.deletionRequest.findUnique({
           where: { id: payload.requestId },
@@ -921,8 +962,12 @@ const runPurge: JobHandler = async (job, { now }) => {
       );
       if (due) return { result: "reschedule", runAt: due.dueAt };
     }
-    return { result: "done" };
+  } catch (error) {
+    return retryIfItPasses(error, job, now, "a purge run");
   }
+  if (outcome.kind === "retry")
+    return { result: "reschedule", runAt: outcome.runAt };
+  if (outcome.kind === "skipped") return { result: "done" };
   afterHide(payload.orgId, outcome.members);
   logger.info(
     {
@@ -954,27 +999,90 @@ export function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
   return Promise.race([work, deadline]).finally(() => clearTimeout(timer));
 }
 
+// NOTE: fazer-ai/projects#900. `withDeadline`, and past the deadline the request itself is cancelled
+// through its signal: a delete nobody waits for any more must not go on beside the next try.
+export function abortedAfter<T>(
+  ms: number,
+  work: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  return withDeadline(work(AbortSignal.timeout(ms)), ms);
+}
+
 type Pass = "complete" | "failed" | "paused";
 
-// NOTE: deletes `keys` from position `done` on, a batch at a time, saving after each batch how far it
-// got. A batch with a refused key saves nothing past the keys before it and answers `failed`; a pass
-// past its budget answers `paused`. With the bucket turned off nothing can be deleted, which is a
-// failure to retry, never an empty bucket. The save is a compare-and-set on the position it started
-// from and on the pass (`first` before the rows go, `second` after): a run whose claim expired while
-// it stalled, and whose work another run took over, writes nothing and stops. Runs in the request's
-// organization, with no transaction open.
+// NOTE: how many keys a pass reads at a time, and how many batches refused whole, one after the other,
+// end it: that is a bucket down, not a bad key, and it must not be asked for every key of a long list.
+const DELETION_KEYS_PAGE = 1000;
+export const DELETION_REFUSED_BATCHES = 4;
+const REFUSED_KEYS_LOGGED = 5;
+
+// NOTE: where a pass stands and the next keys of it, or null when the request is not in that pass
+// (settled, or its rows already gone for the first, not yet for the second).
+async function keysAhead(
+  requestId: bigint,
+  pass: "first" | "second",
+): Promise<{ done: number; total: number; keys: string[] } | null> {
+  const [row] = await prisma.$queryRaw<
+    Array<{ done: number; total: number; keys: string[] }>
+  >`SELECT objects_done AS done, cardinality(object_keys) AS total,
+      object_keys[objects_done + 1 : objects_done + ${DELETION_KEYS_PAGE}::int] AS keys
+    FROM deletion_requests
+    WHERE id = ${requestId} AND objects_deleted_at IS NULL
+      AND (executed_at IS NULL) = ${pass === "first"}`;
+  return row ?? null;
+}
+
+// NOTE: saves a batch: the keys gone count as done and the refused ones move to the end of the list, so
+// everything before `objects_done` was deleted and nothing after it was. A compare-and-set on the
+// pass, on the position and on the batch itself still being there: a refused batch leaves the position
+// where it was with other keys at it, and a run that stalled over the first ones would otherwise count
+// those as deleted. The rest of the list is taken from the row, which another run may have appended to.
+async function saveBatch(
+  requestId: bigint,
+  pass: "first" | "second",
+  position: number,
+  batch: string[],
+  gone: string[],
+  refused: string[],
+): Promise<boolean> {
+  const count = await prisma.$executeRaw`
+    UPDATE deletion_requests SET
+      object_keys = CASE WHEN ${refused.length === 0} THEN object_keys ELSE
+        object_keys[1 : ${position}::int] || ${gone}::text[]
+          || object_keys[${position + batch.length + 1}::int : cardinality(object_keys)]
+          || ${refused}::text[] END,
+      objects_done = ${position + gone.length}
+    WHERE id = ${requestId} AND objects_deleted_at IS NULL
+      AND (executed_at IS NULL) = ${pass === "first"}
+      AND objects_done = ${position}
+      AND object_keys[${position + 1}::int : ${position + batch.length}::int] = ${batch}::text[]`;
+  return count === 1;
+}
+
+// NOTE: deletes the request's keys from where the pass stands on, a batch at a time, saving after each
+// batch how far it got. A key the bucket refuses does not stop the others (fazer-ai/projects#900): it
+// goes to the end of the list and is tried again by a later pass. Answers `complete` only with every
+// key gone, `failed` when some were refused (or the bucket is turned off, which is a failure to retry,
+// never an empty bucket), and `paused` past its budget. The save is a compare-and-set (`saveBatch`): a
+// run whose claim expired while it stalled, and whose work another run took over, writes nothing and
+// stops. Runs in the request's organization, with no transaction open.
 export async function deleteKeysFrom(
   requestId: bigint,
   pass: "first" | "second",
-  keys: string[],
-  done: number,
-  budgetMs: number = DELETION_OBJECTS_PASS_BUDGET_MS,
+  {
+    budgetMs = DELETION_OBJECTS_PASS_BUDGET_MS,
+    timeoutMs = DELETION_OBJECT_TIMEOUT_MS,
+  }: { budgetMs?: number; timeoutMs?: number } = {},
 ): Promise<Pass> {
+  let ahead = await keysAhead(requestId, pass);
+  if (!ahead) return "paused";
+  // NOTE: the keys this pass has yet to try, once each. The untried are always at the front.
+  let left = ahead.total - ahead.done;
   // NOTE: a pass whose every key was already confirmed is complete, bucket or not.
-  if (done >= keys.length) return "complete";
+  if (left <= 0) return "complete";
   if (!config.attachments) {
     logger.warn(
-      { requestId: requestId.toString(), keys: keys.length - done },
+      { requestId: requestId.toString(), keys: left },
       "organization deletion: attachments are off; the objects wait in the bucket until they are back on",
     );
     return "failed";
@@ -1002,44 +1110,63 @@ export async function deleteKeysFrom(
     return "failed";
   }
   const started = Date.now();
-  let position = done;
-  while (position < keys.length) {
-    const batch = keys.slice(position, position + DELETION_OBJECTS_BATCH);
+  let position = ahead.done;
+  let keys = ahead.keys;
+  let deleted = 0;
+  let refusedInARow = 0;
+  const refusals: string[] = [];
+  let reason: unknown;
+  let outOfTime = false;
+  while (left > 0) {
+    if (keys.length === 0) {
+      ahead = await keysAhead(requestId, pass);
+      if (!ahead || ahead.done !== position || ahead.keys.length === 0)
+        return "paused";
+      keys = ahead.keys;
+    }
+    const batch = keys.slice(0, Math.min(DELETION_OBJECTS_BATCH, left));
+    keys = keys.slice(batch.length);
     const results = await Promise.allSettled(
       // NOTE: a key ending in `/` is an export's prefix (`exportObjectsOf`): every object under it.
       batch.map((k) =>
-        withDeadline(
-          k.endsWith("/") ? removePrefix("bucket", k) : deleteObject(k),
-          DELETION_OBJECT_TIMEOUT_MS,
+        abortedAfter(timeoutMs, (signal) =>
+          k.endsWith("/")
+            ? removePrefix("bucket", k, signal)
+            : deleteObject(k, signal),
         ),
       ),
     );
-    const refused = results.findIndex((r) => r.status === "rejected");
-    const advanced = refused === -1 ? batch.length : refused;
-    if (advanced > 0) {
-      const { count } = await prisma.deletionRequest.updateMany({
-        where: {
-          id: requestId,
-          objectsDone: position,
-          objectsDeletedAt: null,
-          executedAt: pass === "first" ? null : { not: null },
-        },
-        data: { objectsDone: position + advanced },
-      });
-      if (count !== 1) return "paused";
-      position += advanced;
-    }
-    if (refused !== -1) {
-      logger.warn(
-        { err: (results[refused] as PromiseRejectedResult).reason },
-        "organization deletion: an object was not deleted; the next pass tries again",
-      );
-      return "failed";
-    }
-    if (Date.now() - started >= budgetMs && position < keys.length)
+    const gone = batch.filter((_, i) => results[i]?.status === "fulfilled");
+    const refused = batch.filter((_, i) => results[i]?.status !== "fulfilled");
+    if (!(await saveBatch(requestId, pass, position, batch, gone, refused)))
       return "paused";
+    position += gone.length;
+    left -= batch.length;
+    deleted += gone.length;
+    refusals.push(...refused);
+    reason ??= results.find((r) => r.status === "rejected")?.reason;
+    refusedInARow = gone.length === 0 ? refusedInARow + 1 : 0;
+    if (refusedInARow >= DELETION_REFUSED_BATCHES) break;
+    if (Date.now() - started >= budgetMs && left > 0) {
+      outOfTime = true;
+      break;
+    }
   }
-  return "complete";
+  if (refusals.length > 0)
+    logger.warn(
+      {
+        err: reason,
+        requestId: requestId.toString(),
+        refused: refusals.length,
+        keys: refusals.slice(0, REFUSED_KEYS_LOGGED),
+        deleted,
+      },
+      "organization deletion: the bucket refused some objects; a later pass tries them again",
+    );
+  // NOTE: out of time goes on at once only when the pass got somewhere, or a list of refused keys
+  // longer than a pass would ask the bucket for them without a pause.
+  if (outOfTime && (deleted > 0 || refusals.length === 0)) return "paused";
+  return refusals.length > 0 ? "failed" : "complete";
 }
 
 async function boundBucket(
@@ -1061,8 +1188,10 @@ export async function deleteDeletedObjects(
   now: Date,
 ): Promise<{ done: boolean; runAt?: Date }> {
   return runInOrganization(orgId, null, async () => {
-    const request: DeletionRequest | null =
-      await prisma.deletionRequest.findUnique({ where: { id: requestId } });
+    const request = await prisma.deletionRequest.findUnique({
+      where: { id: requestId },
+      omit: { objectKeys: true },
+    });
     if (!request || request.objectsDeletedAt || !request.executedAt)
       return { done: true };
     const secondAt =
@@ -1073,33 +1202,23 @@ export async function deleteDeletedObjects(
       );
     if (now.getTime() < secondAt.getTime())
       return { done: false, runAt: secondAt };
-    const pass = await deleteKeysFrom(
-      requestId,
-      "second",
-      request.objectKeys,
-      request.objectsDone,
-    );
+    const pass = await deleteKeysFrom(requestId, "second");
     if (pass === "failed")
       return {
         done: false,
         runAt: new Date(now.getTime() + DELETION_OBJECTS_RETRY_MS),
       };
     if (pass === "paused") return { done: false, runAt: now };
-    await prisma.deletionRequest.updateMany({
-      where: {
-        id: requestId,
-        objectsDeletedAt: null,
-        objectsDone: request.objectKeys.length,
-      },
-      data: { objectKeys: [], objectsDone: 0, objectsDeletedAt: now },
-    });
-    return { done: true };
+    const cleared = await prisma.$executeRaw`
+      UPDATE deletion_requests
+      SET object_keys = ARRAY[]::text[], objects_done = 0, objects_deleted_at = ${now}
+      WHERE id = ${requestId} AND executed_at IS NOT NULL AND objects_deleted_at IS NULL
+        AND objects_done = cardinality(object_keys)`;
+    // NOTE: another run moved the list meanwhile: the next read says whether there is work left.
+    return cleared === 1 ? { done: true } : { done: false, runAt: now };
   });
 }
 
-// NOTE: once the rows are gone this job is the only thing that still knows the keys, so an error of
-// the app's database (its pool down while the queue's is up) never spends its attempts: it is tried
-// again later from the saved progress, like a bucket that refuses.
 const runObjects: JobHandler = async (job, { now }) => {
   const payload = payloadOf(job.payload);
   if (!payload) return { result: "fail", error: "bad payload" };
@@ -1113,14 +1232,7 @@ const runObjects: JobHandler = async (job, { now }) => {
       ? { result: "done" }
       : { result: "reschedule", runAt: step.runAt };
   } catch (error) {
-    logger.warn(
-      { err: error, requestId: payload.requestId.toString() },
-      "organization deletion: the second pass over the bucket failed, trying again later",
-    );
-    return {
-      result: "reschedule",
-      runAt: new Date(now.getTime() + DELETION_OBJECTS_RETRY_MS),
-    };
+    return retryIfItPasses(error, job, now, "the second pass over the bucket");
   }
 };
 

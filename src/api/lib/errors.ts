@@ -112,6 +112,14 @@ function isTransientSqlState(state: string | undefined): boolean {
   );
 }
 
+function isTransientAdapterCause(cause: unknown): boolean {
+  return (
+    isTransientSqlState(stringField(cause, "originalCode")) ||
+    isTransientSqlState(stringField(cause, "code")) ||
+    TRANSIENT_ADAPTER_KINDS.has(stringField(cause, "kind") ?? "")
+  );
+}
+
 // NOTE: One reading of "the database is briefly unreachable, retry" for both transports (REST's
 // `handleApiError` answers 503, MCP's call answers `unavailable`), so the same failure never gets a
 // retryable answer on one and a 500 on the other (fazer-ai/projects#38). It reads the shapes Prisma
@@ -139,12 +147,7 @@ export function isTransientDatabaseError(error: unknown, depth = 0): boolean {
     error as { meta?: { driverAdapterError?: { cause?: unknown } } }
   ).meta;
   const adapterCause = meta?.driverAdapterError?.cause;
-  if (
-    isTransientSqlState(stringField(adapterCause, "originalCode")) ||
-    isTransientSqlState(stringField(adapterCause, "code")) ||
-    TRANSIENT_ADAPTER_KINDS.has(stringField(adapterCause, "kind") ?? "")
-  )
-    return true;
+  if (isTransientAdapterCause(adapterCause)) return true;
   const message = stringField(error, "message");
   if (code === "P2028") return !!message?.includes(TRANSACTION_START_TIMEOUT);
   if (message && TRANSIENT_MESSAGES.some((known) => message.includes(known)))
@@ -156,6 +159,32 @@ export function isTransientDatabaseError(error: unknown, depth = 0): boolean {
   return isTransientDatabaseError(
     (error as { cause?: unknown }).cause,
     depth + 1,
+  );
+}
+
+// NOTE: fazer-ai/projects#900. The database that went away at the COMMIT itself. Prisma rethrows that one
+// as the adapter's bare error, with no code and the detail only in `cause`. It is not in
+// `isTransientDatabaseError` because the commit may have landed: a request must not be told to send
+// its write again. For a job that reads where it stopped and goes on from there.
+export function isCommitCutShort(error: unknown): boolean {
+  return (
+    stringField(error, "name") === "DriverAdapterError" &&
+    isTransientAdapterCause((error as { cause?: unknown }).cause)
+  );
+}
+
+// NOTE: fazer-ai/projects#900. A race lost to another transaction, a deadlock (40P01) or a serialization
+// failure (40001), rolled back with nothing written: for a job that runs again, never an answer to a
+// request (see `TRANSIENT_SQLSTATES`). The three shapes measured on Prisma 7.10: P2034 from a model
+// query, P2010 with the adapter's cause from a raw one, and the adapter's error itself at a commit.
+export function isWriteConflictError(error: unknown): boolean {
+  if (stringField(error, "code") === "P2034") return true;
+  const { meta, cause } = (error ?? {}) as {
+    meta?: { driverAdapterError?: { cause?: unknown } };
+    cause?: unknown;
+  };
+  return [meta?.driverAdapterError?.cause, cause].some(
+    (inner) => stringField(inner, "kind") === "TransactionWriteConflict",
   );
 }
 

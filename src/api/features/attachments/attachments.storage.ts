@@ -215,8 +215,36 @@ export async function readPrefix(
   return bytes.subarray(0, length);
 }
 
-export async function deleteObject(key: string): Promise<void> {
+// NOTE: fazer-ai/projects#900. With a `signal` the delete is a request of our own, presigned like the
+// HEAD above, since Bun's client takes none: aborting it closes the request instead of leaving it to
+// run. It answers what that client does (200 and 204 are gone, and so is a key that was not there, the
+// S3 error `NoSuchKey` or a bare 404), but never follows a redirect, whose answer says nothing about
+// this object. The signature outlives a clock 15 minutes off, which a signed header is allowed too.
+async function deleteAbortable(
+  s3: S3Client,
+  key: string,
+  signal: AbortSignal,
+): Promise<void> {
+  const response = await Bun.fetch(
+    s3.presign(key, { method: "DELETE", expiresIn: 15 * 60 }),
+    { method: "DELETE", redirect: "manual", signal },
+  );
+  const body = await response.text();
+  if (response.status === 200 || response.status === 204) return;
+  const code = /<Code>([^<]+)<\/Code>/.exec(body)?.[1];
+  if (response.status === 404 && (code === "NoSuchKey" || body.trim() === ""))
+    return;
+  throw new Error(
+    `DELETE of an object answered ${response.status}${code ? ` ${code}` : ""}`,
+  );
+}
+
+export async function deleteObject(
+  key: string,
+  signal?: AbortSignal,
+): Promise<void> {
   const { client: s3 } = client();
+  if (signal) return deleteAbortable(s3, key, signal);
   try {
     await s3.delete(key);
   } catch (error) {

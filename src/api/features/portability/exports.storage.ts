@@ -171,18 +171,45 @@ export async function removeObject(backend: ExportBackend, key: string) {
   await deleteObject(key);
 }
 
-// NOTE: Every object under a prefix, for the staging of one export: listed and deleted, page by page.
-export async function removePrefix(backend: ExportBackend, prefix: string) {
+// NOTE: Every object under a prefix, for the staging of one export: listed and deleted, page by page. An
+// aborted `signal` cancels the delete under way and starts no other; Bun's list takes none, so one
+// under way ends by itself and nothing follows it. Under a signal, which bounds it, an object the
+// bucket refuses, or leaves with no answer for `objectTimeoutMs`, does not stop the ones after it (fazer-ai/projects#900), and the call still fails at
+// the end, naming it. Without one the first refusal ends it.
+export async function removePrefix(
+  backend: ExportBackend,
+  prefix: string,
+  signal?: AbortSignal,
+  objectTimeoutMs = 10_000,
+) {
   if (backend === "dir") return removeLocal(prefix);
   const s3 = bucketClient();
   let startAfter: string | undefined;
+  const refused: string[] = [];
+  let reason: unknown;
   while (true) {
     const page = await s3.list({ prefix, maxKeys: 1000, startAfter });
     const keys = (page.contents ?? []).map((o) => o.key);
-    for (const key of keys) await deleteObject(key);
-    if (!page.isTruncated || keys.length === 0) return;
+    for (const key of keys)
+      try {
+        await deleteObject(
+          key,
+          signal &&
+            AbortSignal.any([signal, AbortSignal.timeout(objectTimeoutMs)]),
+        );
+      } catch (error) {
+        if (!signal || signal.aborted) throw error;
+        refused.push(key);
+        reason ??= error;
+      }
+    if (!page.isTruncated || keys.length === 0) break;
     startAfter = keys[keys.length - 1];
   }
+  if (refused.length > 0)
+    throw new Error(
+      `the bucket refused ${refused.length} object(s) under ${prefix}, ${refused.slice(0, 3).join(", ")}`,
+      { cause: reason },
+    );
 }
 
 // NOTE: A multipart upload of the zip, its state a plain object the export's checkpoint holds.
@@ -292,9 +319,11 @@ export async function completeMultipart(
 export async function abortMultipart(
   key: string,
   uploadId: string,
+  signal?: AbortSignal,
 ): Promise<void> {
   const response = await Bun.fetch(signed("DELETE", key, { uploadId }), {
     method: "DELETE",
+    signal,
   });
   if (!response.ok && response.status !== 404)
     throw new Error(

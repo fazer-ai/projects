@@ -6,6 +6,11 @@ import {
   type ActorVia,
   recordActivity,
 } from "@/api/features/core/activity/activity.service";
+import { track } from "@/api/lib/background";
+import {
+  isTransientDatabaseError,
+  isWriteConflictError,
+} from "@/api/lib/errors";
 import logger from "@/api/lib/logger";
 import {
   runInOrganization,
@@ -325,13 +330,17 @@ export interface ReapedJob {
 // was its last attempt goes to DEAD instead, or a handler that kills the process would be re-claimed
 // every TTL forever. A hung run that wakes up later finds the row no longer CLAIMED under its token
 // and writes nothing.
+//
+// A claim whose outcome this process holds and is still trying to write (`recordClosing`) is no dead
+// claim, so its own reaper leaves it: after a database outage longer than the TTL, the first round
+// would otherwise take the job before the write lands, and spend an attempt on a run that ended.
 export async function reapStaleJobs(
   options: { now?: Date; ttlMs?: number } = {},
 ): Promise<ReapedJob[]> {
   const now = options.now ?? new Date();
-  const cutoff = new Date(
-    now.getTime() - (options.ttlMs ?? config.jobs.claimTtlMs),
-  );
+  const ttlMs = options.ttlMs ?? config.jobs.claimTtlMs;
+  const cutoff = new Date(now.getTime() - ttlMs);
+  const held = [...unrecorded].filter((h) => Date.now() - h.triedAt < ttlMs);
   return prisma.$queryRaw<ReapedJob[]>`
     UPDATE jobs SET
       status = CASE WHEN rearmed OR attempts < max_attempts THEN 'PENDING'::"JobStatus"
@@ -342,6 +351,10 @@ export async function reapStaleJobs(
       claimed_at = NULL,
       updated_at = ${now}
     WHERE status = 'CLAIMED' AND claimed_at < ${cutoff}
+      AND NOT EXISTS (
+        SELECT 1 FROM unnest(${held.map((h) => h.id)}::bigint[],
+                             ${held.map((h) => h.claimSeq)}::int[]) AS held(id, claim_seq)
+        WHERE held.id = jobs.id AND held.claim_seq = jobs.claim_seq)
     RETURNING id, kind, dedupe_key AS "dedupeKey", status::text AS status
   `;
 }
@@ -451,11 +464,13 @@ interface Closing {
 // leaves the token as it was, and a late failure would put a cancelled job back to PENDING with a
 // backoff. A row re-armed while the run was in flight goes back to PENDING with the values the
 // re-arm wrote, whatever the run reports: the re-arm is the newer intent.
+type Written = { applied: false } | { applied: true; rearmed: boolean };
+
 async function closeClaim(
   job: ClaimedJob,
   closing: Closing,
   now: Date,
-): Promise<{ applied: false } | { applied: true; rearmed: boolean }> {
+): Promise<Written> {
   const rows = await prisma.$queryRaw<Array<{ rearmed: boolean }>>`
     WITH owned AS MATERIALIZED (
       SELECT id, rearmed FROM jobs
@@ -481,13 +496,96 @@ async function closeClaim(
   return row ? { applied: true, rearmed: row.rearmed } : { applied: false };
 }
 
+// NOTE: The outcomes this process could not write yet, each with when its last try failed: one whose
+// try has hung for a whole TTL is no longer vouched for, and the reaper takes the job as any other.
+interface Unrecorded {
+  id: bigint;
+  claimSeq: number;
+  triedAt: number;
+}
+const unrecorded = new Set<Unrecorded>();
+
+const RECORD_RETRY_FIRST_MS = 100;
+const RECORD_RETRY_MAX_MS = 2_000;
+
+// NOTE: fazer-ai/projects#900. The database that goes away during a run is usually still away when the
+// run ends, and an outcome that is lost leaves the job to the reaper, which spends the attempt: five
+// outages would kill a job whose handler asked for another try each time. So a write that fails for a
+// trouble that passes is tried again until it lands or the run turns out not to own the job any more.
+// The round does not wait past the claim's TTL (`runClaimedBatch`), and a graceful shutdown waits for
+// it like any background work, inside its own timeout.
+async function recordClosing(
+  job: ClaimedJob,
+  closing: Closing,
+  now: Date,
+): Promise<Written> {
+  const mine: Unrecorded = { id: job.id, claimSeq: job.claimSeq, triedAt: 0 };
+  const ended = Promise.withResolvers<void>();
+  let wait = RECORD_RETRY_FIRST_MS;
+  try {
+    while (true) {
+      try {
+        const written = await closeClaim(job, closing, now);
+        return written.applied || mine.triedAt === 0
+          ? written
+          : await closedByLostAnswer(job, closing, now);
+      } catch (error) {
+        if (!isTransientDatabaseError(error) && !isWriteConflictError(error))
+          throw error;
+        if (mine.triedAt === 0) {
+          unrecorded.add(mine);
+          track(ended.promise);
+          logger.warn(
+            { err: error, jobId: job.id.toString(), kind: job.kind },
+            "jobs: could not record the outcome of a run yet, trying again",
+          );
+        }
+        mine.triedAt = Date.now();
+      }
+      await Bun.sleep(wait);
+      wait = Math.min(wait * 2, RECORD_RETRY_MAX_MS);
+    }
+  } finally {
+    unrecorded.delete(mine);
+    ended.resolve();
+  }
+}
+
+// NOTE: A try can commit and lose only its answer, and the next one then finds the row closed. The row
+// still as that write left it, under the same token and instant, is this run's own outcome; anything
+// else is somebody's newer write, and this run says it was superseded. Read only, so the outcome is
+// never applied twice.
+async function closedByLostAnswer(
+  job: ClaimedJob,
+  closing: Closing,
+  now: Date,
+): Promise<Written> {
+  const row = await prisma.job.findUnique({ where: { id: job.id } });
+  if (
+    row?.claimSeq !== job.claimSeq ||
+    row.updatedAt.getTime() !== now.getTime()
+  )
+    return { applied: false };
+  if (
+    row.status === closing.status &&
+    row.lastError === closing.lastError &&
+    (!closing.runAt || row.runAt.getTime() === closing.runAt.getTime())
+  )
+    return { applied: true, rearmed: false };
+  return row.status === "PENDING" &&
+    row.attempts === 0 &&
+    row.lastError === null
+    ? { applied: true, rearmed: true }
+    : { applied: false };
+}
+
 async function close(
   job: ClaimedJob,
   closing: Closing,
   outcome: JobOutcome,
   now: Date,
 ): Promise<JobOutcome> {
-  const written = await closeClaim(job, closing, now);
+  const written = await recordClosing(job, closing, now);
   if (!written.applied) {
     // NOTE: Not an error: the guard doing its job. Logged because the handler DID run, side effects
     // included, and an ordering nobody can see is the one nobody can debug.

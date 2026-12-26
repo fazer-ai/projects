@@ -4,8 +4,10 @@ import {
   PrismaClientKnownRequestError,
 } from "@prisma/client/runtime/client";
 import {
+  isCommitCutShort,
   isCrossOrganizationRefusal,
   isTransientDatabaseError,
+  isWriteConflictError,
   ServiceUnavailableError,
 } from "@/api/lib/errors";
 
@@ -41,6 +43,62 @@ const refused = () =>
   Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:1"), {
     code: "ECONNREFUSED",
   });
+
+describe("isCommitCutShort", () => {
+  const atCommit = (cause: object, name = "DriverAdapterError") =>
+    Object.assign(new Error("at the commit", { cause }), { name });
+
+  test("a connection lost or a backend ended at the COMMIT, which stays a 500 for a request", () => {
+    for (const cause of [
+      { kind: "ConnectionClosed" },
+      { kind: "postgres", originalCode: "57P01" },
+    ]) {
+      expect(isCommitCutShort(atCommit(cause))).toBe(true);
+      expect(isTransientDatabaseError(atCommit(cause))).toBe(false);
+    }
+  });
+
+  test("nothing else is one", () => {
+    for (const other of [
+      atCommit({ kind: "postgres", originalCode: "42501" }),
+      atCommit({ kind: "TransactionWriteConflict", originalCode: "40P01" }),
+      atCommit({ kind: "ConnectionClosed" }, "Error"),
+      new Error("x"),
+      null,
+    ])
+      expect(isCommitCutShort(other)).toBe(false);
+  });
+});
+
+describe("isWriteConflictError", () => {
+  const cause = { originalCode: "40P01", kind: "TransactionWriteConflict" };
+
+  test("a deadlock or a serialization failure, in each shape Prisma gives it", () => {
+    expect(isWriteConflictError(known("P2034"))).toBe(true);
+    expect(
+      isWriteConflictError(known("P2010", { driverAdapterError: { cause } })),
+    ).toBe(true);
+    expect(isWriteConflictError(new Error("at the commit", { cause }))).toBe(
+      true,
+    );
+  });
+
+  test("nothing else is one, a refused permission or an expired transaction included", () => {
+    for (const other of [
+      known("P2010", {
+        driverAdapterError: {
+          cause: { originalCode: "42501", kind: "postgres" },
+        },
+      }),
+      known("P2028"),
+      new Error("x"),
+      null,
+      undefined,
+      "P2034",
+    ])
+      expect(isWriteConflictError(other)).toBe(false);
+  });
+});
 
 describe("isTransientDatabaseError", () => {
   test.each([

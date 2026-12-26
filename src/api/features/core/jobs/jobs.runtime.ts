@@ -135,9 +135,9 @@ async function runClaimedBatch(
         result = await settling;
     } catch (error) {
       // NOTE: The handler's own errors never get here (they are the job's failure, already closed
-      // by `runJob`); this is the closing write itself failing, the database gone mid-round. The row
-      // stays CLAIMED and the reaper hands it back after the TTL. One job's write must not decide
-      // the other jobs' rounds.
+      // by `runJob`); this is the closing write itself refused for good (while the database is only
+      // away, `runJob` keeps trying). The row stays CLAIMED and the reaper hands it back after the
+      // TTL. One job's write must not decide the other jobs' rounds.
       logger.error(
         { err: error, jobId: job.id.toString(), kind: job.kind },
         "jobs: could not record the outcome of a run",
