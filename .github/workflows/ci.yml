@@ -94,8 +94,8 @@ jobs:
           else
             range="$BASE..$HEAD"
           fi
-          if [ "$EVENT" = workflow_dispatch ]; then
-            echo "manual run: everything runs"
+          if [ "$EVENT" = workflow_dispatch ] || [ "$EVENT" = schedule ]; then
+            echo "manual or nightly run: everything runs"
           elif ! printf '%s' "$BASE" | grep -q '[^0]'; then
             echo "no base commit: everything runs"
           elif [ "$EVENT" != pull_request ] && ! git merge-base --is-ancestor "$BASE" "$HEAD" 2>/dev/null; then
