@@ -702,9 +702,10 @@ interface RangeEnd {
 const AFTER_LAST_DAY =
   /^\s*(?:$|[;:!?)(\]#@]|[,.](?!\d)|[-–—]\s|(?:com|with|e|and|em|in|n[ao]s?|at|on|para|for|pr[ao]|sem|without|que|by|about|pel[ao]s?|sobre)\s)/u;
 
-// NOTE: what an ordinal counts that is no day of the month ("to the 15th floor").
+// NOTE: what makes an ordinal no day of the month: what it counts ("to the 15th floor"), a hyphen that
+// joins it to a word ("3rd-party") or a decimal ("o 20.5").
 const ORDINAL_OF_A_THING =
-  /^\s+(?:floor|street|avenue|ave|grade|edition|anniversary|birthday|century|chapter|round|party|parties|week|month|year|quarter|half|semester|season|version|draft|release|sprint|team|phase|stage|step|part|page|section|place|level|class|time|attempt|try|shift|item|option|choice|person|generation|episode|office|building|house|store|shop|room|block|batch|wave|group|server|client|customer|meeting|call|interview|visit\s+of|andar)(?![\p{L}\p{N}_])/u;
+  /^(?:-\p{L}|[.,]\d|\s+(?:floor|street|avenue|ave|grade|edition|anniversary|birthday|century|chapter|round|party|parties|week|month|year|quarter|half|semester|season|version|draft|release|sprint|team|phase|stage|step|part|page|section|place|level|class|time|attempt|try|shift|item|option|choice|person|generation|episode|office|building|house|store|shop|room|block|batch|wave|group|server|client|customer|meeting|call|interview|visit\s+of|andar)(?![\p{L}\p{N}_]))/u;
 
 // NOTE: "segunda", "terça" to "sexta" are ordinals too: as the last day, a noun right after one makes
 // it an ordinal ("da segunda à quinta parcela"); a verb ("entre segunda e quarta revisar") or a word
@@ -716,6 +717,13 @@ const AFTER_LAST_WEEKDAY =
 const SHORT_WEEKDAY_WORDS: Record<QuickAddLocale, string> = {
   pt: "ter",
   en: "sun",
+};
+
+// A weekday with nothing after it that picks another week ("friday", "this fri", "nesta sexta", and not
+// "next friday" nor "sexta que vem").
+const PLAIN_WEEKDAY: Record<QuickAddLocale, RegExp> = {
+  pt: /^(?!.*proxim)(?:.*\s)?(?:dom|seg|ter|qua|qui|sex|sab)\p{L}*(?:[- ]feiras?)?$/u,
+  en: /^(?!.*next)(?:.*\s)?(?:sun|mon|tue|wed|thu|fri|sat)\p{L}*$/u,
 };
 
 // The day written at the very start of `text`.
@@ -876,6 +884,16 @@ function extractRanges(
   // "ao 15", "até o 15": the article makes the number a day.
   const articled = (join: string) => /\s[ao]?o\s+$/u.test(join);
 
+  // NOTE: "until 4" and "until 4:30" may be the afternoon's. "4am", "4h" and "07:00" say which.
+  const isLoose = (said: string) => /^\D*[1-9]\d?:\d{2}$/.test(said);
+  const laterThan = (from: string, written: string, loose: boolean) => {
+    const later =
+      loose && written < "12:00"
+        ? `${Number(written.slice(0, 2)) + 12}${written.slice(2)}`
+        : written;
+    return [written, later].find((candidate) => candidate > from);
+  };
+
   // The hour that ends a range, read at `at`, and how many days after the one it starts. Null when no
   // hour is written there, or none the range can end at ("dia 10 às 14h até 13" is the 13th).
   const hourAfter = (from: string, at: number, join: string) => {
@@ -895,15 +913,10 @@ function extractRanges(
     )
       return null;
     const written = said?.time ?? `${pad(Number(bare?.[1]))}:00`;
-    // NOTE: "until 4" and "until 4:30" may be the afternoon's. "4am", "4h" and "07:00" say which.
-    const loose = !said || /^\D*[1-9]\d?:\d{2}$/.test(said.text);
+    const loose = !said || isLoose(said.text);
     const minutes = (time: string) =>
       Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
-    const later =
-      loose && written < "12:00"
-        ? `${Number(written.slice(0, 2)) + 12}${written.slice(2)}`
-        : written;
-    const time = [written, later].find((candidate) => candidate > from);
+    const time = laterThan(from, written, loose);
     if (time !== undefined) return { time, end, days: 0 };
     // NOTE: "8pm until 12" is midnight.
     const next =
@@ -919,14 +932,17 @@ function extractRanges(
   };
   // The last day said after its hour ("até 18h do dia 12", "to 5pm Friday"): where it starts, and the
   // hour. Not after a comma, which opens another clause ("até 11h, sexta enviar ata").
-  const dayAfterHour = (at: number, after?: string) => {
+  const dayAfterHour = (at: number, start: string, after?: string) => {
     const said = extractTimes(text.slice(at), folded.slice(at), locale)
       .filter((time) => time.start === 0)
       .sort((a, b) => b.end - a.end)[0];
     if (!said?.time) return null;
     const from = at + said.end;
+    // NOTE: "nesta sexta" is left whole for `rangeEnd`; "desta" and "dessa", which it does not read, are taken here.
     const link = (
-      pt ? /^\s+(?:(?:d[eoa]|n[oa]|em)\s+)?/u : /^\s+(?:(?:on|of)\s+)?/u
+      pt
+        ? /^\s+(?:(?:d[eoa]|n[oa]|de(?:st|ss)[ea]|em)\s+)?/u
+        : /^\s+(?:(?:on|of)\s+)?/u
     ).exec(folded.slice(from))?.[0];
     if (link === undefined) return null;
     const dayAt = from + link.length;
@@ -936,9 +952,25 @@ function extractRanges(
       context,
       after,
     );
-    return day?.sure && lastDayStands(day, dayAt + day.length)
-      ? { at: dayAt, time: said.time }
-      : null;
+    // NOTE: "desta sexta" is a day whatever follows, as "nesta sexta" is.
+    const stands =
+      day?.sure &&
+      (/de(?:st|ss)[ea]/.test(link) || lastDayStands(day, dayAt + day.length));
+    if (!stands) return null;
+    const written = said.time;
+    const loose = isLoose(said.text);
+    return {
+      at: dayAt,
+      sameDay: laterThan(start, written, loose) ?? written,
+      // The hour on a later day. "8:30" is the morning, as written; "4:30" is the afternoon, unless it
+      // ends a night ("às 18h até 6:30 do dia 11").
+      laterDay: (nextDay: boolean) =>
+        nextDay && start >= "17:00"
+          ? written
+          : (laterThan("06:59", written, loose) ?? written),
+      // NOTE: "until midnight Friday" takes in that Friday; "00:00" is the hour that opens it.
+      midnight: /midnight|meia[- ]noite/.test(fold(said.text)),
+    };
   };
   const lastDayStands = (last: RangeEnd, at: number, join = "") => {
     const rest = folded.slice(at);
@@ -977,7 +1009,11 @@ function extractRanges(
     // The range to the day written at `secondAt`, with `hourFirst` when its hour came before it.
     const toDay = (
       secondAt: number,
-      hourFirst: { at: number; time: string } | null,
+      hourFirst: {
+        sameDay: string;
+        laterDay: (nextDay: boolean) => string;
+        midnight: boolean;
+      } | null,
     ): Hit | null => {
       const secondFrom = (after?: string) =>
         rangeEnd(text.slice(secondAt), folded.slice(secondAt), context, after);
@@ -1023,21 +1059,38 @@ function extractRanges(
           start = last ?? start;
         }
       }
-      // NOTE: the weekday of the first day said after the hour ("on Friday at 9am to 5pm Friday") is
-      // that day, not the next week's, and its midnight is the one that ends it.
-      if (
-        hourFirst &&
-        start !== null &&
-        weekdayIndex(LEXICONS[locale], second.word ?? "") !== null &&
-        due === plusDays(start, 7)
-      ) {
-        if (hourFirst.time > (startClock?.time ?? RANGE_START_TIME))
+      if (hourFirst && start !== null) {
+        // NOTE: "from tomorrow at 9am until 6pm on the 15th": a first day that comes around once gives
+        // the last one its month too.
+        if (second.day > 0) due ??= nextMonthDay(start, second.day);
+        const startsAt = startClock?.time ?? RANGE_START_TIME;
+        // NOTE: the weekday of the first day said after the hour ("on Friday at 9am to 5pm Friday") is
+        // that day, not the next week's, unless the range began a week ago. "next Friday" said twice is one day too.
+        if (
+          start >= today &&
+          (hourFirst.sameDay > startsAt || hourFirst.sameDay === "00:00") &&
+          due === plusDays(start, 7) &&
+          (second.word === first.word ||
+            PLAIN_WEEKDAY[locale].test(second.word ?? ""))
+        )
           due = start;
-        else if (hourFirst.time === "00:00") due = plusDays(start, 1);
+        // NOTE: midnight ends the day said, so it is written as the 00:00 of the next one.
+        if (
+          due !== null &&
+          (hourFirst.midnight ||
+            (hourFirst.sameDay === "00:00" && due === start))
+        )
+          due = plusDays(due, 1);
       }
       if (start === null || due === null || due < start) return null;
       const endClock = hourFirst
-        ? { time: hourFirst.time, end: secondEnd }
+        ? {
+            time:
+              due === start
+                ? hourFirst.sameDay
+                : hourFirst.laterDay(due === plusDays(start, 1)),
+            end: secondEnd,
+          }
         : clock(secondEnd);
       const timed = startClock !== null || endClock !== null;
       const startTime = timed
@@ -1055,7 +1108,11 @@ function extractRanges(
     // NOTE: a bare number joined to an hour is an hour too ("from 9 to 5pm Dec 12").
     const hourFirst =
       first.date !== null || startClock
-        ? dayAfterHour(joined, first.date ?? undefined)
+        ? dayAfterHour(
+            joined,
+            startClock?.time ?? RANGE_START_TIME,
+            first.date ?? undefined,
+          )
         : null;
     const byHour = hourFirst && toDay(hourFirst.at, hourFirst);
     if (byHour) {
@@ -1604,6 +1661,16 @@ function cuts(reading: QuickAddRange, reserved: QuickAddRange): boolean {
   );
 }
 
+// The words left around a day read on its own out of "from Dec 10 to …" and "desde 10/12 até …".
+const FRAME_OPENS: Record<QuickAddLocale, RegExp> = {
+  pt: /(?:^|\s)(?:desde|a\s+partir(?:\s+d[eoa])?)\s+$/u,
+  en: /(?:^|\s)(?:from|starting)\s+$/u,
+};
+const FRAME_JOINS: Record<QuickAddLocale, RegExp> = {
+  pt: /^\s+ate\s+(?=\S)/u,
+  en: /^\s+(?:to|until|till?|through|thru)\s+(?=\S)/u,
+};
+
 export function parseQuickAdd(
   raw: string,
   context: QuickAddContext,
@@ -1723,7 +1790,26 @@ export function parseQuickAdd(
       kept.filter((hit) => hit.kind === "assignee").map((hit) => hit.id ?? ""),
     ),
   ].filter(Boolean);
-  const title = stripSpans(raw, kept, locale);
+  // NOTE: a first day whose last one was no day keeps its words: "Migrate from Dec 10 to 3rd-party
+  // auth" would be left as "Migrate from to 3rd-party auth" (fazer-ai/projects#1516).
+  const day = first("date");
+  const hour = first("time");
+  const sameRun =
+    day && hour && /^\s+$/.test(raw.slice(day.end, hour.start)) ? [hour] : [];
+  const said = day ? [day, ...sameRun] : [];
+  const joinAt = said.at(-1)?.end ?? 0;
+  const join = FRAME_JOINS[locale].exec(folded.slice(joinAt))?.[0];
+  // NOTE: what follows the joining word has to stay too: "from tomorrow to 5pm" loses its hour.
+  const framed =
+    day !== undefined &&
+    join !== undefined &&
+    FRAME_OPENS[locale].test(folded.slice(0, day.start)) &&
+    !kept.some((hit) => hit.start === joinAt + join.length);
+  const title = stripSpans(
+    raw,
+    framed ? kept.filter((hit) => !said.includes(hit)) : kept,
+    locale,
+  );
   // NOTE: a tag counts as read only when one project hit spans all of it.
   const covered = (start: number, end: number) =>
     [...kept, ...vetoed].some(

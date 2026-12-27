@@ -498,6 +498,292 @@ describe("parseQuickAdd: a range is a start and a due date", () => {
       expect(range(text, locale)[1]).toBeNull();
     },
   );
+  // NOTE: fazer-ai/projects#1516.
+  test.each([
+    [
+      "Obra from Fri at 9am to 5pm Fri",
+      "en",
+      "2026-12-11 09:00",
+      "2026-12-11 17:00",
+    ],
+    [
+      "Obra on Fri at 9am until 5pm this Friday",
+      "en",
+      "2026-12-11 09:00",
+      "2026-12-11 17:00",
+    ],
+    [
+      "Obra nesta sexta às 9h até 17h desta sexta",
+      "pt",
+      "2026-12-11 09:00",
+      "2026-12-11 17:00",
+    ],
+    [
+      "Obra de sex às 9h até 17h de sexta-feira",
+      "pt",
+      "2026-12-11 09:00",
+      "2026-12-11 17:00",
+    ],
+    [
+      "Obra from Friday at 9am to 5pm next Friday",
+      "en",
+      "2026-12-11 09:00",
+      "2026-12-18 17:00",
+    ],
+    [
+      "Obra sexta às 9h até 17h de sexta que vem",
+      "pt",
+      "2026-12-11 09:00",
+      "2026-12-18 17:00",
+    ],
+    [
+      "Obra sexta às 9h até 17h da próxima sexta",
+      "pt",
+      "2026-12-11 09:00",
+      "2026-12-18 17:00",
+    ],
+    [
+      "Obra from Friday at 2pm until 4:30 Friday",
+      "en",
+      "2026-12-11 14:00",
+      "2026-12-11 16:30",
+    ],
+    [
+      "Obra from Friday at 5pm until 7:30 Friday",
+      "en",
+      "2026-12-11 17:00",
+      "2026-12-11 19:30",
+    ],
+    [
+      "Obra Dec 10 at 2pm until 4:30 on Dec 12",
+      "en",
+      "2026-12-10 14:00",
+      "2026-12-12 16:30",
+    ],
+    [
+      "Obra sexta às 14h até 4:30 de sexta",
+      "pt",
+      "2026-12-11 14:00",
+      "2026-12-11 16:30",
+    ],
+    [
+      "Obra 10/12 às 22h até 6:30 do dia 11",
+      "pt",
+      "2026-12-10 22:00",
+      "2026-12-11 06:30",
+    ],
+    [
+      "Obra Dec 10 at 2pm until 4am on Dec 12",
+      "en",
+      "2026-12-10 14:00",
+      "2026-12-12 04:00",
+    ],
+    [
+      "Obra from Monday at 9am until midnight Friday",
+      "en",
+      "2026-12-14 09:00",
+      "2026-12-19 00:00",
+    ],
+    [
+      "Obra from Dec 10 at 8pm until midnight Dec 10",
+      "en",
+      "2026-12-10 20:00",
+      "2026-12-11 00:00",
+    ],
+    [
+      "Obra amanhã às 20h até meia-noite de amanhã",
+      "pt",
+      "2026-12-10 20:00",
+      "2026-12-11 00:00",
+    ],
+    [
+      "Obra 10/12 às 20h até 00:00 do dia 12",
+      "pt",
+      "2026-12-10 20:00",
+      "2026-12-12 00:00",
+    ],
+    [
+      "Obra sexta às 20h até 00:00 de sexta",
+      "pt",
+      "2026-12-11 20:00",
+      "2026-12-12 00:00",
+    ],
+    [
+      "Obra from tomorrow at 9am until 6pm on the 15th",
+      "en",
+      "2026-12-10 09:00",
+      "2026-12-15 18:00",
+    ],
+    [
+      "Obra from Friday at 9am until 6pm on the 10th",
+      "en",
+      "2026-12-11 09:00",
+      "2027-01-10 18:00",
+    ],
+    [
+      "Obra de 04/12 às 9h até 17h de sexta",
+      "pt",
+      "2026-12-04 09:00",
+      "2026-12-11 17:00",
+    ],
+    [
+      "Obra do dia 4 às 9h até 17h de sexta",
+      "pt",
+      "2026-12-04 09:00",
+      "2026-12-11 17:00",
+    ],
+  ] as const)(
+    "%p ends on the day said after the hour",
+    (text, locale, start, due) => {
+      expect(range(text, locale)).toEqual(["Obra", start, due]);
+    },
+  );
+  test.each([
+    [
+      "Obra sexta às 18h até 8:30 de segunda",
+      "2026-12-11 18:00",
+      "2026-12-14 08:30",
+    ],
+    [
+      "Obra 10/12 às 14h até 9:30 do dia 12",
+      "2026-12-10 14:00",
+      "2026-12-12 09:30",
+    ],
+    [
+      "Obra de 10/12 até 8:30 do dia 12",
+      "2026-12-10 09:00",
+      "2026-12-12 08:30",
+    ],
+    [
+      "Obra sexta às 9h até 17h de sexta feira",
+      "2026-12-11 09:00",
+      "2026-12-11 17:00",
+    ],
+    [
+      "Obra sexta às 20h até meia-noite de sexta feira",
+      "2026-12-11 20:00",
+      "2026-12-12 00:00",
+    ],
+  ])("%p keeps the hour written and the day said", (text, start, due) => {
+    expect(range(text)).toEqual(["Obra", start, due]);
+  });
+  test.each(["nesta sexta", "desta sexta"])(
+    "%p is a day even with a noun after it",
+    (day) => {
+      expect(range(`Obra 10/12 às 9h até 17h ${day} pintura da casa`)).toEqual([
+        "Obra pintura da casa",
+        "2026-12-10 09:00",
+        "2026-12-11 17:00",
+      ]);
+    },
+  );
+  test.each([
+    ["Migrate from Dec 10 to 3rd-party auth", "en"],
+    ["Move from Dec 10 at 2pm to the 15th floor", "en"],
+    ["Subir desde 10/12 até o 5º andar", "pt"],
+    ["Subir a partir de 10/12 até o 5º andar", "pt"],
+    ["Migrate starting Dec 10 to 3rd-party auth", "en"],
+  ] as const)(
+    "%p is due on the day it says and keeps its words",
+    (text, locale) => {
+      const draft = parseQuickAdd(text, ctx(locale));
+      expect([draft.title, draft.date, draft.startDate]).toEqual([
+        text,
+        "2026-12-10",
+        null,
+      ]);
+    },
+  );
+  test.each([
+    [
+      "Obra 10/12 às 18h até 6:30 do dia 11",
+      "pt",
+      "2026-12-10 18:00",
+      "2026-12-11 06:30",
+    ],
+    [
+      "Obra Dec 10 at 5pm until 4:30 on Dec 11",
+      "en",
+      "2026-12-10 17:00",
+      "2026-12-11 04:30",
+    ],
+    [
+      "Obra Dec 10 at 5pm until 4:30 on Dec 12",
+      "en",
+      "2026-12-10 17:00",
+      "2026-12-12 16:30",
+    ],
+    [
+      "Obra Dec 10 at 2pm until 4:30 on Dec 11",
+      "en",
+      "2026-12-10 14:00",
+      "2026-12-11 16:30",
+    ],
+    [
+      "Obra from next Friday at 9am to 5pm next Friday",
+      "en",
+      "2026-12-11 09:00",
+      "2026-12-11 17:00",
+    ],
+    [
+      "Obra 10/12 às 9h até 17h dessa sexta",
+      "pt",
+      "2026-12-10 09:00",
+      "2026-12-11 17:00",
+    ],
+    [
+      "Obra 04/12/2026 às 9h até 17h de sexta",
+      "pt",
+      "2026-12-04 09:00",
+      "2026-12-11 17:00",
+    ],
+  ] as const)("%p ends at the hour meant", (text, locale, start, due) => {
+    expect(range(text, locale)).toEqual(["Obra", start, due]);
+  });
+  test.each([
+    [
+      "Obra from Friday at 9am to 5pm Fri",
+      "en",
+      "2026-12-11 09:00",
+      "2026-12-11 17:00",
+    ],
+    [
+      "Obra 10/12 às 14h até 7:00 do dia 12",
+      "pt",
+      "2026-12-10 14:00",
+      "2026-12-12 07:00",
+    ],
+  ] as const)("%p ends at the hour meant", (text, locale, start, due) => {
+    expect(range(text, locale)).toEqual(["Obra", start, due]);
+  });
+  test("a day no word opens leaves the title, a joining word after it or not", () => {
+    const { title } = parseQuickAdd("Demo tomorrow to 3rd-party", ctx("en"));
+    expect(title).toBe("Demo to 3rd-party");
+  });
+  test("a dash that opens a clause leaves the last day", () => {
+    expect(range("Trip from Dec 10 to the 15th—book it", "en")[2]).toBe(
+      "2026-12-15",
+    );
+  });
+  test("a joining word whose next words leave the title keeps no day in it", () => {
+    const { title } = parseQuickAdd("Open from tomorrow to 5pm", ctx("en"));
+    expect(title).not.toContain("tomorrow");
+  });
+  test("a first day with no last one leaves the title", () => {
+    const { title, date } = parseQuickAdd(
+      "Leave from Dec 10 in Rio",
+      ctx("en"),
+    );
+    expect([title, date]).toEqual(["Leave from in Rio", "2026-12-10"]);
+  });
+  test("an ordinal joined to a word, or a decimal, is no last day", () => {
+    expect(range("Migrate from Dec 10 to 3rd-party auth", "en")[1]).toBeNull();
+    expect(range("Move from Dec 10 to the 15th-floor", "en")[1]).toBeNull();
+    expect(range("Subir de 10/12 até o 20.5 de meta")[1]).toBeNull();
+    expect(range("Obra from Dec 10 to the 15th - office", "en")[2]).toBe(
+      "2026-12-15",
+    );
+  });
   test("a week later is that day when it is said, or when the hour is not after the first", () => {
     expect(range("Obra de 10/12 às 9h até 17h do dia 17")).toEqual([
       "Obra",
