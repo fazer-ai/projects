@@ -1943,6 +1943,7 @@ function AssigneesField({
       <PickerPopover
         title={t("task.assignees.pick", "Assignees")}
         trigger={<AddButton label={t("task.assignees.add", "Assign")} />}
+        about={task.id}
         selectedIds={selected}
         load={load}
         onToggle={(option, select) => pick(option.id, option.label, select)}
@@ -2036,6 +2037,7 @@ function LabelsField({
       <PickerPopover
         title={t("task.labels.pick", "Labels")}
         trigger={<AddButton label={t("task.labels.add", "Label")} />}
+        about={task.id}
         selectedIds={selected}
         load={load}
         onToggle={(option, select) => pick(option.id, option.label, select)}

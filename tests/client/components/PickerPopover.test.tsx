@@ -14,6 +14,7 @@ import {
   type PickerOption,
   PickerPopover,
 } from "@/client/components/tasks/PickerPopover";
+import { setOfflineUser } from "@/client/lib/offlineCache";
 import { expectEmptyState } from "@/tests/utils/empty-state";
 import { reactI18nextMock } from "@/tests/utils/fake-t";
 import { stubModule } from "@/tests/utils/stub-module";
@@ -94,6 +95,210 @@ describe("PickerPopover", () => {
     expect(log).toEqual(["+3"]);
     fireEvent.click(option, { detail: 1 });
     await waitFor(() => expect(log).toEqual(["+3", "-3"]));
+  });
+
+  // NOTE: fazer-ai/projects#1496. Each save waits for the test. `of` is what the caller saves with.
+  type Saves = { pick: string; end: (refused?: boolean) => void }[];
+  function Slow({
+    saves,
+    of = "a",
+    onePick,
+  }: {
+    saves: Saves;
+    of?: string;
+    onePick?: boolean;
+  }) {
+    const [selected, setSelected] = useState(["1"]);
+    return (
+      <PickerPopover
+        title="Labels"
+        trigger={<button type="button">Add</button>}
+        selectedIds={new Set(selected)}
+        load={async (q) => (q ? [] : OPTIONS)}
+        about={of}
+        onePick={onePick}
+        onCreate={async (title) => {
+          const save = deferred();
+          saves.push({ pick: `${of}*${title}`, end: () => save.resolve() });
+          await save.promise;
+        }}
+        createLabel={(title) => `Create ${title}`}
+        onToggle={async (option, select) => {
+          let refused = false;
+          const save = deferred();
+          saves.push({
+            pick: `${of}${select ? "+" : "-"}${option.id}`,
+            end: (no = false) => {
+              refused = no;
+              save.resolve();
+            },
+          });
+          await save.promise;
+          if (refused) throw new Error("refused");
+          setSelected((now) =>
+            select ? [...now, option.id] : now.filter((id) => id !== option.id),
+          );
+        }}
+      />
+    );
+  }
+  const openSlow = async (onePick = false) => {
+    const saves: Saves = [];
+    const view = render(<Slow saves={saves} onePick={onePick} />);
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await screen.findByRole("option", { name: "fiscal" });
+    return {
+      view,
+      saves,
+      picks: () => saves.map((save) => save.pick),
+      end: (refused?: boolean) => act(async () => saves.at(-1)?.end(refused)),
+      pick: (name: string) =>
+        fireEvent.click(screen.getByRole("option", { name }), { detail: 1 }),
+    };
+  };
+
+  test("the options picked while one is being saved are saved after it, in order and once each, also one taken out", async () => {
+    const { picks, end, pick } = await openSlow();
+    pick("financeiro");
+    pick("financeiro");
+    pick("pessoal");
+    pick("fiscal");
+    pick("pessoal");
+    await act(async () => {});
+    expect(picks()).toEqual(["a+2"]);
+    await end();
+    expect(picks()).toEqual(["a+2", "a+3"]);
+    await end();
+    expect(picks()).toEqual(["a+2", "a+3", "a-1"]);
+    await end();
+    expect(picks()).toHaveLength(3);
+    for (const [name, selected] of [
+      ["fiscal", "false"],
+      ["financeiro", "true"],
+      ["pessoal", "true"],
+    ] as const)
+      expect(screen.getByRole("option", { name })).toHaveAttribute(
+        "aria-selected",
+        selected,
+      );
+    pick("pessoal");
+    await waitFor(() => expect(picks().at(-1)).toBe("a-3"));
+    await end();
+  });
+
+  test("an option picked meanwhile is saved when the one before is refused, and once", async () => {
+    const { picks, end, pick } = await openSlow();
+    pick("financeiro");
+    pick("financeiro");
+    pick("pessoal");
+    pick("pessoal");
+    await end(true);
+    expect(picks()).toEqual(["a+2", "a+3"]);
+    await end(true);
+    expect(picks()).toHaveLength(2);
+  });
+
+  test("an option picked meanwhile is saved as it was picked, with the picker opened again, on something else or gone", async () => {
+    const { view, saves, picks, end, pick } = await openSlow();
+    pick("financeiro");
+    pick("pessoal");
+    pick("fiscal");
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await screen.findByRole("option", { name: "fiscal" });
+    view.rerender(<Slow saves={saves} of="b" />);
+    await end();
+    expect(picks()).toEqual(["a+2", "a+3"]);
+    view.unmount();
+    await end();
+    expect(picks()).toEqual(["a+2", "a+3", "a-1"]);
+    await end();
+  });
+
+  test("the same option picked for something else is another pick", async () => {
+    const { view, saves, picks, end, pick } = await openSlow();
+    pick("financeiro");
+    view.rerender(<Slow saves={saves} of="b" />);
+    pick("financeiro");
+    await end();
+    expect(picks()).toEqual(["a+2", "b+2"]);
+    await end();
+  });
+
+  test("an option picked meanwhile is not saved once someone else is signed in", async () => {
+    await setOfflineUser("1");
+    try {
+      const { picks, end, pick } = await openSlow();
+      pick("financeiro");
+      pick("pessoal");
+      await act(() => setOfflineUser("2"));
+      await end();
+      expect(picks()).toEqual(["a+2"]);
+      pick("pessoal");
+      await waitFor(() => expect(picks()).toEqual(["a+2", "a+3"]));
+      await end();
+    } finally {
+      await setOfflineUser(null);
+    }
+  });
+
+  test("a create waits for the option being saved, and an option for the create", async () => {
+    const { picks, end, pick } = await openSlow();
+    const input = screen.getByRole("combobox");
+    pick("financeiro");
+    fireEvent.change(input, { target: { value: "novo" } });
+    fireEvent.click(await screen.findByRole("option", { name: "Create novo" }));
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input).toHaveAttribute("readonly");
+    expect(picks()).toEqual(["a+2"]);
+    await end();
+    expect(picks()).toEqual(["a+2", "a*novo"]);
+    fireEvent.keyDown(input, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await screen.findByRole("option", { name: "pessoal" });
+    pick("pessoal");
+    expect(screen.getByRole("combobox")).not.toHaveAttribute("readonly");
+    await end();
+    expect(picks()).toEqual(["a+2", "a*novo", "a+3"]);
+    await end();
+    expect(picks()).toHaveLength(3);
+  });
+
+  test("the text of a create waiting its turn is held until its own answer", async () => {
+    const { picks, end } = await openSlow();
+    const create = async (title: string) => {
+      fireEvent.change(screen.getByRole("combobox"), {
+        target: { value: title },
+      });
+      fireEvent.click(
+        await screen.findByRole("option", { name: `Create ${title}` }),
+      );
+    };
+    await create("um");
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await screen.findByRole("option", { name: "fiscal" });
+    await create("dois");
+    await end();
+    expect(picks()).toEqual(["a*um", "a*dois"]);
+    const input = screen.getByRole("combobox");
+    expect(input).toHaveValue("dois");
+    expect(input).toHaveAttribute("readonly");
+    await end();
+    expect(input).toHaveValue("");
+    expect(input).not.toHaveAttribute("readonly");
+  });
+
+  test("a picker that takes one answer drops what is picked while it is saved", async () => {
+    const { picks, end, pick } = await openSlow(true);
+    pick("financeiro");
+    pick("pessoal");
+    await end();
+    await act(async () => {});
+    expect(picks()).toEqual(["a+2"]);
   });
 
   // NOTE: fazer-ai/projects#1343 (Codex r3 on #1344). A search with no result and nothing to create

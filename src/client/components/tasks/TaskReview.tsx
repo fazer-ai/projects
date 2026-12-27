@@ -246,6 +246,7 @@ export function TaskReview({
               </Button>
             }
             selectedIds={NO_SELECTION}
+            onePick
             load={load}
             onToggle={(option) =>
               run(

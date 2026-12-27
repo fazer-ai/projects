@@ -882,6 +882,7 @@ export function TaskLinks({
           selectedIds={new Set(linkedTo.keys())}
           load={load}
           emptyKey={recentKey}
+          about={`${taskId} ${kind}`}
           onToggle={toggle}
           maxLength={TASK_TITLE_MAX_LENGTH}
           emptyHint={t(

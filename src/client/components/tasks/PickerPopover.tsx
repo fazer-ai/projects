@@ -16,6 +16,7 @@ import { Skeleton } from "@/client/components/Skeleton";
 import { LOADING_REVEAL_MS, useLoadOnOpen } from "@/client/hooks/useLoadOnOpen";
 import { CAPTURES_ESCAPE_ATTR } from "@/client/lib/keyboard";
 import { POPOVER_MAX_HEIGHT } from "@/client/lib/popoverHeight";
+import { submittedBy } from "@/client/lib/taskMutations";
 import { cn } from "@/client/lib/utils";
 
 export interface PickerOption {
@@ -81,6 +82,8 @@ export function PickerPopover({
   emptyHint,
   emptyKey = "",
   maxLength,
+  about = "",
+  onePick = false,
   revealLoadingAfterMs = LOADING_REVEAL_MS,
 }: {
   trigger: ReactNode;
@@ -106,6 +109,12 @@ export function PickerPopover({
   // of the key reads it again (fazer-ai/projects#1480).
   emptyKey?: string;
   maxLength?: number;
+  // NOTE: what a pick is made on when the picker outlives it (the task, the kind of link): the same
+  // option picked for another one is another pick.
+  about?: string;
+  // NOTE: for a caller that takes one answer: another option picked while the first is being saved is
+  // dropped, instead of being saved after it.
+  onePick?: boolean;
   // NOTE: for tests, which pin the pending window (or the loading rows) by its condition instead of
   // racing the 300ms on a loaded machine. Callers leave it alone.
   revealLoadingAfterMs?: number;
@@ -121,6 +130,10 @@ export function PickerPopover({
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const [active, setActive] = useState(0);
   const [busy, setBusy] = useState(false);
+  // NOTE: fazer-ai/projects#1496. What is being saved, first, and what was picked meanwhile, saved one
+  // after the other. Each keeps what the click meant, and is saved also once the picker closed or left
+  // the screen.
+  const saves = useRef<{ key: string; save: () => Promise<void> }[]>([]);
   // NOTE: the last load failed: said in the list, so an answer that never came does not read as "no
   // such thing" beside the offer to create it.
   const [failed, setFailed] = useState(false);
@@ -206,14 +219,31 @@ export function PickerPopover({
     revealLoadingAfterMs,
   });
 
-  const run = async (action: () => Promise<void>) => {
-    if (busy) return;
+  const enqueue = (key: string, action: () => Promise<void>): boolean => {
+    const queue = saves.current;
+    const saving = queue.length > 0;
+    if (saving && (onePick || queue.some((other) => other.key === key)))
+      return false;
+    // NOTE: a pick still waiting is the person's who made it, not of whoever signed in since.
+    const stillMadeBy = submittedBy();
+    queue.push({
+      key,
+      save: async () => {
+        stillMadeBy();
+        await action();
+      },
+    });
+    if (!saving) void saveAll(queue);
+    return true;
+  };
+  const saveAll = async (queue: typeof saves.current) => {
     setBusy(true);
-    try {
-      await action();
-    } finally {
-      setBusy(false);
+    for (let next = queue[0]; next; next = queue[0]) {
+      // NOTE: a failure is the caller's to say, and does not hold the next one.
+      await Promise.allSettled([next.save()]);
+      queue.shift();
     }
+    setBusy(false);
   };
 
   const choose = (index: number) => {
@@ -233,22 +263,28 @@ export function PickerPopover({
       if (!reread || !option || selectedIds.has(option.id)) return;
     }
     if (option) {
-      void run(() => onToggle(option, !selectedIds.has(option.id)));
+      const select = !selectedIds.has(option.id);
+      enqueue(JSON.stringify([about, "pick", option.id]), () =>
+        onToggle(option, select),
+      );
     } else if (canCreate && index === (options?.length ?? 0) && onCreate) {
-      void run(async () => {
-        const from = opening.current;
-        setCreatingIn(from);
-        let after: Awaited<ReturnType<typeof onCreate>>;
-        try {
-          after = await onCreate(text);
-        } finally {
-          setCreatingIn(null);
-        }
-        if (from !== opening.current) return;
-        if (after === "keep") return;
-        setQuery("");
-        setHeld(after ?? null);
-      });
+      const from = opening.current;
+      const queued = enqueue(
+        JSON.stringify([about, "create", text]),
+        async () => {
+          let after: Awaited<ReturnType<typeof onCreate>>;
+          try {
+            after = await onCreate(text);
+          } finally {
+            setCreatingIn((now) => (now === from ? null : now));
+          }
+          if (from !== opening.current) return;
+          if (after === "keep") return;
+          setQuery("");
+          setHeld(after ?? null);
+        },
+      );
+      if (queued) setCreatingIn(from);
     }
   };
 
