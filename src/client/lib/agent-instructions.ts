@@ -198,8 +198,8 @@ export function agentInstructions(
             "You connect with an API key, which I have already created. Never ask me for it in this conversation.",
           )
         : t(
-            "agentInstructions.keyOrClientId",
-            "This server does not let a new client sign in through the browser, so you connect with an API key. Only if I say its operator registered {{client}} and gave me a client ID, set that ID in {{client}} and sign in through the browser instead.",
+            "agentInstructions.keyOrOperatorId",
+            "This server does not let a new client sign in through the browser, so you connect with an API key. The only exception is when the instance's operator has registered {{client}}: ask me whether it is my case, and if it is, tell me to ask the operator for its client ID, set it in {{client}} and sign in through the browser.",
             { client: clientName },
           ),
     );

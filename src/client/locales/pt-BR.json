@@ -316,7 +316,7 @@
     "installPlugin": "Instale o plugin desta instância, que traz o servidor e os hooks que registram as suas sessões nas tarefas:",
     "intro": "Conecte-se ao fazer.ai projects ({{origin}}), onde ficam as minhas tarefas, pelo servidor MCP dele. Rode os comandos você mesmo e só me peça o que não conseguir fazer.",
     "keyCreated": "Você se conecta com uma chave de API, que eu já criei. Nunca me peça a chave nesta conversa.",
-    "keyOrClientId": "Este servidor não deixa um cliente novo entrar pelo navegador, então você se conecta com uma chave de API. Só se eu disser que o operador registrou o {{client}} e me deu um ID de cliente, configure esse ID no {{client}} e entre pelo navegador.",
+    "keyOrOperatorId": "Este servidor não deixa um cliente novo entrar pelo navegador, então você se conecta com uma chave de API. A única exceção é quando o operador da instância já fez o registro de {{client}}: me pergunte se é o meu caso e, se for, me diga para pedir o ID do cliente ao operador, configure esse ID em {{client}} e entre pelo navegador.",
     "noBrowserNewKey": "Se esta máquina não tem navegador para eu entrar, ou se o {{client}} não consegue entrar pelo navegador, pare aqui e me peça para criar uma chave em Nova chave, em Configurações → Agentes ({{agentsUrl}}). Aquela tela me dá outras instruções para colar aqui, que conectam você com a chave.",
     "organizationIWant": "a que eu quero",
     "registerServer": "Registre o servidor:",

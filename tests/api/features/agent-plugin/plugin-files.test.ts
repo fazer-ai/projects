@@ -214,7 +214,12 @@ describe("agentSetupFor", () => {
     slug: "projects-fazer-ai",
     clientRegistration: true,
     scopes: ["read", "write"],
-    signedIn: false,
+    signedIn: true,
+  };
+  const keyPathOf = (...args: Parameters<typeof agentSetupFor>) => {
+    const { keyPath } = agentSetupFor(...args);
+    if (!keyPath) throw new Error("no keyPath");
+    return keyPath;
   };
 
   test("Claude Code and Codex install the plugin, in order, and end with the check", () => {
@@ -285,21 +290,18 @@ describe("agentSetupFor", () => {
       "other-hooks",
       "no-hooks",
     ] as const) {
-      const setup = agentSetupFor(client, off);
-      expect(setup.plugin).toBeNull();
-      const all = setup.steps
-        .map((s) => `${s.text} ${s.command ?? ""}`)
+      expect(agentSetupFor(client, off).plugin).toBeNull();
+      const all = keyPathOf(client, off)
+        .steps.map((s) => `${s.text} ${s.command ?? ""}`)
         .join(" ");
       expect(all).toContain("New key");
       expect(all).not.toContain("plugin marketplace");
       expect(all).not.toContain("signing in through the browser");
     }
-    expect(
-      agentSetupFor("claude-code", off).steps.map((s) => s.command),
-    ).toContain(
+    expect(keyPathOf("claude-code", off).steps.map((s) => s.command)).toContain(
       `claude mcp add --transport http -s user projects https://projects.fazer.ai/api/mcp --header 'Authorization: Bearer \${PROJECTS_TOKEN}'`,
     );
-    expect(agentSetupFor("codex", off).steps.map((s) => s.command)).toContain(
+    expect(keyPathOf("codex", off).steps.map((s) => s.command)).toContain(
       "codex mcp add projects --url https://projects.fazer.ai/api/mcp --bearer-token-env-var PROJECTS_TOKEN",
     );
   });
@@ -314,7 +316,7 @@ describe("agentSetupFor", () => {
       "no-hooks",
     ] as const) {
       const setup = agentSetupFor(client, ctx);
-      const off = agentSetupFor(client, { ...ctx, clientRegistration: false });
+      const off = keyPathOf(client, { ...ctx, clientRegistration: false });
       expect(setup.keyPath?.text).toContain("cannot sign in through a browser");
       // NOTE: Codex r8 on #1060: a plugin client first removes a plugin it already installed.
       const steps = [...(setup.keyPath?.steps ?? [])];
@@ -341,6 +343,8 @@ describe("agentSetupFor", () => {
           "ask your person whether to remove it before you register",
         );
       expect(steps[0]?.text).not.toContain("browser sign-in is off");
+      expect(off.text).toContain("ask the operator for its client ID");
+      expect(setup.keyPath?.text).not.toContain("operator");
       // NOTE: a server of the same name is looked for before the key exists (Claude r2 on #1492).
       expect(steps[0]?.text).toContain("already has a server named projects");
       expect(steps[0]?.text).toContain("remove nothing before they answer");
@@ -354,7 +358,6 @@ describe("agentSetupFor", () => {
         expect(first?.command).toBeUndefined();
         expect(steps[2]?.text).toContain("Authorization: Bearer <key>");
       }
-      expect(off.keyPath).toBeUndefined();
     }
   });
 
@@ -371,7 +374,7 @@ describe("agentSetupFor", () => {
     expect(agentSetupFor("no-hooks", readOnly).steps[2]?.text).toContain(
       "any scope",
     );
-    const keyed = agentSetupFor("codex", {
+    const keyed = keyPathOf("codex", {
       ...readOnly,
       clientRegistration: false,
     });
@@ -393,7 +396,7 @@ describe("agentSetupFor", () => {
   });
 
   test("the key and the manual update have a Windows PowerShell form", () => {
-    const off = agentSetupFor("claude-code", {
+    const off = keyPathOf("claude-code", {
       ...ctx,
       clientRegistration: false,
     });
@@ -444,9 +447,10 @@ describe("agentSetupFor", () => {
     ] as const) {
       const checks = [["read"], ["write"], ["read", "write"]].flatMap(
         (scopes) => [
-          agentSetupFor(client, { ...ctx, scopes }).keyPath?.check,
-          agentSetupFor(client, { ...ctx, scopes, clientRegistration: false })
+          keyPathOf(client, { ...ctx, scopes }).check,
+          keyPathOf(client, { ...ctx, scopes, clientRegistration: false })
             .check,
+          keyPathOf(client, { ...ctx, scopes, signedIn: false }).check,
         ],
       );
       expect(new Set(checks).size).toBe(1);
@@ -478,7 +482,7 @@ describe("agentSetupFor", () => {
     const off = { ...ctx, clientRegistration: false };
     for (const client of ["claude-code", "codex"] as const) {
       expect(
-        agentSetupFor(client, off)
+        keyPathOf(client, off)
           .steps.map((s) => s.text)
           .join(" "),
       ).toContain("launched again from that terminal");
@@ -521,6 +525,51 @@ describe("agentSetupFor", () => {
     expect(
       agentSetupFor("codex", { ...ctx, signedIn: true }).plugin,
     ).not.toBeNull();
+  });
+
+  // NOTE: fazer-ai/projects#1504. The message of a key just created ends by asking for this answer.
+  test("a key that works gets only what records its sessions, whatever the registration and its scopes", () => {
+    for (const client of CLIENTS)
+      for (const clientRegistration of [true, false])
+        for (const scopes of [["read"], ["write"], ["read", "write"]]) {
+          const setup = agentSetupFor(client, {
+            ...ctx,
+            clientRegistration,
+            scopes,
+            signedIn: false,
+          });
+          expect(setup.plugin).toBeNull();
+          expect(setup.steps[0]?.text).toContain(
+            "with the API key this call was made with",
+          );
+          const all = textOf(setup.steps);
+          expect(all).not.toMatch(
+            /plugin|browser|\/mcp|mcp add|mcp login|Create an API key|Register the MCP server|PROJECTS_TOKEN/,
+          );
+          expect(all).toContain(
+            client === "no-hooks" ? "agent_session_link" : "PostToolUse",
+          );
+          // NOTE: a key's server may have been added beside an older one, under another name.
+          expect(all.includes("under another name (projects2, say)")).toBe(
+            client === "claude-code" || client === "codex",
+          );
+          expect(all.includes("UserPromptSubmit")).toBe(
+            client === "claude-code",
+          );
+          expect(setup.check.includes("task_agent_sessions")).toBe(
+            scopes.includes("read"),
+          );
+          // NOTE: the way in for another client stays, by a key of its own.
+          expect(textOf(setup.keyPath?.steps ?? [])).toContain(
+            "Create an API key",
+          );
+          expect(setup.keyPath?.text).toContain("Only to connect another");
+          expect(setup.keyPath?.text).toContain(
+            clientRegistration
+              ? "copies its instructions in Settings → Agents"
+              : "ask the operator for its client ID",
+          );
+        }
   });
 
   test("a credential with no scope left is told to connect with another key", () => {

@@ -80,7 +80,7 @@ The first command only fetches the new version, and the second one swaps the ins
 
 In Windows PowerShell 5.1, use `claude plugin marketplace update projects-fazer-ai; if ($?) { claude plugin update projects-fazer-ai@projects-fazer-ai }` and then restart Claude Code.
 
-If you previously registered the `projects` server with `claude mcp add`, remove it with `claude mcp remove projects -s user`. If you added the session hooks by hand, remove the `hooks` block you pasted into `~/.claude/settings.json`. Keeping the old server makes each tool appear twice, and keeping the old hooks makes each hook run twice.
+If you previously registered the `projects` server with `claude mcp add` for the same agent and organization, remove it with `claude mcp remove projects -s user`. If you added the session hooks by hand, remove the `hooks` block you pasted into `~/.claude/settings.json`. Keeping the old server makes each tool appear twice, and keeping the old hooks makes each hook run twice.
 
 To remove the plugin and its marketplace, run the commands below. The app stays under **Connected apps** in **Settings** → **Agents** until you click **Disconnect**. See [Disconnect apps and revoke keys](#disconnect-apps-and-revoke-keys).
 
@@ -90,6 +90,10 @@ claude plugin marketplace remove projects-fazer-ai
 ```
 
 ### Use an API key
+
+If the plugin is already installed and connects the same agent in the same organization, first remove it with `claude plugin uninstall projects-fazer-ai@projects-fazer-ai`. If it connects another agent or organization, keep it. If the command says it isn’t installed, go on.
+
+If `claude mcp get projects` shows that the client already has a `projects` server, remove it with `claude mcp remove projects -s user`. To keep both, register this one under another name and read the key into another variable: with the same one, the old server would receive the new key.
 
 To connect Claude Code with an API key:
 
@@ -115,6 +119,8 @@ With the key read, run the command below.
 ```bash
 claude mcp add --transport http -s user projects https://projects.fazer.ai/api/mcp --header 'Authorization: Bearer ${PROJECTS_TOKEN}'
 ```
+
+The variable lasts only while that terminal is open. Save the key in your password manager and, in each new terminal, read the same key again with the first command.
 
 Keep the single quotes around the value of `--header`. They let Claude Code store `${PROJECTS_TOKEN}` as written and read the variable each time it connects.
 
@@ -150,7 +156,7 @@ The version that tells the agent what changed on the tasks it works with added a
 
 Codex fetches the marketplace again at the start of each session. To update it by hand, run `codex plugin marketplace upgrade projects-fazer-ai`.
 
-If you previously registered the `projects` server with `codex mcp add`, remove it with `codex mcp remove projects`. If you added the session hooks by hand, remove the `hooks` block you pasted into `~/.codex/hooks.json`. Keeping the old server makes each tool appear twice, and keeping the old hooks makes each hook run twice.
+If you previously registered the `projects` server with `codex mcp add` for the same agent and organization, remove it with `codex mcp remove projects`. If you added the session hooks by hand, remove the `hooks` block you pasted into `~/.codex/hooks.json`. Keeping the old server makes each tool appear twice, and keeping the old hooks makes each hook run twice.
 
 To remove the plugin and its marketplace, run the commands below. The app stays under **Connected apps** in **Settings** → **Agents** until you click **Disconnect**. See [Disconnect apps and revoke keys](#disconnect-apps-and-revoke-keys).
 
@@ -160,6 +166,10 @@ codex plugin marketplace remove projects-fazer-ai
 ```
 
 ### Use an API key
+
+If the plugin is already installed and connects the same agent in the same organization, first remove it with `codex plugin remove projects-fazer-ai@projects-fazer-ai`. If it connects another agent or organization, keep it. If the command says it isn’t installed, go on.
+
+If `codex mcp get projects` shows that the client already has a `projects` server, remove it with `codex mcp remove projects`. To keep both, register this one under another name and read the key into another variable: with the same one, the old server would receive the new key.
 
 Run these commands in your terminal, one block at a time. When the first command prompts for the key, paste it and press Enter.
 
@@ -179,6 +189,8 @@ With the key read, run the command below.
 codex mcp add projects --url https://projects.fazer.ai/api/mcp --bearer-token-env-var PROJECTS_TOKEN
 ```
 
+The variable lasts only while that terminal is open. Save the key in your password manager and, in each new terminal, read the same key again with the first command.
+
 Codex stores only the variable name in `~/.codex/config.toml` and reads the key from the environment each time it uses the server.
 
 ```toml title="~/.codex/config.toml"
@@ -196,7 +208,7 @@ In Cursor, Windsurf, VS Code, n8n, or another client that supports MCP over HTTP
 1. Enter the server address.
 2. Choose an authentication method.
 
-If the client supports OAuth, it uses the initial HTTP 401 response to discover where to start the sign-in flow and registers automatically. On a self-hosted installation with `MCP_DCR_ENABLED=false`, automatic registration is off: use an API key or ask the operator to register the client. The registered client’s ID is in **Admin** → **MCP clients**.
+If the client supports OAuth, it uses the initial HTTP 401 response to discover where to start the sign-in flow and registers automatically. On a self-hosted installation with `MCP_DCR_ENABLED=false`, automatic registration is off: use an API key or ask the operator to register the client and give you its ID, shown in **Admin** → **MCP clients**.
 
 For a client without OAuth support, send the key in the `Authorization: Bearer <key>` header. Many clients use a configuration file in this format.
 
@@ -235,7 +247,7 @@ In Codex, `codex mcp list` shows **Bearer token** for the server when you config
 1. Open **Settings** → **Agents**.
 2. Select the agent you want to connect and click **New key**.
 3. Select `read` for an agent that only reads data or `read` and `write` for one that also creates or updates tasks.
-4. Save the key and use the saved value to export `PROJECTS_TOKEN` with the commands on this page.
+4. Save the key in your password manager and use the saved value to export `PROJECTS_TOKEN` with the commands on this page.
 
 The key appears only once. For details on scopes, expiration, and revocation, see [REST API and keys](./api-and-keys.mdx).
 

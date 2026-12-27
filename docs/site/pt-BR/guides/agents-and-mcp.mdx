@@ -93,6 +93,10 @@ claude plugin marketplace remove projects-fazer-ai
 
 ### Com uma chave de API
 
+Se o plugin já está instalado e conecta o mesmo agente, na mesma organização, remova-o antes com `claude plugin uninstall projects-fazer-ai@projects-fazer-ai`. Se ele conecta outro agente ou outra organização, mantenha-o. Se o comando disser que ele não está instalado, siga em frente.
+
+Se `claude mcp get projects` mostrar que o cliente já tem um servidor `projects`, remova-o com `claude mcp remove projects -s user`. Para manter os dois, cadastre este com outro nome e leia a chave em outra variável: com a mesma, o servidor antigo receberia a chave nova.
+
 Para conectar o Claude Code com uma chave de API:
 
 1. No terminal em que você vai abrir o Claude Code, rode o primeiro comando abaixo.
@@ -117,6 +121,8 @@ Com a chave lida, rode o comando abaixo.
 ```bash
 claude mcp add --transport http -s user projects https://projects.fazer.ai/api/mcp --header 'Authorization: Bearer ${PROJECTS_TOKEN}'
 ```
+
+A variável vale só para esse terminal. Guarde a chave no seu gerenciador de senhas e, em cada terminal novo, leia a mesma chave de novo com o primeiro comando.
 
 Mantenha as aspas simples no valor de `--header`. Elas fazem o Claude Code guardar o texto `${PROJECTS_TOKEN}` e ler a variável a cada conexão.
 
@@ -165,6 +171,10 @@ codex plugin marketplace remove projects-fazer-ai
 
 ### Com uma chave de API
 
+Se o plugin já está instalado e conecta o mesmo agente, na mesma organização, remova-o antes com `codex plugin remove projects-fazer-ai@projects-fazer-ai`. Se ele conecta outro agente ou outra organização, mantenha-o. Se o comando disser que ele não está instalado, siga em frente.
+
+Se `codex mcp get projects` mostrar que o cliente já tem um servidor `projects`, remova-o com `codex mcp remove projects`. Para manter os dois, cadastre este com outro nome e leia a chave em outra variável: com a mesma, o servidor antigo receberia a chave nova.
+
 No terminal, rode os comandos abaixo, um bloco por vez, cole a chave quando o primeiro comando pedir e pressione Enter.
 
 ```bash
@@ -183,6 +193,8 @@ Com a chave lida, rode o comando abaixo.
 codex mcp add projects --url https://projects.fazer.ai/api/mcp --bearer-token-env-var PROJECTS_TOKEN
 ```
 
+A variável vale só para esse terminal. Guarde a chave no seu gerenciador de senhas e, em cada terminal novo, leia a mesma chave de novo com o primeiro comando.
+
 O Codex grava só o nome da variável em `~/.codex/config.toml` e lê a chave do ambiente a cada uso.
 
 ```toml title="~/.codex/config.toml"
@@ -200,7 +212,7 @@ No Cursor, no Windsurf, no VS Code, no n8n ou em outro cliente que fale MCP por 
 1. Configure o endereço do servidor.
 2. Escolha a autenticação.
 
-Se o cliente aceitar OAuth, ele descobre onde iniciar o login na resposta HTTP 401 do primeiro acesso e se registra automaticamente. Numa instalação self-hosted com `MCP_DCR_ENABLED=false`, esse registro automático fica desligado: use uma chave de API ou peça ao operador para registrar o cliente. O ID do cliente registrado aparece em **Admin** → **Clientes MCP**.
+Se o cliente aceitar OAuth, ele descobre onde iniciar o login na resposta HTTP 401 do primeiro acesso e se registra automaticamente. Numa instalação self-hosted com `MCP_DCR_ENABLED=false`, esse registro automático fica desligado: use uma chave de API ou peça ao operador para registrar o cliente e passar o ID dele, que aparece em **Admin** → **Clientes MCP**.
 
 Em um cliente sem OAuth, envie a chave no cabeçalho `Authorization: Bearer <chave>`. Vários clientes usam um arquivo de configuração com este formato.
 

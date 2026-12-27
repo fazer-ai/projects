@@ -339,7 +339,7 @@ describe("McpClientPicker", () => {
         expect(copied).toContain("With another organization");
         expect(copied).toContain("credential with no scope left");
         // NOTE: fazer-ai/projects#1056: one the operator registered by hand signs in with its ID.
-        expect(copied).toContain("gave me a client ID");
+        expect(copied).toContain("ask the operator for its client ID");
       }
       cleanup();
       mountWith(true, "projects-example-com");

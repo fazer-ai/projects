@@ -307,7 +307,7 @@
     "installPlugin": "Install this instance's plugin, which brings the server and the hooks that record your sessions on the tasks:",
     "intro": "Connect yourself to fazer.ai projects ({{origin}}), where I keep my tasks, through its MCP server. Run the commands yourself and ask me only for what you cannot do.",
     "keyCreated": "You connect with an API key, which I have already created. Never ask me for it in this conversation.",
-    "keyOrClientId": "This server does not let a new client sign in through the browser, so you connect with an API key. Only if I say its operator registered {{client}} and gave me a client ID, set that ID in {{client}} and sign in through the browser instead.",
+    "keyOrOperatorId": "This server does not let a new client sign in through the browser, so you connect with an API key. The only exception is when the instance's operator has registered {{client}}: ask me whether it is my case, and if it is, tell me to ask the operator for its client ID, set it in {{client}} and sign in through the browser.",
     "noBrowserNewKey": "If this machine has no browser for me to sign in, or {{client}} cannot sign in through the browser, stop here and ask me to create a key with New key in Settings → Agents ({{agentsUrl}}). That screen gives me other instructions to paste here, which connect you with the key.",
     "organizationIWant": "the one I want",
     "registerServer": "Register the server:",

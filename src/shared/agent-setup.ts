@@ -38,10 +38,10 @@ export interface AgentSetup {
   plugin: { slug: string; gitUrl: string } | null;
   steps: AgentSetupStep[];
   check: string;
-  // NOTE: with the browser sign-in on, the same client by an API key, for one that cannot open a
-  // browser (a remote machine, a server), or for another client when this one stays connected: the
-  // steps the instance gives with the sign-in off
-  // (fazer-ai/projects#1059), with a check of its own, since the key is not the credential asking.
+  // NOTE: the steps by a new API key, for a client that cannot open a browser (a remote machine, a
+  // server) or for another client when this one stays connected (fazer-ai/projects#1059), with a check
+  // of its own, since that key is not the credential asking. Absent only when those steps are already
+  // the answer: a credential with no scope left.
   keyPath?: { text: string; steps: AgentSetupStep[]; check: string };
 }
 
@@ -102,8 +102,8 @@ const COMMAND_HOOKS_STEP =
 
 // NOTE: the key's scopes are the agent's work, never the recording: the hooks and agent_session_link
 // take no scope, so a read-only agent stays read-only (fazer-ai/projects#1059).
-const NO_SIGN_IN =
-  "This instance does not let a client register itself, so the browser sign-in is off: ";
+const REGISTERED_BY_OPERATOR =
+  "The exception is a client the instance's operator registered: if that is your person's case, they ask the operator for its client ID, set it in the client and sign in through the browser.";
 
 // NOTE: fazer-ai/projects#1490. An admin-only key whose owner lost the role: it may still ask, and
 // every step after would be refused.
@@ -202,6 +202,7 @@ function recordingSteps(
   client: AgentSetupClient,
   slug: string,
   linkStep: AgentSetupStep,
+  signedIn: boolean,
 ): AgentSetupStep[] {
   if (client === "no-hooks") return [linkStep];
   if (client === "other-hooks") {
@@ -210,6 +211,14 @@ function recordingSteps(
       { text: COMMAND_HOOKS_STEP },
     ];
   }
+  const hooks: AgentSetupStep[] = [
+    {
+      text: `${HOOKS_STEP(MCP_SERVER_NAME)} If your client has this server under another name (${SECOND_SERVER_NAME}, say), use that name in the place of ${MCP_SERVER_NAME} in every hook, the matcher included: ${MCP_SERVER_NAME} may be another connection.${client === "codex" ? " Then open /hooks in Codex and trust them." : ""}`,
+    },
+    ...(client === "claude-code" ? [{ text: CLAUDE_TITLE_HOOK_STEP }] : []),
+  ];
+  // NOTE: the plugin signs in only through the browser, so a key's server was added by hand.
+  if (!signedIn) return hooks;
   const [prefix, command] =
     client === "claude-code"
       ? [claudeToolPrefix(slug), "claude plugin list"]
@@ -224,10 +233,7 @@ function recordingSteps(
     {
       text: `${byPlugin}, which already records your sessions: skip to the check. Otherwise the server was added by hand, and the next ${client === "codex" ? "step sets" : "steps set"} up the hooks.`,
     },
-    {
-      text: `${HOOKS_STEP(MCP_SERVER_NAME)}${client === "codex" ? " Then open /hooks in Codex and trust them." : ""}`,
-    },
-    ...(client === "claude-code" ? [{ text: CLAUDE_TITLE_HOOK_STEP }] : []),
+    ...hooks,
   ];
 }
 
@@ -245,7 +251,7 @@ export function agentSetupFor(
   const linkCheck = checkFor(scopes, "link");
   const hookCheck = checkFor(scopes, "hook");
   const otherHooksCheck = `${hookCheck} With agent_session_link instead: ${linkCheck.replace(/^Check: /, "")}`;
-  // NOTE: every client by an API key: the whole answer with the sign-in off, and the keyPath with it on.
+  // NOTE: every client by an API key: the whole answer for a credential with no scope left, and the keyPath of every other.
   const byKey = (intro: string): AgentSetup => {
     if (client === "no-hooks") {
       return {
@@ -295,17 +301,20 @@ export function agentSetupFor(
     return { ...other, steps: withPluginRemoved(other.steps) };
   }
   const keyed = byKey("");
-  if (!clientRegistration && signedIn) {
-    // NOTE: turning the registration off revokes no sign-in, so the connection that asked stays, and
-    // only the recording may be missing, when the plugin is not what connected it.
+  if (!signedIn || !clientRegistration) {
+    // NOTE: the connection that asked works, so it stays, and only the recording may be missing: a key
+    // (fazer-ai/projects#1504), whatever the registration, or a browser sign-in made before the
+    // registration was turned off, which revokes none.
     return {
       client,
       plugin: null,
       steps: [
         {
-          text: "This client is already connected: it signed in through the browser, and that keeps working although this instance no longer lets a new client do so. Keep the connection, create no key and remove nothing.",
+          text: signedIn
+            ? "This client is already connected: it signed in through the browser, and that keeps working although this instance no longer lets a new client do so. Keep the connection, create no key and remove nothing."
+            : "This client is already connected, with the API key this call was made with. Keep the connection, create no other key and remove nothing: only the recording of its sessions is left to set up.",
         },
-        ...recordingSteps(client, slug, linkStep),
+        ...recordingSteps(client, slug, linkStep, signedIn),
       ],
       check:
         client === "no-hooks"
@@ -314,15 +323,13 @@ export function agentSetupFor(
             ? otherHooksCheck
             : hookCheck,
       keyPath: {
-        text: "Only to connect another client, this one on another machine, or this one as another agent or in another organization: these steps use an API key, since a new browser sign-in is off here. Run the check that comes with them, not the one above.",
+        text: clientRegistration
+          ? "Only to connect another client, this one on another machine, or this one as another agent or in another organization, with an API key of its own. If that client can sign in through a browser, your person copies its instructions in Settings → Agents instead. Run the check that comes with these steps, not the one above."
+          : `Only to connect another client, this one on another machine, or this one as another agent or in another organization: these steps use an API key, since a new browser sign-in is off here. ${REGISTERED_BY_OPERATOR} Run the check that comes with these steps, not the one above.`,
         steps: withPluginRemoved(keyed.steps),
         check: keyed.check,
       },
     };
-  }
-  if (!clientRegistration) {
-    const off = byKey(NO_SIGN_IN);
-    return { ...off, steps: withPluginRemoved(off.steps) };
   }
   const keyPath = {
     text: "If this client cannot sign in through a browser (it runs on a remote machine or a server, say), use these steps instead of the ones above: they connect it with an API key, without the plugin, and record its sessions too. Run the check that comes with them, not the one above.",
