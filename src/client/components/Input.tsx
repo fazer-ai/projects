@@ -17,18 +17,32 @@ type BaseInputProps = Omit<
 // NOTE: a password field has to say which password it holds (bunfire#297): a toggle defaulting to
 // `new-password` is how a login form tells password managers to suggest a new password instead of
 // filling the saved one. Required, so no call site can leave it to a default.
+// fazer-ai/projects#853: `secret` is a masked value that is no sign-in password (a token, a key), which
+// they must neither fill, generate nor save.
 type PasswordToggleInputProps = BaseInputProps & {
   showPasswordToggle: true;
   type: "password";
-  autoComplete: "current-password" | "new-password";
-};
+} & (
+    | { secret: true; autoComplete?: never }
+    | { secret?: false; autoComplete: "current-password" | "new-password" }
+  );
 
 type RegularInputProps = BaseInputProps & {
   showPasswordToggle?: false;
+  secret?: false;
   type?: React.InputHTMLAttributes<HTMLInputElement>["type"];
 };
 
 type InputProps = PasswordToggleInputProps | RegularInputProps;
+
+// NOTE: what 1Password, LastPass, Bitwarden and Dashlane read, in that order. `autocomplete="off"`
+// alone does not stop them on a masked field.
+const PASSWORD_MANAGER_IGNORE = {
+  "data-1p-ignore": "",
+  "data-lpignore": "true",
+  "data-bwignore": "",
+  "data-form-type": "other",
+} as const;
 
 export const Input = forwardRef<HTMLInputElement, InputProps>(
   (
@@ -40,6 +54,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
       showPasswordToggle,
       type,
       autoComplete,
+      secret,
       required,
       "aria-describedby": ariaDescribedBy,
       "aria-labelledby": ariaLabelledBy,
@@ -64,7 +79,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
           <input
             ref={ref}
             type={showPasswordToggle && showPassword ? "text" : type}
-            autoComplete={autoComplete}
+            autoComplete={secret ? "off" : autoComplete}
             // NOTE: the field's label text IS the name; without this the wrapping
             // <label> would fold this control's own message into it too. Merged with
             // the caller's rather than replaced by it: a caller adding a unit or a
@@ -87,6 +102,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
               { "border-error": hasError, "pr-10": !!showPasswordToggle },
               className,
             )}
+            {...(secret ? PASSWORD_MANAGER_IGNORE : undefined)}
             {...props}
           />
           {showPasswordToggle && (
@@ -96,9 +112,13 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
               className="absolute top-1/2 right-3 -translate-y-1/2 text-text-muted hover:text-text-primary"
               tabIndex={-1}
               aria-label={
-                showPassword
-                  ? t("common.hidePassword", "Hide password")
-                  : t("common.showPassword", "Show password")
+                secret
+                  ? showPassword
+                    ? t("common.hideValue", "Hide value")
+                    : t("common.showValue", "Show value")
+                  : showPassword
+                    ? t("common.hidePassword", "Hide password")
+                    : t("common.showPassword", "Show password")
               }
             >
               {showPassword ? (

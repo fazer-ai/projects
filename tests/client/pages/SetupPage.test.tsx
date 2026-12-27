@@ -252,8 +252,8 @@ describe("SetupPage", () => {
   // administrator comes from Google and the token alone.
   test("with password sign-in off, keeps the token and Google and draws no password form", () => {
     authState.passwordLoginEnabled = false;
-    const { container } = renderAt("/setup");
-    expect(container.querySelector('input[type="password"]')).toBeNull();
+    renderAt("/setup");
+    expect(screen.queryByLabelText("Password")).toBeNull();
     expect(screen.queryByLabelText("Email")).toBeNull();
     expect(screen.getByLabelText("Setup token")).toBeTruthy();
     expect(screen.getByTestId("google-button")).toBeTruthy();
@@ -275,6 +275,35 @@ describe("SetupPage", () => {
     authState.setupTokenRequired = false;
     renderAt("/setup");
     expect(screen.queryByLabelText("Setup token")).toBeNull();
+  });
+
+  // NOTE: fazer-ai/projects#853. A password manager reads these attributes, and nothing else, to decide
+  // whether to generate or save a password here.
+  test("the token is masked and no password to a password manager, while the passwords stay passwords", () => {
+    renderAt("/setup?token=abc123");
+    const ignores = (el: HTMLElement) =>
+      ["1p-ignore", "lpignore", "bwignore", "form-type"].map((name) =>
+        el.getAttribute(`data-${name}`),
+      );
+    const token = screen.getByLabelText("Setup token") as HTMLInputElement;
+    const isSecret = (type: string) => {
+      expect(token.type).toBe(type);
+      expect(token.getAttribute("autocomplete")).toBe("off");
+      expect(ignores(token)).toEqual(["", "true", "", "other"]);
+      expect(token.value).toBe("abc123");
+    };
+    isSecret("password");
+    fireEvent.click(screen.getByRole("button", { name: "Show value" }));
+    isSecret("text");
+    fireEvent.click(screen.getByRole("button", { name: "Hide value" }));
+    isSecret("password");
+
+    for (const label of ["Password", "Confirm Password"]) {
+      const password = screen.getByLabelText(label) as HTMLInputElement;
+      expect(password.type).toBe("password");
+      expect(password.getAttribute("autocomplete")).toBe("new-password");
+      expect(ignores(password)).toEqual([null, null, null, null]);
+    }
   });
 
   test("captures the ?token= query param and strips it from the URL", async () => {

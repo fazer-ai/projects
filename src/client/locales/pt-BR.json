@@ -885,6 +885,7 @@
     "edit": "Editar",
     "email": "Email",
     "hidePassword": "Esconder senha",
+    "hideValue": "Esconder valor",
     "highlightTooLarge": "Grande demais para destacar, por isso aparece sem cores.",
     "keepEditing": "Continuar editando",
     "loadError": "Não foi possível carregar os dados.",
@@ -924,6 +925,7 @@
     "serverUnavailableToastHint": "Tente de novo em alguns instantes.",
     "showHelp": "Mostrar ajuda",
     "showPassword": "Mostrar senha",
+    "showValue": "Mostrar valor",
     "undo": "Desfazer"
   },
   "deepLink": {

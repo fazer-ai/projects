@@ -717,7 +717,8 @@ function DestinationForm({
           >
             <Input
               type="password"
-              autoComplete="off"
+              showPasswordToggle
+              secret
               value={token}
               onChange={(e) => change(setToken)(e.target.value)}
             />

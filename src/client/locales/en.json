@@ -872,6 +872,7 @@
     "edit": "Edit",
     "email": "Email",
     "hidePassword": "Hide password",
+    "hideValue": "Hide value",
     "highlightTooLarge": "Too large to highlight, so it is shown without colors.",
     "keepEditing": "Keep editing",
     "loadError": "Could not load data.",
@@ -911,6 +912,7 @@
     "serverUnavailableToastHint": "Try again in a few moments.",
     "showHelp": "Show help",
     "showPassword": "Show password",
+    "showValue": "Show value",
     "undo": "Undo"
   },
   "deepLink": {

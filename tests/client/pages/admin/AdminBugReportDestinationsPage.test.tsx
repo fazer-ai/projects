@@ -180,6 +180,34 @@ test("a second Save after creating a webhook updates it instead of creating anot
   expect(patches[0]?.id).toBe("7");
 });
 
+// NOTE: fazer-ai/projects#853.
+test("a tracker's token is masked and no password to a password manager", async () => {
+  active = true;
+  render(
+    <ToastProvider>
+      <MemoryRouter>
+        <AdminBugReportDestinationsPage />
+      </MemoryRouter>
+    </ToastProvider>,
+    { wrapper: i18nWrapper() },
+  );
+  fireEvent.click(
+    (await screen.findAllByText("Add destination"))[0] as HTMLElement,
+  );
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(dialog.querySelector("select") as HTMLSelectElement, {
+    target: { value: "tracker" },
+  });
+  const token = within(dialog).getByLabelText(/^Token/, {
+    selector: "input",
+  }) as HTMLInputElement;
+  expect(token.type).toBe("password");
+  expect(token.getAttribute("autocomplete")).toBe("off");
+  expect(token.hasAttribute("data-1p-ignore")).toBe(true);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Show value" }));
+  expect(token.type).toBe("text");
+});
+
 test("Test is busy while its request is in flight, so a second click sends nothing", async () => {
   active = true;
   listed = [webhook("Ops")];

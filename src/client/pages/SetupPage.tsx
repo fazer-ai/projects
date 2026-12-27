@@ -249,7 +249,9 @@ export function SetupPage() {
       <Input
         ref={tokenInputRef}
         id="token"
-        type="text"
+        type="password"
+        showPasswordToggle
+        secret
         value={token}
         onChange={(e) => {
           setToken(e.target.value);
