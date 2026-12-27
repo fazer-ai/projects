@@ -2,12 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import type { ApiKeyCreateInput } from "@/client/components/api-keys/ApiKeyCreateModal";
 import {
   type ApiKeyCreatePost,
-  MCP_TOKEN_ENV,
-  mcpAddCommand,
-  mcpCodexAddCommand,
   mcpOAuthAddCommand,
-  mcpTokenPromptCommand,
-  mcpTokenSecretManagerCommand,
   resolveMcpOrigin,
   submitApiKeyCreate,
 } from "@/client/lib/api-keys";
@@ -32,28 +27,6 @@ describe("resolveMcpOrigin", () => {
   });
 });
 
-// NOTE: fazer-ai/projects#181. The command used to carry the key inside double quotes, so the
-// shell handed the plaintext token to `claude mcp add`, which wrote it into ~/.claude.json (and the
-// shell history kept it too). It now references the variable in SINGLE quotes: the shell leaves
-// `${PROJECTS_TOKEN}` alone, Claude Code stores it literally and expands it at connect time.
-describe("mcpAddCommand", () => {
-  test("points Claude Code at /api/mcp of the origin, with the variable as a single-quoted Bearer header", () => {
-    expect(mcpAddCommand("https://projects.fazer.ai")).toBe(
-      `claude mcp add --transport http -s user projects https://projects.fazer.ai/api/mcp --header 'Authorization: Bearer \${PROJECTS_TOKEN}'`,
-    );
-  });
-
-  test("a trailing slash on the origin does not double the separator", () => {
-    expect(mcpAddCommand("http://localhost:3000/")).toBe(
-      `claude mcp add --transport http -s user projects http://localhost:3000/api/mcp --header 'Authorization: Bearer \${PROJECTS_TOKEN}'`,
-    );
-  });
-
-  test("has no double quote for a shell to expand inside", () => {
-    expect(mcpAddCommand("https://projects.fazer.ai")).not.toContain('"');
-  });
-});
-
 // NOTE: fazer-ai/projects#190. Signing in needs no header and no variable, and `-s user` keeps the
 // server visible from every directory, not only the one the command ran in.
 describe("mcpOAuthAddCommand", () => {
@@ -63,21 +36,6 @@ describe("mcpOAuthAddCommand", () => {
     );
     expect(mcpOAuthAddCommand("https://projects.fazer.ai")).not.toContain(
       "--header",
-    );
-  });
-});
-
-describe("setting the variable", () => {
-  test("the prompt reads the token without echoing it or putting it on the command line", () => {
-    expect(mcpTokenPromptCommand()).toBe(
-      `read -rs ${MCP_TOKEN_ENV} && export ${MCP_TOKEN_ENV}`,
-    );
-    expect(MCP_TOKEN_ENV).toBe("PROJECTS_TOKEN");
-  });
-
-  test("the secret manager form exports the variable from a reference, never from a value", () => {
-    expect(mcpTokenSecretManagerCommand()).toBe(
-      `export PROJECTS_TOKEN="$(op read 'op://<vault>/<item>/<field>')"`,
     );
   });
 });
@@ -164,13 +122,5 @@ describe("submitApiKeyCreate", () => {
     const result = await submitApiKeyCreate(post, INPUT, "key-1", t, "failed");
 
     expect(result).toEqual({ ok: false, message: "failed", retryable: true });
-  });
-});
-
-describe("mcpCodexAddCommand", () => {
-  test("reads the key from PROJECTS_TOKEN, never inline", () => {
-    expect(mcpCodexAddCommand("https://projects.fazer.ai")).toBe(
-      "codex mcp add projects --url https://projects.fazer.ai/api/mcp --bearer-token-env-var PROJECTS_TOKEN",
-    );
   });
 });

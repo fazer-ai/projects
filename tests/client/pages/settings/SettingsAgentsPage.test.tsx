@@ -365,19 +365,12 @@ describe("SettingsAgentsPage: the person's own agents", () => {
       { headers: Record<string, string> },
     ];
     expect(body).toEqual({ name: "webhook", scopes: ["read", "write"] });
-    // NOTE: fazer-ai/projects#181. The command never carries the token, in the modal or in the
-    // page's own card behind it, shown or copied: the token appears once, in its own field.
-    const command = `claude mcp add --transport http -s user projects https://projects.example.com/api/mcp --header 'Authorization: Bearer \${PROJECTS_TOKEN}'`;
-    // NOTE: the connect card behind the modal also has it, folded in its key path (#1059).
-    expect(
-      screen.getAllByText(command).filter((node) => !node.closest("details")),
-    ).toHaveLength(1);
+    // NOTE: fazer-ai/projects#181. The token appears once, in its own field, and neither the modal's
+    // message nor the one of the page's card behind it carries it.
     expect((document.body.textContent ?? "").split(TOKEN)).toHaveLength(2);
-    // NOTE: the connect card behind the modal copies its sign-in command (no key at all); every
-    // copy button, that one included, writes a command and never the token.
     const copied: string[] = [];
     for (const button of screen.getAllByRole("button", {
-      name: /^copy .*command$/i,
+      name: "Copy instructions",
       hidden: true,
     })) {
       mockWriteText.mockClear();
@@ -388,7 +381,9 @@ describe("SettingsAgentsPage: the person's own agents", () => {
       expect(value).not.toContain(TOKEN);
       copied.push(value);
     }
-    expect(copied.filter((value) => value === command)).toHaveLength(1);
+    const command = `claude mcp add --transport http -s user projects https://projects.example.com/api/mcp --header 'Authorization: Bearer \${PROJECTS_TOKEN}'`;
+    expect(copied).toHaveLength(2);
+    expect(copied.filter((value) => value.includes(command))).toHaveLength(1);
 
     fireEvent.click(screen.getByRole("button", { name: /done/i }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -789,15 +784,12 @@ describe("SettingsAgentsPage: the MCP command uses PUBLIC_URL, not the browser's
     window.happyDOM?.setURL?.("about:blank");
   });
 
-  test("shows the command with the server's origin and never the browser's own", async () => {
+  test("shows the server's origin and never the browser's own", async () => {
     renderPage();
     await waitFor(() => expect(mockAgentsGet).toHaveBeenCalled());
-    const command = `claude mcp add --transport http -s user projects ${SERVER_PUBLIC_URL}/api/mcp`;
-    expect(await screen.findByText(command)).toBeInTheDocument();
-    // NOTE: the connect card signs in through the browser; the key path is folded away (#1059).
-    const signIn = document.body.cloneNode(true) as HTMLElement;
-    for (const d of signIn.querySelectorAll("details")) d.remove();
-    expect(signIn.textContent ?? "").not.toContain("PROJECTS_TOKEN");
+    expect(
+      await screen.findByText(`${SERVER_PUBLIC_URL}/api/mcp`),
+    ).toBeInTheDocument();
     expect(document.body.textContent ?? "").not.toContain(BROWSER_ORIGIN);
   });
 
@@ -805,8 +797,9 @@ describe("SettingsAgentsPage: the MCP command uses PUBLIC_URL, not the browser's
     mockPublicUrl = "";
     renderPage();
     await waitFor(() => expect(mockAgentsGet).toHaveBeenCalled());
-    const command = `claude mcp add --transport http -s user projects ${BROWSER_ORIGIN}/api/mcp`;
-    expect(await screen.findByText(command)).toBeInTheDocument();
+    expect(
+      await screen.findByText(`${BROWSER_ORIGIN}/api/mcp`),
+    ).toBeInTheDocument();
   });
 });
 

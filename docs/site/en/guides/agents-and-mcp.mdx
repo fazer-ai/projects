@@ -29,6 +29,10 @@ https://projects.fazer.ai/api/mcp
 
 The fastest way to connect an agent is from the app. In **Settings** → **Agents**, in the **Connect an agent** block, pick the client and click **Copy instructions**. Paste them into your conversation with the agent: it connects by itself and asks you only for what needs you, like signing in through the browser.
 
+If the agent runs on a machine without a browser, create a key with **New key** on the same page. The screen that shows the key also has a **Copy instructions** button, with the steps to connect with it.
+
+The rest of this page is for setting it up by hand.
+
 ![In Settings, under Agents, the Connect an agent block, with the clients and the Copy instructions button](./conectar-mcp-en.png)
 
 Use OAuth to sign in through your browser when you’re at your computer and can approve the connection. This authenticates the client without storing an API key in it. Use an agent API key for scripts, automations, calls with `claude -p`, or servers that run without a browser.
@@ -41,7 +45,7 @@ Use OAuth to sign in through your browser when you’re at your computer and can
 
 The plugin is the standard way to connect Claude Code. It includes your instance’s MCP server, the session hooks, and a skill that shows the agent how to use the tools. Each instance serves its plugin from a public, read-only Git repository at `/git/plugins.git` on its own address.
 
-The commands below use `projects-fazer-ai`, the Cloud plugin name. On a self-hosted installation, the name comes from the instance’s address, and **Settings** → **Agents** shows the exact commands. You can install plugins from two instances side by side when they have different names.
+The commands below use `projects-fazer-ai`, the Cloud plugin name. On a self-hosted installation, the name comes from the instance’s address, and the instructions you copy from **Settings** → **Agents** carry the right commands. You can install plugins from two instances side by side when they have different names.
 
 With each message in any session, the plugin’s `UserPromptSubmit` hook sends the session ID and any name you gave the session, without sending the message itself. See [Agent sessions](#agent-sessions).
 
@@ -124,7 +128,7 @@ This registers only the MCP server, without the hooks or the skill. To record se
 
 The plugin is the standard way to connect Codex. It includes your instance’s MCP server, the session hooks, and a skill for using the tools.
 
-The commands below are for Cloud. On a self-hosted installation, copy the commands for your instance from **Settings** → **Agents**.
+The commands below are for Cloud. On a self-hosted installation, use the commands in the instructions you copy from **Settings** → **Agents**.
 
 ```bash
 codex plugin marketplace add https://projects.fazer.ai/git/plugins.git
@@ -192,7 +196,7 @@ In Cursor, Windsurf, VS Code, n8n, or another client that supports MCP over HTTP
 1. Enter the server address.
 2. Choose an authentication method.
 
-If the client supports OAuth, it uses the initial HTTP 401 response to discover where to start the sign-in flow and registers automatically. On a self-hosted installation with `MCP_DCR_ENABLED=false`, automatic registration is off: use an API key.
+If the client supports OAuth, it uses the initial HTTP 401 response to discover where to start the sign-in flow and registers automatically. On a self-hosted installation with `MCP_DCR_ENABLED=false`, automatic registration is off: use an API key or ask the operator to register the client. The registered client’s ID is in **Admin** → **MCP clients**.
 
 For a client without OAuth support, send the key in the `Authorization: Bearer <key>` header. Many clients use a configuration file in this format.
 
@@ -281,7 +285,7 @@ To take a session off the task’s list, open the arrow’s menu and click **Rem
 
 ### Set up session recording
 
-The plugin sets up session recording. Until your first session is recorded, each task shows a link to **Settings** → **Agents**, where you’ll find the commands for your instance.
+The plugin sets up session recording. Until your first session is recorded, each task shows a link to **Settings** → **Agents**, where you copy the instructions to connect the agent.
 
 ### Set up the hooks by hand
 

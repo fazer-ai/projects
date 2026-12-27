@@ -30,13 +30,6 @@ const Providers = ({ children }: { children: ReactNode }) => (
   </TooltipPrimitive.Provider>
 );
 
-// NOTE: the sign-in path's text, without the key path folded under it.
-const signInText = () => {
-  const clone = document.body.cloneNode(true) as HTMLElement;
-  for (const d of clone.querySelectorAll("details")) d.remove();
-  return clone.textContent ?? "";
-};
-
 beforeEach(() => localStorage.removeItem(STORAGE_KEY));
 afterEach(() => {
   cleanup();
@@ -54,64 +47,43 @@ const pick = (name: string) =>
   fireEvent.click(screen.getByRole("button", { name }));
 
 describe("McpClientPicker", () => {
-  test("starts on Claude Code, with its sign-in command and no key", () => {
-    mount();
-    expect(screen.getByRole("button", { name: "Claude Code" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    expect(
-      screen.getByText(
-        `claude mcp add --transport http -s user projects ${URL}`,
-      ),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/run \/mcp inside Claude Code/i),
-    ).toBeInTheDocument();
-    expect(signInText()).not.toContain("PROJECTS_TOKEN");
+  test("starts on Claude Code, with one message to copy and no step, command or fold on the screen", () => {
+    // NOTE: a person only copies the message; everything else is the agent's to read.
+    for (const registration of [true, false]) {
+      for (const name of ["Claude Code", "Codex", "Hermes", "Other"]) {
+        const { container } = mount(registration);
+        if (name === "Claude Code") {
+          expect(screen.getByRole("button", { name })).toHaveAttribute(
+            "aria-pressed",
+            "true",
+          );
+        }
+        pick(name);
+        expect(screen.getAllByRole("button", { name: /^copy/i })).toHaveLength(
+          1,
+        );
+        expect(
+          Array.from(container.querySelectorAll("details, pre, ol, ul")).filter(
+            (node) => !node.closest("[data-radix-toast-viewport], [aria-live]"),
+          ),
+        ).toEqual([]);
+        const text = document.body.textContent ?? "";
+        for (const part of ["mcp add", "PROJECTS_TOKEN", "hook", "Bearer"]) {
+          expect(text).not.toContain(part);
+        }
+        cleanup();
+        localStorage.removeItem(STORAGE_KEY);
+      }
+    }
   });
 
-  test("a client that cannot open a browser finds the key path folded under the card", () => {
-    // NOTE: fazer-ai/projects#1059 (verifier, s4): the keyPath agent_setup answers, on the screen.
+  test("who prefers to do it by hand has the address and the guide", () => {
     mount();
-    const details = document.querySelector("details");
-    expect(details?.textContent).toContain(
-      "Can't sign in through a browser? Connect with a key",
+    expect(screen.getByText(URL)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "See the guide" })).toHaveAttribute(
+      "href",
+      "https://docs.fazer.ai/en/docs/projects/guides/agents-and-mcp",
     );
-    expect(details?.textContent).toContain(
-      "read -rs PROJECTS_TOKEN && export PROJECTS_TOKEN",
-    );
-    expect(details?.textContent).toContain(
-      `--header 'Authorization: Bearer \${PROJECTS_TOKEN}'`,
-    );
-    expect(details?.textContent).toContain(
-      "--bearer-token-env-var PROJECTS_TOKEN",
-    );
-    // NOTE: Codex r5 on #1060: without the plugin, the hooks are set up by hand.
-    expect(details?.textContent).toContain("hooks set up by hand");
-    expect(
-      details?.querySelector('a[href$="#set-up-the-hooks-by-hand"]'),
-    ).not.toBeNull();
-  });
-
-  test("Codex shows its own commands and login step", () => {
-    mount();
-    pick("Codex");
-    expect(
-      screen.getByText(`codex mcp add projects --url ${URL}`),
-    ).toBeInTheDocument();
-    // NOTE: `codex mcp add` opens the browser itself; the login command is the fallback.
-    expect(
-      screen.getByText(
-        /If it did not open, or to sign in again, run codex mcp login projects/,
-      ),
-    ).toBeInTheDocument();
-  });
-
-  test("a client configured by file shows where the snippet goes", () => {
-    mount();
-    pick("Cursor");
-    expect(screen.getByText("Add to ~/.cursor/mcp.json")).toBeInTheDocument();
   });
 
   test("the choice is remembered for the next visit", () => {
@@ -123,7 +95,6 @@ describe("McpClientPicker", () => {
       "aria-pressed",
       "true",
     );
-    expect(screen.getByText(/hermes mcp login projects/)).toBeInTheDocument();
   });
 
   test("storage that throws still lets the person pick", () => {
@@ -150,259 +121,14 @@ describe("McpClientPicker", () => {
     }
   });
 
-  test("with client registration off, the card says the browser sign-in does not work and links the guide", () => {
+  test("with client registration off, the card says it connects with a key", () => {
     mount(false);
-    expect(screen.getByRole("note")).toHaveTextContent("MCP_DCR_ENABLED=false");
-    expect(screen.getByRole("link", { name: "see the guide" })).toHaveAttribute(
-      "href",
-      "https://docs.fazer.ai/en/docs/projects/guides/agents-and-mcp",
-    );
-  });
-
-  test("with client registration off, the note carries the key path, with PowerShell on Windows", () => {
-    // NOTE: fazer-ai/projects#1059 (verifier, s4): the steps, not only a link to them.
-    const original = Object.getOwnPropertyDescriptor(
-      window.navigator,
-      "userAgent",
-    );
-    Object.defineProperty(window.navigator, "userAgent", {
-      configurable: true,
-      get: () => "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
-    });
-    try {
-      mount(false);
-      const note = screen.getByRole("note");
-      expect(note).toHaveTextContent(
-        "read -rs PROJECTS_TOKEN && export PROJECTS_TOKEN",
-      );
-      expect(note.textContent).toContain(
-        "$env:PROJECTS_TOKEN = [Net.NetworkCredential]::new('', (Read-Host -AsSecureString 'projects key')).Password",
-      );
-      expect(note.textContent).toContain(
-        `claude mcp add --transport http -s user projects ${URL} --header 'Authorization: Bearer \${PROJECTS_TOKEN}'`,
-      );
-      expect(note.textContent).toContain(
-        `codex mcp add projects --url ${URL} --bearer-token-env-var PROJECTS_TOKEN`,
-      );
-      // NOTE: the key path is the only path here, so no second fold offers it under the manual one.
-      expect(document.querySelectorAll("details")).toHaveLength(1);
-    } finally {
-      if (original)
-        Object.defineProperty(window.navigator, "userAgent", original);
-      else delete (window.navigator as { userAgent?: string }).userAgent;
-    }
-  });
-
-  test("a client other than Claude Code and Codex is not shown their key commands", () => {
-    // NOTE: verifier of #1059: the Cursor card offered `claude mcp add` and `codex mcp add`.
-    mount();
-    pick("Cursor");
-    // NOTE: Codex r6 on #1060: a key path of its own, the header the guide shows for any client.
-    const details = document.querySelector("details");
-    expect(details?.textContent).toContain("Authorization: Bearer <key>");
-    expect(details?.textContent).not.toContain("mcp add");
-    // NOTE: Codex r8 on #1060: shell-only hooks record through agent_session_link.
-    expect(details?.textContent).toContain("agent_session_link");
     expect(
-      details?.querySelector('a[href$="#other-mcp-compatible-agents"]'),
-    ).not.toBeNull();
-    cleanup();
-    mount(false);
-    pick("Cursor");
-    const note = screen.getByRole("note");
-    expect(note.textContent).not.toContain("mcp add");
-    expect(note.textContent).not.toContain("PROJECTS_TOKEN");
-    // NOTE: the verifier of #1059 (battery 4): the header, not only a link.
-    expect(note.textContent).toContain("Authorization: Bearer <key>");
-    expect(
-      screen.getByRole("link", { name: "see the guide" }),
+      screen.getByText(/connects with a key and tells you how to create one/),
     ).toBeInTheDocument();
-  });
-
-  test("with client registration on, there is no such note", () => {
+    cleanup();
     mount();
-    expect(screen.queryByRole("note")).toBeNull();
-  });
-
-  // NOTE: fazer-ai/projects#1034. With the instance's plugin slug, Claude Code and Codex install the
-  // plugin (server, hooks, skill) instead of adding the bare server; every other client keeps its
-  // snippet and is pointed at agent_setup for the hooks.
-  describe("with this instance's plugin", () => {
-    const SLUG = "projects-example-com";
-    const GIT = "https://projects.example.com/git/plugins.git";
-    const mountPlugin = () =>
-      render(
-        <Providers>
-          <McpClientPicker url={URL} pluginSlug={SLUG} />
-        </Providers>,
-      );
-
-    test("Claude Code adds the marketplace, installs the plugin and signs in through /mcp", () => {
-      mountPlugin();
-      expect(
-        screen.getByText(`claude plugin marketplace add ${GIT}`),
-      ).toBeInTheDocument();
-      expect(
-        screen.getByText(`claude plugin install ${SLUG}@${SLUG}`),
-      ).toBeInTheDocument();
-      expect(
-        screen.getByText(new RegExp(`pick plugin:${SLUG}:projects `)),
-      ).toBeInTheDocument();
-      expect(
-        screen.getByText(/choose Turn on auto-update/),
-      ).toBeInTheDocument();
-      // NOTE: the verifier of #1058: the marketplace update alone leaves the installed copy.
-      expect(
-        screen.getByText(
-          `claude plugin marketplace update ${SLUG} && claude plugin update ${SLUG}@${SLUG}`,
-        ),
-      ).toBeInTheDocument();
-      expect(
-        screen.getByText(/its Agent sessions section lists/),
-      ).toBeInTheDocument();
-      expect(signInText()).not.toContain("claude mcp add");
-    });
-
-    // NOTE: fazer-ai/projects#1059.
-    test("Claude Code says what the title hook sends before the install", () => {
-      mountPlugin();
-      expect(
-        screen.getByText(/the name you gave it, never the message/),
-      ).toBeInTheDocument();
-    });
-
-    test("on Windows, the manual update also has the PowerShell form", () => {
-      const original = Object.getOwnPropertyDescriptor(
-        window.navigator,
-        "userAgent",
-      );
-      Object.defineProperty(window.navigator, "userAgent", {
-        configurable: true,
-        get: () => "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
-      });
-      try {
-        mountPlugin();
-        expect(
-          screen.getByText(
-            `claude plugin marketplace update ${SLUG}; if ($?) { claude plugin update ${SLUG}@${SLUG} }`,
-          ),
-        ).toBeInTheDocument();
-        // NOTE: WSL and Git Bash on Windows still need the POSIX form.
-        expect(
-          screen.getByText(
-            `claude plugin marketplace update ${SLUG} && claude plugin update ${SLUG}@${SLUG}`,
-          ),
-        ).toBeInTheDocument();
-      } finally {
-        if (original)
-          Object.defineProperty(window.navigator, "userAgent", original);
-        else delete (window.navigator as { userAgent?: string }).userAgent;
-      }
-    });
-
-    test("recording without hooks needs no write key", () => {
-      mountPlugin();
-      pick("Cursor");
-      const text =
-        screen.getByText(/agent_session_link after working on tasks/)
-          .textContent ?? "";
-      expect(text).toContain("only run shell commands");
-      expect(text).toContain("read only too");
-      expect(text).not.toContain("write");
-    });
-
-    test("Codex installs the plugin, signs in and reviews the hooks, never bypassing the review", () => {
-      mountPlugin();
-      pick("Codex");
-      expect(
-        screen.getByText(`codex plugin marketplace add ${GIT}`),
-      ).toBeInTheDocument();
-      expect(
-        screen.getByText(`codex plugin add ${SLUG}@${SLUG}`),
-      ).toBeInTheDocument();
-      expect(screen.getByText(`codex mcp login ${SLUG}`)).toBeInTheDocument();
-      expect(
-        screen.getByText(`codex plugin marketplace upgrade ${SLUG}`),
-      ).toBeInTheDocument();
-      expect(screen.getByText(/Open \/hooks in Codex/)).toBeInTheDocument();
-      expect(document.body.textContent).not.toContain("dangerously");
-      expect(signInText()).not.toContain("codex mcp add");
-    });
-
-    test("the key path first removes a plugin the client already installed", () => {
-      // NOTE: Codex r8 on #1060: its hooks would keep calling a server the client is not signed in to.
-      mountPlugin();
-      expect(document.querySelector("details")?.textContent).toContain(
-        `claude plugin uninstall ${SLUG}@${SLUG}`,
-      );
-      pick("Codex");
-      expect(document.querySelector("details")?.textContent).toContain(
-        `codex plugin remove ${SLUG}@${SLUG}`,
-      );
-    });
-
-    test("with client registration off, Claude Code keeps the key path, not the plugin", () => {
-      // NOTE: Codex r1 on #1058: the plugin's server signs in only through the browser.
-      render(
-        <Providers>
-          <McpClientPicker
-            url={URL}
-            pluginSlug={SLUG}
-            clientRegistration={false}
-          />
-        </Providers>,
-      );
-      expect(document.body.textContent).not.toContain("plugin marketplace");
-      // NOTE: Codex r15 on #1060: turning the registration off revokes no grant, so the plugin goes.
-      expect(screen.getByRole("note").textContent).toContain(
-        `claude plugin uninstall ${SLUG}@${SLUG}`,
-      );
-      // NOTE: Codex r6 on #1060: the key's command only, not the browser sign-in's beside it.
-      expect(
-        screen.getByText(
-          `claude mcp add --transport http -s user projects ${URL} --header 'Authorization: Bearer \${PROJECTS_TOKEN}'`,
-        ),
-      ).toBeInTheDocument();
-      expect(
-        screen.queryByText(
-          `claude mcp add --transport http -s user projects ${URL}`,
-        ),
-      ).toBeNull();
-    });
-
-    test("a client without plugins keeps its snippet and gets the recording steps of agent_setup", () => {
-      mountPlugin();
-      pick("Cursor");
-      expect(screen.getByText("Add to ~/.cursor/mcp.json")).toBeInTheDocument();
-      expect(
-        screen.getByText(
-          /agent_session_link after working on tasks, with client/,
-        ),
-      ).toBeInTheDocument();
-      // NOTE: the verifier of #1058: the hooks need their type, events, matcher and arguments.
-      const hooks =
-        screen.getByText(/two hooks of type mcp_tool/).textContent ?? "";
-      for (const part of [
-        "PostToolUse",
-        "agent_session_touch",
-        "tool_response",
-        "matcher compact",
-        "agent_session_context",
-      ]) {
-        expect(hooks).toContain(part);
-      }
-      expect(
-        screen
-          .getByRole("link", {
-            name: "The guide has the exact hook blocks to adapt",
-          })
-          .getAttribute("href"),
-      ).toContain("#set-up-the-hooks-by-hand");
-      expect(
-        screen.getAllByText(/its Agent sessions section lists/),
-      ).toHaveLength(2);
-      expect(document.body.textContent).not.toContain("plugin marketplace");
-    });
+    expect(document.body.textContent).not.toContain("with a key");
   });
 
   // NOTE: the card's main action copies the `agent_setup` steps as one message for the agent.
@@ -468,6 +194,7 @@ describe("McpClientPicker", () => {
       // NOTE: the per-message hook is said before the install, and a manual registration retired.
       expect(copied).toContain("never the message");
       expect(copied).toContain("added to Claude Code by hand before");
+      expect(copied).toContain("the same agent and organization");
       // NOTE: removed only after the plugin's server answers (Codex r21 on #1060).
       expect(copied.indexOf("by hand before")).toBeGreaterThan(
         copied.indexOf("choose Authenticate"),
@@ -479,10 +206,12 @@ describe("McpClientPicker", () => {
       expect(copied).toContain(
         "mcp__plugin_projects-example-com_projects__whoami",
       );
+      expect(copied).toContain("CLAUDE_CODE_SESSION_ID");
+      expect(copied).toContain("If you cannot find it, use claude --continue");
       expect(copied).not.toContain("PostToolUse");
       // NOTE: the restart itself reopens this conversation (Codex r23 and r24 on #1060).
       expect(copied).toContain(
-        "with claude --continue, which reopens this conversation",
+        "with claude --resume <id>, which reopens this conversation",
       );
     });
 
@@ -510,8 +239,9 @@ describe("McpClientPicker", () => {
       mountWith(true, "projects-example-com");
       pick("Codex");
       await copy();
-      expect(copied).toContain("with codex resume --last");
-      expect(copied.indexOf("codex resume --last")).toBeLessThan(
+      expect(copied).toContain("with codex resume <id>");
+      expect(copied).toContain("CODEX_THREAD_ID");
+      expect(copied.indexOf("codex resume <id>")).toBeLessThan(
         copied.indexOf("open /hooks"),
       );
       // NOTE: a manual step starts no turn, so the person sends one (Codex r26 on #1060).
@@ -565,7 +295,7 @@ describe("McpClientPicker", () => {
         mountWith(false, "projects-example-com");
         await copy();
         expect(copied).toContain(
-          "https://projects.example.com/acme/settings/agents",
+          `${window.location.origin}/acme/settings/agents`,
         );
         expect(copied).toContain(
           "call agent_setup instead, which needs no scope",
@@ -576,22 +306,135 @@ describe("McpClientPicker", () => {
         setPageOrganizationSlugForTests(null);
       }
     });
-  });
 
-  test("every client tile has the same size classes", () => {
-    mount();
-    const tiles = [
-      "Claude Code",
-      "Codex",
-      "Cursor",
-      "GitHub Copilot",
-      "Antigravity",
-      "Hermes",
-      "Other",
-    ].map((name) => screen.getByRole("button", { name }));
-    for (const tile of tiles) {
-      expect(tile.className).toContain("h-20");
-      expect(tile.className).toContain("w-full");
-    }
+    // NOTE: fazer-ai/projects#1490, the rest of this block.
+    test("the way without a browser comes before any install, and a failed sign-in removes the plugin", async () => {
+      mountWith(true, "projects-example-com");
+      for (const [name, install, remove] of [
+        ["Claude Code", "claude plugin install", "claude plugin uninstall"],
+        ["Codex", "codex plugin add", "codex plugin remove"],
+      ] as const) {
+        pick(name);
+        await copy();
+        const at = copied.indexOf("no browser for me to sign in");
+        expect(at).toBeGreaterThan(-1);
+        expect(at).toBeLessThan(copied.indexOf("plugin marketplace add"));
+        // NOTE: the screen of a new key has the message that connects with it.
+        expect(copied).toContain("create a key with New key in Settings");
+        expect(copied).toContain("other instructions to paste here");
+        expect(copied.indexOf(remove)).toBeGreaterThan(copied.indexOf(install));
+        expect(copied).toContain("If the browser sign-in fails");
+      }
+    });
+
+    test("with client registration off, a connection that answers is kept, whatever the client", async () => {
+      mountWith(false, "projects-example-com");
+      for (const name of ["Claude Code", "Codex", "Hermes", "Other"]) {
+        pick(name);
+        await copy();
+        const at = copied.indexOf("call whoami on them");
+        expect(at).toBeGreaterThan(-1);
+        expect(at).toBeLessThan(copied.indexOf("1. "));
+        expect(copied).toContain("create no key and remove nothing");
+        expect(copied).toContain("With another organization");
+        expect(copied).toContain("credential with no scope left");
+        // NOTE: fazer-ai/projects#1056: one the operator registered by hand signs in with its ID.
+        expect(copied).toContain("gave me a client ID");
+      }
+      cleanup();
+      mountWith(true, "projects-example-com");
+      pick("Claude Code");
+      await copy();
+      expect(copied).not.toContain("call whoami on them");
+    });
+
+    // NOTE: Claude r3 on #1492: every client, on both ways in, and nothing goes before the answer.
+    test("a server already named projects: the same two ways out, whatever the client", async () => {
+      for (const registration of [false, true]) {
+        mountWith(registration, "");
+        for (const name of [
+          "Claude Code",
+          "Codex",
+          "Cursor",
+          "GitHub Copilot",
+          "Antigravity",
+          "Hermes",
+          "Other",
+        ]) {
+          pick(name);
+          await copy();
+          const step = copied.slice(
+            copied.indexOf("1. "),
+            copied.indexOf("\n\n2. "),
+          );
+          expect(step).toContain("already has a server named projects");
+          expect(step).toContain("tell me its address");
+          expect(step).toContain("remove nothing before I answer");
+          expect(step).toContain("- Replace it: ");
+          expect(step).toContain("- Keep it: ");
+          expect(step).toContain("projects2");
+          expect(step.includes("PROJECTS2_TOKEN")).toBe(
+            !registration && ["Claude Code", "Codex", "Hermes"].includes(name),
+          );
+        }
+        cleanup();
+      }
+    });
+
+    test("by a key: both shells, the password manager, and Claude Code's taken name", async () => {
+      mountWith(false, "projects-example-com");
+      pick("Codex");
+      await copy();
+      expect(copied).toContain("read -rs PROJECTS_TOKEN");
+      expect(copied).toContain("Read-Host -AsSecureString");
+      expect(copied).toContain("in my password manager");
+      expect(copied).toContain("codex mcp get projects");
+      expect(copied).toContain("codex mcp remove projects");
+      expect(copied).toContain("PROJECTS2_TOKEN");
+      expect(copied.indexOf("codex mcp get projects")).toBeLessThan(
+        copied.indexOf("read -rs PROJECTS_TOKEN"),
+      );
+      pick("Claude Code");
+      await copy();
+      expect(copied).toContain("claude mcp get projects");
+      expect(copied).toContain("PROJECTS2_TOKEN");
+      expect(copied).toContain("claude mcp remove projects -s user");
+    });
+
+    test("Hermes by a key: its own config and file, the key never in the conversation", async () => {
+      mountWith(false, "");
+      pick("Hermes");
+      await copy();
+      expect(copied).toContain("PROJECTS_TOKEN=<key>");
+      // NOTE: Hermes expands the variable for a server already there, so that comes first, and whose
+      // connection it is is the person's to say (Claude r2 on #1492).
+      expect(
+        copied.indexOf("already has a server named projects"),
+      ).toBeLessThan(copied.indexOf("PROJECTS_TOKEN=<key>"));
+      expect(copied).toContain("remove nothing before I answer");
+      expect(copied).toContain("on the server you just added");
+      expect(copied).toContain("~/.hermes/.env");
+      expect(copied).toContain("PROJECTS2_TOKEN");
+      expect(copied).toContain(`Authorization: "Bearer \${PROJECTS_TOKEN}"`);
+      expect(copied).toContain("Never ask me for the key");
+      expect(copied).toContain("/reload-mcp");
+    });
+
+    test("Codex with a plugin named projects drops the server added by hand before it signs in", async () => {
+      mountWith(true, "projects");
+      pick("Codex");
+      await copy();
+      const at = copied.indexOf("codex mcp remove projects");
+      expect(at).toBeGreaterThan(-1);
+      expect(at).toBeLessThan(copied.indexOf("codex mcp login projects"));
+      expect(copied.indexOf("codex mcp get projects")).toBeLessThan(at);
+      expect(copied).toContain("remove nothing before I answer");
+      expect(copied).toContain("~/.codex/hooks.json by hand, remove them");
+      expect(copied).not.toContain("compare its whoami");
+      pick("Claude Code");
+      await copy();
+      expect(copied).not.toContain("mcp remove projects");
+      expect(copied).toContain("compare its whoami");
+    });
   });
 });

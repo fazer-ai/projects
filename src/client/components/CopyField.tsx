@@ -2,6 +2,7 @@ import { Check, Copy, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/client/lib/utils";
+import { useCopyText } from "./CopyFallback";
 import { Tooltip } from "./Tooltip";
 
 type CopyStatus = "idle" | "copied" | "error";
@@ -20,6 +21,7 @@ interface CopyFieldProps {
 // scrolling, so a long token or command is readable and selectable by hand on a phone too.
 export function CopyField({ value, copyLabel, className }: CopyFieldProps) {
   const { t } = useTranslation();
+  const copyText = useCopyText();
   const [status, setStatus] = useState<CopyStatus>("idle");
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -32,12 +34,7 @@ export function CopyField({ value, copyLabel, className }: CopyFieldProps) {
 
   const handleCopy = async () => {
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    try {
-      await navigator.clipboard.writeText(value);
-      setStatus("copied");
-    } catch {
-      setStatus("error");
-    }
+    setStatus((await copyText(value)) ? "copied" : "error");
     timeoutRef.current = setTimeout(
       () => setStatus("idle"),
       FEEDBACK_DURATION_MS,

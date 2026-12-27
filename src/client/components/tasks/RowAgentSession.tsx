@@ -2,6 +2,7 @@ import { Clock, ExternalLink, Folder, Hash, Terminal } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentClientIcon } from "@/client/components/agents/AgentClientIcon";
+import { useCopyText } from "@/client/components/CopyFallback";
 import { useToast } from "@/client/components/Toast";
 import { Tooltip } from "@/client/components/Tooltip";
 import { useMe } from "@/client/contexts/MeContext";
@@ -59,6 +60,7 @@ export function useRowSessionAction(session: RowSession | null) {
   const { t } = useTranslation();
   const { me } = useMe();
   const { showToast } = useToast();
+  const copyText = useCopyText();
   // NOTE: a row read before another person signed in on this browser keeps the earlier reader's
   // session, which is never offered to the newcomer.
   const own = session !== null && session.ownerId === me?.user.id;
@@ -70,12 +72,7 @@ export function useRowSessionAction(session: RowSession | null) {
   const which = where ? `${name} · ${where}` : name;
   const action = actionOf(session, shared.templates);
   const copy = async (value: string, done: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
-      showToast(done, "success");
-    } catch {
-      showToast(t("common.copyFailed", "Could not copy"), "error");
-    }
+    if (await copyText(value)) showToast(done, "success");
   };
   const run = async () => {
     if (action.kind === "open") {

@@ -12,6 +12,7 @@ import {
   Skeleton,
   useToast,
 } from "@/client/components";
+import { useCopyText } from "@/client/components/CopyFallback";
 import { EmptyState } from "@/client/components/EmptyState";
 import { api } from "@/client/lib/api";
 import { apiErrorMessage, formatDate } from "@/client/lib/utils";
@@ -55,6 +56,7 @@ export function OrganizationInvitesSection({
 }) {
   const { t, i18n } = useTranslation();
   const { showToast } = useToast();
+  const copyText = useCopyText();
   const [invites, setInvites] = useState<Invite[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [email, setEmail] = useState("");
@@ -205,15 +207,11 @@ export function OrganizationInvitesSection({
   };
 
   const copy = async (link: string) => {
-    try {
-      await navigator.clipboard.writeText(link);
-      showToast(t("invites.linkCopied", "Link copied"), "success");
-    } catch {
-      showToast(
-        t("invites.linkCopyFailed", "Could not copy the link"),
-        "error",
-      );
-    }
+    const copied = await copyText(
+      link,
+      t("invites.linkCopyFailed", "Could not copy the link"),
+    );
+    if (copied) showToast(t("invites.linkCopied", "Link copied"), "success");
   };
 
   return (

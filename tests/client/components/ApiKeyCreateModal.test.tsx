@@ -11,15 +11,19 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import type { McpServerDetails } from "@/client/components/agents/PasteInstructions";
 import {
   type ApiKeyCreateInput,
   ApiKeyCreateModal,
   type ApiKeyCreateResult,
 } from "@/client/components/api-keys/ApiKeyCreateModal";
 import { useModalController } from "@/client/components/Modal";
+import { ToastProvider } from "@/client/components/Toast";
 
 const TOKEN = `fzp_${"a".repeat(43)}`;
 const ORIGIN = "https://projects.example.com";
+const SLUG = "projects-example-com";
+const SERVER = { url: `${ORIGIN}/api/mcp`, pluginSlug: SLUG };
 
 const mockWriteText = mock(async (_: string) => {});
 Object.defineProperty(navigator, "clipboard", {
@@ -41,37 +45,39 @@ const onCreate = mock(
 const onCreated = mock((_: { token: string }) => {});
 
 function Harness({
-  mcpOrigin,
+  mcpServer,
   operator,
   withAdmin = operator,
 }: {
-  mcpOrigin?: string;
+  mcpServer?: McpServerDetails;
   operator?: boolean;
   withAdmin?: boolean;
 }) {
   const modal = useModalController();
   return (
-    <TooltipPrimitive.Provider>
-      <button type="button" onClick={() => modal.open()}>
-        open-harness
-      </button>
-      {/* NOTE: closes the controller directly, the way a programmatic close from the parent
+    <ToastProvider>
+      <TooltipPrimitive.Provider>
+        <button type="button" onClick={() => modal.open()}>
+          open-harness
+        </button>
+        {/* NOTE: closes the controller directly, the way a programmatic close from the parent
           would (Modal's own doc: "a programmatic modal.close() ... bypasses this by design"),
           standing in for any future close path that is not gated by `closeDisabled` the way
           Cancel/Esc/X/outside-click/Back all are today. */}
-      <button type="button" onClick={() => modal.close()}>
-        force-close-harness
-      </button>
-      <ApiKeyCreateModal
-        modal={modal}
-        title="New API key"
-        scopes={withAdmin ? ["read", "write", "admin"] : ["read", "write"]}
-        onCreate={onCreate}
-        onCreated={onCreated}
-        mcpOrigin={mcpOrigin}
-        operator={operator}
-      />
-    </TooltipPrimitive.Provider>
+        <button type="button" onClick={() => modal.close()}>
+          force-close-harness
+        </button>
+        <ApiKeyCreateModal
+          modal={modal}
+          title="New API key"
+          scopes={withAdmin ? ["read", "write", "admin"] : ["read", "write"]}
+          onCreate={onCreate}
+          onCreated={onCreated}
+          mcpServer={mcpServer}
+          operator={operator}
+        />
+      </TooltipPrimitive.Provider>
+    </ToastProvider>
   );
 }
 
@@ -132,96 +138,70 @@ describe("ApiKeyCreateModal", () => {
   // NOTE: fazer-ai/projects#181. The command used to carry the new token in double quotes, and the
   // shell wrote it into ~/.claude.json in plaintext. The token now appears once on this screen, in
   // its own field, and nothing else on it (shown or copied) carries it.
-  test("with an origin it offers the claude mcp add command with the variable in single quotes, never the token", async () => {
-    render(<Harness mcpOrigin={ORIGIN} />);
-    const dialog = await openAndCreate();
-
-    const command = `claude mcp add --transport http -s user projects ${ORIGIN}/api/mcp --header 'Authorization: Bearer \${PROJECTS_TOKEN}'`;
-    expect(within(dialog).getByText(command)).toBeInTheDocument();
-    expect((dialog.textContent ?? "").split(TOKEN)).toHaveLength(2);
-    expect(
-      within(dialog).getByText(
-        "read -rs PROJECTS_TOKEN && export PROJECTS_TOKEN",
-      ),
-    ).toBeInTheDocument();
-
-    await act(async () => {
-      fireEvent.click(
-        within(dialog).getByRole("button", {
-          name: /copy claude code command/i,
-        }),
-      );
-    });
-    expect(mockWriteText).toHaveBeenLastCalledWith(command);
-
-    // NOTE: fazer-ai/projects#821. Codex reads the same variable, through its own flag.
-    const codex = `codex mcp add projects --url ${ORIGIN}/api/mcp --bearer-token-env-var PROJECTS_TOKEN`;
-    expect(within(dialog).getByText(codex)).toBeInTheDocument();
-    await act(async () => {
-      fireEvent.click(
-        within(dialog).getByRole("button", { name: /copy codex command/i }),
-      );
-    });
-    expect(mockWriteText).toHaveBeenLastCalledWith(codex);
-
-    for (const button of within(dialog).getAllByRole("button", {
-      name: /^copy/i,
-    })) {
-      if (/copy token/i.test(button.getAttribute("aria-label") ?? "")) continue;
-      mockWriteText.mockClear();
-      await act(async () => {
-        fireEvent.click(button);
-      });
-      expect(mockWriteText).toHaveBeenCalledTimes(1);
-      expect(mockWriteText.mock.calls[0]?.[0]).not.toContain(TOKEN);
-    }
-  });
-
-  // NOTE: fazer-ai/projects#1059. Windows PowerShell has no `read -s`, so a Windows browser also
-  // gets the PowerShell way to read the key, and keeps the POSIX one for WSL and Git Bash.
-  test("on Windows it also offers the PowerShell command that reads the key", async () => {
-    const original = Object.getOwnPropertyDescriptor(
-      window.navigator,
-      "userAgent",
-    );
-    Object.defineProperty(window.navigator, "userAgent", {
-      configurable: true,
-      get: () => "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
-    });
+  test("it offers one message per client that connects with this key, and never carries it", async () => {
+    localStorage.setItem("@app:mcp-client", "codex");
     try {
-      render(<Harness mcpOrigin={ORIGIN} />);
+      render(<Harness mcpServer={SERVER} />);
       const dialog = await openAndCreate();
+      expect((dialog.textContent ?? "").split(TOKEN)).toHaveLength(2);
+      expect(dialog.querySelector("details, pre, ol, ul")).toBeNull();
+      const client = within(dialog).getByRole("combobox", {
+        name: "Connect an agent with this key",
+      });
+      expect(client).toHaveValue("codex");
+      const copy = async () => {
+        mockWriteText.mockClear();
+        await act(async () => {
+          fireEvent.click(
+            within(dialog).getByRole("button", { name: "Copy instructions" }),
+          );
+        });
+        return String(mockWriteText.mock.calls[0]?.[0]);
+      };
+      const read = "read -rs PROJECTS_TOKEN && export PROJECTS_TOKEN";
       const windows =
         "$env:PROJECTS_TOKEN = [Net.NetworkCredential]::new('', (Read-Host -AsSecureString 'projects key')).Password";
-      expect(within(dialog).getByText(windows)).toBeInTheDocument();
-      expect(
-        within(dialog).getByText(
-          "read -rs PROJECTS_TOKEN && export PROJECTS_TOKEN",
-        ),
-      ).toBeInTheDocument();
-      await act(async () => {
-        fireEvent.click(
-          within(dialog).getByRole("button", {
-            name: /copy powershell variable command/i,
-          }),
-        );
-      });
-      expect(mockWriteText).toHaveBeenLastCalledWith(windows);
+      for (const [kind, parts] of [
+        [
+          "codex",
+          [
+            read,
+            windows,
+            `codex mcp add projects --url ${ORIGIN}/api/mcp --bearer-token-env-var PROJECTS_TOKEN`,
+            `codex plugin remove ${SLUG}@${SLUG}`,
+          ],
+        ],
+        [
+          "claude",
+          [
+            read,
+            windows,
+            `claude mcp add --transport http -s user projects ${ORIGIN}/api/mcp --header 'Authorization: Bearer \${PROJECTS_TOKEN}'`,
+            `claude plugin uninstall ${SLUG}@${SLUG}`,
+          ],
+        ],
+        ["hermes", ["~/.hermes/.env", "PROJECTS_TOKEN=<key>"]],
+        ["other", ["with the header Authorization: Bearer"]],
+      ] as const) {
+        fireEvent.change(client, { target: { value: kind } });
+        const text = await copy();
+        for (const part of parts) expect(text).toContain(part);
+        expect(text).toContain("an API key, which I have already created");
+        expect(text).toContain("save the key in my password manager");
+        // NOTE: the key exists, so nothing asks for another one, signs in or keeps an old connection.
+        expect(text).not.toContain("New key");
+        expect(text).not.toContain("create no key");
+        expect(text).not.toContain("no browser");
+        expect(text).not.toContain("plugin install ");
+        expect(text).not.toContain(TOKEN);
+      }
     } finally {
-      if (original)
-        Object.defineProperty(window.navigator, "userAgent", original);
-      else delete (window.navigator as { userAgent?: string }).userAgent;
+      localStorage.removeItem("@app:mcp-client");
     }
-  });
-
-  test("elsewhere it offers only the POSIX command", async () => {
-    render(<Harness mcpOrigin={ORIGIN} />);
-    const dialog = await openAndCreate();
-    expect(dialog.textContent ?? "").not.toContain("Read-Host");
   });
 
   test("the token is gone once the modal closes, and reopening starts a new key", async () => {
-    render(<Harness mcpOrigin={ORIGIN} />);
+    render(<Harness mcpServer={SERVER} />);
     await openAndCreate();
 
     fireEvent.click(screen.getByRole("button", { name: /^done$/i }));
@@ -237,7 +217,7 @@ describe("ApiKeyCreateModal", () => {
   // NOTE: stricter than "not on screen after reopening": the old token must never be committed to
   // the DOM at all, not even for the one render an effect-based reset would let through.
   test("reopening never puts the previous token back in the DOM, not even for one commit", async () => {
-    render(<Harness mcpOrigin={ORIGIN} />);
+    render(<Harness mcpServer={SERVER} />);
     await openAndCreate();
     fireEvent.click(screen.getByRole("button", { name: /^done$/i }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -394,12 +374,9 @@ describe("ApiKeyCreateModal", () => {
     fireEvent.click(screen.getByRole("button", { name: /create key/i }));
     await waitFor(() => expect(onCreate).toHaveBeenCalledTimes(1));
 
-    // NOTE: `hidden: true` because Radix marks the rest of the page `aria-hidden` while the dialog
-    // is open, which `getByRole` excludes by default; this button is a test-only stand-in for a
-    // programmatic close and does not need to be reachable by an assistive-tech query.
-    fireEvent.click(
-      screen.getByRole("button", { name: "force-close-harness", hidden: true }),
-    );
+    // NOTE: by its text, since Radix hides the rest of the page from roles and names while the dialog
+    // is open; this button is a test-only stand-in for a programmatic close.
+    fireEvent.click(screen.getByText("force-close-harness"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
     await act(async () => {

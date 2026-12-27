@@ -4,6 +4,7 @@ import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import { BrowserRouter } from "react-router";
 import { GlobalApiToasts, ToastProvider } from "@/client/components";
 import { CollabRouteReporter } from "@/client/components/CollabRouteReporter";
+import { CopyFallbackProvider } from "@/client/components/CopyFallback";
 import { NavGuardProvider } from "@/client/components/NavGuard";
 import { OrganizationGate } from "@/client/components/OrganizationGate";
 import { ServiceWorkerUpdater } from "@/client/components/ServiceWorkerUpdater";
@@ -42,21 +43,23 @@ export function App() {
                   {/* NOTE: inside the router (it navigates) and outside the routes, so the
                       discard dialog outlives the page it guards. */}
                   <NavGuardProvider>
-                    <SidebarProvider>
-                      {/* NOTE: fazer-ai/projects#654. Above the routes, so a report in progress
+                    <CopyFallbackProvider>
+                      <SidebarProvider>
+                        {/* NOTE: fazer-ai/projects#654. Above the routes, so a report in progress
                           survives navigation. */}
-                      <BugReportProvider routePattern={routePattern}>
-                        <SetupGate>
-                          {pageBasename() ? (
-                            <OrganizationGate>
-                              <ViewRoutes />
-                            </OrganizationGate>
-                          ) : (
-                            <RootRoutes />
-                          )}
-                        </SetupGate>
-                      </BugReportProvider>
-                    </SidebarProvider>
+                        <BugReportProvider routePattern={routePattern}>
+                          <SetupGate>
+                            {pageBasename() ? (
+                              <OrganizationGate>
+                                <ViewRoutes />
+                              </OrganizationGate>
+                            ) : (
+                              <RootRoutes />
+                            )}
+                          </SetupGate>
+                        </BugReportProvider>
+                      </SidebarProvider>
+                    </CopyFallbackProvider>
                   </NavGuardProvider>
                 </BrowserRouter>
               </MeProvider>

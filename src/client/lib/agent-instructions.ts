@@ -1,12 +1,24 @@
 import type { TFunction } from "i18next";
 import type { McpInstallSnippet } from "@/client/lib/mcp-clients";
 import {
+  CLAUDE_REMOVE_SERVER,
+  CLAUDE_SHOW_SERVER,
+  CODEX_REMOVE_SERVER,
+  CODEX_SHOW_SERVER,
   claudeCodeSetup,
   claudeHookServer,
+  claudeKeyCommand,
   claudeToolPrefix,
+  codexKeyCommand,
   codexSetup,
   codexToolPrefix,
+  HERMES_ENV_FILE,
+  hermesKeyConfig,
   KEY_READ_COMMAND,
+  MCP_TOKEN_ENV,
+  manualServerHidesPlugin,
+  SECOND_SERVER_NAME,
+  SECOND_TOKEN_ENV,
 } from "@/shared/agent-plugin";
 
 // NOTE: fazer-ai/projects#1059. The message the connect card copies for a person to paste into their
@@ -14,7 +26,7 @@ import {
 // runs and what it asks the person to do by hand), then whoami. The rest of the setup (the session
 // hooks of a client without the plugin, the details of each step) is what the `agent_setup` tool
 // answers, and the agent reads it once connected. The commands come from `src/shared/agent-plugin.ts`,
-// the same ones the screen and the tool show.
+// the same ones the tool answers.
 
 export type InstructionsClient =
   | "claude"
@@ -34,29 +46,29 @@ export interface AgentInstructionsInput {
   pluginSlug: string;
   // NOTE: MCP_DCR_ENABLED. Off, every client connects with a key.
   clientRegistration: boolean;
+  // NOTE: the message of a key just created: it connects with that key, whatever the registration.
+  keyCreated: boolean;
   // NOTE: the client's own command or config entry for the browser sign-in.
   snippet: McpInstallSnippet;
-  windows: boolean;
-  // NOTE: the Agents and MCP guide in the screen's language, where the key path is.
-  guideUrl: string;
   // NOTE: Settings → Agents in the organization the card is in, absolute, so a key created from the
   // copied link opens that organization (Codex r17 on #1060).
   agentsUrl: string;
-  // NOTE: the client's own next step after its snippet (Hermes's login and reload, Claude Code's /mcp),
-  // the one the manual section shows.
+  // NOTE: the client's own next step after its snippet (Hermes's login and reload, Claude Code's /mcp).
   nextStep: string;
   // NOTE: the slug of the organization the card is in, null when the address names none (organization
   // 1); a sign-in can open another one (Codex r29 and r30 on #1060).
   organization: string | null;
 }
 
+const code = (command: string) => `\`${command}\``;
 const fence = (code: string) => `\`\`\`\n${code}\n\`\`\``;
 
 export function agentInstructions(
   t: TFunction,
   input: AgentInstructionsInput,
 ): string {
-  const { client, clientName, pluginSlug, clientRegistration, windows } = input;
+  const { client, clientName, pluginSlug, keyCreated } = input;
+  const signIn = input.clientRegistration && !keyCreated;
   const origin = input.origin.replace(/\/+$/, "");
   const mcpUrl = `${origin}/api/mcp`;
   const plugin =
@@ -64,6 +76,8 @@ export function agentInstructions(
       ? (client === "claude" ? claudeCodeSetup : codexSetup)(origin, pluginSlug)
       : null;
   const terminalClient = client === "claude" || client === "codex";
+  const manualHidden =
+    terminalClient && manualServerHidesPlugin(client, pluginSlug);
 
   const parts: string[] = [
     t(
@@ -74,43 +88,179 @@ export function agentInstructions(
   ];
   const steps: string[] = [];
   // NOTE: a plain restart opens a new conversation, which has none of this message, so the restart
-  // itself reopens this one: from the same folder it is the latest (Codex r23 and r24 on #1060).
-  const resumeCommand =
-    client === "codex" ? "codex resume --last" : "claude --continue";
+  // itself reopens this one, by its own id: the folder's latest may be another (fazer-ai/projects#1490).
+  // Both clients put the id in the shell their commands run in (Claude Code 2.1.358, Codex 0.177.3).
+  const [resumeCommand, resumeVariable, resumeLatest] =
+    client === "codex"
+      ? ["codex resume <id>", "CODEX_THREAD_ID", "codex resume --last"]
+      : ["claude --resume <id>", "CLAUDE_CODE_SESSION_ID", "claude --continue"];
+  const resumeHint = () =>
+    t(
+      "agentInstructions.resumeHint",
+      "Give me that command ready, with your own session id in the place of <id>: it is in the {{variable}} variable of your shell. If you cannot find it, use {{latest}}.",
+      { variable: resumeVariable, latest: resumeLatest },
+    );
 
-  if (!clientRegistration) {
+  const askWhich = () =>
+    t(
+      "agentInstructions.askWhich",
+      "If there is none, go on. If there is one, tell me its address, ask me which of these two I want, and remove nothing before I answer:",
+    );
+  // NOTE: the same two ways `agent_setup` offers, before the key is read, since the old
+  // server may expand the same variable. `header`: a client that is handed the key, with no variable
+  // of ours in its steps. `signIn`: no key at all.
+  const existingServer = (how: "key" | "header" | "signIn"): string => {
+    const command =
+      client === "claude"
+        ? { show: CLAUDE_SHOW_SERVER, remove: CLAUDE_REMOVE_SERVER }
+        : client === "codex"
+          ? { show: CODEX_SHOW_SERVER, remove: CODEX_REMOVE_SERVER }
+          : null;
+    const names = { name: SECOND_SERVER_NAME, variable: SECOND_TOKEN_ENV };
+    let keep: string;
+    if (how === "key") {
+      keep = t(
+        "agentInstructions.serverKeep",
+        "Keep it: in the steps below, change projects to another name, such as {{name}}, and PROJECTS_TOKEN to {{variable}}. With the same variable, the old server would receive the new key.",
+        names,
+      );
+    } else if (how === "header") {
+      keep = t(
+        "agentInstructions.serverKeepHeader",
+        "Keep it: give this one another name, such as {{name}}. If the client reads the key from a variable, use another variable too: with the same one, the old server would receive the new key.",
+        names,
+      );
+    } else {
+      keep = t(
+        "agentInstructions.serverKeepName",
+        "Keep it: in the steps below, change projects to another name, such as {{name}}.",
+        names,
+      );
+    }
+    return [
+      t(
+        "agentInstructions.serverExists",
+        "See whether {{client}} already has a server named projects.",
+        { client: clientName },
+      ) + (command ? `\n\n${fence(command.show)}` : ""),
+      askWhich(),
+      `- ${
+        command
+          ? t(
+              "agentInstructions.serverReplace",
+              "Replace it: run {{remove}} and go on with the name projects.",
+              { remove: code(command.remove) },
+            )
+          : t(
+              "agentInstructions.serverReplaceConfig",
+              "Replace it: take it out of the client's config and go on with the name projects.",
+            )
+      }\n- ${keep}`,
+    ].join("\n\n");
+  };
+
+  if (!keyCreated && (!signIn || !plugin)) {
+    // NOTE: turning the registration off cuts no connection made before it, so one that answers for
+    // this organization stays, by a key or by a sign-in. The plugin's own path has its comparison of
+    // the two, in the end. One for another organization stays too, and the steps add a second
+    // (Claude r3 on #1492). `agent_setup` needs no scope, so it answers when whoami is refused.
+    const anyOrganization = t(
+      "agentInstructions.organizationIWant",
+      "the one I want",
+    );
     parts.push(
       t(
-        "agentInstructions.keyOnly",
-        "This server does not allow signing in through the browser, so you connect with an API key.",
+        "agentInstructions.alreadyConnected",
+        "First: if you already have the tools of this server ({{origin}}), call whoami on them. If the organization is {{organization}}, you are connected: tell me which agent answered, keep that connection, skip the numbered steps, create no key and remove nothing, unless I ask for another agent. If whoami is refused because the credential has no read scope, call agent_setup: if it answers, ask me whether that connection is for {{organization}}, and keep it if it is. With another organization, or a credential with no scope left, follow the numbered steps.",
+        {
+          origin,
+          organization: input.organization || anyOrganization,
+        },
       ),
+    );
+  }
+  if (signIn) {
+    // NOTE: before any step, so a machine with no browser never installs a plugin it cannot sign in.
+    parts.push(
+      t(
+        "agentInstructions.noBrowserNewKey",
+        "If this machine has no browser for me to sign in, or {{client}} cannot sign in through the browser, stop here and ask me to create a key with New key in Settings → Agents ({{agentsUrl}}). That screen gives me other instructions to paste here, which connect you with the key.",
+        { agentsUrl: input.agentsUrl, client: clientName },
+      ),
+    );
+  }
+
+  if (!signIn) {
+    parts.push(
+      keyCreated
+        ? t(
+            "agentInstructions.keyCreated",
+            "You connect with an API key, which I have already created. Never ask me for it in this conversation.",
+          )
+        : t(
+            "agentInstructions.keyOrClientId",
+            "This server does not let a new client sign in through the browser, so you connect with an API key. Only if I say its operator registered {{client}} and gave me a client ID, set that ID in {{client}} and sign in through the browser instead.",
+            { client: clientName },
+          ),
     );
     if (plugin) {
       steps.push(
-        `${t("agentInstructions.removePlugin", "If this instance's plugin is installed, remove it:")}\n\n${fence(plugin.remove)}`,
+        `${t("agentInstructions.removePlugin", "If this instance's plugin is installed, ask me whether to remove it: I keep it only if I still use its connection, as another agent or in another organization. If the command says it is not installed, go on:")}\n\n${fence(plugin.remove)}`,
       );
     }
     if (terminalClient) {
       steps.push(
-        `${t(
-          "agentInstructions.askKey",
-          "Ask me to create a key with New key in Settings → Agents ({{agentsUrl}}) and to keep it, without showing it, in the PROJECTS_TOKEN variable of the terminal that starts {{client}}:",
-          { agentsUrl: input.agentsUrl, client: clientName },
-        )}\n\n${fence(KEY_READ_COMMAND.posix)}${
-          // NOTE: a Windows viewer may run the client in WSL or Git Bash, so both forms (Codex r20).
-          windows
-            ? `\n\n${t("agentInstructions.inPowerShell", "In Windows PowerShell:")}\n\n${fence(KEY_READ_COMMAND.windows)}`
-            : ""
-        }`,
+        existingServer("key"),
+        `${
+          keyCreated
+            ? t(
+                "agentInstructions.askSavedKey",
+                "Ask me to save the key in my password manager and to read it, without showing it, into the PROJECTS_TOKEN variable of the terminal that starts {{client}}. The variable ends with that terminal, and each new one needs this command and the same key again:",
+                { client: clientName },
+              )
+            : t(
+                "agentInstructions.askKey",
+                "Ask me to create a key with New key in Settings → Agents ({{agentsUrl}}) and to keep it, without showing it, in the PROJECTS_TOKEN variable of the terminal that starts {{client}}. Tell me to save it in my password manager too: the variable ends with that terminal, and each new one needs this command and the same key again:",
+                { agentsUrl: input.agentsUrl, client: clientName },
+              )
+        }\n\n${fence(KEY_READ_COMMAND.posix)}\n\n${
+          // NOTE: always both forms: the client may run on another machine than the browser, and on
+          // Windows it may be in WSL or Git Bash.
+          t("agentInstructions.inPowerShell", "In Windows PowerShell:")
+        }\n\n${fence(KEY_READ_COMMAND.windows)}`,
         `${t("agentInstructions.registerServer", "Register the server:")}\n\n${fence(
           client === "claude"
-            ? `claude mcp add --transport http -s user projects ${mcpUrl} --header 'Authorization: Bearer \${PROJECTS_TOKEN}'`
-            : `codex mcp add projects --url ${mcpUrl} --bearer-token-env-var PROJECTS_TOKEN`,
+            ? claudeKeyCommand(mcpUrl)
+            : codexKeyCommand(mcpUrl),
         )}`,
-        t(
+        `${t(
           "agentInstructions.restartFromTerminal",
           'Ask me to restart {{client}} from that terminal, in the same folder, with {{command}}, which reopens this conversation, and then to send you "continue".',
           { client: clientName, command: resumeCommand },
+        )} ${resumeHint()}`,
+      );
+    } else if (client === "hermes") {
+      steps.push(
+        existingServer("key"),
+        keyCreated
+          ? t(
+              "agentInstructions.hermesSavedKey",
+              "Ask me to save the key in my password manager and to add it myself to {{file}}, in the line {{variable}}=<key>.",
+              { file: HERMES_ENV_FILE, variable: MCP_TOKEN_ENV },
+            )
+          : t(
+              "agentInstructions.hermesKey",
+              "Ask me to create a key with New key in Settings → Agents ({{agentsUrl}}), save it in my password manager and add it myself to {{file}}, in the line {{variable}}=<key>. Never ask me for the key in this conversation.",
+              {
+                agentsUrl: input.agentsUrl,
+                file: HERMES_ENV_FILE,
+                variable: MCP_TOKEN_ENV,
+              },
+            ),
+        `${t("agentInstructions.hermesKeyConfig", "Add the server to {{file}}:", { file: input.snippet.location })}\n\n${fence(hermesKeyConfig(mcpUrl))}`,
+        t(
+          "agentInstructions.hermesReload",
+          'Ask me to run /reload-mcp and send you "continue".',
         ),
       );
     } else {
@@ -118,11 +268,17 @@ export function agentInstructions(
       // variable and no restart (Codex r17 on #1060), and the person pastes it into the client, never into
       // the conversation (Codex r20).
       steps.push(
-        t(
-          "agentInstructions.askKeyHeader",
-          "Ask me to create a key with New key in Settings → Agents ({{agentsUrl}}).",
-          { agentsUrl: input.agentsUrl },
-        ),
+        existingServer("header"),
+        keyCreated
+          ? t(
+              "agentInstructions.saveKey",
+              "Ask me to save the key in my password manager.",
+            )
+          : t(
+              "agentInstructions.askKeyHeader",
+              "Ask me to create a key with New key in Settings → Agents ({{agentsUrl}}) and to save it in my password manager.",
+              { agentsUrl: input.agentsUrl },
+            ),
         t(
           "agentInstructions.registerWithHeader",
           "Register the server {{url}} in {{client}} with the header Authorization: Bearer, and drop any browser sign-in setting (such as auth: oauth). Never ask me for the key in this conversation: leave its place empty and tell me where to paste it in {{client}} (its credential field, or an environment variable if it reads one).",
@@ -147,23 +303,32 @@ export function agentInstructions(
     steps.push(
       // NOTE: the per-message title hook is said before the install, as the manual steps do (Codex r17).
       `${t("agentInstructions.claudeInstallPlugin", "Install this instance's plugin, which brings the server and the hooks that record your sessions on the tasks. Tell me first that, with each message I send in any session, its hooks send the server the session's id and name, never the message:")}\n\n${fence(`${plugin.addMarketplace}\n${plugin.install}`)}`,
-      t(
+      `${t(
         "agentInstructions.claudeSignIn",
         'Ask me to restart Claude Code in the same folder with {{command}}, which reopens this conversation, then run /mcp, pick {{server}} and choose Authenticate: I sign in through the browser and pick which agent you act as. Then I send you "continue".',
         { server: claudeHookServer(pluginSlug), command: resumeCommand },
-      ),
+      )} ${resumeHint()}`,
     );
   } else if (plugin && client === "codex") {
+    if (manualHidden) {
+      steps.push(
+        [
+          `${t("agentInstructions.codexSameName", "See whether a server named projects was added to Codex by hand. The plugin's has the same name, and Codex would use the one added by hand:")}\n\n${fence(CODEX_SHOW_SERVER)}`,
+          askWhich(),
+          `- ${t("agentInstructions.sameNameReplace", "Replace it: run {{remove}}.", { remove: code(CODEX_REMOVE_SERVER) })}\n- ${t("agentInstructions.sameNameKeep", "Keep it: add it again under another name, such as {{name}}, and then run {{remove}}.", { name: SECOND_SERVER_NAME, remove: code(CODEX_REMOVE_SERVER) })}`,
+        ].join("\n\n"),
+      );
+    }
     steps.push(
       `${t("agentInstructions.installPlugin", "Install this instance's plugin, which brings the server and the hooks that record your sessions on the tasks:")}\n\n${fence(`${plugin.addMarketplace}\n${plugin.install}`)}`,
       `${t("agentInstructions.codexSignIn", "Run this to open the browser, where I sign in and pick which agent you act as:")}\n\n${fence(plugin.signIn)}`,
       // NOTE: a running conversation keeps the tools it started with, so the plugin's server answers
       // only after a restart (Codex r25 on #1060).
-      t(
+      `${t(
         "agentInstructions.codexTrustHooks",
         'Ask me to restart Codex in the same folder with {{command}}, which reopens this conversation with the plugin loaded, then open /hooks, trust every hook of the plugin and send you "continue".',
         { command: resumeCommand },
-      ),
+      )} ${resumeHint()}`,
     );
   } else {
     let where: string;
@@ -177,6 +342,7 @@ export function agentInstructions(
       });
     }
     steps.push(
+      existingServer("signIn"),
       `${t("agentInstructions.addServer", "Add the server to {{client}} ({{where}}):", { client: clientName, where })}\n\n${fence(input.snippet.code)}`,
       input.nextStep,
       t(
@@ -192,7 +358,7 @@ export function agentInstructions(
     // (Codex r29 on #1060).
     t(
       "agentInstructions.whoami",
-      "Once connected, call whoami and tell me which agent and which organization you are connected as. If the key has no read scope, whoami refuses: call agent_setup instead, which needs no scope, and tell me only that the connection works, since the agent cannot be checked without read.",
+      "Once connected, call whoami on the server you just added and tell me which agent and which organization you are connected as. If the key has no read scope, whoami refuses: call agent_setup instead, which needs no scope, and tell me only that the connection works, since the agent cannot be checked without read.",
     ),
   );
   // NOTE: a manual connection is removed only after the plugin's identity is confirmed, so a sign-in
@@ -200,7 +366,7 @@ export function agentInstructions(
   const removeManual = () =>
     t(
       "agentInstructions.removeManual",
-      "Only after the plugin's own whoami ({{tool}}) confirms the agent and the organization, if this server or its session hooks were added to {{client}} by hand before, remove them: the plugin brings both. If that tool cannot confirm them, keep them.",
+      "If this server was also added to {{client}} by hand before, compare its whoami with the plugin's ({{tool}}). Only when both answer with the same agent and organization, remove the one added by hand and its session hooks: the plugin brings both. In any other case, keep it and tell me.",
       {
         client: clientName,
         // NOTE: the plugin's own tool, since a manual server answers whoami too (Codex r32 on #1060).
@@ -216,11 +382,24 @@ export function agentInstructions(
       ),
     );
   }
-  if (plugin && clientRegistration) parts.push(removeManual());
+  if (plugin && signIn) {
+    parts.push(
+      manualHidden
+        ? t(
+            "agentInstructions.removeManualHooks",
+            "If I added the session hooks to {{file}} by hand, remove them: the plugin brings its own, and each one would run twice.",
+            { file: "~/.codex/hooks.json" },
+          )
+        : removeManual(),
+    );
+    parts.push(
+      `${t("agentInstructions.signInFailed", "If the browser sign-in fails and we go on with a key, first remove the plugin, whose hooks would keep calling the server with no sign-in:")}\n\n${fence(plugin.remove)}`,
+    );
+  }
 
   // NOTE: the plugin carries the hooks; without it, `agent_setup` says how to record sessions, by the
   // client's hooks or, with none, by agent_session_link (Codex r17 on #1060).
-  if (!plugin || !clientRegistration) {
+  if (!plugin || !signIn) {
     if (terminalClient) {
       parts.push(
         t(
@@ -238,15 +417,6 @@ export function agentInstructions(
         ),
       );
     }
-  }
-  if (clientRegistration) {
-    parts.push(
-      t(
-        "agentInstructions.noBrowser",
-        "If this machine has no browser for me to sign in, or {{client}} cannot sign in through the browser, tell me: we connect with a key instead, as the guide explains: {{guide}}",
-        { guide: input.guideUrl, client: clientName },
-      ),
-    );
   }
   return `${parts.join("\n\n")}\n`;
 }

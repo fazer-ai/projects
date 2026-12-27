@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { Button } from "@/client/components/Button";
+import { useCopyText } from "@/client/components/CopyFallback";
 import { useToast } from "@/client/components/Toast";
 import { taskPath, useOpenTask } from "@/client/lib/taskLinks";
 import { fetchComment } from "@/client/lib/tasks";
@@ -36,6 +37,7 @@ export function StrandedCommentDrafts({
 }) {
   const { t } = useTranslation();
   const { showToast } = useToast();
+  const copyText = useCopyText();
   const openTask = useOpenTask();
   const [where, setWhere] = useState<Record<string, Where>>({});
   const asked = useRef(new Set<string>());
@@ -100,15 +102,12 @@ export function StrandedCommentDrafts({
   if (count === 0) return null;
 
   const copy = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
+    const copied = await copyText(
+      text,
+      t("task.comments.stranded.copyFailed", "Could not copy the draft"),
+    );
+    if (copied)
       showToast(t("task.comments.stranded.copied", "Draft copied"), "success");
-    } catch {
-      showToast(
-        t("task.comments.stranded.copyFailed", "Could not copy the draft"),
-        "error",
-      );
-    }
   };
 
   return (

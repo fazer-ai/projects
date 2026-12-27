@@ -111,6 +111,52 @@ export const KEY_READ_COMMAND = {
     "$env:PROJECTS_TOKEN = [Net.NetworkCredential]::new('', (Read-Host -AsSecureString 'projects key')).Password",
 } as const;
 
+// NOTE: the name a server added without the plugin is registered under, in every client.
+export const MCP_SERVER_NAME = "projects";
+
+// NOTE: the variable the key commands reference instead of the key (fazer-ai/projects#181).
+export const MCP_TOKEN_ENV = "PROJECTS_TOKEN";
+
+// NOTE: the commands that connect a client by a key, in one place for the screen, the copied
+// instructions and `agent_setup` (fazer-ai/projects#1490). Single quotes, so the shell leaves the
+// reference for Claude Code to expand at each connection (docs/mcp.md).
+export function claudeKeyCommand(mcpUrl: string): string {
+  return `claude mcp add --transport http -s user ${MCP_SERVER_NAME} ${mcpUrl} --header 'Authorization: Bearer \${${MCP_TOKEN_ENV}}'`;
+}
+
+export function codexKeyCommand(mcpUrl: string): string {
+  return `codex mcp add ${MCP_SERVER_NAME} --url ${mcpUrl} --bearer-token-env-var ${MCP_TOKEN_ENV}`;
+}
+
+// NOTE: Claude Code refuses to add a name it already has (exit 1, measured on 2.1.358), and Codex
+// replaces it (0.177.3).
+export const CLAUDE_SHOW_SERVER = `claude mcp get ${MCP_SERVER_NAME}`;
+export const CODEX_SHOW_SERVER = `codex mcp get ${MCP_SERVER_NAME}`;
+export const CLAUDE_REMOVE_SERVER = `claude mcp remove ${MCP_SERVER_NAME} -s user`;
+export const CODEX_REMOVE_SERVER = `codex mcp remove ${MCP_SERVER_NAME}`;
+
+// NOTE: the examples for a second server by key next to the first. Another name alone is not enough:
+// every client expands the variable in each server's header, so with one variable the server already
+// there would receive this instance's key (Claude r1 on fazer-ai/projects#1492).
+export const SECOND_SERVER_NAME = "projects2";
+export const SECOND_TOKEN_ENV = "PROJECTS2_TOKEN";
+
+// NOTE: Hermes resolves the reference from its environment, `~/.hermes/.env` included, at each
+// connection (measured with `hermes mcp test`).
+export const HERMES_ENV_FILE = "~/.hermes/.env";
+export function hermesKeyConfig(mcpUrl: string): string {
+  return `mcp_servers:\n  ${MCP_SERVER_NAME}:\n    url: "${mcpUrl}"\n    headers:\n      Authorization: "Bearer \${${MCP_TOKEN_ENV}}"`;
+}
+
+// NOTE: with PLUGIN_SLUG=projects, Codex's plugin server and one added by hand share the name, and
+// Codex uses the one added by hand (measured on 0.177.3), so it goes before the plugin signs in.
+export function manualServerHidesPlugin(
+  client: "claude" | "codex",
+  slug: string,
+): boolean {
+  return client === "codex" && codexHookServer(slug) === MCP_SERVER_NAME;
+}
+
 export function claudeCodeSetup(
   origin: string,
   slug: string,

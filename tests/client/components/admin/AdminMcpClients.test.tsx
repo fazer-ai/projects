@@ -121,6 +121,34 @@ function mount() {
 // with every live token of the instance in a second request. Now a page of clients comes with each
 // client's own live tokens, which the row shows under it.
 describe("AdminMcpClients", () => {
+  // NOTE: fazer-ai/projects#1056.
+  test("shows the ID of a client the operator registered, and not of one that registered itself", async () => {
+    const byHand = {
+      ...client("mcp_estoque", "Estoque"),
+      dynamicallyRegistered: false,
+      unverified: false,
+    };
+    const fake = installFakeApi(
+      withTokens({
+        "GET /api/mcp/admin/clients": () => ({
+          clients: [byHand, client("mcp_claude", "Claude")],
+          total: 2,
+          page: 1,
+          pageSize: 20,
+          totalPages: 1,
+        }),
+      }),
+    );
+    restore = fake.restore;
+    mount();
+    expect(await screen.findByText("mcp_estoque")).toBeInTheDocument();
+    expect(
+      screen.getAllByRole("button", { name: "Copy client ID" }),
+    ).toHaveLength(1);
+    expect(screen.getByText("Claude")).toBeInTheDocument();
+    expect(screen.queryByText("mcp_claude")).toBeNull();
+  });
+
   test("pages the clients, each with every live token asked for the clients of its page", async () => {
     const fake = installFakeApi(
       withTokens({

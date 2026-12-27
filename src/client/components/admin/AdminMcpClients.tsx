@@ -8,6 +8,7 @@ import {
   ConfirmDialog,
   type ConfirmPayload,
 } from "@/client/components/ConfirmDialog";
+import { CopyField } from "@/client/components/CopyField";
 import { EmptyState } from "@/client/components/EmptyState";
 import { useModalController } from "@/client/components/Modal";
 import {
@@ -446,6 +447,25 @@ export function AdminMcpClients() {
                         <TimeCell value={client.createdAt} />
                       </span>
                     </div>
+                    {/* NOTE: fazer-ai/projects#1056. One registered by the operator signs in only with
+                        this ID in its config; one that registered itself already holds its own. */}
+                    {!gone && client.dynamicallyRegistered === false && (
+                      <div className="flex flex-col gap-1 text-sm text-text-secondary">
+                        <span>
+                          {t(
+                            "mcp.admin.clientId",
+                            "Client ID, for whoever sets this client up:",
+                          )}
+                        </span>
+                        <CopyField
+                          value={client.clientId}
+                          copyLabel={t(
+                            "mcp.admin.copyClientId",
+                            "Copy client ID",
+                          )}
+                        />
+                      </div>
+                    )}
                   </div>
                   {!gone && (
                     <>

@@ -7,7 +7,8 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { ConnectWithKeySteps } from "@/client/components/api-keys/ConnectWithKeySteps";
+import type { McpServerDetails } from "@/client/components/agents/PasteInstructions";
+import { ConnectWithKey } from "@/client/components/api-keys/ConnectWithKey";
 import { Button } from "@/client/components/Button";
 import { CopyField } from "@/client/components/CopyField";
 import { FormField } from "@/client/components/FormField";
@@ -53,9 +54,9 @@ interface ApiKeyCreateModalProps {
     idempotencyKey: string,
   ) => Promise<ApiKeyCreateResult>;
   onCreated?: (key: CreatedApiKey) => void;
-  // NOTE: when set, the token screen also shows how to connect Claude Code to this origin. The
-  // commands reference PROJECTS_TOKEN and never carry the token (fazer-ai/projects#181).
-  mcpOrigin?: string;
+  // NOTE: when set, the token screen also offers the message that connects an agent with this key. It
+  // never carries the token (fazer-ai/projects#181).
+  mcpServer?: McpServerDetails;
   // NOTE: fazer-ai/projects#887. The person is the instance operator: an `admin` key may be minted for
   // the operator's MCP tools, on purpose, with its own switch (no other key reaches them).
   operator?: boolean;
@@ -92,7 +93,7 @@ export function ApiKeyCreateModal({
   scopes,
   onCreate,
   onCreated,
-  mcpOrigin,
+  mcpServer,
   operator = false,
 }: ApiKeyCreateModalProps) {
   const { t } = useTranslation();
@@ -327,14 +328,7 @@ export function ApiKeyCreateModal({
               copyLabel={t("apiKeys.copyToken", "Copy token")}
             />
           </div>
-          {mcpOrigin && (
-            <div className="flex flex-col gap-1.5">
-              <span className="text-sm font-medium text-text-secondary">
-                {t("apiKeys.connectWithKey", "Connect Claude Code or Codex")}
-              </span>
-              <ConnectWithKeySteps origin={mcpOrigin} freshKey />
-            </div>
-          )}
+          {mcpServer && <ConnectWithKey {...mcpServer} />}
         </div>
       ) : (
         <form

@@ -214,6 +214,7 @@ describe("agentSetupFor", () => {
     slug: "projects-fazer-ai",
     clientRegistration: true,
     scopes: ["read", "write"],
+    signedIn: false,
   };
 
   test("Claude Code and Codex install the plugin, in order, and end with the check", () => {
@@ -255,10 +256,10 @@ describe("agentSetupFor", () => {
 
   test("a client without plugins gets the hooks to add, one without hooks the link tool", () => {
     expect(agentSetupFor("other-hooks", ctx).plugin).toBeNull();
-    expect(agentSetupFor("other-hooks", ctx).steps[1]?.text).toContain(
+    expect(agentSetupFor("other-hooks", ctx).steps[2]?.text).toContain(
       "agent_session_touch",
     );
-    expect(agentSetupFor("no-hooks", ctx).steps[1]?.text).toContain(
+    expect(agentSetupFor("no-hooks", ctx).steps[2]?.text).toContain(
       "agent_session_link",
     );
   });
@@ -267,7 +268,7 @@ describe("agentSetupFor", () => {
   test("a trailing slash on the public URL never doubles the slash of an address", () => {
     const slashed = { ...ctx, origin: "https://projects.fazer.ai/" };
     for (const client of ["other-hooks", "no-hooks"] as const) {
-      const text = agentSetupFor(client, slashed).steps[0]?.text ?? "";
+      const text = agentSetupFor(client, slashed).steps[1]?.text ?? "";
       expect(text).toContain("https://projects.fazer.ai/api/mcp");
       expect(text).not.toContain("//api");
     }
@@ -289,7 +290,7 @@ describe("agentSetupFor", () => {
       const all = setup.steps
         .map((s) => `${s.text} ${s.command ?? ""}`)
         .join(" ");
-      expect(all).toContain("Create key");
+      expect(all).toContain("New key");
       expect(all).not.toContain("plugin marketplace");
       expect(all).not.toContain("signing in through the browser");
     }
@@ -319,7 +320,9 @@ describe("agentSetupFor", () => {
       const steps = [...(setup.keyPath?.steps ?? [])];
       if (client === "claude-code" || client === "codex") {
         const [remove] = steps.splice(1, 1);
-        expect(remove?.text).toContain("remove it before registering");
+        expect(remove?.text).toContain(
+          "ask your person whether to remove it before you register",
+        );
         expect(remove?.command).toBe(
           client === "claude-code"
             ? `claude plugin uninstall ${ctx.slug}@${ctx.slug}`
@@ -334,16 +337,22 @@ describe("agentSetupFor", () => {
         ).map((s) => s.command),
       );
       if (client === "claude-code" || client === "codex")
-        expect(off.steps[1]?.text).toContain("remove it before registering");
-      const first = steps[0];
+        expect(off.steps[1]?.text).toContain(
+          "ask your person whether to remove it before you register",
+        );
+      expect(steps[0]?.text).not.toContain("browser sign-in is off");
+      // NOTE: a server of the same name is looked for before the key exists (Claude r2 on #1492).
+      expect(steps[0]?.text).toContain("already has a server named projects");
+      expect(steps[0]?.text).toContain("remove nothing before they answer");
+      expect(steps[0]?.text).toContain("PROJECTS2_TOKEN");
+      const first = steps[1];
       expect(first?.text.startsWith("Create an API key")).toBe(true);
-      expect(first?.text).not.toContain("browser sign-in is off");
       if (client === "claude-code" || client === "codex") {
         expect(first?.windowsCommand).toContain("Read-Host -AsSecureString");
       } else {
         // NOTE: Codex r11 on #1060: a hosted client has no terminal, so no shell to read the key in.
         expect(first?.command).toBeUndefined();
-        expect(steps[1]?.text).toContain("Authorization: Bearer <key>");
+        expect(steps[2]?.text).toContain("Authorization: Bearer <key>");
       }
       expect(off.keyPath).toBeUndefined();
     }
@@ -359,22 +368,22 @@ describe("agentSetupFor", () => {
         .join(" ");
       expect(all).not.toContain("write scope");
     }
-    expect(agentSetupFor("no-hooks", readOnly).steps[1]?.text).toContain(
+    expect(agentSetupFor("no-hooks", readOnly).steps[2]?.text).toContain(
       "any scope",
     );
     const keyed = agentSetupFor("codex", {
       ...readOnly,
       clientRegistration: false,
     });
-    expect(keyed.steps[0]?.text).toContain(
+    expect(keyed.steps.map((s) => s.text).join(" ")).toContain(
       "recording its sessions needs neither",
     );
   });
 
   test("a client whose hooks only run commands falls back to agent_session_link", () => {
     const setup = agentSetupFor("other-hooks", ctx);
-    expect(setup.steps[2]?.text).toContain("shell commands");
-    expect(setup.steps[2]?.text).toContain("agent_session_link");
+    expect(setup.steps[3]?.text).toContain("shell commands");
+    expect(setup.steps[3]?.text).toContain("agent_session_link");
     expect(setup.check).toContain("agent_session_link");
     const off = agentSetupFor("other-hooks", {
       ...ctx,
@@ -388,11 +397,11 @@ describe("agentSetupFor", () => {
       ...ctx,
       clientRegistration: false,
     });
-    expect(off.steps[0]?.command).toBe(
-      "read -rs PROJECTS_TOKEN && export PROJECTS_TOKEN",
+    const read = off.steps.find(
+      (s) => s.command === "read -rs PROJECTS_TOKEN && export PROJECTS_TOKEN",
     );
-    expect(off.steps[0]?.windowsCommand).toContain("Read-Host -AsSecureString");
-    expect(off.steps[0]?.windowsCommand).not.toContain("&&");
+    expect(read?.windowsCommand).toContain("Read-Host -AsSecureString");
+    expect(read?.windowsCommand).not.toContain("&&");
     const update = agentSetupFor("claude-code", ctx).steps.find((s) =>
       s.command?.includes("marketplace update"),
     );
@@ -468,9 +477,154 @@ describe("agentSetupFor", () => {
   test("the key path says to launch the client from the terminal that read the key", () => {
     const off = { ...ctx, clientRegistration: false };
     for (const client of ["claude-code", "codex"] as const) {
-      expect(agentSetupFor(client, off).steps[0]?.text).toContain(
-        "launched again from that terminal",
-      );
+      expect(
+        agentSetupFor(client, off)
+          .steps.map((s) => s.text)
+          .join(" "),
+      ).toContain("launched again from that terminal");
     }
+  });
+
+  // NOTE: fazer-ai/projects#1490, from here down.
+  const CLIENTS = ["claude-code", "codex", "other-hooks", "no-hooks"] as const;
+  const textOf = (steps: readonly { text: string; command?: string }[]) =>
+    steps.map((s) => `${s.text} ${s.command ?? ""}`).join("\n");
+
+  test("a sign-in from before the registration went off is kept, with the key only for another client", () => {
+    const kept = { ...ctx, clientRegistration: false, signedIn: true };
+    for (const client of CLIENTS) {
+      const setup = agentSetupFor(client, kept);
+      const all = textOf(setup.steps);
+      expect(all).toContain("already connected");
+      expect(all).not.toContain("API key for your agent");
+      expect(all).not.toContain("uninstall");
+      expect(all).not.toContain("plugin remove");
+      expect(all).not.toContain("mcp add");
+      expect(setup.keyPath?.text).toContain("another client");
+      expect(textOf(setup.keyPath?.steps ?? [])).toContain("Create an API key");
+    }
+    // NOTE: the plugin's connection records by itself, one added by hand still needs the hooks.
+    const claude = textOf(agentSetupFor("claude-code", kept).steps);
+    expect(claude).toContain("mcp__plugin_projects-fazer-ai_projects__<tool>");
+    expect(claude).toContain("agent_session_touch");
+    expect(claude).toContain("UserPromptSubmit");
+    const codex = textOf(agentSetupFor("codex", kept).steps);
+    expect(codex).toContain("mcp__projects_fazer_ai__<tool>");
+    expect(codex).not.toContain("UserPromptSubmit");
+    expect(textOf(agentSetupFor("no-hooks", kept).steps)).toContain(
+      "agent_session_link",
+    );
+    expect(agentSetupFor("no-hooks", kept).check).toContain(
+      "after agent_session_link",
+    );
+    // NOTE: with the registration on, a sign-in still gets the plugin.
+    expect(
+      agentSetupFor("codex", { ...ctx, signedIn: true }).plugin,
+    ).not.toBeNull();
+  });
+
+  test("a credential with no scope left is told to connect with another key", () => {
+    for (const client of CLIENTS) {
+      for (const clientRegistration of [true, false]) {
+        const setup = agentSetupFor(client, {
+          ...ctx,
+          clientRegistration,
+          scopes: [],
+        });
+        expect(setup.steps[0]?.text).toContain("has no scope it can use now");
+        expect(setup.steps[0]?.text).toContain("with read or write: ");
+        expect(textOf(setup.steps)).toMatch(/create an API key/i);
+        expect(setup.check).toContain("the new key was created with");
+      }
+    }
+  });
+
+  test("the key steps say what to do with a server of the same name, a missing plugin and a new terminal", () => {
+    const claude = textOf(
+      agentSetupFor("claude-code", ctx).keyPath?.steps ?? [],
+    );
+    expect(claude).toContain("claude mcp get projects");
+    expect(claude).toContain("claude mcp remove projects -s user");
+    const codex = textOf(agentSetupFor("codex", ctx).keyPath?.steps ?? []);
+    expect(codex).toContain("codex mcp get projects");
+    expect(codex).toContain("codex mcp remove projects");
+    for (const all of [claude, codex]) {
+      // NOTE: a server kept next to this one needs another variable, or it would receive this key, so
+      // it is looked for before the key is read (Claude r1 on #1492).
+      expect(all).toContain("PROJECTS2_TOKEN");
+      expect(all.indexOf(" mcp get projects")).toBeLessThan(
+        all.indexOf("read -rs PROJECTS_TOKEN"),
+      );
+      expect(all).toContain("remove nothing before they answer");
+      expect(all).toContain("Replace it: ");
+      expect(all).toContain("Keep it: ");
+      expect(all).toContain("plugin is not installed");
+      expect(all).toContain("password manager");
+      expect(all).toContain("not a new key");
+    }
+  });
+
+  test("a server added by hand goes only when it acts as the same agent and organization", () => {
+    for (const client of ["claude-code", "codex"] as const) {
+      const last = agentSetupFor(client, ctx).steps.at(-1)?.text;
+      expect(last).toContain("whoami on both");
+      expect(last).toContain("Another agent or organization: keep it");
+    }
+  });
+
+  // NOTE: fazer-ai/projects#1490, Claude r3 on #1492.
+  test("signing in by the browser also looks for a server of the same name, with no variable in it", () => {
+    for (const client of ["other-hooks", "no-hooks"] as const) {
+      const [first, second] = agentSetupFor(client, ctx).steps;
+      expect(first?.text).toContain("already has a server named projects");
+      expect(first?.text).toContain("remove nothing before they answer");
+      expect(first?.text).toContain("projects2");
+      expect(first?.text).not.toContain("PROJECTS2_TOKEN");
+      expect(second?.text).toContain("Register the MCP server");
+    }
+  });
+
+  test("with registration off, the key path also covers another agent or organization", () => {
+    const setup = agentSetupFor("codex", {
+      ...ctx,
+      clientRegistration: false,
+      signedIn: true,
+    });
+    expect(setup.keyPath?.text).toContain("in another organization");
+  });
+
+  test("with PLUGIN_SLUG=projects, Codex drops the server added by hand before the plugin", () => {
+    const same = { ...ctx, slug: "projects" };
+    const codex = agentSetupFor("codex", same);
+    // NOTE: the command to run is the one that looks, never the one that removes (#1490).
+    expect(codex.steps[0]?.command).toBe("codex mcp get projects");
+    expect(codex.steps[0]?.text).toContain("codex mcp remove projects");
+    expect(codex.steps[0]?.text).toContain("remove nothing before they answer");
+    expect(codex.steps[1]?.command).toContain("plugin marketplace add");
+    expect(codex.steps.at(-1)?.text).not.toContain("whoami on both");
+    expect(textOf(agentSetupFor("claude-code", same).steps)).not.toContain(
+      "mcp remove",
+    );
+    expect(textOf(agentSetupFor("codex", ctx).steps)).not.toContain(
+      "mcp remove",
+    );
+    expect(
+      textOf(
+        agentSetupFor("codex", {
+          ...same,
+          clientRegistration: false,
+          signedIn: true,
+        }).steps,
+      ),
+    ).toContain("codex plugin list");
+  });
+
+  test("linking a session by hand asks for the address of a hosted one", () => {
+    expect(textOf(agentSetupFor("no-hooks", ctx).steps)).toContain(
+      "url (the session's address",
+    );
+    expect(textOf(agentSetupFor("other-hooks", ctx).steps)).toContain(
+      "url (the session's address",
+    );
   });
 });

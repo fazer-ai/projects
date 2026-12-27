@@ -12,6 +12,7 @@ import { type MouseEvent, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { buttonClasses } from "@/client/components/Button";
+import { useCopyText } from "@/client/components/CopyFallback";
 import { useLeaveModal } from "@/client/components/Modal";
 import { usePortalContainer } from "@/client/components/PortalContainer";
 import {
@@ -52,6 +53,7 @@ export function SessionCopyMenu({
 }) {
   const { t } = useTranslation();
   const { showToast } = useToast();
+  const copyText = useCopyText();
   const portalContainer = usePortalContainer();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const outsideFocus = useOutsideCloseFocus(triggerRef);
@@ -78,12 +80,7 @@ export function SessionCopyMenu({
     setOpen(false);
   };
   const copy = async (value: string, done: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
-      showToast(done, "success");
-    } catch {
-      showToast(t("common.copyFailed", "Could not copy"), "error");
-    }
+    if (await copyText(value)) showToast(done, "success");
   };
   const item = (icon: typeof Copy, label: string, onSelect: () => void) => {
     const Icon = icon;

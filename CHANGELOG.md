@@ -4,6 +4,7 @@ Notes an operator needs at release time. The full list of changes of a release i
 
 ## Unreleased
 
+- **Admin, MCP clients shows the ID of a client you registered** (fazer-ai/projects#1056), to hand to whoever sets it up. Useful with `MCP_DCR_ENABLED=false`, where a new client signs in through the browser only with an ID from you.
 - **An organization can write rules for its agents** (fazer-ai/projects#1345). An owner or admin writes them in Settings, Organization, and the MCP server sends them to every agent of that organization from its next session (`docs/mcp.md`). The migration adds three empty columns to `organizations`, and nothing changes until someone writes a text.
 - **An organization's deletion that cannot go on now shows as a failed job** (fazer-ai/projects#900). An error that does not pass by itself, like a missing database permission, used to be tried again every five minutes with nothing to see. Now the job ends `DEAD` after its attempts, with the error on it: look for it with `bun jobs list --status DEAD` (kinds `organization_deletion` and `deletion_objects`), fix the cause and run `bun jobs retry <id>`, which goes on from where it stopped. A file the bucket refuses no longer holds the others (`docs/deletion.md`, sections 3 and 4).
 - **A database outage in the middle of a job no longer costs it an attempt** (fazer-ai/projects#900). The outcome of a run is written once the database is back, for every kind of job, so a few outages in a row no longer leave one `DEAD` with `claim expired` (`docs/jobs.md`).

@@ -1451,6 +1451,41 @@ describeIntegration("MCP OAuth against a real database", () => {
     }
   });
 
+  // NOTE: fazer-ai/projects#1490.
+  test("with registration closed, agent_setup keeps a connection made before and sends a key's client to a key", async () => {
+    const ana = await person("ana");
+    const clientId = await register();
+    const signedIn = await connect(ana.cookie, clientId);
+    const key = await createKeyByCookie(ana.cookie, {
+      name: "chave",
+      scopes: ["read"],
+    });
+    type Setup = {
+      steps: { text: string; command?: string }[];
+      keyPath?: { steps: { command?: string }[] };
+    };
+    const setup = (accessToken: string) =>
+      toolData<Setup>(accessToken, "agent_setup", { client: "claude-code" });
+    const registers = (steps: { command?: string }[] = []) =>
+      steps.some((s) => s.command?.startsWith("claude mcp add"));
+
+    config.mcp.dcrEnabled = false;
+    try {
+      const kept = await setup(signedIn.access_token);
+      expect(kept.steps[0]?.text).toContain("already connected");
+      expect(registers(kept.steps)).toBe(false);
+      expect(registers(kept.keyPath?.steps)).toBe(true);
+
+      const keyed = await setup(key.token);
+      expect(registers(keyed.steps)).toBe(true);
+      expect(keyed.keyPath).toBeUndefined();
+    } finally {
+      config.mcp.dcrEnabled = true;
+    }
+    const open = await setup(signedIn.access_token);
+    expect(open.steps[0]?.command).toStartWith("claude plugin marketplace add");
+  });
+
   test("a token minted for the REST resource opens /api/v1 as the agent, and not the MCP server (#455)", async () => {
     const ana = await person("ana");
     const clientId = await register();

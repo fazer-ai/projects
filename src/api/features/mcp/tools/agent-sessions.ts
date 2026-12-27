@@ -377,7 +377,7 @@ const AGENT_SESSION_REMOVE = defineTool({
 const AGENT_SETUP = defineTool({
   name: "agent_setup",
   description:
-    "How to make this instance record your agent sessions on the tasks you work on, for one client: claude-code and codex install this instance's plugin (the MCP server, the session hooks and a usage skill, served from the instance itself over git), other-hooks gets the hooks to add to a client with hooks but no plugins, no-hooks the instruction to call agent_session_link. Returns { client, plugin: { slug, gitUrl } | null, steps: [{ text, command?, windowsCommand? }], check, keyPath?: { text, steps, check } }: relay the steps to your person in order, with each command exactly as given (windowsCommand in Windows PowerShell), and run the check at the end. keyPath, present when the steps sign in through a browser, is the same client by an API key, for one that cannot open a browser, with its own check.",
+    "How to make this instance record your agent sessions on the tasks you work on, for one client: claude-code and codex install this instance's plugin (the MCP server, the session hooks and a usage skill, served from the instance itself over git), other-hooks gets the hooks to add to a client with hooks but no plugins, no-hooks the instruction to call agent_session_link. Returns { client, plugin: { slug, gitUrl } | null, steps: [{ text, command?, windowsCommand? }], check, keyPath?: { text, steps, check } }: relay the steps to your person in order, with each command exactly as given (windowsCommand in Windows PowerShell), and run the check at the end. keyPath, present when the steps sign in through a browser or keep a connection that did, is the same client by an API key, with its own check: its text says when to use it.",
   mode: "read",
   // NOTE: no scope: the steps are public, and a write-only credential records its sessions as well
   // as a read-only one does, so neither is refused the instructions (Codex r1 on #1058).
@@ -391,6 +391,7 @@ const AGENT_SETUP = defineTool({
       slug: config.agentPlugin.slug,
       clientRegistration: config.mcp.dcrEnabled,
       scopes: principal.scopes,
+      signedIn: principal.oauthClientId != null,
     }),
 });
 

@@ -1,4 +1,4 @@
-import { MCP_SERVER_NAME } from "@/client/lib/api-keys";
+import { MCP_SERVER_NAME } from "@/shared/agent-plugin";
 
 // NOTE: the MCP clients the connect screen offers, in the order its picker shows them, ported from
 // the template's `src/client/lib/mcp.ts` (fullstack-master#286, fazer-ai/projects#821). "other" is
@@ -17,6 +17,29 @@ export type McpClientKind = (typeof MCP_CLIENTS)[number];
 
 export function isMcpClientKind(value: unknown): value is McpClientKind {
   return (MCP_CLIENTS as readonly unknown[]).includes(value);
+}
+
+// NOTE: the client this person uses, a per-viewer convenience, so browser storage is its home; every
+// read and write is guarded because storage can be missing or throw (private windows, blocked site
+// data).
+const STORAGE_KEY = "@app:mcp-client";
+const DEFAULT_CLIENT: McpClientKind = "claude";
+
+export function readStoredMcpClient(): McpClientKind {
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY);
+    return isMcpClientKind(stored) ? stored : DEFAULT_CLIENT;
+  } catch {
+    return DEFAULT_CLIENT;
+  }
+}
+
+export function storeMcpClient(kind: McpClientKind) {
+  try {
+    localStorage.setItem(STORAGE_KEY, kind);
+  } catch {
+    // NOTE: not remembered this time; the picker still works.
+  }
 }
 
 // NOTE: where a snippet goes: a shell command, a config file path, or (for "other") whatever MCP

@@ -2,7 +2,7 @@ import { Check, Copy } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "./Button";
-import { useToast } from "./Toast";
+import { useCopyText } from "./CopyFallback";
 
 const COPY_FEEDBACK_MS = 1500;
 
@@ -26,7 +26,7 @@ export function CopyButton({
   variant?: "primary" | "secondary";
 }) {
   const { t } = useTranslation();
-  const { showToast } = useToast();
+  const copyText = useCopyText();
   const [copied, setCopied] = useState(false);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -38,14 +38,10 @@ export function CopyButton({
   );
 
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      if (timeoutRef.current) clearTimeout(timeoutRef.current);
-      timeoutRef.current = setTimeout(() => setCopied(false), COPY_FEEDBACK_MS);
-    } catch {
-      showToast(t("common.copyFailed", "Could not copy"), "error");
-    }
+    if (!(await copyText(value))) return;
+    setCopied(true);
+    if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    timeoutRef.current = setTimeout(() => setCopied(false), COPY_FEEDBACK_MS);
   };
 
   return (

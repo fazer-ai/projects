@@ -1,16 +1,29 @@
 import {
   type AgentSetupClient,
+  CLAUDE_REMOVE_SERVER,
+  CLAUDE_SHOW_SERVER,
+  CODEX_REMOVE_SERVER,
+  CODEX_SHOW_SERVER,
   claudeCodeSetup,
   claudeHookServer,
+  claudeKeyCommand,
+  claudeToolPrefix,
+  codexKeyCommand,
   codexSetup,
+  codexToolPrefix,
   KEY_READ_COMMAND,
+  MCP_SERVER_NAME,
+  MCP_TOKEN_ENV,
+  manualServerHidesPlugin,
   pluginGitUrl,
+  SECOND_SERVER_NAME,
+  SECOND_TOKEN_ENV,
 } from "@/shared/agent-plugin";
 
 // NOTE: fazer-ai/projects#1034 (docs/agent-plugin.md). What `agent_setup` answers: the steps to
 // record this instance's agent sessions in one client, in the order to run them, so a person can paste
-// one line to their agent ("set up projects for Claude Code") or read the same steps on Settings →
-// Agents. The commands come from `src/shared/agent-plugin.ts`, the same ones the screen shows. English,
+// one line to their agent ("set up projects for Claude Code"). The commands come from
+// `src/shared/agent-plugin.ts`, the same ones the message of Settings → Agents carries. English,
 // like every tool description: the agent relays it in the person's language.
 
 export interface AgentSetupStep {
@@ -26,7 +39,8 @@ export interface AgentSetup {
   steps: AgentSetupStep[];
   check: string;
   // NOTE: with the browser sign-in on, the same client by an API key, for one that cannot open a
-  // browser (a remote machine, a server): the steps the instance gives with the sign-in off
+  // browser (a remote machine, a server), or for another client when this one stays connected: the
+  // steps the instance gives with the sign-in off
   // (fazer-ai/projects#1059), with a check of its own, since the key is not the credential asking.
   keyPath?: { text: string; steps: AgentSetupStep[]; check: string };
 }
@@ -55,8 +69,8 @@ function keyCheckFor(linked: "hook" | "link"): string {
   const forbidden =
     "A key with no read scope gets forbidden from task_get and task_agent_sessions: that is its scope, not a failed connection.";
   return linked === "hook"
-    ? `Check, by the scopes the new key was created with. With read: call task_get on a task you can see, then task_agent_sessions on that task lists this session. Without read: after the first change your person asks for on a task (task_update, say), ${inApp} ${forbidden}`
-    : `Check, by the scopes the new key was created with: call agent_session_link on a task, which any scope may do. With read, task_agent_sessions on that task lists this session. Without read, ${inApp} ${forbidden}`;
+    ? `Check, by the scopes the new key was created with, through the server you just registered (another one of this app may answer too). With read: call task_get on a task you can see, then task_agent_sessions on that task lists this session. Without read: after the first change your person asks for on a task (task_update, say), ${inApp} ${forbidden}`
+    : `Check, by the scopes the new key was created with, through the server you just registered: call agent_session_link on a task, which any scope may do. With read, task_agent_sessions on that task lists this session. Without read, ${inApp} ${forbidden}`;
 }
 
 export interface AgentSetupContext {
@@ -67,7 +81,10 @@ export interface AgentSetupContext {
   // by an API key instead (Codex r1 on #1058).
   clientRegistration: boolean;
   // NOTE: the scopes of the credential asking, so a read-only one is not told to call a write tool.
+  // Empty for a key whose scopes its owner can no longer grant.
   scopes: readonly string[];
+  // NOTE: whether the credential asking is a browser sign-in, not a key.
+  signedIn: boolean;
 }
 
 const HOOKS_STEP = (server: string) =>
@@ -81,12 +98,54 @@ const CLAUDE_TITLE_HOOK_STEP = `Add one more mcp_tool hook, on UserPromptSubmit 
 // them, so the mcp_tool hooks do not apply and it links its sessions as a client with no hooks does
 // (fazer-ai/projects#1059).
 const COMMAND_HOOKS_STEP =
-  "If your client's hooks can only run shell commands, not call an MCP tool, they cannot do this: skip them and, after working on tasks, call agent_session_link with client (your client's lowercase name), session (your session id), cwd (the folder you run in) and taskIds (the tasks you worked on).";
+  "If your client's hooks can only run shell commands, not call an MCP tool, they cannot do this: skip them and, after working on tasks, call agent_session_link with client (your client's lowercase name), session (your session id), cwd (the folder you run in), url (the session's address, only if it is hosted and has one) and taskIds (the tasks you worked on).";
 
 // NOTE: the key's scopes are the agent's work, never the recording: the hooks and agent_session_link
 // take no scope, so a read-only agent stays read-only (fazer-ai/projects#1059).
 const NO_SIGN_IN =
   "This instance does not let a client register itself, so the browser sign-in is off: ";
+
+// NOTE: fazer-ai/projects#1490. An admin-only key whose owner lost the role: it may still ask, and
+// every step after would be refused.
+const NO_SCOPE =
+  "The credential you are using has no scope it can use now (an admin key whose owner is no longer an admin, for one), so it cannot record a session. Connect with another key, with read or write: ";
+
+// NOTE: the variable dies with the terminal, and the client then fails as if the key were bad.
+const KEEP_KEY =
+  "Your person should save the key in a password manager: the variable lasts only while that terminal is open, so each new terminal that opens the client needs this command and the same key again, not a new key.";
+
+const ASK_WHICH =
+  "tell your person its address, ask which of these two they want, and remove nothing before they answer.";
+
+// NOTE: fazer-ai/projects#1490. A server already named like this one: the person chooses, in the same
+// two ways the copied instructions offer. It comes before the key is read, since the
+// old server may expand the same variable, and `codex mcp add` replaces one of the same name without
+// asking.
+function existingServerStep(
+  client: AgentSetupClient,
+  how: "key" | "signIn",
+  intro = "",
+): AgentSetupStep {
+  const [show, remove] =
+    client === "claude-code"
+      ? [CLAUDE_SHOW_SERVER, `run ${CLAUDE_REMOVE_SERVER}`]
+      : client === "codex"
+        ? [CODEX_SHOW_SERVER, `run ${CODEX_REMOVE_SERVER}`]
+        : [undefined, "take it out of the client's config"];
+  // NOTE: the credential that has no scope left is the connection to replace, never one to keep.
+  const connected =
+    intro === NO_SCOPE
+      ? ""
+      : " If it already connects to this instance as the agent and in the organization your person wants, keep it and set up only what records the sessions.";
+  const variable =
+    how === "key"
+      ? `, and ${SECOND_TOKEN_ENV} in the place of ${MCP_TOKEN_ENV}. With the same variable, the old server would receive the new key.`
+      : ".";
+  return {
+    text: `${intro}${intro ? "first" : "First"}, see whether your client already has a server named ${MCP_SERVER_NAME}. If it has none, go on.${connected} Otherwise, ${ASK_WHICH} Replace it: ${remove} and go on with the name ${MCP_SERVER_NAME}. Keep it: in every step below, the hooks included, use another name in the place of ${MCP_SERVER_NAME}, such as ${SECOND_SERVER_NAME}${variable}`,
+    ...(show ? { command: show } : {}),
+  };
+}
 
 function keySteps(
   client: AgentSetupClient,
@@ -94,21 +153,22 @@ function keySteps(
   intro: string,
 ): AgentSetupStep[] {
   const createKey: AgentSetupStep = {
-    text: `${intro}${intro ? "create" : "Create"} an API key for your agent in Settings → Agents (Create key, with the scopes its work needs: read to read tasks, write to change them; recording its sessions needs neither), then, in the terminal you will launch the client from, read it into PROJECTS_TOKEN without echoing it (the command is for Bash or Zsh). The client reads the variable when it starts, so a client already running must be closed and launched again from that terminal. In Windows PowerShell, use the windowsCommand:`,
+    text: `Create an API key for your agent in Settings → Agents (New key, with the scopes its work needs: read to read tasks, write to change them; recording its sessions needs neither), then, in the terminal you will launch the client from, read it into PROJECTS_TOKEN without echoing it (the command is for Bash or Zsh). The client reads the variable when it starts, so a client already running must be closed and launched again from that terminal. ${KEEP_KEY} In Windows PowerShell, use the windowsCommand:`,
     command: KEY_READ_COMMAND.posix,
     windowsCommand: KEY_READ_COMMAND.windows,
   };
   // NOTE: a client that reads no environment variable (n8n, a hosted one) has no terminal to launch
   // from: it is handed the key and sends it as a header (Codex r11 on #1060).
   const createKeyForHeader: AgentSetupStep = {
-    text: `${intro}${intro ? "create" : "Create"} an API key for your agent in Settings → Agents (Create key, with the scopes its work needs: read to read tasks, write to change them; recording its sessions needs neither).`,
+    text: `Create an API key for your agent in Settings → Agents (New key, with the scopes its work needs: read to read tasks, write to change them; recording its sessions needs neither).`,
   };
   if (client === "claude-code") {
     return [
+      existingServerStep(client, "key", intro),
       createKey,
       {
         text: "Register the server with the key, in single quotes so Claude Code reads the variable each time it connects:",
-        command: `claude mcp add --transport http -s user projects ${mcpUrl} --header 'Authorization: Bearer \${PROJECTS_TOKEN}'`,
+        command: claudeKeyCommand(mcpUrl),
       },
       { text: HOOKS_STEP("projects") },
       { text: CLAUDE_TITLE_HOOK_STEP },
@@ -116,10 +176,11 @@ function keySteps(
   }
   if (client === "codex") {
     return [
+      existingServerStep(client, "key", intro),
       createKey,
       {
         text: "Register the server with the key; Codex stores only the variable's name:",
-        command: `codex mcp add projects --url ${mcpUrl} --bearer-token-env-var PROJECTS_TOKEN`,
+        command: codexKeyCommand(mcpUrl),
       },
       {
         text: `${HOOKS_STEP("projects")} Then open /hooks in Codex and trust them.`,
@@ -127,6 +188,7 @@ function keySteps(
     ];
   }
   return [
+    existingServerStep(client, "key", intro),
     createKeyForHeader,
     {
       text: `Register the MCP server ${mcpUrl} in your client, sending the key as the header Authorization: Bearer <key>, and drop any setting that makes it sign in through the browser instead (Hermes's auth: oauth, say). If the client reads environment variables and you keep the key in PROJECTS_TOKEN, reference it in the header with that client's own syntax for a variable.`,
@@ -134,16 +196,51 @@ function keySteps(
   ];
 }
 
+// NOTE: what a client that is already connected may still lack to record its sessions. The tools'
+// prefix says which connection answers: the plugin's brings the hooks, one added by hand does not.
+function recordingSteps(
+  client: AgentSetupClient,
+  slug: string,
+  linkStep: AgentSetupStep,
+): AgentSetupStep[] {
+  if (client === "no-hooks") return [linkStep];
+  if (client === "other-hooks") {
+    return [
+      { text: HOOKS_STEP("the name you chose") },
+      { text: COMMAND_HOOKS_STEP },
+    ];
+  }
+  const [prefix, command] =
+    client === "claude-code"
+      ? [claudeToolPrefix(slug), "claude plugin list"]
+      : [codexToolPrefix(slug), "codex plugin list"];
+  const byPlugin = manualServerHidesPlugin(
+    client === "codex" ? "codex" : "claude",
+    slug,
+  )
+    ? `If ${command} shows the plugin ${slug} installed`
+    : `If this server's tools are named ${prefix}<tool>, they come from this instance's plugin`;
+  return [
+    {
+      text: `${byPlugin}, which already records your sessions: skip to the check. Otherwise the server was added by hand, and the next ${client === "codex" ? "step sets" : "steps set"} up the hooks.`,
+    },
+    {
+      text: `${HOOKS_STEP(MCP_SERVER_NAME)}${client === "codex" ? " Then open /hooks in Codex and trust them." : ""}`,
+    },
+    ...(client === "claude-code" ? [{ text: CLAUDE_TITLE_HOOK_STEP }] : []),
+  ];
+}
+
 export function agentSetupFor(
   client: AgentSetupClient,
   context: AgentSetupContext,
 ): AgentSetup {
-  const { slug, clientRegistration, scopes } = context;
+  const { slug, clientRegistration, scopes, signedIn } = context;
   // NOTE: one origin with no trailing slash for every address below (Codex r1 on #1058).
   const origin = context.origin.replace(/\/+$/, "");
   const mcpUrl = `${origin}/api/mcp`;
   const linkStep: AgentSetupStep = {
-    text: "Your client has no hooks, so nothing links a session by itself: after working on tasks, call agent_session_link with client (your client's lowercase name), session (your session id), cwd (the folder you run in) and taskIds (the tasks you worked on). It works with any scope.",
+    text: "Your client has no hooks, so nothing links a session by itself: after working on tasks, call agent_session_link with client (your client's lowercase name), session (your session id), cwd (the folder you run in), url (the session's address, only if it is hosted and has one, so your person can open it from the task) and taskIds (the tasks you worked on). It works with any scope.",
   };
   const linkCheck = checkFor(scopes, "link");
   const hookCheck = checkFor(scopes, "hook");
@@ -182,22 +279,51 @@ export function agentSetupFor(
       origin,
       slug,
     ).remove;
-    const [createKey, ...rest] = steps;
-    if (!createKey) return steps;
+    const [first, ...rest] = steps;
+    if (!first) return steps;
     return [
-      createKey,
+      first,
       {
-        text: "If you already installed this instance's plugin, remove it before registering the server: its server and hooks would stay next to the one you add with the key.",
+        text: "If this instance's plugin is already installed, ask your person whether to remove it before you register the server: its server and hooks would stay next to the one you add with the key. They keep it only if they still use its connection, as another agent or in another organization. If the command answers that the plugin is not installed, there is nothing to remove: go on.",
         command: remove,
       },
       ...rest,
     ];
   };
+  if (scopes.length === 0) {
+    const other = byKey(NO_SCOPE);
+    return { ...other, steps: withPluginRemoved(other.steps) };
+  }
+  const keyed = byKey("");
+  if (!clientRegistration && signedIn) {
+    // NOTE: turning the registration off revokes no sign-in, so the connection that asked stays, and
+    // only the recording may be missing, when the plugin is not what connected it.
+    return {
+      client,
+      plugin: null,
+      steps: [
+        {
+          text: "This client is already connected: it signed in through the browser, and that keeps working although this instance no longer lets a new client do so. Keep the connection, create no key and remove nothing.",
+        },
+        ...recordingSteps(client, slug, linkStep),
+      ],
+      check:
+        client === "no-hooks"
+          ? linkCheck
+          : client === "other-hooks"
+            ? otherHooksCheck
+            : hookCheck,
+      keyPath: {
+        text: "Only to connect another client, this one on another machine, or this one as another agent or in another organization: these steps use an API key, since a new browser sign-in is off here. Run the check that comes with them, not the one above.",
+        steps: withPluginRemoved(keyed.steps),
+        check: keyed.check,
+      },
+    };
+  }
   if (!clientRegistration) {
     const off = byKey(NO_SIGN_IN);
     return { ...off, steps: withPluginRemoved(off.steps) };
   }
-  const keyed = byKey("");
   const keyPath = {
     text: "If this client cannot sign in through a browser (it runs on a remote machine or a server, say), use these steps instead of the ones above: they connect it with an API key, without the plugin, and record its sessions too. Run the check that comes with them, not the one above.",
     steps: withPluginRemoved(keyed.steps),
@@ -228,7 +354,7 @@ export function agentSetupFor(
           windowsCommand: c.updateWindows,
         },
         {
-          text: "If you registered this server by hand before (claude mcp add) or added the session hooks to ~/.claude/settings.json yourself, remove both: the plugin carries them, and keeping them shows every tool twice and runs the hooks twice.",
+          text: "If you registered this server by hand before (claude mcp add) or added the session hooks to ~/.claude/settings.json yourself, call whoami on both connections. The same agent in the same organization: remove the one made by hand and its hooks, since the plugin carries both, and keeping them shows every tool twice and runs the hooks twice. Another agent or organization: keep it and ask your person.",
         },
       ],
       check: hookCheck,
@@ -241,6 +367,14 @@ export function agentSetupFor(
       client,
       plugin,
       steps: [
+        ...(manualServerHidesPlugin("codex", slug)
+          ? [
+              {
+                text: `First, see whether a server named ${MCP_SERVER_NAME} was added to Codex by hand. The plugin's server has the same name here, and Codex would use the one added by hand. If there is none, go on. Otherwise, ${ASK_WHICH} Replace it: run ${CODEX_REMOVE_SERVER}. Keep it: add it again under another name, such as ${SECOND_SERVER_NAME}, and then run ${CODEX_REMOVE_SERVER}.`,
+                command: CODEX_SHOW_SERVER,
+              },
+            ]
+          : []),
         {
           text: "Add this instance's plugin marketplace (a git repository the instance serves, public and read only):",
           command: c.addMarketplace,
@@ -257,9 +391,13 @@ export function agentSetupFor(
           text: "Codex refreshes the marketplace when a session starts. To update by hand at any time:",
           command: c.update,
         },
-        {
-          text: "If you registered this server by hand before (codex mcp add) or saved the session hooks in ~/.codex/hooks.json yourself, remove both: the plugin carries them, and keeping them shows every tool twice and runs the hooks twice.",
-        },
+        manualServerHidesPlugin("codex", slug)
+          ? {
+              text: "If you saved the session hooks in ~/.codex/hooks.json yourself, remove them: the plugin carries them, and keeping them runs each one twice.",
+            }
+          : {
+              text: "If you registered this server by hand before (codex mcp add) or saved the session hooks in ~/.codex/hooks.json yourself, call whoami on both connections. The same agent in the same organization: remove the one made by hand and its hooks, since the plugin carries both, and keeping them shows every tool twice and runs the hooks twice. Another agent or organization: keep it and ask your person.",
+            },
       ],
       check: hookCheck,
       keyPath,
@@ -273,6 +411,7 @@ export function agentSetupFor(
       client,
       plugin: null,
       steps: [
+        existingServerStep(client, "signIn"),
         register,
         { text: HOOKS_STEP("the name you chose") },
         { text: COMMAND_HOOKS_STEP },
@@ -284,7 +423,7 @@ export function agentSetupFor(
   return {
     client,
     plugin: null,
-    steps: [register, linkStep],
+    steps: [existingServerStep(client, "signIn"), register, linkStep],
     check: linkCheck,
     keyPath,
   };

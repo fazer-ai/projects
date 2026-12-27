@@ -94,7 +94,11 @@ export function SettingsAgentsPage() {
   const confirm = useModalController<ConfirmPayload>();
   const requestIdRef = useRef(0);
 
-  const origin = resolveMcpOrigin(publicUrl);
+  const mcpServer = {
+    url: mcpServerUrl(resolveMcpOrigin(publicUrl)),
+    clientRegistration: mcpClientRegistration,
+    pluginSlug,
+  };
   // NOTE: `admin` on a key is the organization's (fazer-ai/projects#646): offered to its owners and
   // admins, whatever `users.role` says.
   const scopes =
@@ -343,11 +347,7 @@ export function SettingsAgentsPage() {
             "Pick the agent you use and copy the instructions: it connects to this app by itself, and you choose which of your agents it acts as.",
           )}
         </p>
-        <McpClientPicker
-          url={mcpServerUrl(origin)}
-          clientRegistration={mcpClientRegistration}
-          pluginSlug={pluginSlug}
-        />
+        <McpClientPicker {...mcpServer} />
       </Card>
 
       <ResumeTemplatesCard />
@@ -384,7 +384,7 @@ export function SettingsAgentsPage() {
         scopes={scopes}
         onCreate={createKey}
         onCreated={keysChanged}
-        mcpOrigin={origin}
+        mcpServer={mcpServer}
         operator={user?.role === "ADMIN"}
       />
       <ConfirmDialog modal={confirm} />
