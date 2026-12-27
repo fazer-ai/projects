@@ -128,6 +128,7 @@ interface Server {
   // NOTE: the project's tasks, latest change first, which the picker lists with nothing typed.
   setRecent: (recent: Task[], failure?: { status: number } | "offline") => void;
   addExistingLink: (task: Task, kind: LinkKind) => void;
+  unlinked: () => string[];
   linked: () => unknown[];
   // NOTE: the texts searched, and a search that answers with an error from now on.
   searches: () => string[];
@@ -395,6 +396,8 @@ async function open(first: Task, linksRefused = false): Promise<Server> {
       api.calls
         .filter((c) => c.method === "POST" && c.path.endsWith("/links"))
         .map((c) => c.body),
+    unlinked: () =>
+      api.calls.filter((c) => c.method === "DELETE").map((c) => c.path),
     refuseNext: (status, error, times = 1) => {
       refusal = { status, error, times };
     },
@@ -1821,6 +1824,44 @@ describe("the link picker with nothing typed", () => {
     });
     await waitFor(() => expect(optionIds()).not.toContain("22"));
     expect(server.linked()).toHaveLength(2);
+  });
+
+  // NOTE: fazer-ai/projects#1487. The rows stay on screen while the list is read again after a link.
+  test("a row picked while the list is read again after a link is linked too, and a linked one is not unlinked", async () => {
+    const server = await open(makeTask());
+    const recent = many(20, 4) as [Task, Task, Task, Task];
+    server.setRecent(recent);
+    await linksTab();
+    const field = await openPicker();
+    await waitFor(() => expect(optionIds()).toHaveLength(4));
+    const reread = deferred();
+    server.holdRecent(reread.promise);
+    const pick = (name: string) =>
+      fireEvent.click(screen.getByRole("option", { name }), { detail: 1 });
+
+    server.addExistingLink(recent[0], "RELATED");
+    pick("Tarefa 20 #20");
+    await waitFor(() => expect(server.recentPages()).toHaveLength(2));
+    expect(optionIds()).toEqual(["20", "21", "22", "23"]);
+    pick("Tarefa 20 #20");
+    await act(async () => {});
+    expect(server.linked()).toHaveLength(1);
+    expect(server.unlinked()).toEqual([]);
+
+    server.addExistingLink(recent[1], "RELATED");
+    pick("Tarefa 21 #21");
+    await waitFor(() => expect(server.linked()).toHaveLength(2));
+    await waitFor(() => expect(server.recentPages()).toHaveLength(3));
+
+    // NOTE: another text's rows are still no pick while the new answer is on its way.
+    fireEvent.change(field, { target: { value: "zzz" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await act(async () => {});
+    expect(server.linked()).toEqual([
+      { toTaskId: "20", kind: "RELATED" },
+      { toTaskId: "21", kind: "RELATED" },
+    ]);
+    reread.resolve();
   });
 
   test("the list follows a link made elsewhere and the project the task moves to, with the picker open", async () => {

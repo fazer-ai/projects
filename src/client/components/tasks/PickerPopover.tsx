@@ -223,8 +223,15 @@ export function PickerPopover({
     // is still showing and pressing Enter before the new response landed picked Alice, not bob's
     // eventual match (round 19 review, the same family as `TaskSearchBox`'s own fix). Selection has
     // to wait for `loadedFor` to catch up to the CURRENT query, exactly like `canCreate` already does.
-    if (!live || loadedFor !== request) return;
+    // NOTE: the list with nothing typed read again (fazer-ai/projects#1487) is no other query: its rows
+    // are still what the person meant, so one is picked at once. One linked meanwhile stays linked, as
+    // the row on its way out offers no undo.
+    if (!live) return;
     const option = options?.[index];
+    if (loadedFor !== request) {
+      const reread = text === "" && loadedFor?.startsWith(EMPTY);
+      if (!reread || !option || selectedIds.has(option.id)) return;
+    }
     if (option) {
       void run(() => onToggle(option, !selectedIds.has(option.id)));
     } else if (canCreate && index === (options?.length ?? 0) && onCreate) {
@@ -503,7 +510,7 @@ export function PickerPopover({
                 onKeyDown={() => undefined}
                 onMouseMove={() => setActive(options?.length ?? 0)}
                 className={cn(
-                  "flex items-center gap-2 rounded-md px-2 py-1.5 text-sm",
+                  "flex scroll-m-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm",
                   {
                     "bg-bg-hover text-text-primary":
                       active === (options?.length ?? 0),
