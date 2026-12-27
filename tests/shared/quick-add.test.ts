@@ -324,6 +324,200 @@ describe("parseQuickAdd: a range is a start and a due date", () => {
     ]);
   });
 
+  // NOTE: fazer-ai/projects#1503.
+  test.each([
+    ["Pagar da segunda à quinta parcela", "pt", null],
+    ["Pagar entre a segunda e a quinta parcela", "pt", null],
+    ["Gostaria de ter até sexta o relatório", "pt", "2026-12-11"],
+    ["Jantar 10/12 até 20 pessoas", "pt", "2026-12-10"],
+    ["Loja aberta dia 15 até 2 da tarde", "pt", "2026-12-15"],
+    ["Enviar relatório de 10/12 a 3 clientes", "pt", "2026-12-10"],
+    ["Peso de 10/12 a 20.5 kg", "pt", "2026-12-10"],
+    ["Send invoice from Dec 10 to 3 clients", "en", "2026-12-10"],
+    ["Hide from sun until friday", "en", "2026-12-11"],
+  ] as const)(
+    "%p counts or names something, it is no range",
+    (text, locale, due) => {
+      const [, start, date] = range(text, locale);
+      expect(start).toBeNull();
+      expect(date).toBe(due);
+    },
+  );
+
+  test.each([
+    ["Obra de ter a qui", "Obra", "2026-12-15", "2026-12-17"],
+    ["Obra de seg até sexta", "Obra", "2026-12-14", "2026-12-18"],
+    [
+      "Obra de sexta até terça com a equipe",
+      "Obra com a equipe",
+      "2026-12-11",
+      "2026-12-15",
+    ],
+    [
+      "Obra de sexta até terça-feira geral",
+      "Obra geral",
+      "2026-12-11",
+      "2026-12-15",
+    ],
+    [
+      "Férias do dia 10 ao 15, com a família",
+      "Férias, com a família",
+      "2026-12-10",
+      "2026-12-15",
+    ],
+    [
+      "Férias do dia 10 ao 15 com a família",
+      "Férias com a família",
+      "2026-12-10",
+      "2026-12-15",
+    ],
+    [
+      "Obra do dia 10 às 9h ao 15",
+      "Obra",
+      "2026-12-10 09:00",
+      "2026-12-15 23:59",
+    ],
+    [
+      "Obra do dia 10 às 9h até 15 às 18h",
+      "Obra",
+      "2026-12-10 09:00",
+      "2026-12-15 18:00",
+    ],
+    ["Contrato de 01/01 a 31/12/9999", "Contrato", "9999-01-01", "9999-12-31"],
+    ["Obra de 28/12 a 05/01/2028", "Obra", "2027-12-28", "2028-01-05"],
+    [
+      "Férias do dia 10 ao 15 na Bahia",
+      "Férias na Bahia",
+      "2026-12-10",
+      "2026-12-15",
+    ],
+  ])("%p is still a range", (text, title, start, due) => {
+    expect(range(text)).toEqual([title, start, due]);
+  });
+
+  test("a number or a time after a time is the hour the day ends", () => {
+    const day = ["2026-12-10 14:00", "2026-12-10 16:00"];
+    for (const text of [
+      "Meeting Dec 10 at 2pm until 4",
+      "Meeting Dec 10 at 2pm until 4pm",
+      "Meeting from Dec 10 at 2pm to 4",
+    ])
+      expect(range(text, "en")).toEqual(["Meeting", ...day]);
+    for (const text of [
+      "Reunião amanhã às 14h até 16",
+      "Reunião amanhã às 14h até às 16h",
+    ])
+      expect(range(text)).toEqual(["Reunião", ...day]);
+    expect(range("Meeting Dec 10 at 2pm until 4:30", "en")).toEqual([
+      "Meeting",
+      "2026-12-10 14:00",
+      "2026-12-10 16:30",
+    ]);
+    expect(range("Meeting Dec 10 at 2pm until 4 in room 3", "en")).toEqual([
+      "Meeting in room 3",
+      ...day,
+    ]);
+    expect(range("Meeting Dec 10 at 2pm until 4 people", "en")[1]).toBeNull();
+    expect(range("Reunião amanhã às 14h até 9h")[1]).toBeNull();
+    expect(range("Obra do dia 10 às 14h até 13")).toEqual([
+      "Obra",
+      "2026-12-10 14:00",
+      "2026-12-13 23:59",
+    ]);
+    expect(range("Obra do dia 10 às 9h até 25")).toEqual([
+      "Obra",
+      "2026-12-10 09:00",
+      "2026-12-25 23:59",
+    ]);
+    expect(range("Obra do dia 10 às 9h até 15, às 18h")).toEqual([
+      "Obra",
+      "2026-12-10 09:00",
+      "2026-12-15 18:00",
+    ]);
+  });
+
+  test("an end hour past midnight is the next day's", () => {
+    for (const text of [
+      "Festa 10/12 às 22h até 2",
+      "Festa 10/12 às 22h até 2h",
+    ])
+      expect(range(text)).toEqual([
+        "Festa",
+        "2026-12-10 22:00",
+        "2026-12-11 02:00",
+      ]);
+    expect(range("Party Dec 10 at 11pm until 2", "en")).toEqual([
+      "Party",
+      "2026-12-10 23:00",
+      "2026-12-11 02:00",
+    ]);
+    expect(range("Plantão 10/12 às 19h até 7h")).toEqual([
+      "Plantão",
+      "2026-12-10 19:00",
+      "2026-12-11 07:00",
+    ]);
+  });
+
+  test("a first day a short month skips began the last time it came around", () => {
+    for (const [today, start, due] of [
+      ["2026-11-03", "2026-10-31", "2026-11-05"],
+      ["2027-02-02", "2027-01-31", "2027-02-05"],
+    ] as const)
+      expect(range("Obra do dia 31 ao dia 5", "pt", { today })).toEqual([
+        "Obra",
+        start,
+        due,
+      ]);
+  });
+
+  test("February 29 did not begin on the 28th of the year before", () => {
+    expect(
+      range("Obra de 29/02 a 10/03", "pt", { today: "2027-03-05" }),
+    ).toEqual(["Obra", "2028-02-29", "2028-03-10"]);
+  });
+
+  test("a first day the month before does not have is this month's", () => {
+    expect(
+      range("Obra do dia 31 ao dia 5", "pt", { today: "2026-12-02" }),
+    ).toEqual(["Obra", "2026-12-31", "2027-01-05"]);
+  });
+
+  test("a repetition's name in a tag keeps the range", () => {
+    for (const projects of [[], [{ id: "9", title: "Weekly" }]]) {
+      const draft = parseQuickAdd(
+        "Report from Dec 10 to Dec 15 #Weekly",
+        ctx("en", { projects }),
+      );
+      expect([draft.startDate, draft.date, draft.recurrence]).toEqual([
+        "2026-12-10",
+        "2026-12-15",
+        null,
+      ]);
+    }
+  });
+
+  test("one Monday to Friday is a range, not every working day", () => {
+    for (const which of ["next", "this"])
+      expect(range(`Trip from ${which} monday to friday`, "en")).toEqual([
+        "Trip",
+        "2026-12-14",
+        "2026-12-18",
+      ]);
+    expect(range("Trip from sun to thurs", "en")).toEqual([
+      "Trip",
+      "2026-12-13",
+      "2026-12-17",
+    ]);
+    const week = parseQuickAdd(
+      "Practice this from monday to friday",
+      ctx("en"),
+    );
+    expect([week.title, week.startDate]).toEqual(["Practice this", null]);
+    expect(week.recurrence).toBe("FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR");
+    const alone = parseQuickAdd("Trip this monday to friday", ctx("en"));
+    expect([alone.recurrence, alone.date]).toEqual([null, "2026-12-14"]);
+  });
+
   test("it is one highlight, joining words included, and rejecting it returns all of it", () => {
     const text = "Viagem de amanhã às 9h até sexta com a equipe";
     const { matches } = parseQuickAdd(text, ctx("pt"));
