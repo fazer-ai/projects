@@ -690,6 +690,8 @@ interface RangeEnd {
   cycle: "year" | "month" | null;
   // The day as written, folded and with no article ("quinta", "dia 15"); null for a bare number.
   word: string | null;
+  // A bare number said as a day: "the 15", "15th".
+  sure: boolean;
   // The length read.
   length: number;
 }
@@ -698,7 +700,11 @@ interface RangeEnd {
 // counted: a pause, the end of the line, another mark or a word that links to the rest ("até 20 pessoas" and
 // "to 3 clients" fail it).
 const AFTER_LAST_DAY =
-  /^\s*(?:$|[;:!?)(\]#@]|[,.](?!\d)|[-–—]\s|(?:com|with|e|and|em|in|n[ao]s?|at|on|para|for|pr[ao]|sem|without|que)\s)/u;
+  /^\s*(?:$|[;:!?)(\]#@]|[,.](?!\d)|[-–—]\s|(?:com|with|e|and|em|in|n[ao]s?|at|on|para|for|pr[ao]|sem|without|que|by|about|pel[ao]s?|sobre)\s)/u;
+
+// NOTE: what an ordinal counts that is no day of the month ("to the 15th floor").
+const ORDINAL_OF_A_THING =
+  /^\s+(?:floor|street|avenue|ave|grade|edition|anniversary|birthday|century|chapter|round|party|parties|week|month|year|quarter|half|semester|season|version|draft|release|sprint|team|phase|stage|step|part|page|section|place|level|class|time|attempt|try|shift|item|option|choice|person|generation|episode|office|building|house|store|shop|room|block|batch|wave|group|server|client|customer|meeting|call|interview|visit\s+of|andar)(?![\p{L}\p{N}_])/u;
 
 // NOTE: "segunda", "terça" to "sexta" are ordinals too: as the last day, a noun right after one makes
 // it an ordinal ("da segunda à quinta parcela"); a verb ("entre segunda e quarta revisar") or a word
@@ -748,12 +754,13 @@ function rangeEnd(
       month,
       cycle,
       word: words,
+      sure: true,
       length: best.length,
     };
   }
   // NOTE: "until 3 pm" and "até 18 horas" are an hour, not a day.
   const bare =
-    /^(\d{1,2})(?:st|nd|rd|th)?(?![\p{L}\p{N}_/:]|\s*(?:[ap]\.?m\b|h(?:ora|r)?s?\b|o'?clock))/u.exec(
+    /^(\d{1,2})(st|nd|rd|th)?(?![\p{L}\p{N}_/:]|\s*(?:[ap]\.?m\b|h(?:ora|r)?s?\b|o'?clock))/u.exec(
       folded.slice(lead),
     );
   const day = Number(bare?.[1]);
@@ -764,6 +771,9 @@ function rangeEnd(
         month: false,
         cycle: null,
         word: null,
+        // NOTE: "the 15th" and "o 15" are a day whatever follows; "the 3" is as often a count ("the 3
+        // clients").
+        sure: bare[2] !== undefined || /^o\s/u.test(folded),
         length: lead + bare[0].length,
       }
     : null;
@@ -863,6 +873,8 @@ function extractRanges(
       .sort((a, b) => b.end - a.end)[0];
     return hit?.time ? { time: hit.time, end: from + hit.end } : null;
   };
+  // "ao 15", "até o 15": the article makes the number a day.
+  const articled = (join: string) => /\s[ao]?o\s+$/u.test(join);
 
   // The hour that ends a range, read at `at`, and how many days after the one it starts. Null when no
   // hour is written there, or none the range can end at ("dia 10 às 14h até 13" is the 13th).
@@ -877,14 +889,14 @@ function extractRanges(
       !said &&
       (!bare ||
         Number(bare[1]) > 23 ||
-        /\s[ao]?o\s+$/u.test(join) ||
+        articled(join) ||
         !AFTER_LAST_DAY.test(folded.slice(end)) ||
         clock(end) !== null)
     )
       return null;
     const written = said?.time ?? `${pad(Number(bare?.[1]))}:00`;
-    // NOTE: "until 4" and "until 4:30" may be the afternoon's; "4am" and "4h" say which.
-    const loose = !said || /^\D*\d{1,2}:\d{2}$/.test(said.text);
+    // NOTE: "until 4" and "until 4:30" may be the afternoon's. "4am", "4h" and "07:00" say which.
+    const loose = !said || /^\D*[1-9]\d?:\d{2}$/.test(said.text);
     const minutes = (time: string) =>
       Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
     const later =
@@ -893,21 +905,54 @@ function extractRanges(
         : written;
     const time = [written, later].find((candidate) => candidate > from);
     if (time !== undefined) return { time, end, days: 0 };
-    // NOTE: past midnight ("às 22h até 2"), up to half a day.
-    return minutes(written) + 1440 - minutes(from) <= 720
-      ? { time: written, end, days: 1 }
+    // NOTE: "8pm until 12" is midnight.
+    const next =
+      loose && !pt && written.startsWith("12")
+        ? `00${written.slice(2)}`
+        : written;
+    // NOTE: past midnight ("às 22h até 2"), up to half a day, a little more for an hour written as one
+    // ("18:00 até 07:00"), and midnight itself however long the day was.
+    return next === "00:00" ||
+      minutes(next) + 1440 - minutes(from) <= (said ? 900 : 720)
+      ? { time: next, end, days: 1 }
       : null;
   };
-  const lastDayStands = (last: RangeEnd, at: number) => {
+  // The last day said after its hour ("até 18h do dia 12", "to 5pm Friday"): where it starts, and the
+  // hour. Not after a comma, which opens another clause ("até 11h, sexta enviar ata").
+  const dayAfterHour = (at: number, after?: string) => {
+    const said = extractTimes(text.slice(at), folded.slice(at), locale)
+      .filter((time) => time.start === 0)
+      .sort((a, b) => b.end - a.end)[0];
+    if (!said?.time) return null;
+    const from = at + said.end;
+    const link = (
+      pt ? /^\s+(?:(?:d[eoa]|n[oa]|em)\s+)?/u : /^\s+(?:(?:on|of)\s+)?/u
+    ).exec(folded.slice(from))?.[0];
+    if (link === undefined) return null;
+    const dayAt = from + link.length;
+    const day = rangeEnd(
+      text.slice(dayAt),
+      folded.slice(dayAt),
+      context,
+      after,
+    );
+    return day?.sure && lastDayStands(day, dayAt + day.length)
+      ? { at: dayAt, time: said.time }
+      : null;
+  };
+  const lastDayStands = (last: RangeEnd, at: number, join = "") => {
     const rest = folded.slice(at);
     if (last.word === null)
-      return AFTER_LAST_DAY.test(rest) || clock(at) !== null;
+      return last.sure || articled(join)
+        ? !ORDINAL_OF_A_THING.test(rest)
+        : AFTER_LAST_DAY.test(rest) || clock(at) !== null;
     const ordinary =
       pt &&
       (/^(?:segunda|terca|quarta|quinta|sexta)s?$/.test(last.word) ||
-        last.word.length === 3);
+        last.word === SHORT_WEEKDAY_WORDS.pt);
     return (
       !ordinary ||
+      clock(at) !== null ||
       AFTER_BARE_WEEKDAY.test(rest) ||
       AFTER_LAST_WEEKDAY.test(rest) ||
       AFTER_LAST_DAY.test(rest)
@@ -928,11 +973,99 @@ function extractRanges(
       folded.slice(joinAt),
     );
     if (!join) continue;
-    const secondAt = joinAt + join[0].length;
+    const joined = joinAt + join[0].length;
+    // The range to the day written at `secondAt`, with `hourFirst` when its hour came before it.
+    const toDay = (
+      secondAt: number,
+      hourFirst: { at: number; time: string } | null,
+    ): Hit | null => {
+      const secondFrom = (after?: string) =>
+        rangeEnd(text.slice(secondAt), folded.slice(secondAt), context, after);
+      // NOTE: read from today first: it says whether the range has already begun ("de 10/12 a 15/12"
+      // written on the 12th), and gives the month of a bare first day.
+      const near = secondFrom();
+      const second = first.date === null ? near : secondFrom(first.date);
+      if (!near || !second) return null;
+      const secondEnd = secondAt + second.length;
+      if (!hourFirst && !lastDayStands(second, secondEnd, join[0])) return null;
+      if (
+        first.word === SHORT_WEEKDAY_WORDS[locale] &&
+        (second.word === null ||
+          !/^(?:[a-z]{3}|tues|thurs?)$/.test(second.word))
+      )
+        return null;
+      if (
+        opener.bare &&
+        !(first.month && second.month) &&
+        !new RegExp(`^\\s+(?:${until})\\s`, "u").test(join[0])
+      )
+        return null;
+      let start = first.date;
+      let due = second.date;
+      if (start === null || (first.cycle === "month" && second.month)) {
+        // NOTE: "de 10 a 15 de janeiro", "do dia 10 ao dia 15 de janeiro": the month said once is of
+        // both.
+        if (near.date === null || !near.month) return null;
+        due = near.date;
+        start = lastMonthDay(due, first.day);
+      } else if (first.cycle !== null) {
+        // NOTE: "do dia 10 ao 15", "from Dec 10 to 15": a last day with no month is the next one.
+        due ??= nextMonthDay(start, second.day);
+        const begun = underWay(start, near.date, first, second, today);
+        if (begun) ({ start, due } = begun);
+        // NOTE: "de 10/12 a 15/12/2027": the year written once is of both.
+        if (first.cycle === "year" && second.cycle === null && due !== null) {
+          const years = Number(due.slice(0, 4)) - Number(start.slice(0, 4));
+          const last = [years, years - 1]
+            .filter((n) => n > 0)
+            .map((n) => plusMonths(first.date ?? "", n * 12))
+            .find((candidate) => candidate <= (due ?? ""));
+          start = last ?? start;
+        }
+      }
+      // NOTE: the weekday of the first day said after the hour ("on Friday at 9am to 5pm Friday") is
+      // that day, not the next week's, and its midnight is the one that ends it.
+      if (
+        hourFirst &&
+        start !== null &&
+        weekdayIndex(LEXICONS[locale], second.word ?? "") !== null &&
+        due === plusDays(start, 7)
+      ) {
+        if (hourFirst.time > (startClock?.time ?? RANGE_START_TIME))
+          due = start;
+        else if (hourFirst.time === "00:00") due = plusDays(start, 1);
+      }
+      if (start === null || due === null || due < start) return null;
+      const endClock = hourFirst
+        ? { time: hourFirst.time, end: secondEnd }
+        : clock(secondEnd);
+      const timed = startClock !== null || endClock !== null;
+      const startTime = timed
+        ? (startClock?.time ?? RANGE_START_TIME)
+        : undefined;
+      const time = timed ? (endClock?.time ?? RANGE_END_TIME) : undefined;
+      if (start === due && startTime && time && startTime >= time) return null;
+      return hitOf("date", text, opener.from, endClock?.end ?? secondEnd, {
+        startDate: start,
+        startTime,
+        date: due,
+        time,
+      });
+    };
+    // NOTE: a bare number joined to an hour is an hour too ("from 9 to 5pm Dec 12").
+    const hourFirst =
+      first.date !== null || startClock
+        ? dayAfterHour(joined, first.date ?? undefined)
+        : null;
+    const byHour = hourFirst && toDay(hourFirst.at, hourFirst);
+    if (byHour) {
+      hits.push(byHour);
+      continue;
+    }
     if (startClock && first.date !== null) {
       // NOTE: after a time, a time or a bare number is the hour the same day ends ("Dec 10 at 2pm until
       // 4"), unless an article or a time of its own makes the number a day ("ao 15", "to 15 at 6pm").
-      const ends = hourAfter(startClock.time, secondAt, join[0]);
+      const ends = hourAfter(startClock.time, joined, join[0]);
       if (ends) {
         hits.push(
           hitOf("date", text, opener.from, ends.end, {
@@ -945,65 +1078,8 @@ function extractRanges(
         continue;
       }
     }
-    const secondFrom = (after?: string) =>
-      rangeEnd(text.slice(secondAt), folded.slice(secondAt), context, after);
-    // NOTE: read from today first: it says whether the range has already begun ("de 10/12 a 15/12"
-    // written on the 12th), and gives the month of a bare first day.
-    const near = secondFrom();
-    const second = first.date === null ? near : secondFrom(first.date);
-    if (!near || !second) continue;
-    const secondEnd = secondAt + second.length;
-    if (!lastDayStands(second, secondEnd)) continue;
-    if (
-      first.word === SHORT_WEEKDAY_WORDS[locale] &&
-      (second.word === null || !/^(?:[a-z]{3}|tues|thurs?)$/.test(second.word))
-    )
-      continue;
-    if (
-      opener.bare &&
-      !(first.month && second.month) &&
-      !new RegExp(`^\\s+(?:${until})\\s`, "u").test(join[0])
-    )
-      continue;
-    let start = first.date;
-    let due = second.date;
-    if (start === null || (first.cycle === "month" && second.month)) {
-      // NOTE: "de 10 a 15 de janeiro", "do dia 10 ao dia 15 de janeiro": the month said once is of
-      // both.
-      if (near.date === null || !near.month) continue;
-      due = near.date;
-      start = lastMonthDay(due, first.day);
-    } else if (first.cycle !== null) {
-      // NOTE: "do dia 10 ao 15", "from Dec 10 to 15": a last day with no month is the next one.
-      due ??= nextMonthDay(start, second.day);
-      const begun = underWay(start, near.date, first, second, today);
-      if (begun) ({ start, due } = begun);
-      // NOTE: "de 10/12 a 15/12/2027": the year written once is of both.
-      if (first.cycle === "year" && second.cycle === null && due !== null) {
-        const years = Number(due.slice(0, 4)) - Number(start.slice(0, 4));
-        const last = [years, years - 1]
-          .filter((n) => n > 0)
-          .map((n) => plusMonths(first.date ?? "", n * 12))
-          .find((candidate) => candidate <= (due ?? ""));
-        start = last ?? start;
-      }
-    }
-    if (start === null || due === null || due < start) continue;
-    const endClock = clock(secondEnd);
-    const timed = startClock !== null || endClock !== null;
-    const startTime = timed
-      ? (startClock?.time ?? RANGE_START_TIME)
-      : undefined;
-    const time = timed ? (endClock?.time ?? RANGE_END_TIME) : undefined;
-    if (start === due && startTime && time && startTime >= time) continue;
-    hits.push(
-      hitOf("date", text, opener.from, endClock?.end ?? secondEnd, {
-        startDate: start,
-        startTime,
-        date: due,
-        time,
-      }),
-    );
+    const byDay = toDay(joined, null);
+    if (byDay) hits.push(byDay);
   }
   return hits;
 }

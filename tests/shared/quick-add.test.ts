@@ -395,6 +395,134 @@ describe("parseQuickAdd: a range is a start and a due date", () => {
     expect(range(text)).toEqual([title, start, due]);
   });
 
+  // NOTE: fazer-ai/projects#1511.
+  test.each([
+    ["Do dia 10 ao 15 viajar", "viajar", "2026-12-15"],
+    ["Férias do dia 10 ao 15 pela Europa", "Férias pela Europa", "2026-12-15"],
+    ["Férias de 10/12 a 15 pela Europa", "Férias pela Europa", "2026-12-15"],
+    ["Obra de 10/12 até o 15 revisar", "Obra revisar", "2026-12-15"],
+    ["De qui a dom viagem", "viagem", "2026-12-13"],
+    ["De qui a sáb viagem", "viagem", "2026-12-12"],
+    ["De qui a seg viagem", "viagem", "2026-12-14"],
+  ])("%p keeps its last day whatever comes after it", (text, title, due) => {
+    expect(range(text)).toEqual([title, "2026-12-10", due]);
+  });
+  test.each([
+    ["From Dec 10 to the 15th visit clients", "visit clients"],
+    ["From Dec 10 to 15th visit clients", "visit clients"],
+    ["Trip from Dec 10 to 15 by car", "Trip by car"],
+  ])("%p keeps its last day whatever comes after it", (text, title) => {
+    expect(range(text, "en")).toEqual([title, "2026-12-10", "2026-12-15"]);
+  });
+  test("an ordinal that counts a thing, and a count, are still no last day", () => {
+    expect(range("Move from Dec 10 to the 15th floor", "en")[1]).toBeNull();
+    expect(range("Migrate from Dec 10 to 3rd party", "en")[1]).toBeNull();
+    expect(range("Launch from Dec 10 to the 2nd week", "en")[1]).toBeNull();
+    expect(range("Send from Dec 10 to the 3 clients", "en")[1]).toBeNull();
+    expect(range("From Dec 10 to the 15 visit clients", "en")[1]).toBeNull();
+    expect(range("Move from Dec 10 to the 2nd office", "en")[1]).toBeNull();
+    expect(range("From Dec 10 to 15 clients", "en")[1]).toBeNull();
+    expect(range("Mudar de ter a sentimento")[2]).toBeNull();
+    expect(range("Esperar de amanhã até ter resposta")[1]).toBeNull();
+  });
+
+  test.each([
+    ["Plantão 10/12 às 18:00 até 07:00", "pt", "18:00", "2026-12-11 07:00"],
+    ["Plantão 10/12 às 19h até 07:30", "pt", "19:00", "2026-12-11 07:30"],
+    ["Plantão 10/12 às 20h até 7:30", "pt", "20:00", "2026-12-11 07:30"],
+    ["Plantão 10/12 às 14h até 4:30", "pt", "14:00", "2026-12-10 16:30"],
+    ["Plantão Dec 10 at 09:00 until 4:30", "en", "09:00", "2026-12-10 16:30"],
+    ["Plantão Dec 10 at 02:00pm until 4:30", "en", "14:00", "2026-12-10 16:30"],
+    ["Plantão 10/12 às 10h até 00:00", "pt", "10:00", "2026-12-11 00:00"],
+    ["Plantão 10/12 às 10h até meia-noite", "pt", "10:00", "2026-12-11 00:00"],
+    ["Plantão 10/12 às 8h até 00:00", "pt", "08:00", "2026-12-11 00:00"],
+    ["Plantão 10/12 às 10h até 4:30", "pt", "10:00", "2026-12-10 16:30"],
+    ["Plantão 10/12 às 22h até 12", "pt", "22:00", "2026-12-12 23:59"],
+    ["Plantão Dec 10 at 6pm until 07:00", "en", "18:00", "2026-12-11 07:00"],
+    ["Plantão Dec 10 at 18:00 until 7:30", "en", "18:00", "2026-12-10 19:30"],
+    ["Plantão Dec 10 at 6pm until 7:30", "en", "18:00", "2026-12-10 19:30"],
+    ["Plantão Dec 10 at 8pm until 12", "en", "20:00", "2026-12-11 00:00"],
+    ["Plantão Dec 10 at 8pm until 12:30", "en", "20:00", "2026-12-11 00:30"],
+    ["Plantão Dec 10 at 9am until 12", "en", "09:00", "2026-12-10 12:00"],
+  ] as const)("%p ends at the hour it says", (text, locale, start, due) => {
+    expect(range(text, locale)).toEqual([
+      "Plantão",
+      `2026-12-10 ${start}`,
+      due,
+    ]);
+  });
+
+  test.each([
+    ["Obra de 10/12 às 9h até 18h do dia 12", "pt", "2026-12-12 18:00"],
+    ["Obra de 10/12 às 9h até às 18h de sexta", "pt", "2026-12-11 18:00"],
+    ["Obra de 10/12 até 18h do dia 12", "pt", "2026-12-12 18:00"],
+    ["Obra from Thursday at 9am to 5pm Friday", "en", "2026-12-11 17:00"],
+    ["Obra from Dec 10 at 9am until 6pm on Dec 12", "en", "2026-12-12 18:00"],
+    ["Obra from Dec 10 at 9am until 6pm on the 12th", "en", "2026-12-12 18:00"],
+    ["Obra de amanhã até sexta ao meio-dia", "pt", "2026-12-11 12:00"],
+  ] as const)("%p ends on the day said with the hour", (text, locale, due) => {
+    expect(range(text, locale)).toEqual(["Obra", "2026-12-10 09:00", due]);
+  });
+  test.each([
+    ["Obra from Friday at 9am to 5pm Friday", "en", "Obra", "17:00"],
+    ["Obra sexta às 9h até 17h de sexta", "pt", "Obra", "17:00"],
+    [
+      "Obra sexta às 9h até 17h, sábado limpar",
+      "pt",
+      "Obra, sábado limpar",
+      "17:00",
+    ],
+    ["Obra na sexta às 9h até 17h de sexta", "pt", "Obra", "17:00"],
+    ["Obra on Friday at 9am until 5pm Friday", "en", "Obra", "17:00"],
+    ["Obra 11/12 às 9h até 17h de sexta", "pt", "Obra", "17:00"],
+    ["Obra Friday at 9am to 5pm Saturday", "en", "Obra Saturday", "17:00"],
+  ] as const)("%p ends on the day it starts", (text, locale, title, hour) => {
+    expect(range(text, locale)).toEqual([
+      title,
+      "2026-12-11 09:00",
+      `2026-12-11 ${hour}`,
+    ]);
+  });
+  test("the midnight of the day said again is the one that ends it", () => {
+    expect(
+      range("Party from Friday at 8pm until midnight Friday", "en"),
+    ).toEqual(["Party", "2026-12-11 20:00", "2026-12-12 00:00"]);
+  });
+  test.each([
+    ["Meeting from 9 to 5pm Dec 12", "en"],
+    ["Meeting between 2 and 4pm on Dec 12", "en"],
+    ["Reunião de 9 até 11h de 12/12", "pt"],
+  ] as const)(
+    "%p has the hours of one day, and no range of days",
+    (text, locale) => {
+      expect(range(text, locale)[1]).toBeNull();
+    },
+  );
+  test("a week later is that day when it is said, or when the hour is not after the first", () => {
+    expect(range("Obra de 10/12 às 9h até 17h do dia 17")).toEqual([
+      "Obra",
+      "2026-12-10 09:00",
+      "2026-12-17 17:00",
+    ]);
+    expect(range("Obra from Friday at 5pm to 9am Friday", "en")).toEqual([
+      "Obra",
+      "2026-12-11 17:00",
+      "2026-12-18 09:00",
+    ]);
+  });
+  test("what follows the last hour and is no day stays in the title", () => {
+    expect(range("Reunião amanhã às 9h até 11h segunda parcela")).toEqual([
+      "Reunião segunda parcela",
+      "2026-12-10 09:00",
+      "2026-12-10 11:00",
+    ]);
+    expect(range("Meeting Dec 10 at 9am until 11am 12 with us", "en")).toEqual([
+      "Meeting 12 with us",
+      "2026-12-10 09:00",
+      "2026-12-10 11:00",
+    ]);
+  });
+
   test("a number or a time after a time is the hour the day ends", () => {
     const day = ["2026-12-10 14:00", "2026-12-10 16:00"];
     for (const text of [
