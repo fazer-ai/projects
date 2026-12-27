@@ -9,6 +9,7 @@ import { CopyButton } from "@/client/components/CopyButton";
 import { DataBoundary } from "@/client/components/DataBoundary";
 import { EmptyState } from "@/client/components/EmptyState";
 import { type ModalController, useLeaveModal } from "@/client/components/Modal";
+import { PersonCard } from "@/client/components/people/PersonCard";
 import { useToast } from "@/client/components/Toast";
 import { SessionCopyMenu } from "@/client/components/tasks/SessionCopyMenu";
 import { useMe } from "@/client/contexts/MeContext";
@@ -459,9 +460,14 @@ export function TaskAgentSessions({
             {session.title ?? clientName(session.client)}
           </span>
           {manyAgents && (
-            <span className="max-w-32 shrink-0 truncate text-xs text-text-muted">
-              {agentName}
-            </span>
+            // NOTE: fazer-ai/projects#1041. The agent opens its card here as in a comment.
+            <PersonCard
+              person={{ ...session.agent, kind: "AGENT" }}
+              className="shrink-0 text-xs text-text-muted"
+            >
+              {/* NOTE: the cap is the text's: on the button it would lose to its own max-w-full. */}
+              <span className="max-w-32 truncate">{agentName}</span>
+            </PersonCard>
           )}
           <span className="shrink-0 text-xs text-text-muted">
             {relativeTime(String(session.lastSeenAt), i18n.language, nowMs)}

@@ -94,6 +94,7 @@ function serve(
   // NOTE: whether the person has a session on some other task: the panel's empty state shows only
   // while there is none anywhere (fazer-ai/projects#1039).
   anyRecorded = true,
+  routes: Parameters<typeof installFakeApi>[0] = {},
 ) {
   let current = list;
   let deleteFails = 0;
@@ -122,6 +123,7 @@ function serve(
       }
       return { deleted: { id } };
     },
+    ...routes,
   });
   restore = api.restore;
   return {
@@ -157,6 +159,41 @@ async function openMenu(client = "Claude Code") {
 }
 
 describe("TaskAgentSessions", () => {
+  // NOTE: fazer-ai/projects#1041.
+  test("with sessions of two agents, each agent's name opens the card that leads to its owner", async () => {
+    serve(
+      [
+        session({ id: "1" }),
+        session({
+          id: "2",
+          agent: { id: "4", handle: "lucas-robo", name: "Robô" },
+        } as Partial<AgentSession>),
+      ],
+      {},
+      true,
+      {
+        "GET /api/v1/people/:handle": () => ({
+          id: "4",
+          handle: "lucas-robo",
+          name: "Robô",
+          kind: "AGENT",
+          timezone: "UTC",
+          avatarUrl: null,
+          owner: { id: "1", handle: "lucas", name: "Lucas", avatarUrl: null },
+        }),
+      },
+    );
+    mount();
+    const name = await screen.findByRole("button", { name: "Robô: open card" });
+    // NOTE: a long name is cut, so the session's own title keeps its room.
+    expect(within(name).getByText("Robô")).toHaveClass("max-w-32", "truncate");
+    fireEvent.click(name);
+    const card = await screen.findByRole("dialog", { name: "Robô's card" });
+    expect(
+      await within(card).findByRole("link", { name: "Lucas" }),
+    ).toHaveAttribute("href", "/pessoas/lucas");
+  });
+
   test("draws nothing when the person has no session on the task", async () => {
     const api = serve([]);
     mount();

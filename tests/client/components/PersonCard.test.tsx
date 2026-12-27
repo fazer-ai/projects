@@ -222,7 +222,7 @@ describe("the person card", () => {
     await waitFor(() => expect(card).toHaveAttribute("data-ready", "true"));
     expect(card).not.toHaveAttribute("data-floating-hidden");
     expect(card.className).not.toContain("opacity-0");
-    expect(within(card).getByText(/^Agent of /)).toBeInTheDocument();
+    expect(within(card).getByText(/^Agent of$/)).toBeInTheDocument();
     // NOTE: fazer-ai/projects#337. The owner's initials in the badge of the agent's avatar.
     expect(card.querySelector("[data-owner-badge]")).toHaveAttribute(
       "data-owner-badge",
@@ -445,13 +445,44 @@ describe("the person card", () => {
     );
     const card = await openCard("Bot da Bia");
     expect(
-      await within(card).findByText("Agent of Bia Souza"),
-    ).toBeInTheDocument();
+      (await within(card).findByText("Bia Souza")).closest("dd"),
+    ).toHaveTextContent(/^Agent of Bia Souza$/);
     expect(within(card).getByText("@bia-bot")).toBeInTheDocument();
     expect(within(card).getByText(/^Sao Paulo \(GMT/)).toBeInTheDocument();
     expect(
       within(card).getByRole("link", { name: "View tasks" }),
     ).toHaveAttribute("href", "/pessoas/bia-bot");
+  });
+
+  // NOTE: fazer-ai/projects#1041.
+  test("an agent's owner is a link to the owner's page, which closes the card", async () => {
+    show(
+      <PersonCard
+        person={{ handle: "bia-bot", name: "Bot da Bia", kind: "AGENT" }}
+      >
+        Bot da Bia
+      </PersonCard>,
+    );
+    const card = await openCard("Bot da Bia");
+    const owner = await within(card).findByRole("link", {
+      name: "Bia Souza",
+    });
+    expect(owner.closest("dd")).toHaveTextContent(/^Agent of Bia Souza$/);
+    expect(owner).toHaveAttribute("href", "/pessoas/bia");
+    fireEvent.click(owner);
+    expect(screen.getByTestId("where")).toHaveTextContent(/^\/pessoas\/bia$/);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  test("a person's card has no other link than the one to their tasks", async () => {
+    show(
+      <PersonCard person={{ handle: "bia", name: "Bia Souza" }}>
+        Bia Souza
+      </PersonCard>,
+    );
+    const card = await openCard("Bia Souza");
+    await within(card).findByText(/^Lisbon \(GMT/);
+    expect(within(card).getAllByRole("link")).toHaveLength(1);
   });
 
   test("an account that is gone says so and offers no way to its tasks", async () => {

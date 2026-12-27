@@ -18,6 +18,8 @@ import {
 import { timezoneOffset, timezonePlace } from "@/client/lib/timezones";
 import { cn } from "@/client/lib/utils";
 
+const OWNER_SLOT = "\u2063";
+
 const displayName = (person: { name: string | null; handle: string }) =>
   person.name?.trim() || `@${person.handle}`;
 
@@ -102,8 +104,6 @@ function PersonCardPanel({
   revealLoadingAfterMs?: number;
 }) {
   const { t } = useTranslation();
-  const navigate = useNavigate();
-  const leave = useLeaveModal();
   const to = personPath(person.handle);
   const profile = useResource(
     (signal) => fetchPerson(person.handle, signal),
@@ -112,6 +112,13 @@ function PersonCardPanel({
   const shown = profile.data ?? person;
   const gone = profile.error?.status === 404;
   const owner = profile.data?.owner ?? null;
+  // NOTE: fazer-ai/projects#1041. The owner's name is a link to the owner's page. The sentence is
+  // translated whole and cut at the name, so a locale may put the name anywhere.
+  const [beforeOwner = "", afterOwner = ""] = t(
+    "person.card.agentOf",
+    "Agent of {{owner}}",
+    { owner: OWNER_SLOT },
+  ).split(OWNER_SLOT);
   const zone = profile.data?.timezone;
   const offset = zone ? timezoneOffset(zone) : "";
   const { slow, live, contentProps, revealClassName } = useLoadOnOpen({
@@ -175,11 +182,22 @@ function PersonCardPanel({
                 <Bot aria-hidden="true" className="h-4 w-4 shrink-0" />
                 <dt className="sr-only">{t("person.card.kind", "Kind")}</dt>
                 <dd className="min-w-0 truncate">
-                  {owner
-                    ? t("person.card.agentOf", "Agent of {{owner}}", {
-                        owner: displayName(owner),
-                      })
-                    : t("person.card.agent", "Agent")}
+                  {owner ? (
+                    <>
+                      {beforeOwner}
+                      <CardLink
+                        to={personPath(owner.handle)}
+                        live={live}
+                        onNavigate={onNavigate}
+                        className="rounded-sm font-medium text-accent hover:underline"
+                      >
+                        {displayName(owner)}
+                      </CardLink>
+                      {afterOwner}
+                    </>
+                  ) : (
+                    t("person.card.agent", "Agent")
+                  )}
                 </dd>
               </div>
             )}
@@ -198,38 +216,66 @@ function PersonCardPanel({
         )}
       </div>
       {!gone && (
-        <Link
+        <CardLink
           to={to}
-          // NOTE: the link leaves for another page, so inside a modal it goes through
-          // `useLeaveModal`: the modal asks first when it holds an unsaved draft
-          // (`NavGuardProvider` covers page forms, not a modal's, docs/unsaved-changes.md), and a
-          // modal that would outlive the navigation (the project sharing dialog) is closed with
-          // it; the task panel closes by the navigation itself. Outside a modal the action just
-          // runs. A modified click (a new tab) leaves this page alone and is the browser's.
-          onClick={(event) => {
-            // NOTE: Radix puts the focus in the card as it opens, on this link, while the card may
-            // still be out of sight; an Enter there must not leave for a page nobody chose.
-            if (!live) return event.preventDefault();
-            if (
-              event.defaultPrevented ||
-              event.button !== 0 ||
-              event.metaKey ||
-              event.ctrlKey ||
-              event.shiftKey ||
-              event.altKey
-            ) {
-              return;
-            }
-            event.preventDefault();
-            onNavigate();
-            leave(() => navigate(to));
-          }}
+          live={live}
+          onNavigate={onNavigate}
           className="inline-flex items-center gap-1.5 self-start rounded-sm font-medium text-accent hover:underline"
         >
           {t("person.card.tasks", "View tasks")}
           <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
-        </Link>
+        </CardLink>
       )}
     </PopoverPrimitive.Content>
+  );
+}
+
+// A link from the card to a person's page.
+function CardLink({
+  to,
+  live,
+  onNavigate,
+  className,
+  children,
+}: {
+  to: string;
+  live: boolean;
+  onNavigate: () => void;
+  className: string;
+  children?: ReactNode;
+}) {
+  const navigate = useNavigate();
+  const leave = useLeaveModal();
+  return (
+    <Link
+      to={to}
+      // NOTE: the link leaves for another page, so inside a modal it goes through
+      // `useLeaveModal`: the modal asks first when it holds an unsaved draft
+      // (`NavGuardProvider` covers page forms, not a modal's, docs/unsaved-changes.md), and a
+      // modal that would outlive the navigation (the project sharing dialog) is closed with
+      // it; the task panel closes by the navigation itself. Outside a modal the action just
+      // runs. A modified click (a new tab) leaves this page alone and is the browser's.
+      onClick={(event) => {
+        // NOTE: Radix puts the focus in the card as it opens, on this link, while the card may
+        // still be out of sight; an Enter there must not leave for a page nobody chose.
+        if (!live) return event.preventDefault();
+        if (
+          event.defaultPrevented ||
+          event.button !== 0 ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.altKey
+        ) {
+          return;
+        }
+        event.preventDefault();
+        onNavigate();
+        leave(() => navigate(to));
+      }}
+      className={className}
+    >
+      {children}
+    </Link>
   );
 }
