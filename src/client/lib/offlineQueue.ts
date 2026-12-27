@@ -2968,7 +2968,12 @@ export async function dismissWrite(key: string): Promise<void> {
 // and chose theirs. That version is the 409's `current`, or, for an edit that never went (its
 // predecessor refused, no version known), the task read now. Under a new key, since the body is a
 // new request.
-export async function redoWrite(key: string, newKey: string): Promise<void> {
+export async function redoWrite(
+  key: string,
+  newKey: string,
+  // NOTE: fazer-ai/projects#1498. The links a refused create goes out without.
+  without?: ReadonlySet<string>,
+): Promise<void> {
   const write = state.writes.find((w) => w.key === key);
   if (write?.state !== "failed") return;
   const body = { ...write.body };
@@ -2990,7 +2995,10 @@ export async function redoWrite(key: string, newKey: string): Promise<void> {
       if (now?.state !== "failed" || now.key !== key) return;
       // NOTE: fazer-ai/projects#1366. A create that may have landed goes out as it first did: under
       // another key it would make the task twice. Past the key's horizon the person was told to check.
+      // One refused because its linked task was merged made nothing, and without the link it is
+      // another request, which the first key would not take (fazer-ai/projects#1498).
       const again =
+        !without &&
         now.kind === "create" &&
         now.sentAt !== undefined &&
         now.failure?.status !== MAY_HAVE_LANDED;
@@ -2998,7 +3006,12 @@ export async function redoWrite(key: string, newKey: string): Promise<void> {
         ...now,
         key: again ? now.key : newKey,
         // NOTE: a create's as it is kept, with what was changed on the task since.
-        body: now.kind === "create" ? now.body : body,
+        body:
+          now.kind !== "create"
+            ? body
+            : without
+              ? withoutLinks(now.body, without)
+              : now.body,
         after: null,
         state: "pending",
         failure: undefined,
@@ -3015,6 +3028,51 @@ export async function redoWrite(key: string, newKey: string): Promise<void> {
     }),
   );
   return replayQueue();
+}
+
+// NOTE: fazer-ai/projects#1498. A create refused with `merged` goes out again without the link to the
+// merged task, and with any other. The refusal does not say which link it was: with one it is that one,
+// and with more each task is read. Fails, sending nothing, when one cannot be read.
+export async function createWithoutMergedLink(
+  key: string,
+  newKey: string,
+): Promise<void> {
+  const write = state.writes.find((w) => w.key === key);
+  if (write?.kind !== "create" || write.failure?.code !== "merged") return;
+  const ids = [...new Set(linksOf(write.body).map((link) => link.taskId))];
+  const merged =
+    ids.length === 1
+      ? ids
+      : (
+          await Promise.all(
+            ids.map(async (id) => ((await isMerged(id)) ? [id] : [])),
+          )
+        ).flat();
+  return redoWrite(key, newKey, new Set(merged));
+}
+
+function linksOf(body: Record<string, unknown>): { taskId: string }[] {
+  return Array.isArray(body.links) ? (body.links as { taskId: string }[]) : [];
+}
+
+function withoutLinks(
+  body: Record<string, unknown>,
+  without: ReadonlySet<string>,
+): Record<string, unknown> {
+  const { links: _, ...rest } = body;
+  const links = linksOf(body).filter((link) => !without.has(link.taskId));
+  return links.length === 0 ? rest : { ...rest, links };
+}
+
+async function isMerged(id: string): Promise<boolean> {
+  const response = await appRequest(`/api/v1/tasks/${id}`, { method: "GET" });
+  // NOTE: a task gone or out of sight is not merged: its link stays, and the server says why not.
+  if (response.status === 404) return false;
+  // A kept copy may be from before the merge: only the server's own answer counts.
+  if (!response.ok || response.headers.has(OFFLINE_CACHED_HEADER))
+    throw new Error(`task ${id}: ${response.status}`);
+  const task = (await response.json()) as unknown;
+  return isRecord(task) && task.merged === true;
 }
 
 async function currentVersion(path: string): Promise<unknown> {

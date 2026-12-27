@@ -179,6 +179,43 @@ describe("the queued writes on screen", () => {
     expect(
       screen.getByRole("button", { name: "Try again" }),
     ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Create without the link" }),
+    ).toBeNull();
+  });
+
+  // NOTE: fazer-ai/projects#1498.
+  test("a create refused because the task it links to was merged is created without the link", async () => {
+    seedCreate();
+    show();
+    await act(async () => {
+      await queue.queueCreate(
+        { title: "Nova", links: [{ kind: "RELATED", taskId: "12" }] },
+        "kl",
+      );
+    });
+    answer = () =>
+      Response.json({ error: "x", code: "merged" }, { status: 409 });
+    await act(async () => {
+      await queue.replayQueue();
+    });
+    act(() => openQueuedWrites());
+    const button = await screen.findByRole("button", {
+      name: "Create without the link",
+    });
+    failQueuePut = true;
+    await act(async () => button.click());
+    expect(
+      await screen.findByText(
+        "Could not create it without the link. Try again.",
+      ),
+    ).toBeInTheDocument();
+    failQueuePut = false;
+    answer = () =>
+      Response.json({ ...TASK, id: "99", title: "Nova" }, { status: 201 });
+    await act(async () => button.click());
+    await waitFor(() => expect(queue.queuedWritesNow()).toEqual([]));
+    expect(sent.at(-1)?.body).toEqual({ title: "Nova" });
   });
 
   test("a create refused because the task it links to was merged says so, with the actions of a refused create", async () => {

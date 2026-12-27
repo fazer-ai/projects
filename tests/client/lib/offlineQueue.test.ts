@@ -102,12 +102,12 @@ await stubModule("@/client/lib/api", {
     },
   },
   appRequest: async (path: string, init: RequestInit) => {
-    const headers = init.headers as Record<string, string>;
+    const headers = (init.headers ?? {}) as Record<string, string>;
     const req = {
       path,
       method: String(init.method),
       key: headers["idempotency-key"] as string,
-      body: JSON.parse(String(init.body)),
+      body: init.method === "GET" ? {} : JSON.parse(String(init.body)),
       signal: init.signal ?? undefined,
     };
     const answer = server(req);
@@ -1192,6 +1192,119 @@ describe("the offline write queue", () => {
     expect(queue.queuedWritesNow()[0]?.failure?.message).toBe(
       "This task was merged into another",
     );
+  });
+
+  // NOTE: fazer-ai/projects#1498.
+  describe("a linked create refused because its task was merged", () => {
+    const refused = async (links: { kind: string; taskId: string }[]) => {
+      offline.on = true;
+      const made = (await queue.queueCreate(
+        { title: "Filha", priority: 2, links },
+        "kl",
+      )) as { id: string };
+      server = () =>
+        Response.json({ error: "x", code: "merged" }, { status: 409 });
+      offline.on = false;
+      await queue.replayQueue();
+      await tasks.patchTask(made.id, { title: "Filha 2" } as never, "kp");
+      sent.length = 0;
+    };
+    const created = () =>
+      Response.json({ ...TASK, id: "99", title: "Filha 2" }, { status: 201 });
+
+    test("goes out without the link under a new key, with what was changed on it", async () => {
+      await refused([{ kind: "SUBTASK_OF", taskId: "12" }]);
+      server = created;
+      await queue.createWithoutMergedLink("kl", "kn");
+      expect(sent.map(({ method, key, body }) => [method, key, body])).toEqual([
+        ["POST", "kn", { title: "Filha 2", priority: 2 }],
+      ]);
+      expect(queue.queuedWritesNow()).toEqual([]);
+    });
+
+    test("keeps its links to the tasks that were not merged", async () => {
+      await refused([
+        { kind: "SUBTASK_OF", taskId: "12" },
+        { kind: "RELATED", taskId: "13" },
+        { kind: "RELATED", taskId: "14" },
+      ]);
+      server = (req) =>
+        req.method === "POST"
+          ? created()
+          : req.path === "/api/v1/tasks/14"
+            ? Response.json({ error: "x" }, { status: 404 })
+            : Response.json({
+                ...TASK,
+                merged: req.path === "/api/v1/tasks/12",
+              });
+      await queue.createWithoutMergedLink("kl", "kn");
+      expect(sent.find((req) => req.method === "POST")?.body.links).toEqual([
+        { kind: "RELATED", taskId: "13" },
+        { kind: "RELATED", taskId: "14" },
+      ]);
+    });
+
+    test("sends nothing and stays refused while its linked tasks cannot be read", async () => {
+      await refused([
+        { kind: "SUBTASK_OF", taskId: "12" },
+        { kind: "RELATED", taskId: "13" },
+      ]);
+      server = () => Response.json({ error: "x" }, { status: 503 });
+      await expect(queue.createWithoutMergedLink("kl", "kn")).rejects.toThrow();
+      expect(sent.every((req) => req.method === "GET")).toBe(true);
+      expect(queue.queuedWritesNow().map((w) => [w.key, w.state])).toEqual([
+        ["kl", "failed"],
+      ]);
+    });
+
+    test("refused for another reason, it stays with the new one and no longer offers it", async () => {
+      await refused([{ kind: "SUBTASK_OF", taskId: "12" }]);
+      server = () => Response.json({ error: "Não pode" }, { status: 422 });
+      await queue.createWithoutMergedLink("kl", "kn");
+      const [write] = queue.queuedWritesNow();
+      expect(write?.failure).toMatchObject({
+        status: 422,
+        message: "Não pode",
+      });
+      expect(write?.body.title).toBe("Filha 2");
+      sent.length = 0;
+      await queue.createWithoutMergedLink("kn", "ko");
+      expect(sent).toEqual([]);
+    });
+
+    test("one whose first send had no answer goes out under the new key too", async () => {
+      offline.on = true;
+      await queue.queueCreate(
+        { title: "Filha", links: [{ kind: "RELATED", taskId: "12" }] },
+        "kl",
+        undefined,
+        true,
+      );
+      server = () =>
+        Response.json({ error: "x", code: "merged" }, { status: 409 });
+      offline.on = false;
+      await queue.replayQueue();
+      sent.length = 0;
+      server = created;
+      await queue.createWithoutMergedLink("kl", "kn");
+      expect(sent.map((req) => req.key)).toEqual(["kn"]);
+    });
+
+    test("a kept copy of a linked task is no answer: nothing is sent", async () => {
+      await refused([
+        { kind: "SUBTASK_OF", taskId: "12" },
+        { kind: "RELATED", taskId: "13" },
+      ]);
+      server = () =>
+        Response.json(TASK, {
+          headers: { "X-Offline-Cached-At": "2026-12-01T00:00:00.000Z" },
+        });
+      await expect(queue.createWithoutMergedLink("kl", "kn")).rejects.toThrow();
+      expect(sent.every((req) => req.method === "GET")).toBe(true);
+      expect(queue.queuedWritesNow().map((w) => [w.key, w.state])).toEqual([
+        ["kl", "failed"],
+      ]);
+    });
   });
 
   // NOTE: fazer-ai/projects#1512.

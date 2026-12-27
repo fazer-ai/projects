@@ -1718,6 +1718,7 @@
   "offline": {
     "queue": {
       "conflict": "Alguém mudou esta tarefa no servidor antes da sua edição chegar.",
+      "createWithoutLink": "Criar sem o vínculo",
       "dependencyFailed": "Não enviada: uma alteração anterior nesta tarefa não foi salva.",
       "dismiss": "Descartar",
       "dismissFailed": "Não deu para descartar neste aparelho. Tente de novo.",
@@ -1757,6 +1758,7 @@
       "sending_other": "Enviando {{count}} alterações feitas offline…",
       "server": "No servidor",
       "title": "Alterações não salvas",
+      "unlinkFailed": "Não foi possível criar sem o vínculo. Tente de novo.",
       "versionUnknown": "Não enviada: a versão em que esta edição foi feita já não é conhecida. Salve de novo para enviá-la sobre a tarefa como está agora.",
       "waiting": "Aguardando envio",
       "waitingCount_one": "{{count}} alteração aguardando envio.",

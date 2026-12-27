@@ -7,6 +7,7 @@ import { EmptyState } from "@/client/components/EmptyState";
 import { Modal, useModalController } from "@/client/components/Modal";
 import { useMe } from "@/client/contexts/MeContext";
 import {
+  createWithoutMergedLink,
   DEPENDENCY_FAILED,
   dismissWrite,
   MAY_HAVE_LANDED,
@@ -144,6 +145,8 @@ function FailedWrite({ write }: { write: QueuedWrite }) {
   const [dismissFailed, setDismissFailed] = useState(false);
   // NOTE: and a retry the device could not keep (Codex r98 on #438).
   const [retryFailed, setRetryFailed] = useState(false);
+  // NOTE: and a linked task that could not be read (fazer-ai/projects#1498).
+  const [unlinkFailed, setUnlinkFailed] = useState(false);
   const title = String(write.local.title ?? write.local.body ?? "");
   // NOTE: fazer-ai/projects#1488. A create has no server's value to choose against. `merged` is the task it
   // was to be linked to; any other refusal is told in the server's own words.
@@ -279,11 +282,20 @@ function FailedWrite({ write }: { write: QueuedWrite }) {
           )}
         </p>
       ) : null}
+      {unlinkFailed ? (
+        <p role="alert" className="text-xs text-error">
+          {t(
+            "offline.queue.unlinkFailed",
+            "Could not create it without the link. Try again.",
+          )}
+        </p>
+      ) : null}
       <div className="flex flex-wrap gap-2">
         <Button
           size="sm"
           variant="secondary"
           onClick={() => {
+            setUnlinkFailed(false);
             setDismissFailed(false);
             dismissWrite(write.key).catch(() => setDismissFailed(true));
           }}
@@ -294,7 +306,9 @@ function FailedWrite({ write }: { write: QueuedWrite }) {
         </Button>
         <Button
           size="sm"
+          variant={linkMerged ? "secondary" : "primary"}
           onClick={() => {
+            setUnlinkFailed(false);
             setRetryFailed(false);
             redoWrite(write.key, newKey()).catch(() => setRetryFailed(true));
           }}
@@ -303,6 +317,22 @@ function FailedWrite({ write }: { write: QueuedWrite }) {
             ? t("offline.queue.saveMine", "Save mine")
             : t("offline.queue.retry", "Try again")}
         </Button>
+        {/* NOTE: while the other task stays merged, sending it again meets the same refusal, so this
+            is the way on (fazer-ai/projects#1498). */}
+        {linkMerged ? (
+          <Button
+            size="sm"
+            onClick={() => {
+              setRetryFailed(false);
+              setUnlinkFailed(false);
+              createWithoutMergedLink(write.key, newKey()).catch(() =>
+                setUnlinkFailed(true),
+              );
+            }}
+          >
+            {t("offline.queue.createWithoutLink", "Create without the link")}
+          </Button>
+        ) : null}
       </div>
     </li>
   );

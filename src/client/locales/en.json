@@ -1682,6 +1682,7 @@
   "offline": {
     "queue": {
       "conflict": "Someone changed this task on the server before your edit arrived.",
+      "createWithoutLink": "Create without the link",
       "dependencyFailed": "Not sent: an earlier change to this task was not saved.",
       "dismiss": "Dismiss",
       "dismissFailed": "Could not discard it on this device. Try again.",
@@ -1719,6 +1720,7 @@
       "sending_other": "Sending {{count}} changes made offline…",
       "server": "On the server",
       "title": "Changes not saved",
+      "unlinkFailed": "Could not create it without the link. Try again.",
       "versionUnknown": "Not sent: the version this edit was made on is no longer known. Save it again to send it on the task as it is now.",
       "waiting": "Waiting to sync",
       "waitingCount_one": "{{count}} change waiting to sync.",
