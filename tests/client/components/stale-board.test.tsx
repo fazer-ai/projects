@@ -36,6 +36,7 @@ import { installFakeApi, reply } from "../utils/fakeApi";
 import { UNPACED } from "../utils/livePace";
 import { holdMidday, MIDDAY } from "../utils/middayClock";
 import { makeTask } from "../utils/taskFixture";
+import { raiseWaitCeiling } from "../utils/waitCeiling";
 
 holdMidday();
 
@@ -49,6 +50,13 @@ const STALE = /may be out of date/i;
 // readers, and since @radix-ui/react-toast 1.3 that copy is there again when the toast updates (a
 // Retry that fails again): the notice is the toast itself, so the announcer is left out.
 const VISIBLE = { ignore: "script, style, [aria-live]" };
+
+// NOTE: fazer-ai/projects#669. The hold of a 429 runs on the real clock from the answer, and Retry has
+// to be pressed inside it: at 400 ms a loaded machine drew the notice after the hold was over.
+const HELD: LivePace = { burst: 1000, refillMs: 1, rateLimitedMs: 2500 };
+
+// NOTE: the notice comes after a chain of reads, which a loaded machine takes over 1 s to answer.
+raiseWaitCeiling();
 
 let restore: (() => void) | null = null;
 afterEach(() => {
@@ -307,7 +315,7 @@ describe("a board whose reread fails after a write says so", () => {
   test("Retry under a 429's hold asks for nothing until the hold is over, and the notice stays, saying so", async () => {
     const { api, state } = await todayWithRecurring(
       () => reply(429, { error: "Too many requests" }),
-      { burst: 1000, refillMs: 1, rateLimitedMs: 400 },
+      HELD,
     );
     await completeBravo(api);
     await screen.findByText(STALE, VISIBLE);
@@ -326,7 +334,7 @@ describe("a board whose reread fails after a write says so", () => {
 
     await waitFor(
       () => expect(reads(api, "/api/v1/views/mine/today")).toBe(lists + 1),
-      { timeout: 2000 },
+      { timeout: 15_000 },
     );
     await waitFor(() => expect(screen.queryByText(STALE, VISIBLE)).toBeNull());
   });
@@ -363,7 +371,7 @@ describe("a board whose reread fails after a write says so", () => {
           };
         },
       },
-      { burst: 1000, refillMs: 1, rateLimitedMs: 600 },
+      HELD,
     );
     await completeBravo(api);
     await screen.findByText(STALE, VISIBLE);
@@ -384,7 +392,7 @@ describe("a board whose reread fails after a write says so", () => {
 
     await waitFor(
       () => expect(reads(api, "/api/v1/views/mine/today")).toBe(lists + 1),
-      { timeout: 2000 },
+      { timeout: 15_000 },
     );
     await waitFor(() => expect(openToast(STALE)).toBe(false));
   });
@@ -393,7 +401,7 @@ describe("a board whose reread fails after a write says so", () => {
     const answers = [reply(429, { error: "Too many requests" })];
     const { api } = await todayWithRecurring(
       () => answers.shift() ?? reply(503, { error: "Service unavailable" }),
-      { burst: 1000, refillMs: 1, rateLimitedMs: 400 },
+      HELD,
     );
     await completeBravo(api);
     await screen.findByText(STALE, VISIBLE);
@@ -404,7 +412,7 @@ describe("a board whose reread fails after a write says so", () => {
 
     await waitFor(
       () => expect(reads(api, "/api/v1/views/mine/today")).toBe(lists + 1),
-      { timeout: 2000 },
+      { timeout: 15_000 },
     );
     await waitFor(() => expect(offersRetry()).toBe(true));
     expect(openToast(/as soon as the server allows/)).toBe(false);

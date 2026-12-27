@@ -427,15 +427,16 @@ describe("the panel at an address with a place (fazer-ai/projects#340)", () => {
       comments: all,
     });
     // NOTE: 450 comments rendered take a while in happy-dom.
-    // NOTE: a hang ceiling (fazer-ai/projects#496): five pages under a loaded machine passed 10 s.
-    await revealed(() => commentItem("5"), 20_000);
+    // NOTE: a hang ceiling (fazer-ai/projects#496): five pages under a loaded machine passed 10 s,
+    // and then 20 s (#669).
+    await revealed(() => commentItem("5"), 60_000);
     const offsets = api.calls
       .filter((c) => c.method === "GET" && /\/comments$/.test(c.path))
       .map((c) => c.query.get("offset"));
     // NOTE: the latest page first (250..449), then older ones until comment 5 (offset 4) is held.
     expect(offsets).toEqual(["0", "250", "50", "0"]);
     expect(commentItem("5")?.getAttribute(DEEP_LINK_ATTR)).toBe("on");
-  }, 45_000);
+  }, 90_000);
 
   test("a deleted comment opens at the top with a notice, and asks for nothing more", async () => {
     const api = setup("/t/1#c-77", {
