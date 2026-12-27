@@ -1,6 +1,10 @@
 import { api } from "@/client/lib/api";
 import { GANTT_SCALES, type GanttScale } from "@/client/lib/gantt";
-import { listTotal, serverPage } from "@/client/lib/offlineQueue";
+import {
+  isTemporaryId,
+  listTotal,
+  serverPage,
+} from "@/client/lib/offlineQueue";
 import { byKind } from "@/client/lib/people";
 import { addDays } from "@/client/lib/taskDates";
 import {
@@ -994,6 +998,35 @@ export function dropStatus(task: Task, to: BoardGroup): Status | undefined {
   );
 }
 
+type DropArgs = Parameters<typeof planDrop>[0];
+
+// NOTE: the ids between where the task was and where it was dropped, itself included.
+function crossedBy(args: DropArgs): string[] {
+  const { task, to, isOverdue } = args;
+  // NOTE: fazer-ai/projects#220, Codex r1 on #235. Today lists its overdue tasks first whatever the
+  // order (`overdueFirst`), so a drop is planned against that order, not the list's: otherwise a
+  // move inside one part reads as no move at all and nothing is saved. A drop across the line (a
+  // task due today dragged above an overdue one, or the reverse) lands at the edge of its own part,
+  // which is where the partition shows it, so what is saved is what the reader sees.
+  const pinned = isOverdue !== undefined && pinsOverdue(to.groupBy);
+  const order = pinned ? overdueIdsFirst(args.order, isOverdue) : args.order;
+  const targetOrder = pinned
+    ? overdueIdsFirst(args.targetOrder, isOverdue)
+    : args.targetOrder;
+  return reorderBlock(order, targetOrder, task.id);
+}
+
+// NOTE: fazer-ai/projects#1488. For a drop `planDrop` found nothing in: a reorder inside a group,
+// stopped because the server does not have the dragged task, or the one it was dragged past. The card
+// goes back, and the board says why.
+export function stoppedByUnsaved(args: DropArgs): boolean {
+  if (!args.manual || args.from?.key !== args.to.key) {
+    return false;
+  }
+  const crossed = crossedBy(args);
+  return crossed.length > 1 && crossed.some(isTemporaryId);
+}
+
 // NOTE: What dropping `task` into `to` at `targetOrder` (the group's ids after the drop) asks of the
 // API. Every grouping, status included, is a single-task PATCH of the field plus a position-only
 // reorder when the place changed too (round 39 review, "adapt the board to taskMutations": the
@@ -1019,23 +1052,16 @@ export function planDrop(args: {
   // NOTE: whether a listed task is overdue (`overdueOf`), for the Today group's partition.
   isOverdue?: (id: string) => boolean;
 }): DropPlan | null {
-  const { task, from, to, manual, projectOf, isOverdue } = args;
+  const { task, from, to, manual, projectOf } = args;
   const sameGroup = from?.key === to.key;
-  // NOTE: fazer-ai/projects#220, Codex r1 on #235. Today lists its overdue tasks first whatever the
-  // order (`overdueFirst`), so a drop is planned against that order, not the list's: otherwise a
-  // move inside one part reads as no move at all and nothing is saved. A drop across the line (a
-  // task due today dragged above an overdue one, or the reverse) lands at the edge of its own part,
-  // which is where the partition shows it, so what is saved is what the reader sees.
-  const pinned = isOverdue !== undefined && pinsOverdue(to.groupBy);
-  const order = pinned ? overdueIdsFirst(args.order, isOverdue) : args.order;
-  const targetOrder = pinned
-    ? overdueIdsFirst(args.targetOrder, isOverdue)
-    : args.targetOrder;
-  const block = manual
-    ? reorderBlock(order, targetOrder, task.id).filter(
-        (id) => projectOf(id) === task.projectId,
-      )
-    : [task.id];
+  // NOTE: fazer-ai/projects#1488. A task the server does not have (waiting to be sent, or refused) has no
+  // place to save, and its id would have the whole reorder refused.
+  const block =
+    manual && !isTemporaryId(task.id)
+      ? crossedBy(args).filter(
+          (id) => projectOf(id) === task.projectId && !isTemporaryId(id),
+        )
+      : [task.id];
   const moves = block.length > 1;
 
   // NOTE: a reorder call here NEVER carries a `statusId` (round 39), so a swept id on any branch

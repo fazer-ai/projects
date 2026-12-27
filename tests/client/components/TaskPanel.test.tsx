@@ -11,6 +11,7 @@ import {
 } from "@testing-library/react";
 import { useState } from "react";
 import {
+  BrowserRouter,
   type Location,
   MemoryRouter,
   Route,
@@ -240,6 +241,119 @@ describe("TaskPanelHost", () => {
     expect(screen.getByRole("dialog", PANEL)).toBeInTheDocument();
     expect(screen.queryByText("Task not synced yet")).toBeNull();
     resetOfflineQueueForTests();
+  });
+
+  // NOTE: fazer-ai/projects#1488.
+  describe("the address of a task created offline, once it has a number", () => {
+    const WAITING: Entry[] = [
+      "/proximas",
+      {
+        pathname: "/t/offline-k1",
+        state: { backgroundLocation: { pathname: "/proximas" } },
+      },
+    ];
+    const number = async () => {
+      act(() => resolveTemporaryIdForTests("offline-k1", "99"));
+      await flush();
+    };
+    afterEach(() => resetOfflineQueueForTests());
+
+    test("is the number's, on the same panel, and closing leads to the view", async () => {
+      renderAt(WAITING, { withDraft: true });
+      const body = screen.getByRole("textbox", { name: "Draft" });
+      await number();
+      expect(currentLocation?.pathname).toBe("/t/99");
+      expect(screen.getByRole("textbox", { name: "Draft" })).toBe(body);
+      fireEvent.keyDown(screen.getByRole("dialog", PANEL), { key: "Escape" });
+      await flush();
+      expect(currentLocation?.pathname).toBe("/proximas");
+    });
+
+    // NOTE: a body given another id reads the task from nothing: its skeleton, and what it held is gone.
+    test("the open panel's body keeps the id it has, and one opened again gets the number", async () => {
+      const ids: string[] = [];
+      let go: ReturnType<typeof useNavigate> = () => {};
+      function Opener() {
+        go = useNavigate();
+        return null;
+      }
+      render(
+        <TooltipProvider>
+          <ToastProvider>
+            <MemoryRouter initialEntries={WAITING} initialIndex={1}>
+              <TaskPanelHost
+                enabled
+                renderBody={(id) => {
+                  ids.push(id);
+                  return <p>task body</p>;
+                }}
+              />
+              <Opener />
+              <LocationProbe />
+            </MemoryRouter>
+          </ToastProvider>
+        </TooltipProvider>,
+      );
+      await number();
+      expect(currentLocation?.pathname).toBe("/t/99");
+      expect(new Set(ids)).toEqual(new Set(["offline-k1"]));
+      fireEvent.keyDown(screen.getByRole("dialog", PANEL), { key: "Escape" });
+      await flush();
+      await act(async () => go("/t/99"));
+      expect(ids.at(-1)).toBe("99");
+    });
+
+    test("on a deep link, keeps what follows it, and closing leads to the default view", async () => {
+      renderAt(["/t/offline-k1#descricao"]);
+      await number();
+      expect(currentLocation?.pathname).toBe("/t/99");
+      expect(currentLocation?.hash).toBe("#descricao");
+      fireEvent.keyDown(screen.getByRole("dialog", PANEL), { key: "Escape" });
+      await flush();
+      expect(currentLocation?.pathname).toBe("/");
+    });
+
+    test("a temporary id not sent yet keeps its address", async () => {
+      renderAt(WAITING);
+      await flush();
+      expect(currentLocation?.pathname).toBe("/t/offline-k1");
+    });
+  });
+
+  // NOTE: fazer-ai/projects#1488. On the browser's own history, which the discard guard writes to.
+  // layout-tests/layout.test.ts goes on with Back, which happy-dom does not walk as a browser does.
+  test("with a draft in the panel, the address changes under the guard, and the draft stays", async () => {
+    const { happyDOM } = window as unknown as {
+      happyDOM: { setURL(url: string): void };
+    };
+    const before = window.location.href;
+    happyDOM.setURL("http://localhost:3000/t/offline-k1");
+    render(
+      <TooltipProvider>
+        <ToastProvider>
+          <BrowserRouter>
+            <TaskPanelHost enabled renderBody={() => <DraftBody />} />
+            <LocationProbe />
+          </BrowserRouter>
+        </ToastProvider>
+      </TooltipProvider>,
+    );
+    const draft = () => screen.getByRole("textbox", { name: "Draft" });
+    fireEvent.change(draft(), { target: { value: "half a thought" } });
+    await flush();
+    const entries = window.history.length;
+    act(() => resolveTemporaryIdForTests("offline-k1", "99"));
+    await flush();
+    expect(window.location.pathname).toBe("/t/99");
+    expect(window.history.length).toBe(entries);
+    expect(draft()).toHaveValue("half a thought");
+    fireEvent.keyDown(screen.getByRole("dialog", PANEL), { key: "Escape" });
+    expect(screen.getByText("Discard changes?")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+    await flush();
+    cleanup();
+    resetOfflineQueueForTests();
+    happyDOM.setURL(before);
   });
 
   // NOTE: fazer-ai/projects#1366. Its create was discarded, or was made on another device.

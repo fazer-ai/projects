@@ -103,6 +103,7 @@ import {
   SAVED_GROUP_BYS,
   type SubprojectNode,
   searchBoardTasks,
+  stoppedByUnsaved,
   subtreeFilter,
   type TodayBucket,
   taskInGroup,
@@ -948,20 +949,38 @@ function Board({
         );
         return { kind: "toasted" };
       }
-      const plan = planDrop({
+      const drop = {
         task,
         from,
         to,
         targetOrder,
         order: tasks.map((item) => item.id),
         manual,
-        projectOf: (id) => tasksById.get(id)?.projectId,
-        isOverdue: (id) => {
+        projectOf: (id: string) => tasksById.get(id)?.projectId,
+        isOverdue: (id: string) => {
           const listed = tasksById.get(id);
           return listed !== undefined && overdueOf(listed);
         },
-      });
-      if (!plan) return { kind: "moved", groupKey: to.key };
+      };
+      const plan = planDrop(drop);
+      if (!plan) {
+        if (stoppedByUnsaved(drop)) {
+          showToast(
+            t("board.dropFailed", "Could not move “{{title}}”.", {
+              title: task.title,
+            }),
+            "error",
+            {
+              description: t(
+                "board.unsavedStaysOnTop",
+                "A task that is not saved yet stays at the top until it is.",
+              ),
+            },
+          );
+          return { kind: "toasted" };
+        }
+        return { kind: "moved", groupKey: to.key };
+      }
       const dropQueryKey = queryKeyRef.current;
       // NOTE: a same-group reorder carries no `patch` from `planDrop` (only `reorder`), but
       // `applyDropToTask` doesn't know that: for an assignee/label-grouped board it unconditionally

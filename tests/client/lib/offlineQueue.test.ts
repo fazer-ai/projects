@@ -6362,6 +6362,67 @@ describe("the offline write queue: a refused create", () => {
     expect((await read.json()).title).toBe("Corrigida");
   });
 
+  // NOTE: fazer-ai/projects#1488. The refusal took the task out of every list it was waiting in.
+  test("the task stays in the lists it was waiting in, as it is now, until it is sent or discarded", async () => {
+    const mine = async () => {
+      const read = await cache.offlineCaching((async () =>
+        Response.json(
+          { data: [{ id: "12", title: "Contrato" }], total: 1 },
+          { headers: { "content-type": "application/json" } },
+        )) as unknown as typeof fetch)("http://localhost/api/v1/views/mine");
+      const { data, total } = await read.json();
+      return [data.map((row: { title: string }) => row.title), total];
+    };
+    const id = await made(refusal(422));
+    expect(await mine()).toEqual([["Nova", "Contrato"], 2]);
+    await tasks.patchTask(id, { title: "Corrigida" });
+    expect(await mine()).toEqual([["Corrigida", "Contrato"], 2]);
+    queue.resetOfflineQueueForTests();
+    expect(await mine()).toEqual([["Corrigida", "Contrato"], 2]);
+    await retry(refusal(422));
+    expect(await mine()).toEqual([["Corrigida", "Contrato"], 2]);
+    await queue.dismissWrite(String(create()?.key));
+    expect(await mine()).toEqual([["Contrato"], 1]);
+  });
+
+  test("a refused edit still shows the server's value in the lists", async () => {
+    offline.on = true;
+    await tasks.patchTask("12", { title: "Minha" });
+    offline.on = false;
+    server = refusal(422);
+    await queue.replayQueue();
+    const read = await cache.offlineCaching((async () =>
+      Response.json({
+        data: [{ ...TASK, title: "Contrato" }],
+        total: 1,
+      })) as unknown as typeof fetch)("http://localhost/api/v1/views/mine");
+    expect((await read.json()).data[0].title).toBe("Contrato");
+  });
+
+  // NOTE: the page closed between the server's answer and the write leaving the queue, and the create was
+  // refused when it was sent again.
+  test("one the server had already made shows the server's task, once", async () => {
+    const id = await made(refusal(403), { title: "Antiga" });
+    queue.resolveTemporaryIdForTests(id, "99");
+    const read = async (path: string, body: unknown) =>
+      (
+        await cache.offlineCaching((async () =>
+          Response.json(body)) as unknown as typeof fetch)(
+          `http://localhost${path}`,
+        )
+      ).json();
+    const now = { ...TASK, id: "99", title: "Editada depois" };
+    const { data, total } = await read("/api/v1/views/mine", {
+      data: [now],
+      total: 1,
+    });
+    expect([data.map((row: { title: string }) => row.title), total]).toEqual([
+      ["Editada depois"],
+      1,
+    ]);
+    expect((await read("/api/v1/tasks/99", now)).title).toBe("Editada depois");
+  });
+
   test("discarding the create drops the change with it", async () => {
     const id = await made(refusal(422));
     await tasks.patchTask(id, { title: "Corrigida" });

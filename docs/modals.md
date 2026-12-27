@@ -104,6 +104,10 @@ A modal Radix dialog marks everything outside its content `aria-hidden` (`hideOt
 
 Held by `layout-tests/layout.test.ts` with real mouse presses at 1440 and 390 (the action and the close button over the task panel and over a dialog stacked on it; hover, a popover in the panel and the swipe), and by a unit test on the inline style in `tests/client/components/Toast.test.tsx`. Nothing else in the app is in this position today: popovers, menus and tooltips are portaled into the dialog they belong to (above), the offline banner is part of the page under the overlay and has no control, and the mobile drawer and the discard confirmation are dialogs themselves. A new layer that is portaled to `<body>`, can be on screen while a dialog opens and has something to click needs the same line and the same kind of test.
 
+### A toast never covers an open popover
+
+The toasts stand over everything, in the bottom right corner, and a picker that reached the corner had its last option under one (fazer-ai/projects#1488). `useClearOfPopovers` (`src/client/hooks/useClearOfPopovers.ts`, called by `ToastProvider`) moves the toasts, never the popover: while a floating box of Radix (`[data-radix-popper-content-wrapper]`: a picker, a menu, a date field, not a tooltip) would be under them, the list stands right above it, and comes back to the corner when the box closes. It watches the boxes only while there is a toast. With no room above the box (a very low window), the toasts stay in the corner. Held by `tests/client/hooks/useClearOfPopovers.test.tsx` and, with real boxes at 1440 and 390, by `layout-tests/layout.test.ts`.
+
 ### Escape with a toast on screen
 
 Radix gives Escape to the topmost layer only (`DismissableLayer` listens on the document only while it is the highest one), and a toast is a layer. A toast raised while a dialog is open (the rate-limit notice, an error from inside the panel, the "new version" prompt) is newer than the dialog, so it took the dialog's Escape: the toast closed and the dialog stayed, and a second Escape was needed (fazer-ai/projects#302). A toast on screen before the dialog opened is older and never interfered.

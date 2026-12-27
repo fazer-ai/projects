@@ -1719,6 +1719,33 @@ describe("TaskBoard", () => {
     expect(server.find((t) => t.id === "2")?.statusId).toBe("6");
   });
 
+  // NOTE: fazer-ai/projects#1488. The server has no such task: its place cannot be saved.
+  test("a task not saved yet does not move, which a toast says, and one dragged past it and another is saved without it", async () => {
+    server = [{ ...(server[0] as Task), id: "offline-k1" }, ...server.slice(1)];
+    renderBoard("/p/8?layout=kanban");
+    await waitFor(() => expect(columnTitles("A fazer")).toHaveLength(3));
+    const sent = () =>
+      api.calls.filter((call) => call.path === "/api/v1/tasks/reorder");
+    await keyboardMove("Kanban", ["ArrowDown"]);
+    expect(
+      await findToast(
+        "Could not move “Kanban”. A task that is not saved yet stays at the top until it is.",
+      ),
+    ).toBeInTheDocument();
+    await keyboardMove("Contadores", ["ArrowUp"]);
+    expect(
+      await findToast(
+        "Could not move “Contadores”. A task that is not saved yet stays at the top until it is.",
+      ),
+    ).toBeInTheDocument();
+    expect(columnTitles("A fazer")).toEqual(["Kanban", "Contadores", "Visões"]);
+    expect(sent()).toEqual([]);
+    await keyboardMove("Visões", ["ArrowUp", "ArrowUp"]);
+    await waitFor(() =>
+      expect(sent().map((call) => call.body)).toEqual([{ ids: ["3", "2"] }]),
+    );
+  });
+
   test("a filter change during a failing assignee drop also skips the stale rollback (family sweep)", async () => {
     // NOTE: round 18's own fix lives in the ONE shared catch block every branch of onDrop goes
     // through (patch-only, patch+reorder, reorder-only), so the query-key guard already covers a

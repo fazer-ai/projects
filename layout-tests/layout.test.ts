@@ -7369,6 +7369,182 @@ describeIntegration("no control is painted over on the app's pages", () => {
     };
   }
 
+  // NOTE: fazer-ai/projects#1488. The last option of a picker that reached the corner was under the
+  // refusal's toast.
+  test.skipIf(!browserInstalled)(
+    "a toast raised over an open picker stands clear of it, whole and with its close button, and the picker stays put",
+    async () => {
+      const scene = await toastScene();
+      const { page, toast, target } = scene;
+      try {
+        for (const width of TOAST_WIDTHS) {
+          await page.setViewportSize({ width, height: 1200 });
+          await page.goto(`${origin}/t/${target.id}`);
+          await taskPanelLoaded(page, target.id);
+          await page.route("**/api/v1/tasks", (route) =>
+            route.request().method() === "POST"
+              ? route.fulfill({ status: 422, json: { error: "Refused here" } })
+              : route.continue(),
+          );
+          await page.getByRole("tab", { name: /Links/ }).click();
+          await page.getByRole("button", { name: "Add link" }).click();
+          const picker = page.locator("[data-radix-popper-content-wrapper]");
+          await picker.getByRole("combobox").fill("Nothing has this name");
+          const create = picker.getByRole("option", { name: /Create task/ });
+          await create.waitFor();
+          await scene.settled();
+          // NOTE: the window ends just under the picker, where the toasts are.
+          const tall = await picker.boundingBox();
+          if (!tall) throw new Error("no picker on screen");
+          const height = Math.ceil(tall.y + tall.height) + 12;
+          await page.setViewportSize({ width, height });
+          await page.evaluate(
+            () => new Promise((done) => requestAnimationFrame(done)),
+          );
+          const before = await picker.boundingBox();
+          await create.click();
+          await toast.filter({ hasText: "Refused here" }).waitFor();
+          await scene.settled();
+          const box = await picker.boundingBox();
+          const notice = await toast.boundingBox();
+          if (!box || !notice) throw new Error("no picker or no toast");
+          expect(box, `the picker moved @${width}px`).toEqual(
+            before as NonNullable<typeof before>,
+          );
+          expect(
+            notice.y + notice.height <= box.y ||
+              notice.y >= box.y + box.height ||
+              notice.x >= box.x + box.width ||
+              notice.x + notice.width <= box.x,
+            `the toast (${notice.y} to ${notice.y + notice.height}) covers the picker (${box.y} to ${box.y + box.height}) @${width}px`,
+          ).toBe(true);
+          expect(notice.y).toBeGreaterThanOrEqual(0);
+          expect(notice.y + notice.height).toBeLessThanOrEqual(height);
+          await toast.locator("button[aria-label='Dismiss']").click();
+          await toast.first().waitFor({ state: "detached", timeout: 0 });
+          expect(await picker.count()).toBe(1);
+          await page.unroute("**/api/v1/tasks");
+        }
+      } finally {
+        await scene.context.close();
+      }
+    },
+    120000,
+  );
+
+  // NOTE: fazer-ai/projects#1488. Real history: the discard guard keeps an entry of its own over the
+  // panel's while something is being written.
+  test.skipIf(!browserInstalled)(
+    "the address of a task created offline becomes its number under a draft, and Back asks, stays and leaves as before",
+    async () => {
+      const scene = await toastScene();
+      const { page, context, dialogs } = scene;
+      const path = () => new URL(page.url()).pathname;
+      try {
+        await scene.list();
+        const view = path();
+        await context.setOffline(true);
+        await page.getByRole("button", { name: "New task" }).first().click();
+        await dialogs.locator("input").first().fill("Made with no connection");
+        await page.keyboard.press("Enter");
+        const row = page
+          .locator("main")
+          .getByRole("link", { name: "Made with no connection" })
+          .first();
+        await row.waitFor({ state: "attached" });
+        if (await dialogs.count()) await page.keyboard.press("Escape");
+        await row.click();
+        await page.waitForURL(/\/t\/offline-/);
+        const entries = await page.evaluate(() => history.length);
+        await dialogs
+          .first()
+          .getByRole("button", { name: "Add a description" })
+          .click();
+        await page.keyboard.type("half a thought");
+        await context.setOffline(false);
+        await page.evaluate(() => window.dispatchEvent(new Event("online")));
+        await page.waitForURL(/\/t\/\d+$/);
+        const address = path();
+        const text = page.getByText("half a thought").first();
+        expect(await text.isVisible()).toBe(true);
+        // NOTE: one more, the guard's own.
+        expect(await page.evaluate(() => history.length)).toBe(entries + 1);
+
+        await page.goBack();
+        await page.getByRole("button", { name: "Keep editing" }).click();
+        await page.waitForFunction((now) => location.pathname === now, address);
+        expect(await text.isVisible()).toBe(true);
+
+        await page.goBack();
+        await page
+          .getByRole("button", { name: "Discard", exact: true })
+          .click();
+        await page.waitForFunction((now) => location.pathname === now, view);
+        await page.goForward();
+        await page.waitForFunction((now) => location.pathname === now, address);
+      } finally {
+        await scene.context.close();
+      }
+    },
+    120000,
+  );
+
+  // NOTE: the router keeps one location object for an entry it never wrote, so nothing it renders says
+  // that the guard's entry came off.
+  test.skipIf(!browserInstalled)(
+    "the address opened directly keeps the number once the draft is saved",
+    async () => {
+      const scene = await toastScene();
+      const { page, context, dialogs } = scene;
+      try {
+        await scene.list();
+        await context.setOffline(true);
+        await page.getByRole("button", { name: "New task" }).first().click();
+        await dialogs.locator("input").first().fill("Opened directly");
+        await page.keyboard.press("Enter");
+        const row = page
+          .locator("main")
+          .getByRole("link", { name: "Opened directly" })
+          .first();
+        await row.waitFor({ state: "attached" });
+        const href = await row.getAttribute("href");
+        // NOTE: the page can be read again, and the create still gets no answer.
+        await context.route("**/api/v1/tasks", (route) =>
+          route.request().method() === "POST"
+            ? route.abort()
+            : route.continue(),
+        );
+        await context.setOffline(false);
+        await page.goto(`${origin}${href}`);
+        await dialogs
+          .first()
+          .getByRole("button", { name: "Add a description" })
+          .click();
+        await page.keyboard.type("half a thought");
+        await context.unroute("**/api/v1/tasks");
+        await page.evaluate(() => window.dispatchEvent(new Event("online")));
+        await page.waitForURL(/\/t\/\d+$/);
+        const address = new URL(page.url()).pathname;
+        await dialogs
+          .first()
+          .getByRole("button", { name: "Save", exact: true })
+          .click();
+        // NOTE: the entry itself, which the router writes with a key, and not the guard's over it.
+        await page.waitForFunction((now) => {
+          const state = history.state as Record<string, unknown> | null;
+          return (
+            location.pathname === now &&
+            !state?.__unsavedBackGuard &&
+            !!state?.key
+          );
+        }, address);
+      } finally {
+        await scene.context.close();
+      }
+    },
+    120000,
+  );
+
   test.skipIf(!browserInstalled)(
     "a toast over the task panel, and over a dialog stacked on it, takes the click on its action and on its close button",
     async () => {

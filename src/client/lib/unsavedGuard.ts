@@ -310,6 +310,15 @@ export function afterHistorySettles(fn: () => void): () => void {
   };
 }
 
+// NOTE: fazer-ai/projects#1488. Changes the address on screen while the current entry is guarded, on the
+// sentinel over it, and says whether it was: the entry's key, which the guards protect, stays. The
+// router does not hear of it, and still has the entry's own address when the guard is released.
+export function readdressGuarded(href: string): boolean {
+  if (!isBrowser || !hasSentinel()) return false;
+  window.history.replaceState(window.history.state, "", href);
+  return true;
+}
+
 // Registers a Back-button blocker and returns its remover. While at least one is
 // registered, a single history sentinel is kept in place.
 // NOTE: the entry a blocker protects when its caller names none: the one the app is on.

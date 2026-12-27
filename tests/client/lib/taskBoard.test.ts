@@ -18,6 +18,7 @@ import {
   searchBoardTasks,
   sortOfSpec,
   splitSavedFilter,
+  stoppedByUnsaved,
   taskInGroup,
   writeBoardQuery,
 } from "@/client/lib/taskBoard";
@@ -1030,6 +1031,66 @@ describe("planDrop", () => {
         projectOf,
       }),
     ).toEqual({ patch: { statusId: "4" }, reorder: { ids: ["2", "1"] } });
+  });
+
+  // NOTE: fazer-ai/projects#1488. A refused create stays in the list, and the server has no such id.
+  test("a task the server does not have is left out of the order saved, and has none of its own", () => {
+    const local = "offline-k1";
+    const drop = (id: string, targetOrder: string[]) =>
+      planDrop({
+        task: { ...task("1"), id },
+        from: status("2"),
+        to: status("2"),
+        targetOrder,
+        order: [local, "1", "2"],
+        manual: true,
+        projectOf: () => "8",
+      });
+    expect(drop("2", ["2", local, "1"])).toEqual({
+      reorder: { ids: ["2", "1"] },
+    });
+    expect(drop(local, ["1", "2", local])).toBeNull();
+  });
+
+  test("a move the group shows as none is not one stopped by a task not saved yet", () => {
+    const local = "offline-k1";
+    // NOTE: Today lists its overdue tasks first: "2" is over the unsaved one on screen, not in the list.
+    const stopped = (id: string, targetOrder: string[]) =>
+      stoppedByUnsaved({
+        task: { ...task("1"), id },
+        from: { ...status("2"), groupBy: "bucket" },
+        to: { ...status("2"), groupBy: "bucket" },
+        targetOrder,
+        order: [local, "1", "2"],
+        manual: true,
+        projectOf: () => "8",
+        isOverdue: (listed) => listed === "2",
+      });
+    expect(stopped("2", ["2", local, "1"])).toBe(false);
+    expect(stopped(local, ["2", local, "1"])).toBe(false);
+    expect(stopped("1", ["2", "1", local])).toBe(true);
+    expect(stopped(local, ["2", "1", local])).toBe(true);
+  });
+
+  test("a move with nothing to save and no unsaved task in it is not one stopped by it", () => {
+    const stopped = (over: Partial<Parameters<typeof stoppedByUnsaved>[0]>) =>
+      stoppedByUnsaved({
+        task: task("1"),
+        from: status("2"),
+        to: status("2"),
+        targetOrder: ["2", "1"],
+        order: ["1", "2"],
+        manual: true,
+        projectOf: (id) => (id === "1" ? "8" : "9"),
+        ...over,
+      });
+    // NOTE: dragged past a task of another project only.
+    expect(stopped({})).toBe(false);
+    const local = "offline-k1";
+    const past = { targetOrder: [local, "1"], order: ["1", local] };
+    expect(stopped(past)).toBe(true);
+    // NOTE: to another group, which is not a reorder.
+    expect(stopped({ ...past, from: status("4") })).toBe(false);
   });
 
   test("a drop from a group that is gone into the task's own status asks nothing", () => {

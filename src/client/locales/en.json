@@ -664,7 +664,8 @@
       "tasks_one": "{{count}} task",
       "tasks_other": "{{count}} tasks"
     },
-    "truncated": "Showing the first {{shown}} of {{total}} tasks. Narrow the filters to see the rest."
+    "truncated": "Showing the first {{shown}} of {{total}} tasks. Narrow the filters to see the rest.",
+    "unsavedStaysOnTop": "A task that is not saved yet stays at the top until it is."
   },
   "bugReportDestinations": {
     "add": "Add destination",
@@ -1710,9 +1711,11 @@
         "patch": "Edit",
         "reopen": "Reopened"
       },
+      "linkMerged": "Not created: the task it would be linked to was merged into another.",
       "mayHaveLanded": "Not sent again: it went out once with no answer, too long ago to be sure it was not saved. Check before doing it again.",
       "noneLeft": "No failed change left to review",
       "notSaved": "Not saved",
+      "notSavedComment": "Not saved",
       "notSavedCount_one": "{{count}} change not saved: review",
       "notSavedCount_other": "{{count}} changes not saved: review",
       "refused": "The server did not accept this change.",

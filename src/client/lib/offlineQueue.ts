@@ -71,6 +71,8 @@ export interface QueuedFailure {
   message: string | null;
   // NOTE: the task as the server has it now, from a 409's `current`.
   current?: Record<string, unknown>;
+  // NOTE: the rule the server named in its refusal (`merged`, `organization_moved`).
+  code?: string;
   // NOTE: when the request that was refused was sent, by the wall clock the kept reads use.
   at?: number;
   // NOTE: fazer-ai/projects#1366. Nothing was saved under the write's key, by this attempt or before.
@@ -2345,6 +2347,8 @@ async function send(
         status: response.status,
         message: serverErrorString(answer),
         current,
+        ...(isRecord(answer) &&
+          typeof answer.code === "string" && { code: answer.code }),
         at: attemptAt,
         ...(response.headers.get(KEY_UNUSED_HEADER) === "true" && {
           unused: true as const,
@@ -3058,12 +3062,19 @@ async function localRoute(read: OverlaidRead) {
 
 // NOTE: what the screens read while writes wait: a task the API answers carries the changes queued on
 // it, and the lists that hold a task created here show it, so nothing typed offline vanishes on a
-// reread. Only the pending ones: a refused write shows the server's value, with its marker.
+// reread. Only the pending ones, since a refused write shows the server's value, with its marker, and a
+// refused create, which has none (fazer-ai/projects#1488): its task stays where it was, marked as not
+// saved, until it is sent again or discarded. One the server had made before it refused to be asked again
+// has the server's task to show, like any other.
 function overlay(read: OverlaidRead, json: unknown): unknown {
   // NOTE: the queue of whoever is signed in now: another tab may have signed someone else in
   // (Codex r2 on #438).
   if (loadedFor === null || loadedFor !== offlineUser()) return json;
-  const pending = state.writes.filter((w) => w.state === "pending");
+  const pending = state.writes.filter(
+    (w) =>
+      w.state === "pending" ||
+      (w.kind === "create" && !state.ids[w.taskId ?? ""]),
+  );
   if (pending.length === 0) return json;
   const byTask = new Map<string, QueuedOn>();
   // NOTE: the zone a task's queued dates are placed in, for the view rows (Codex r17 on #438).

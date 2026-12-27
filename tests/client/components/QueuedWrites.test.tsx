@@ -2,6 +2,8 @@
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import en from "@/client/locales/en.json";
+import pt from "@/client/locales/pt-BR.json";
 import { expectEmptyState } from "@/tests/utils/empty-state";
 import { stubModule } from "@/tests/utils/stub-module";
 
@@ -95,6 +97,22 @@ const show = () =>
     </ThemeProvider>,
   );
 
+// NOTE: what a create offline is built from: whose it is, and a status to show it with.
+const seedCreate = () => {
+  store.set("GET /api/v1/me ", {
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ user: { id: "7", handle: "ana" } }),
+    savedAt: Date.now(),
+  });
+  store.set("GET /api/v1/statuses?all=true ", {
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify([{ id: "1", name: "To do", category: "TODO" }]),
+    savedAt: Date.now(),
+  });
+};
+
 describe("the queued writes on screen", () => {
   // NOTE: Codex r6 on #438. The panel edits labels with `addLabelIds`: the conflict shows the labels.
   test("a refused label edit shows the labels on both sides", async () => {
@@ -118,6 +136,85 @@ describe("the queued writes on screen", () => {
     expect(screen.getAllByRole("cell").map((cell) => cell.textContent)).toEqual(
       ["Labels", "deles", "urgente"],
     );
+  });
+
+  // NOTE: fazer-ai/projects#1488. It was worded as an edit in conflict, with a server's value to keep.
+  // NOTE: fazer-ai/projects#1488. In Portuguese the mark agrees with what it is on.
+  test("the mark reads for a task and for a comment", () => {
+    expect(
+      [en, pt].map(({ offline: { queue: texts } }) => [
+        texts.notSaved,
+        texts.notSavedComment,
+      ]),
+    ).toEqual([
+      ["Not saved", "Not saved"],
+      ["Não salva", "Não salvo"],
+    ]);
+  });
+
+  // NOTE: fazer-ai/projects#1488. Only `merged` is about the task it links to.
+  test("a create refused for another conflict says what the server said", async () => {
+    seedCreate();
+    show();
+    await act(async () => {
+      await queue.queueCreate(
+        { title: "Nova", links: [{ kind: "RELATED", taskId: "12" }] },
+        "km",
+      );
+    });
+    answer = () =>
+      Response.json(
+        { error: "This address moved.", code: "organization_moved" },
+        { status: 409 },
+      );
+    await act(async () => {
+      await queue.replayQueue();
+    });
+    act(() => openQueuedWrites());
+    expect(await screen.findByText("This address moved.")).toBeInTheDocument();
+    expect(screen.queryByText(/merged into another/)).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /Keep the server/ }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Try again" }),
+    ).toBeInTheDocument();
+  });
+
+  test("a create refused because the task it links to was merged says so, with the actions of a refused create", async () => {
+    seedCreate();
+    render(
+      <ThemeProvider>
+        <QueuedWritesDialog />
+      </ThemeProvider>,
+    );
+    await act(async () => {
+      await queue.queueCreate(
+        { title: "Nova", links: [{ kind: "RELATED", taskId: "12" }] },
+        "kl",
+      );
+    });
+    answer = () =>
+      Response.json({ error: "x", code: "merged" }, { status: 409 });
+    await act(async () => {
+      await queue.replayQueue();
+    });
+    act(() => openQueuedWrites());
+    expect(
+      await screen.findByText(
+        "Not created: the task it would be linked to was merged into another.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Keep the server|Save mine/ }),
+    ).toBeNull();
+    const again = sent.length;
+    await act(async () => {
+      screen.getByRole("button", { name: "Try again" }).click();
+    });
+    await waitFor(() => expect(sent.length).toBe(again + 1));
+    act(() => screen.getByRole("button", { name: "Dismiss" }).click());
+    await waitFor(() => expect(queue.queuedWritesNow()).toEqual([]));
   });
 
   // NOTE: Codex r5 on #438. A created task's edits carry its temporary id; its row, once saved, the

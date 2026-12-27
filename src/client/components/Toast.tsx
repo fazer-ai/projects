@@ -12,6 +12,7 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { useClearOfPopovers } from "@/client/hooks/useClearOfPopovers";
 import { useToastsReachableFromDialogs } from "@/client/lib/focusToasts";
 import { passEscapeToDialog } from "@/client/lib/keyboard";
 import { onOfflineIdentity } from "@/client/lib/offlineCache";
@@ -331,6 +332,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   });
   const pendingTimeoutsRef = useRef<Set<number>>(new Set());
   const viewportRef = useRef<HTMLOListElement>(null);
+  useClearOfPopovers(viewportRef, toasts.length > 0);
   // NOTE: a replaced toast that held the focus, which its successor takes once mounted.
   const refocusRef = useRef<string | null>(null);
   // NOTE: F8 and Tab reach the toasts with a modal open, and leaving them returns to it (#276).

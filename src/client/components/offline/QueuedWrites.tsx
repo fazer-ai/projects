@@ -61,7 +61,9 @@ export function QueuedMark({
       >
         <Badge variant="error">
           <TriangleAlert className="mr-1 h-3 w-3" aria-hidden="true" />
-          {t("offline.queue.notSaved", "Not saved")}
+          {commentId !== undefined
+            ? t("offline.queue.notSavedComment", "Not saved")
+            : t("offline.queue.notSaved", "Not saved")}
         </Badge>
       </button>
     );
@@ -143,7 +145,11 @@ function FailedWrite({ write }: { write: QueuedWrite }) {
   // NOTE: and a retry the device could not keep (Codex r98 on #438).
   const [retryFailed, setRetryFailed] = useState(false);
   const title = String(write.local.title ?? write.local.body ?? "");
-  const conflict = write.failure?.status === 409;
+  // NOTE: fazer-ai/projects#1488. A create has no server's value to choose against. `merged` is the task it
+  // was to be linked to; any other refusal is told in the server's own words.
+  const linkMerged =
+    write.kind === "create" && write.failure?.code === "merged";
+  const conflict = write.failure?.status === 409 && write.kind !== "create";
   // NOTE: the panel edits labels and people with `add…`/`remove…`: those show as the set they change
   // (Codex r6 on #438).
   const sent = new Set(
@@ -187,31 +193,36 @@ function FailedWrite({ write }: { write: QueuedWrite }) {
               "offline.queue.conflict",
               "Someone changed this task on the server before your edit arrived.",
             )
-          : write.failure?.status === DEPENDENCY_FAILED
+          : linkMerged
             ? t(
-                "offline.queue.dependencyFailed",
-                "Not sent: an earlier change to this task was not saved.",
+                "offline.queue.linkMerged",
+                "Not created: the task it would be linked to was merged into another.",
               )
-            : write.failure?.status === MAY_HAVE_LANDED
+            : write.failure?.status === DEPENDENCY_FAILED
               ? t(
-                  "offline.queue.mayHaveLanded",
-                  "Not sent again: it went out once with no answer, too long ago to be sure it was not saved. Check before doing it again.",
+                  "offline.queue.dependencyFailed",
+                  "Not sent: an earlier change to this task was not saved.",
                 )
-              : write.failure?.status === REPLY_UNCHECKED
+              : write.failure?.status === MAY_HAVE_LANDED
                 ? t(
-                    "offline.queue.replyUnchecked",
-                    "Not sent again: it went out once with no answer from an earlier version of the app, which did not say which task the conversation was on. Check whether it was saved before doing it again.",
+                    "offline.queue.mayHaveLanded",
+                    "Not sent again: it went out once with no answer, too long ago to be sure it was not saved. Check before doing it again.",
                   )
-                : write.failure?.status === VERSION_UNKNOWN
+                : write.failure?.status === REPLY_UNCHECKED
                   ? t(
-                      "offline.queue.versionUnknown",
-                      "Not sent: the version this edit was made on is no longer known. Save it again to send it on the task as it is now.",
+                      "offline.queue.replyUnchecked",
+                      "Not sent again: it went out once with no answer from an earlier version of the app, which did not say which task the conversation was on. Check whether it was saved before doing it again.",
                     )
-                  : (write.failure?.message ??
-                    t(
-                      "offline.queue.refused",
-                      "The server did not accept this change.",
-                    ))}
+                  : write.failure?.status === VERSION_UNKNOWN
+                    ? t(
+                        "offline.queue.versionUnknown",
+                        "Not sent: the version this edit was made on is no longer known. Save it again to send it on the task as it is now.",
+                      )
+                    : (write.failure?.message ??
+                      t(
+                        "offline.queue.refused",
+                        "The server did not accept this change.",
+                      ))}
       </p>
       {conflict && fields.length > 0 && (
         // biome-ignore lint/plugin/require-paged-table: the fields of one queued write that conflict with the server, at most the task's own fields

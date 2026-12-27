@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { useLocation, useNavigate } from "react-router";
+import { useHref, useLocation, useNavigate } from "react-router";
 import {
   Modal,
   type ModalController,
@@ -24,6 +24,7 @@ import {
 import { useCopyLink } from "@/client/hooks/useCopyLink";
 import {
   isTemporaryId,
+  sameTaskId,
   useRealIdOf,
   useTemporaryTaskGone,
 } from "@/client/lib/offlineQueue";
@@ -33,7 +34,10 @@ import {
   panelDepthOf,
   taskPath,
 } from "@/client/lib/taskLinks";
-import { afterHistorySettles } from "@/client/lib/unsavedGuard";
+import {
+  afterHistorySettles,
+  readdressGuarded,
+} from "@/client/lib/unsavedGuard";
 import { cn } from "@/client/lib/utils";
 
 const COPY_FEEDBACK_MS = 1500;
@@ -174,17 +178,25 @@ export function TaskPanelHost({
   const titleId = useRealIdOf(shownId ?? "");
   // NOTE: fazer-ai/projects#1366. The body then says the same.
   const titleGone = useTemporaryTaskGone(titleId);
-  if (taskId !== null && taskId !== shownId) setShownId(taskId);
-
   // NOTE: fazer-ai/projects#1410. Expanded belongs to the panel while it goes from task to task (a link,
   // Back), and the next one opened from a view starts on the side. Reset on opening and not on closing,
   // so the sheet does not shrink while it slides out.
   const [expanded, setExpanded] = useState(false);
   const [onTask, setOnTask] = useState(taskId !== null);
-  if (onTask !== (taskId !== null)) {
+  const opening = onTask !== (taskId !== null);
+  if (opening) {
     setOnTask(taskId !== null);
     if (taskId !== null) setExpanded(false);
   }
+  // NOTE: fazer-ai/projects#1488. The same task under its number, once the queue sent it, is not another
+  // task: the open panel stays on the id it has. A new id has the body read the task from nothing, which
+  // puts the skeleton in place of the fields and drops what they held. Opened again, it takes the number.
+  if (
+    taskId !== null &&
+    taskId !== shownId &&
+    (opening || !sameTaskId(taskId, shownId ?? ""))
+  )
+    setShownId(taskId);
 
   // NOTE: a close the user asked for, pending until the navigation that performs it. Keyed by id so
   // moving to another task while it is pending reopens instead of staying shut.
@@ -231,6 +243,50 @@ export function TaskPanelHost({
 
   const locationRef = useRef(location);
   locationRef.current = location;
+
+  // NOTE: fazer-ai/projects#1488. The address follows the number the task got: the temporary id opens it on
+  // this device alone. The entry is replaced, so Back and closing lead where they did. While something is
+  // being written the entry is the discard guard's (its key, and one more above it), so only the address
+  // on screen changes, and the entry itself once that is saved or dropped.
+  const addressId = useRealIdOf(taskId ?? "");
+  const addressHref = useHref({
+    pathname: taskPath(addressId),
+    search: location.search,
+    hash: location.hash,
+  });
+  const leaving = closingId !== null || unwindFrom !== null;
+  useEffect(() => {
+    if (taskId === null || leaving) return;
+    if (!isTemporaryId(taskId) || isTemporaryId(addressId)) return;
+    const rewrite = () => {
+      if (readdressGuarded(addressHref)) return;
+      navigate(
+        {
+          pathname: taskPath(addressId),
+          search: location.search,
+          hash: location.hash,
+        },
+        { replace: true, state: location.state },
+      );
+    };
+    // NOTE: the guard's own entry coming off is a popstate, and on an entry with no state (the address
+    // opened directly) the router's location stays the same object through it.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onPop = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const key = (window.history.state as { key?: string } | null)?.key;
+        if ((key ?? "default") === location.key) rewrite();
+      }, 0);
+    };
+    window.addEventListener("popstate", onPop);
+    const cancel = afterHistorySettles(rewrite);
+    return () => {
+      cancel();
+      clearTimeout(timer);
+      window.removeEventListener("popstate", onPop);
+    };
+  }, [taskId, addressId, addressHref, leaving, location, navigate]);
 
   // NOTE: the navigation waits for the Back-guard's cleanup traversal. A dirty panel pushed a
   // sentinel entry, and releasing it queues a `history.back()`; navigating before that lands would
