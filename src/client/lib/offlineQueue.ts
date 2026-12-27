@@ -54,6 +54,8 @@ import {
   activeProjectFilter,
   mineFilter,
   openFilter,
+  todayFilter,
+  upcomingFilter,
 } from "@/shared/view-filters";
 
 // NOTE: fazer-ai/projects#434. The writes made with no connection: create a task, complete, reopen,
@@ -3650,7 +3652,14 @@ function mayComeIn(read: OverlaidRead, task: Record<string, unknown>) {
     (!today || task.review == null) &&
     task.isOpen === true &&
     isTaskLike(task) &&
-    holds(partsOf(parsed), task, false, true)
+    holds(
+      partsOf(parsed).filter(
+        (part) => !(today ? IN_TODAY : IN_UPCOMING).has(canonical(part)),
+      ),
+      task,
+      false,
+      true,
+    )
   );
 }
 
@@ -3843,6 +3852,11 @@ function partsOf(filter: unknown): unknown[] {
 const OPEN = canonical(openFilter());
 const ACTIVE_PROJECT = canonical(activeProjectFilter());
 const MINE = canonical(mineFilter());
+
+// NOTE: each view's own filter, which its screen sends with the read (`TODAY_BASE`): `mayComeIn` and
+// the answer's own sections and days are what judge a task by it (fazer-ai/projects#1499).
+const IN_TODAY = new Set(partsOf(todayFilter()).map(canonical));
+const IN_UPCOMING = new Set(partsOf(upcomingFilter()).map(canonical));
 
 // NOTE: as `mineFilter` reads it, for whoever the queue is: assigned to me, or made by me with
 // nobody assigned (Codex r31 on #438).

@@ -9,6 +9,8 @@ import {
   spyOn,
   test,
 } from "bun:test";
+import { boardFilter } from "@/client/lib/taskBoard";
+import { todayFilter, upcomingFilter } from "@/shared/view-filters";
 import { stubModule } from "@/tests/utils/stub-module";
 import { MIDDAY } from "../utils/middayClock";
 
@@ -2017,6 +2019,117 @@ describe("the offline write queue", () => {
     expect(upcoming.days[0].tasks.map((t: { id: string }) => t.id)).toEqual([
       made.id,
     ]);
+  });
+
+  // NOTE: fazer-ai/projects#1499: the screens send their view's own filter with the read.
+  describe("a task created offline, on the screens' own reads", () => {
+    const screen = async (
+      view: "today" | "upcoming",
+      query: { text?: string } = {},
+    ) => {
+      const filter = boardFilter(
+        view === "today" ? todayFilter() : upcomingFilter(),
+        { show: "open", mine: false, text: query.text ?? "" },
+      );
+      const path = `/api/v1/views/mine/${view}?filter=${encodeURIComponent(JSON.stringify(filter))}`;
+      const bare = users.get("7")?.get(`GET /api/v1/views/mine/${view} `) as {
+        body: string;
+      };
+      seed(path, JSON.parse(bare.body));
+      return readOffline(path);
+    };
+    const titles = (rows: { title: string }[]) => rows.map((t) => t.title);
+
+    test("due today it is in Today, counted, and out of Next 7 days", async () => {
+      setSystemTime(MIDDAY);
+      seedTodayAndUpcoming({ ...TASK, dueAt: `${day(0)}T12:00:00.000Z` });
+      offline.on = true;
+      await tasks.createTask({ title: "Nova", dueAt: "today" } as never, "kd");
+      const today = await screen("today");
+      expect(titles(today.today)).toContain("Nova");
+      expect(today.counts).toMatchObject({ today: 2, todayTotal: 2 });
+      const upcoming = await screen("upcoming");
+      expect(upcoming.days.flatMap((d: { tasks: [] }) => d.tasks)).toEqual([]);
+    });
+
+    test("due tomorrow it is on its day, counted, and out of Today", async () => {
+      setSystemTime(MIDDAY);
+      seedTodayAndUpcoming({ ...TASK, dueAt: `${day(0)}T12:00:00.000Z` });
+      offline.on = true;
+      await tasks.createTask(
+        { title: "Nova", dueAt: "tomorrow" } as never,
+        "km",
+      );
+      const upcoming = await screen("upcoming");
+      expect(titles(upcoming.days[0].tasks)).toEqual(["Nova"]);
+      expect(upcoming.total).toBe(1);
+      expect(titles((await screen("today")).today)).not.toContain("Nova");
+    });
+
+    test("a search on the screen, someone else's task and one with no date stay out", async () => {
+      setSystemTime(MIDDAY);
+      seedTodayAndUpcoming({ ...TASK, dueAt: `${day(0)}T12:00:00.000Z` });
+      seed("/api/v1/people", {
+        data: [{ id: "9", handle: "lucas", name: "Lucas" }],
+      });
+      offline.on = true;
+      await tasks.createTask({ title: "Nova", dueAt: "today" } as never, "k1");
+      await tasks.createTask({ title: "Sem data" } as never, "k2");
+      await tasks.createTask(
+        { title: "De outra", dueAt: "today", assigneeIds: ["9"] } as never,
+        "k3",
+      );
+      expect(titles((await screen("today")).today)).toEqual([
+        TASK.title,
+        "Nova",
+      ]);
+      expect(titles((await screen("today", { text: "x" })).today)).toEqual([
+        TASK.title,
+      ]);
+    });
+
+    test("a task waiting on a review, or completed, does not come in with its new date", async () => {
+      setSystemTime(MIDDAY);
+      const later = {
+        ...TASK,
+        assignees: [{ id: "7", handle: "ana", name: "Ana" }],
+        createdById: "7",
+        projectId: "5",
+        dueAt: `${day(3)}T12:00:00.000Z`,
+      };
+      const empty = (task: Record<string, unknown>) => {
+        seedTodayAndUpcoming(task);
+        const kept = users.get("7")?.get("GET /api/v1/views/mine/today ") as {
+          body: string;
+        };
+        seed("/api/v1/views/mine/today", {
+          ...JSON.parse(kept.body),
+          today: [],
+        });
+      };
+      empty({ ...later, review: { id: "1" } });
+      offline.on = true;
+      await tasks.patchTask("12", { dueAt: day(0) }, "kv");
+      expect((await screen("today")).today).toEqual([]);
+      await tasks.patchTask("12", { dueAt: day(1) }, "kw");
+      expect(titles((await screen("upcoming")).days[0].tasks)).toEqual([
+        TASK.title,
+      ]);
+      await tasks.completeTask("12", "kc");
+      expect((await screen("upcoming")).days[0].tasks).toEqual([]);
+    });
+
+    test("refused, it stays in Today", async () => {
+      setSystemTime(MIDDAY);
+      seedTodayAndUpcoming({ ...TASK, dueAt: `${day(0)}T12:00:00.000Z` });
+      offline.on = true;
+      await tasks.createTask({ title: "Nova", dueAt: "today" } as never, "kr");
+      server = () => Response.json({ error: "Não pode" }, { status: 422 });
+      offline.on = false;
+      await queue.replayQueue();
+      expect(queue.queuedWritesNow()[0]?.state).toBe("failed");
+      expect(titles((await screen("today")).today)).toContain("Nova");
+    });
   });
 
   test("a task completed offline leaves a kept Upcoming", async () => {
