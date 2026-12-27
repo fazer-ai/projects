@@ -680,22 +680,27 @@ const RECENT_PAGE_SIZE = 25;
 // caller can see, latest change first, without the ones `leaveOut` names nor the ones created offline
 // (no id to point at yet). The filter has no field for an id, so they are taken out here and the next
 // page is read until the list is full: a task with many links still gets its `limit`. With no
-// connection and no copy kept the list is empty, and only a server's refusal is an error.
+// connection and no copy kept the list is empty, and only a server's refusal is an error. Once `signal`
+// is aborted no further page is asked for.
 export async function fetchRecentTasks(
   projectId: string,
   limit: number,
   leaveOut: (id: string) => boolean,
+  signal?: AbortSignal,
 ): Promise<SearchTask[]> {
   const found = new Map<string, SearchTask>();
   try {
     for (let offset = 0; ; offset += RECENT_PAGE_SIZE) {
       const page = unwrap(
-        await api.api.v1.tasks.search.post({
-          filter: { field: "project", op: "eq", value: projectId },
-          sort: [{ field: "updatedAt", dir: "desc" }],
-          limit: RECENT_PAGE_SIZE,
-          offset,
-        }),
+        await api.api.v1.tasks.search.post(
+          {
+            filter: { field: "project", op: "eq", value: projectId },
+            sort: [{ field: "updatedAt", dir: "desc" }],
+            limit: RECENT_PAGE_SIZE,
+            offset,
+          },
+          { fetch: { signal } },
+        ),
       );
       for (const task of page.data)
         if (!isTemporaryId(task.id) && !leaveOut(task.id))

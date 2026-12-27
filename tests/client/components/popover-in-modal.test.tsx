@@ -161,10 +161,15 @@ describe("the picker's list goes flush to its ends", () => {
   // NOTE: the holdout on #241: back on the first option a `nearest` scroll left the list 4px down
   // (its top padding). The Chromium test in layout.test.ts measures it; this pins the calls.
   test("the first option scrolls the list to its top, and the last (wrapping up) to its bottom", async () => {
-    const calls: Element[] = [];
+    // NOTE: the option is asked into view only once the list is flush, for the box around the list,
+    // which scrolls on a very short window (fazer-ai/projects#1480).
+    const calls: { option: string; listAt: number | undefined }[] = [];
     const spy = spyOn(Element.prototype, "scrollIntoView").mockImplementation(
       function (this: Element) {
-        calls.push(this);
+        calls.push({
+          option: this.id,
+          listAt: this.closest("[role=listbox]")?.scrollTop,
+        });
       },
     );
     try {
@@ -179,19 +184,16 @@ describe("the picker's list goes flush to its ends", () => {
       list.scrollTop = 40;
       calls.length = 0;
       fireEvent.keyDown(input, { key: "ArrowUp" });
-      expect(input).toHaveAttribute(
-        "aria-activedescendant",
-        screen.getByRole("option", { name: "label 1" }).id,
-      );
+      const first = screen.getByRole("option", { name: "label 1" }).id;
+      expect(input).toHaveAttribute("aria-activedescendant", first);
       expect(list.scrollTop).toBe(0);
-      expect(calls).toEqual([]);
+      expect(calls).toEqual([{ option: first, listAt: 0 }]);
 
+      list.scrollTop = 40;
       fireEvent.keyDown(input, { key: "ArrowUp" });
-      expect(input).toHaveAttribute(
-        "aria-activedescendant",
-        screen.getByRole("option", { name: "label 30" }).id,
-      );
-      expect(calls).toEqual([]);
+      const last = screen.getByRole("option", { name: "label 30" }).id;
+      expect(input).toHaveAttribute("aria-activedescendant", last);
+      expect(calls.at(-1)).toEqual({ option: last, listAt: list.scrollHeight });
     } finally {
       spy.mockRestore();
     }

@@ -45,6 +45,7 @@ import {
   type TaskLink,
 } from "@/client/lib/tasks";
 import {
+  deferred,
   type FakeCall,
   fakeCallsInFlight,
   installFakeApi,
@@ -130,6 +131,9 @@ interface Server {
   linked: () => unknown[];
   // NOTE: the texts searched, and a search that answers with an error from now on.
   searches: () => string[];
+  // NOTE: the offsets the project's latest tasks were read at, and what each read waits for.
+  recentPages: () => number[];
+  holdRecent: (until: Promise<void> | null) => void;
   failSearches: () => void;
   // NOTE: how the read of the task's links fails from now on; offline, the task's own fails too.
   failLinks: (how: "refused" | "offline" | null) => void;
@@ -186,6 +190,8 @@ async function open(first: Task, linksRefused = false): Promise<Server> {
   let editFails: EditFailure | null = null;
   let linksFail: "refused" | "offline" | null = linksRefused ? "refused" : null;
   const searches: string[] = [];
+  const recentPages: number[] = [];
+  let recentHeld: Promise<void> | null = null;
   const links: TaskLink[] = [];
   let next = 101;
   let refusal: { status: number; error: string; times: number } | null = null;
@@ -218,7 +224,7 @@ async function open(first: Task, linksRefused = false): Promise<Server> {
     },
     "GET /api/v1/statuses": () => ({ data: [] }),
     "GET /api/v1/labels": () => ({ data: [] }),
-    "POST /api/v1/tasks/search": (call) => {
+    "POST /api/v1/tasks/search": async (call) => {
       const { filter, sort, limit, offset } = call.body as {
         filter: { field: string; op: string; value: string };
         sort: unknown;
@@ -236,6 +242,8 @@ async function open(first: Task, linksRefused = false): Promise<Server> {
         });
         expect(sort).toEqual([{ field: "updatedAt", dir: "desc" }]);
         const from = offset ?? 0;
+        recentPages.push(from);
+        if (recentHeld) await recentHeld;
         return {
           data: recent.slice(from, from + limit),
           total: recent.length,
@@ -366,6 +374,10 @@ async function open(first: Task, linksRefused = false): Promise<Server> {
       } as unknown as TaskLink);
     },
     searches: () => searches,
+    recentPages: () => recentPages,
+    holdRecent: (until) => {
+      recentHeld = until;
+    },
     failSearches: () => {
       searchFails = true;
     },
@@ -1760,6 +1772,107 @@ describe("the link picker with nothing typed", () => {
     await openPicker();
     await waitFor(() => expect(optionIds()).toEqual(["60", "61", "62"]));
   });
+
+  // NOTE: fazer-ai/projects#1480.
+  test("a task linked with the picker open leaves the list, and a double click links only it", async () => {
+    const server = await open(makeTask());
+    const recent = many(20, 12) as [Task, Task, Task, ...Task[]];
+    server.setRecent(recent);
+    await linksTab();
+    const field = await openPicker();
+    await waitFor(() => expect(optionIds()).toHaveLength(10));
+    fireEvent.keyDown(field, { key: "ArrowDown" });
+    const active = () =>
+      document.getElementById(
+        field.getAttribute("aria-activedescendant") as string,
+      )?.textContent;
+    expect(active()).toContain("#21");
+
+    server.addExistingLink(recent[1], "RELATED");
+    fireEvent.click(screen.getByRole("option", { name: "Tarefa 21 #21" }), {
+      detail: 1,
+    });
+    await waitFor(() =>
+      expect(optionIds()).toEqual([
+        "20",
+        "22",
+        "23",
+        "24",
+        "25",
+        "26",
+        "27",
+        "28",
+        "29",
+        "30",
+      ]),
+    );
+    expect(active()).toContain("#22");
+    // NOTE: the second click of the double click, on the row that took the place, and a held Enter.
+    fireEvent.click(screen.getByRole("option", { name: "Tarefa 22 #22" }), {
+      detail: 2,
+    });
+    fireEvent.keyDown(field, { key: "Enter", repeat: true });
+    await act(async () => {});
+    expect(server.linked()).toEqual([{ toTaskId: "21", kind: "RELATED" }]);
+
+    server.addExistingLink(recent[2], "RELATED");
+    fireEvent.click(screen.getByRole("option", { name: "Tarefa 22 #22" }), {
+      detail: 1,
+    });
+    await waitFor(() => expect(optionIds()).not.toContain("22"));
+    expect(server.linked()).toHaveLength(2);
+  });
+
+  test("the list follows a link made elsewhere and the project the task moves to, with the picker open", async () => {
+    const server = await open(makeTask());
+    const [first, ...rest] = many(20, 3) as [Task, ...Task[]];
+    server.setRecent([first, ...rest]);
+    await linksTab();
+    const field = await openPicker();
+    await waitFor(() => expect(optionIds()).toEqual(["20", "21", "22"]));
+    fireEvent.keyDown(field, { key: "ArrowDown" });
+
+    server.addExistingLink(first, "BLOCKS");
+    fireEvent.focus(window);
+    await waitFor(() => expect(optionIds()).toEqual(["21", "22"]));
+    expect(
+      screen.getByRole("option", { name: "Tarefa 21 #21" }),
+    ).toHaveAttribute("id", field.getAttribute("aria-activedescendant"));
+
+    server.setTask(
+      makeTask({
+        projectId: "44",
+        project: { id: "44", title: "Fechamento", kind: "STANDARD" },
+      }),
+    );
+    server.setRecent(many(70, 2));
+    fireEvent.focus(window);
+    await waitFor(() => expect(optionIds()).toEqual(["70", "71"]));
+  });
+
+  test.each(["closed", "typed in"])(
+    "asks for no further page of the list once the picker is %s",
+    async (how) => {
+      const server = await open(makeTask());
+      const linked = many(20, 60);
+      for (const task of linked) server.addExistingLink(task, "RELATED");
+      server.setRecent([...linked, ...many(90, 3)]);
+      fireEvent.click(screen.getByRole("tab", { name: /Links|Vínculos/ }));
+      await waitFor(() => expect(linkRows()).toHaveLength(60));
+      const first = deferred();
+      server.holdRecent(first.promise);
+      const field = await openPicker();
+      await waitFor(() => expect(server.recentPages()).toEqual([0]));
+      if (how === "closed") fireEvent.keyDown(field, { key: "Escape" });
+      else fireEvent.change(field, { target: { value: "zzz" } });
+      await act(async () => first.resolve());
+      if (how === "typed in")
+        await waitFor(() => expect(optionIds()).toEqual(["create"]));
+      await waitFor(() => expect(fakeCallsInFlight()).toBe(0));
+      await act(async () => {});
+      expect(server.recentPages()).toEqual([0]);
+    },
+  );
 
   test("a project with no other task invites to type, and so does a list no connection could bring", async () => {
     const server = await open(makeTask());

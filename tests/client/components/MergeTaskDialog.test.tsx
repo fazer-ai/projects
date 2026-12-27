@@ -225,7 +225,7 @@ function setup({
       <LocationProbe />
     </MemoryRouter>,
   );
-  return api;
+  return { ...api, source };
 }
 
 async function pickSeventy() {
@@ -677,6 +677,49 @@ describe("Merge into… after the first review (Codex r1 on #1338)", () => {
     expect(await listed()).toEqual(["#70De outro projetoFechamento"]);
     fireEvent.change(box, { target: { value: "" } });
     await waitFor(async () => expect(await listed()).toEqual(expected));
+  });
+
+  test("the latest tasks follow the project the task moves to, and closing asks for no further page (#1480)", async () => {
+    const inProject = (id: string, project: string) =>
+      makeTask({ id, title: `Do projeto ${project}`, projectId: project });
+    const asked: [string, number][] = [];
+    const held = deferred();
+    let hold = false;
+    const api = setup({
+      dryRun: () => preview(),
+      search: async (body) => {
+        const { value } = body.filter as { value: string };
+        asked.push([value, body.offset as number]);
+        if (hold) await held.promise;
+        return { data: [inProject("81", value)], total: hold ? 100 : 1 };
+      },
+    });
+    await screen.findByDisplayValue("Login quebra no Safari");
+    const openDialog = async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Merge into…/ }));
+      return screen.findByRole("dialog", { name: /Merge #12 into…/ });
+    };
+    const dialog = await openDialog();
+    const before = api.source.projectId;
+    await within(dialog).findByText(`Do projeto ${before}`);
+    api.source.projectId = "44";
+    fireEvent.focus(window);
+    await within(dialog).findByText("Do projeto 44");
+    expect(asked).toEqual([
+      [before, 0],
+      ["44", 0],
+    ]);
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    hold = true;
+    const again = await openDialog();
+    await waitFor(() => expect(asked).toHaveLength(3));
+    fireEvent.click(within(again).getByRole("button", { name: "Cancel" }));
+    await act(async () => held.resolve());
+    await waitFor(() => expect(fakeCallsInFlight()).toBe(0));
+    await act(async () => {});
+    expect(asked).toHaveLength(3);
   });
 
   test("a project with no other task invites to type instead of saying nothing was found (#1347)", async () => {

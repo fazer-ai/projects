@@ -639,7 +639,17 @@ export function TaskLinks({
       .map((link) => [link.task.id, link]),
   );
 
-  const load = async (query: string): Promise<PickerOption[]> => {
+  // NOTE: fazer-ai/projects#1480. What the latest tasks go by: the project, and every link there is, of
+  // any kind.
+  const recentKey = JSON.stringify([
+    task?.projectId,
+    (links.data ?? []).map((link) => link.task.id).sort(),
+  ]);
+
+  const load = async (
+    query: string,
+    signal: AbortSignal,
+  ): Promise<PickerOption[]> => {
     const asOption = (found: SearchTask): PickerOption => ({
       id: found.id,
       label: found.title,
@@ -658,6 +668,7 @@ export function TaskLinks({
         task.projectId,
         PICKER_LIMIT,
         (id) => sameTaskId(id, taskId) || linked.has(id),
+        signal,
       );
       // NOTE: they all sit in this task's project, so the number alone tells two of them apart.
       return recent.map((found) => ({
@@ -870,6 +881,7 @@ export function TaskLinks({
           }
           selectedIds={new Set(linkedTo.keys())}
           load={load}
+          emptyKey={recentKey}
           onToggle={toggle}
           maxLength={TASK_TITLE_MAX_LENGTH}
           emptyHint={t(

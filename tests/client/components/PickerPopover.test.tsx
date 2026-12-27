@@ -79,6 +79,23 @@ describe("PickerPopover", () => {
     expect(log).toEqual(["+2", "-1"]);
   });
 
+  test("a double click picks once, and a click after it undoes the pick", async () => {
+    const log: string[] = [];
+    render(<Harness log={log} />);
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    const option = await screen.findByRole("option", { name: "pessoal" });
+    fireEvent.click(option, { detail: 1 });
+    await waitFor(() =>
+      expect(option).toHaveAttribute("aria-selected", "true"),
+    );
+    await act(async () => {});
+    fireEvent.click(option, { detail: 2 });
+    await act(async () => {});
+    expect(log).toEqual(["+3"]);
+    fireEvent.click(option, { detail: 1 });
+    await waitFor(() => expect(log).toEqual(["+3", "-3"]));
+  });
+
   // NOTE: fazer-ai/projects#1343 (Codex r3 on #1344). A search with no result and nothing to create
   // is the popover's narrow empty state.
   test("a search that finds nothing, with nothing to create, says so in an empty state", async () => {

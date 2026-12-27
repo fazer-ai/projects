@@ -3584,6 +3584,101 @@ describeIntegration("no control is painted over on the app's pages", () => {
     120_000,
   );
 
+  // NOTE: fazer-ai/projects#1480. On a very short window (a high zoom) the notice of what was created
+  // left the list 8px, padding only, and nothing scrolled to the options.
+  test.skipIf(!browserInstalled)(
+    "the link picker's options are in reach on a very short window, under the notice of what it created",
+    async () => {
+      const { cookieValue, taskId } = await seededTask();
+      for (const title of ["Second", "Third"])
+        await post(`projects_auth_token=${cookieValue}`, "/api/v1/tasks", {
+          title,
+        });
+      const found: string[] = [];
+      for (const [width, height] of [
+        [640, 200],
+        [320, 160],
+      ] as const) {
+        const context = await browser.newContext({
+          viewport: { width, height },
+          locale: "en",
+        });
+        try {
+          await context.addCookies([
+            { name: "projects_auth_token", value: cookieValue, url: origin },
+          ]);
+          const page = await context.newPage();
+          await page.goto(`${origin}/t/${taskId}`);
+          await page
+            .getByRole("tab", { name: /^Links/ })
+            .click({ timeout: 30_000 });
+          await page.waitForLoadState("networkidle");
+          await page.getByRole("button", { name: "Add link" }).click();
+          const picker = page.locator("[data-radix-popper-content-wrapper]");
+          const search = picker.getByRole("combobox");
+          await search.fill(
+            `A title long enough for three lines ${width} `.repeat(3),
+          );
+          await picker.getByRole("option", { name: /^Create task/ }).waitFor();
+          await page.waitForTimeout(300);
+          await search.press("ArrowUp");
+          await search.press("Enter");
+          await picker.getByText(/was created and linked/).waitFor();
+          await picker.getByRole("option", { name: /Second/ }).waitFor();
+          await page.waitForLoadState("networkidle");
+          // NOTE: the last option, which goes to the end of the list, and the one above it, which goes to
+          // the nearest edge.
+          for (const row of ["last", "one above"]) {
+            await search.press("ArrowUp");
+            await page.waitForTimeout(200);
+            const seen = await picker.evaluate((wrapper) => {
+              const box = (
+                wrapper.firstElementChild as Element
+              ).getBoundingClientRect();
+              const input = wrapper.querySelector("input") as HTMLInputElement;
+              const option = document
+                .getElementById(
+                  input.getAttribute("aria-activedescendant") as string,
+                )
+                ?.getBoundingClientRect();
+              const list = (
+                wrapper.querySelector("[role=listbox]") as Element
+              ).getBoundingClientRect();
+              const top = Math.max(option?.top ?? 0, list.top, box.top, 0);
+              const bottom = Math.min(
+                option?.bottom ?? 0,
+                list.bottom,
+                box.bottom,
+                window.innerHeight,
+              );
+              return {
+                option: Math.round(bottom - top),
+                above: Math.round(
+                  (option?.top ?? 0) - Math.max(list.top, box.top),
+                ),
+                below: Math.round(
+                  Math.min(list.bottom, box.bottom) - (option?.bottom ?? 0),
+                ),
+              };
+            });
+            if (seen.option < 20)
+              found.push(
+                `${width}x${height}, ${row}: ${seen.option}px of the option in sight`,
+              );
+            if (seen.above < 4 || seen.below < 4)
+              found.push(
+                `${width}x${height}, ${row}: the option is ${seen.above}px from the top edge and ${seen.below}px from the bottom one`,
+              );
+          }
+        } finally {
+          await context.close();
+        }
+      }
+      expect(found).toEqual([]);
+    },
+    120_000,
+  );
+
   // NOTE: fazer-ai/projects#237, on the screen the product owner reported it from. The picker in
   // the task panel (a modal dialog) must scroll its list with the wheel and follow the arrows, and,
   // opened near the bottom edge where it is placed above the trigger, keep one size from its first

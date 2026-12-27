@@ -37,7 +37,6 @@ const SEARCHABLE = /[\p{L}\p{N}]/u;
 export interface MergeSource {
   id: string;
   title: string;
-  projectId: string;
 }
 
 interface MergeTarget {
@@ -269,8 +268,11 @@ export function useMergePreviewText(): (preview: MergePreview) => {
 // brings it back.
 export function MergeTaskDialog({
   modal,
+  projectId,
 }: {
   modal: ModalController<MergeSource>;
+  // NOTE: the task's project now, which can change with the dialog open (fazer-ai/projects#1480).
+  projectId: string;
 }) {
   const { t } = useTranslation();
   const projectTitle = useProjectTitle();
@@ -317,20 +319,23 @@ export function MergeTaskDialog({
 
   const text = query.trim();
   const sourceId = source?.id;
-  const sourceProjectId = source?.projectId;
   // NOTE: fazer-ai/projects#1347. With nothing typed the list is the project's latest tasks.
   const listable = text === "" || SEARCHABLE.test(text);
   useEffect(() => {
     const mine = ++searchSeq.current;
-    if (!modal.isOpen || !listable || !sourceId || !sourceProjectId) {
+    if (!modal.isOpen || !listable || !sourceId) {
       setResults(null);
       return;
     }
+    const controller = new AbortController();
     const timer = setTimeout(
       () => {
         (text === ""
-          ? fetchRecentTasks(sourceProjectId, SEARCH_LIMIT, (id) =>
-              sameTaskId(id, sourceId),
+          ? fetchRecentTasks(
+              projectId,
+              SEARCH_LIMIT,
+              (id) => sameTaskId(id, sourceId),
+              controller.signal,
             )
           : searchTasksByText(text, SEARCH_LIMIT)
         )
@@ -345,8 +350,11 @@ export function MergeTaskDialog({
       },
       text === "" ? 0 : SEARCH_DEBOUNCE_MS,
     );
-    return () => clearTimeout(timer);
-  }, [text, listable, modal.isOpen, sourceId, sourceProjectId]);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [text, listable, modal.isOpen, sourceId, projectId]);
   const candidates = (results?.tasks ?? []).filter(
     (task) => task.id !== source?.id,
   );

@@ -1,6 +1,7 @@
 import { Check, Plus, SearchX } from "lucide-react";
 import {
   type KeyboardEvent,
+  type MouseEvent,
   type ReactNode,
   useEffect,
   useId,
@@ -52,6 +53,12 @@ function runsOf(options: PickerOption[]): OptionRun[] {
 }
 
 const SEARCH_DEBOUNCE_MS = 150;
+
+// NOTE: what a load answers: the text, or the list with nothing typed for one `emptyKey`.
+const EMPTY = "empty ";
+const requestOf = (text: string, emptyKey: string) =>
+  text === "" ? `${EMPTY}${emptyKey}` : `text ${text}`;
+
 const LOADING_ROWS = [0, 1, 2, 3, 4, 5, 6, 7];
 
 // A searchable multi-select in a popover: the assignees and the labels of a task. Each pick is its
@@ -72,13 +79,15 @@ export function PickerPopover({
   createDetail,
   createDuplicates = false,
   emptyHint,
+  emptyKey = "",
   maxLength,
   revealLoadingAfterMs = LOADING_REVEAL_MS,
 }: {
   trigger: ReactNode;
   title: string;
   selectedIds: ReadonlySet<string>;
-  load: (query: string) => Promise<PickerOption[]>;
+  // NOTE: `signal` is aborted once the answer is not wanted: the picker closed, or asked for another.
+  load: (query: string, signal: AbortSignal) => Promise<PickerOption[]>;
   onToggle: (option: PickerOption, select: boolean) => Promise<void>;
   // NOTE: what the picker does once `onCreate` answers: it clears the text for the next one, and shows the
   // `notice` when there is one (what was created, for a list the picker may cover). A function is read
@@ -93,6 +102,9 @@ export function PickerPopover({
   createDuplicates?: boolean;
   // NOTE: what an empty list says before anything is typed, instead of "Nothing found".
   emptyHint?: string;
+  // NOTE: what the list with nothing typed depends on besides the text: while it is on screen, a change
+  // of the key reads it again (fazer-ai/projects#1480).
+  emptyKey?: string;
   maxLength?: number;
   // NOTE: for tests, which pin the pending window (or the loading rows) by its condition instead of
   // racing the 300ms on a loaded machine. Callers leave it alone.
@@ -103,7 +115,7 @@ export function PickerPopover({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [options, setOptions] = useState<PickerOption[] | null>(null);
-  // NOTE: the query the options on screen answer. While a newer one loads, the old list stays (no
+  // NOTE: the request the options on screen answer. While a newer one loads, the old list stays (no
   // flicker), but offering to create what was typed has to wait: the old list cannot say whether
   // the new text already exists.
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
@@ -124,39 +136,55 @@ export function PickerPopover({
   const limitId = useId();
   const loadRef = useRef(load);
   loadRef.current = load;
+  const text = query.trim();
+  const request = requestOf(text, emptyKey);
+  const onScreen = useRef({ options, active, loadedFor });
+  onScreen.current = { options, active, loadedFor };
 
   useEffect(() => {
     if (!open) return;
     const mine = ++seq.current;
+    const controller = new AbortController();
     const timer = setTimeout(
       () => {
         loadRef
-          .current(query.trim())
+          .current(text, controller.signal)
           .then((next) => {
             if (mine !== seq.current) return;
+            const before = onScreen.current;
             setOptions(next);
             setFailed(false);
-            setLoadedFor(query.trim());
-            setActive(0);
+            setLoadedFor(request);
+            // NOTE: the same list read again keeps the active option, or its place once it left.
+            const again = text === "" && before.loadedFor?.startsWith(EMPTY);
+            const held = before.options?.[before.active]?.id;
+            const index = next.findIndex((option) => option.id === held);
+            setActive(
+              !again
+                ? 0
+                : index >= 0
+                  ? index
+                  : Math.max(0, Math.min(before.active, next.length - 1)),
+            );
           })
           .catch(() => {
             if (mine !== seq.current) return;
             setOptions([]);
             setFailed(true);
-            setLoadedFor(query.trim());
+            setLoadedFor(request);
           });
       },
-      query ? SEARCH_DEBOUNCE_MS : 0,
+      text ? SEARCH_DEBOUNCE_MS : 0,
     );
     return () => {
       clearTimeout(timer);
       // NOTE: a load still in flight when the picker closes must not change the box while it fades
       // out (fazer-ai/projects#237: measured on the old code, a late load refilled it mid-fade).
       seq.current++;
+      controller.abort();
     };
-  }, [open, query]);
+  }, [open, text, request]);
 
-  const text = query.trim();
   const atLimit = maxLength !== undefined && query.length >= maxLength;
   const exact = options?.some(
     (o) => o.label.toLowerCase() === text.toLowerCase(),
@@ -164,7 +192,7 @@ export function PickerPopover({
   const canCreate =
     !!onCreate &&
     text !== "" &&
-    loadedFor === text &&
+    loadedFor === request &&
     (createDuplicates || !exact);
   const count = (options?.length ?? 0) + (canCreate ? 1 : 0);
   const said = text === "" && notice !== null;
@@ -195,7 +223,7 @@ export function PickerPopover({
     // is still showing and pressing Enter before the new response landed picked Alice, not bob's
     // eventual match (round 19 review, the same family as `TaskSearchBox`'s own fix). Selection has
     // to wait for `loadedFor` to catch up to the CURRENT query, exactly like `canCreate` already does.
-    if (!live || loadedFor !== text) return;
+    if (!live || loadedFor !== request) return;
     const option = options?.[index];
     if (option) {
       void run(() => onToggle(option, !selectedIds.has(option.id)));
@@ -217,6 +245,12 @@ export function PickerPopover({
     }
   };
 
+  // NOTE: a double click is one pick: its second click would undo it, or pick the option that took its
+  // place in the list meanwhile.
+  const click = (event: MouseEvent, index: number) => {
+    if (event.detail <= 1) choose(index);
+  };
+
   // NOTE: the focus stays in the search field (aria-activedescendant), so nothing scrolls the list to
   // the option the arrows reach unless this does. Only the keyboard moves it: a hovered option is
   // already in view.
@@ -228,10 +262,10 @@ export function PickerPopover({
     const list = document.getElementById(listId);
     if (list && index === 0) list.scrollTop = 0;
     else if (list && index === count - 1) list.scrollTop = list.scrollHeight;
-    else
-      document
-        .getElementById(optionId(index))
-        ?.scrollIntoView({ block: "nearest" });
+    // NOTE: on a very short window the box around the list scrolls too.
+    document
+      .getElementById(optionId(index))
+      ?.scrollIntoView({ block: "nearest" });
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -243,7 +277,8 @@ export function PickerPopover({
       moveTo((active - 1 + count) % count);
     } else if (event.key === "Enter") {
       event.preventDefault();
-      choose(active);
+      // NOTE: a held Enter acts once, not on each option that takes the place of the one before.
+      if (!event.repeat) choose(active);
     }
   };
 
@@ -287,9 +322,10 @@ export function PickerPopover({
           // field stays focusable meanwhile, so typing ahead works and Escape is the picker's.
           {...contentProps}
           className={cn(
-            // NOTE: on a short window the list gives up its height, never the search field.
+            // NOTE: on a short window the list gives up its height, never the search field. With no more
+            // to give up (320x160, a 400% zoom), the box scrolls.
             POPOVER_MAX_HEIGHT,
-            "z-(--z-popover) flex w-72 max-w-[calc(100vw-2rem)] flex-col rounded-lg border border-border bg-bg-secondary shadow-lg data-[state=closed]:animate-out data-[state=closed]:fade-out-0",
+            "z-(--z-popover) flex w-72 max-w-[calc(100vw-2rem)] flex-col overflow-y-auto rounded-lg border border-border bg-bg-secondary shadow-lg data-[state=closed]:animate-out data-[state=closed]:fade-out-0",
             revealClassName,
           )}
         >
@@ -315,7 +351,7 @@ export function PickerPopover({
             <p
               id={limitId}
               role="status"
-              className="border-b border-border px-3 py-1.5 text-xs text-text-muted"
+              className="shrink-0 border-b border-border px-3 py-1.5 text-xs text-text-muted"
             >
               {t("task.picker.maxLength", "Up to {{max}} characters.", {
                 max: maxLength,
@@ -328,7 +364,7 @@ export function PickerPopover({
             <p
               role="status"
               className={cn(
-                "px-3 py-1.5 text-xs wrap-break-word text-text-muted",
+                "shrink-0 px-3 py-1.5 text-xs wrap-break-word text-text-muted",
                 { "border-b border-border": !saidAlone },
               )}
             >
@@ -345,9 +381,11 @@ export function PickerPopover({
             // until the picker closes: a short or empty answer would otherwise shrink the box, and
             // above the trigger its top edge would drop by the difference (Codex r2 on #241). A height
             // and not a minimum, which would not give way on a short window.
+            // It gives way down to one whole row with the padding around it. A row scrolled into sight
+            // keeps that padding too (its scroll margin), so the highlight never touches an edge.
             className={cn("max-h-64 overflow-y-auto", {
               "h-64": slow,
-              "p-1": !saidAlone,
+              "min-h-10 p-1": !saidAlone,
             })}
           >
             {options === null ? (
@@ -394,13 +432,13 @@ export function PickerPopover({
                     role="option"
                     aria-selected={selected}
                     onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => choose(index)}
+                    onClick={(event) => click(event, index)}
                     onKeyDown={() => undefined}
                     // NOTE: motion, not entry: a row the arrows scroll under a resting pointer gets a
                     // mouseenter of its own and took the active option back from the keys (#246).
                     onMouseMove={() => setActive(index)}
                     className={cn(
-                      "flex items-center gap-2 rounded-md px-2 py-1.5 text-sm",
+                      "flex scroll-m-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm",
                       {
                         // NOTE: the avatar badge's ring follows the highlight (fazer-ai/projects#337).
                         "bg-bg-hover text-text-primary [--avatar-badge-fill:var(--color-bg-secondary)] [--avatar-ring:var(--color-bg-hover)]":
@@ -461,7 +499,7 @@ export function PickerPopover({
                 role="option"
                 aria-selected={false}
                 onMouseDown={(e) => e.preventDefault()}
-                onClick={() => choose(options?.length ?? 0)}
+                onClick={(event) => click(event, options?.length ?? 0)}
                 onKeyDown={() => undefined}
                 onMouseMove={() => setActive(options?.length ?? 0)}
                 className={cn(
@@ -491,7 +529,7 @@ export function PickerPopover({
           {/* NOTE: fazer-ai/projects#211. The sections are visual; a screen reader hears the total
               across all of them, once the results for what was typed have landed. */}
           <div role="status" className="sr-only">
-            {options !== null && loadedFor === text && !failed
+            {options !== null && loadedFor === request && !failed
               ? t("task.picker.count", "{{count}} results", {
                   count: options.length,
                 })

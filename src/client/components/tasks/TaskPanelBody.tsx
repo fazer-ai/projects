@@ -1159,7 +1159,6 @@ function TaskDetail({
                     mergeInto.open({
                       id: realId,
                       title: task.title,
-                      projectId: task.projectId,
                     })
                   }
                 >
@@ -1384,7 +1383,7 @@ function TaskDetail({
           </div>
 
           <MoveTaskDialog modal={move} />
-          <MergeTaskDialog modal={mergeInto} />
+          <MergeTaskDialog modal={mergeInto} projectId={task.projectId} />
           <ConfirmDialog modal={confirm} />
         </div>
       </div>
