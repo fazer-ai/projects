@@ -160,10 +160,12 @@ export function SignupPage() {
 
   const requestCode = async (): Promise<boolean> => {
     try {
-      const { data, error: apiError } = await api.api.auth.signup.start.post({
-        email,
-        inviteToken,
-      });
+      const options: { headers?: Record<string, string> } = {};
+      const answer = await api.api.auth.signup.start.post(
+        { email, inviteToken },
+        options,
+      );
+      const { data, error: apiError } = answer;
       if (apiError) {
         setError(errorText(apiError.value) ?? genericError);
         return false;
@@ -254,7 +256,9 @@ export function SignupPage() {
               password,
               inviteToken,
             },
-            { fetch: { signal } },
+            {
+              fetch: { signal },
+            },
           );
           if (!answer.error && answer.data && "user" in answer.data) {
             const created = answer.data.user;

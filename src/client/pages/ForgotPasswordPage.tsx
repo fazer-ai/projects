@@ -92,9 +92,12 @@ export function ForgotPasswordPage() {
 
   const requestCode = async (): Promise<boolean> => {
     try {
-      const { data, error: apiError } = await api.api.auth.password.forgot.post(
+      const options: { headers?: Record<string, string> } = {};
+      const answer = await api.api.auth.password.forgot.post(
         { email },
+        options,
       );
+      const { data, error: apiError } = answer;
       if (apiError) {
         setError(errorText(apiError.value) ?? genericError);
         return false;
@@ -232,7 +235,10 @@ export function ForgotPasswordPage() {
   };
 
   const errorBanner = error && (
-    <div className="rounded-lg border border-error bg-error-soft px-4 py-2 text-sm text-error">
+    <div
+      role="alert"
+      className="rounded-lg border border-error bg-error-soft px-4 py-2 text-sm text-error"
+    >
       {error}
     </div>
   );

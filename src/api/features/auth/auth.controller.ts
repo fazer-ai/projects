@@ -499,7 +499,8 @@ const baseAuthController = () =>
     )
     .post(
       "/login",
-      async ({ body, set, setAuthCookie, status }) => {
+      async (context) => {
+        const { body, set, setAuthCookie, status } = context;
         // NOTE: fazer-ai/projects#1032 (docs/auth.md). A 403 before anything is read while
         // PASSWORD_LOGIN_ENABLED=false, as every route that takes a password or only serves its sign-in.
         const passwordOff = passwordLoginRefusal();
@@ -696,7 +697,8 @@ const baseAuthController = () =>
     )
     .post(
       "/signup/start",
-      async ({ body, set, status }) => {
+      async (context) => {
+        const { body, set, status } = context;
         // NOTE: fazer-ai/projects#1032 (docs/auth.md). A 403 before anything is read while
         // PASSWORD_LOGIN_ENABLED=false, as every route that takes a password or only serves its sign-in.
         const passwordOff = passwordLoginRefusal();
@@ -773,12 +775,13 @@ const baseAuthController = () =>
           security: [],
         },
         beforeHandle: jsonRequestOnly,
-        response: errors(400, 403, 415),
+        response: errors(400, 403, 415, 503),
       },
     )
     .post(
       "/signup",
-      async ({ body, set, setAuthCookie, status }) => {
+      async (context) => {
+        const { body, set, setAuthCookie, status } = context;
         // NOTE: fazer-ai/projects#1032 (docs/auth.md). A 403 before anything is read while
         // PASSWORD_LOGIN_ENABLED=false, as every route that takes a password or only serves its sign-in.
         const passwordOff = passwordLoginRefusal();
@@ -908,7 +911,8 @@ const baseAuthController = () =>
     // a sign-up code, any other gets nothing. Not awaited, so the timing says nothing either.
     .post(
       "/code",
-      async ({ body, status }) => {
+      async (context) => {
+        const { body, status } = context;
         if (!codeSignInOn()) {
           return status(403, { error: codeSignInUnavailable() });
         }
@@ -1059,7 +1063,8 @@ const baseAuthController = () =>
     )
     .post(
       "/password/forgot",
-      ({ body, set, status }) => {
+      async (context) => {
+        const { body, set, status } = context;
         // NOTE: fazer-ai/projects#1032 (docs/auth.md). A 403 before anything is read while
         // PASSWORD_LOGIN_ENABLED=false, as every route that takes a password or only serves its sign-in.
         const passwordOff = passwordLoginRefusal();
@@ -1119,7 +1124,7 @@ const baseAuthController = () =>
           security: [],
         },
         beforeHandle: jsonRequestOnly,
-        response: errors(403, 415),
+        response: errors(403, 415, 503),
       },
     )
     .post(

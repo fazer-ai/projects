@@ -355,10 +355,12 @@ export function LoginPage() {
   // until the code step replaces the email field. The answer is the same whether or not the address
   // has an account (the server's rule), so the step says "if".
   const requestCode = async (address: string) => {
-    const { data, error: apiError } = await api.api.auth.code.post({
-      email: address,
-      inviteToken: signup.inviteToken ?? undefined,
-    });
+    const options: { headers?: Record<string, string> } = {};
+    const answer = await api.api.auth.code.post(
+      { email: address, inviteToken: signup.inviteToken ?? undefined },
+      options,
+    );
+    const { data, error: apiError } = answer;
     // NOTE: Codex r1 on #1029. Through the status-aware formatter, never a cast: a proxy's JSON object
     // as `error` would reach React as a child.
     // NOTE: Codex r4 on #1029. Only the API's acknowledgment moves on to the code step.
@@ -482,7 +484,9 @@ export function LoginPage() {
         async (signal) => {
           const answer = await api.api.auth.login.post(
             { email, password },
-            { fetch: { signal } },
+            {
+              fetch: { signal },
+            },
           );
           if (!answer.error && answer.data?.user) login(answer.data.user);
           return answer;
@@ -542,7 +546,10 @@ export function LoginPage() {
         {codeEmail ? (
           <div className="space-y-4 rounded-2xl border border-border bg-bg-secondary p-8">
             {error && (
-              <div className="rounded-lg border border-error bg-error-soft px-4 py-2 text-sm text-error">
+              <div
+                role="alert"
+                className="rounded-lg border border-error bg-error-soft px-4 py-2 text-sm text-error"
+              >
                 {error}
               </div>
             )}
@@ -594,7 +601,10 @@ export function LoginPage() {
             )}
 
             {error && (
-              <div className="rounded-lg border border-error bg-error-soft px-4 py-2 text-sm text-error">
+              <div
+                role="alert"
+                className="rounded-lg border border-error bg-error-soft px-4 py-2 text-sm text-error"
+              >
                 {error}
               </div>
             )}

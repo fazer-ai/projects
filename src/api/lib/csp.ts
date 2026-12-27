@@ -60,6 +60,7 @@ export function buildCspDirectives(
 ): Record<string, string[]> {
   const gsi = opts.googleOAuthEnabled ? [GSI_ORIGIN] : [];
   const bucket = opts.attachmentsOrigin ? [opts.attachmentsOrigin] : [];
+  const frames = [...gsi, ...bucket];
   // NOTE: In dev, allow 'unsafe-inline'/'unsafe-eval' in script-src so the
   // Bun dev server's injected runtime scripts (visibility/unref pings, HMR)
   // do not fire false-positive CSP violations on every page load. Hashes
@@ -90,7 +91,7 @@ export function buildCspDirectives(
     ],
     // NOTE: The bucket's exact origin and nothing wider, for the PDF viewer's frame (#268). Never
     // 'self': the app's origin never serves an uploaded file inline as a document.
-    frameSrc: gsi.length + bucket.length > 0 ? [...gsi, ...bucket] : ["'none'"],
+    frameSrc: frames.length > 0 ? frames : ["'none'"],
     // NOTE: The viewer's audio and video, streamed from the bucket's exact origin (#294). Left out with
     // no bucket, where `default-src 'self'` already covers it.
     ...(bucket.length > 0 ? { mediaSrc: ["'self'", ...bucket] } : {}),

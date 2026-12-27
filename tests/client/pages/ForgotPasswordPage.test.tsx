@@ -193,7 +193,7 @@ describe("ForgotPasswordPage", () => {
   test("asks for the email, then shows six boxes and a 60 second countdown", async () => {
     renderPage();
     await goToCodeStep();
-    expect(mockForgot).toHaveBeenCalledWith({ email: "a@example.com" });
+    expect(mockForgot).toHaveBeenCalledWith({ email: "a@example.com" }, {});
     expect(boxes()).toHaveLength(6);
     expect(screen.getByText("Send again in 1:00")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Send again" })).toBeNull();

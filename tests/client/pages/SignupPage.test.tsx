@@ -354,7 +354,7 @@ describe("SignupPage", () => {
     renderPage();
     await fillAndContinue();
 
-    expect(mockStart).toHaveBeenCalledWith({ email: "new@example.com" });
+    expect(mockStart).toHaveBeenCalledWith({ email: "new@example.com" }, {});
     expect(mockSignup).not.toHaveBeenCalled();
     expect(screen.getByText("Confirm your email")).toBeTruthy();
     expect(boxes()).toHaveLength(6);
@@ -567,10 +567,13 @@ describe("SignupPage", () => {
     await atOrigin(async () => {
       renderPage(toInvite);
       await fillAndContinue();
-      expect(mockStart).toHaveBeenCalledWith({
-        email: "new@example.com",
-        inviteToken: INVITE,
-      });
+      expect(mockStart).toHaveBeenCalledWith(
+        {
+          email: "new@example.com",
+          inviteToken: INVITE,
+        },
+        {},
+      );
       await typeCode("123456");
       expect(mockSignup).toHaveBeenCalledWith(
         {

@@ -1633,10 +1633,10 @@ describe("LoginPage with a code by email", () => {
     exclusiveRuns = 0;
     renderAt("/login?redirect=%2Ft%2F42");
     await askForCode();
-    expect(mockCodePost).toHaveBeenCalledWith({
-      email: "a@example.com",
-      inviteToken: undefined,
-    });
+    expect(mockCodePost).toHaveBeenCalledWith(
+      { email: "a@example.com", inviteToken: undefined },
+      {},
+    );
     await typeCode("123456");
     expect(mockCodeVerifyPost).toHaveBeenCalledWith(
       { email: "a@example.com", code: "123456", inviteToken: undefined },
