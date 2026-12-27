@@ -23,7 +23,9 @@ import { viewerOf } from "@/api/features/tasks/projects/projects.service";
 import {
   CHECKLIST_TOGGLE,
   IdParam,
+  mergedCode,
   taskWrite,
+  taskWriteErrors,
 } from "@/api/features/tasks/tasks/tasks.http";
 import {
   actorOf,
@@ -96,10 +98,11 @@ const COMMENT_MOVED = t.Object(
   {
     error: t.String(),
     code: t.Optional(
-      t.Literal("comment_moved", {
+      // NOTE: one description for both, since the published spec turns the union into a bare enum.
+      t.Union([t.Literal("comment_moved"), t.Literal("merged")], {
         description: docText(
-          "openapi.comments.movedCode",
-          "`comment_moved`: a merge or its undo moved the conversation away from the task named in `taskId` since.",
+          "openapi.comments.conflictCode",
+          "`comment_moved`: a merge or its undo moved the conversation away from the task named in `taskId` since. `merged`: the task was merged into another one, and nothing is written to a merged task.",
         ),
       }),
     ),
@@ -114,8 +117,8 @@ const COMMENT_MOVED = t.Object(
   },
   {
     description: docText(
-      "openapi.comments.movedConflict",
-      "Conflict: the conversation moved to another task since (`comment_moved`), or the idempotency key is still running.",
+      "openapi.comments.writeConflict",
+      "Conflict: the conversation moved to another task since (`comment_moved`), its task was merged into another one (`merged`), or the idempotency key is still running.",
     ),
   },
 );
@@ -327,7 +330,7 @@ export const commentsController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: taskWriteErrors(401, 403, 404, 422, 503),
     },
   )
   .get(
@@ -649,6 +652,7 @@ export const commentsController = new Elysia({
         409: t.Object(
           {
             error: t.String(),
+            code: t.Optional(mergedCode()),
             current: t.Optional(
               t.Unknown({
                 description: docText(
@@ -712,7 +716,7 @@ export const commentsController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: taskWriteErrors(401, 403, 404, 422, 503),
     },
   )
   .delete(
@@ -786,7 +790,7 @@ export const commentsController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: taskWriteErrors(401, 403, 404, 422, 503),
     },
   )
   .delete(
@@ -834,7 +838,7 @@ export const commentsController = new Elysia({
         ...idempotencyKeyHeader(),
       },
       response: {
-        ...errors(401, 403, 404, 409, 422),
+        ...taskWriteErrors(401, 403, 404, 422),
         403: COMMENT_EDIT_FORBIDDEN,
         503: NOTIFICATION_WRITE_UNAVAILABLE,
       },

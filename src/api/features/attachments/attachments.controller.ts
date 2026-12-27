@@ -23,6 +23,7 @@ import {
   taskPathId,
   tasksRefusal,
   taskWrite,
+  taskWriteErrors,
 } from "@/api/features/tasks/tasks/tasks.http";
 import {
   actorOf,
@@ -57,7 +58,7 @@ async function answer<T>(
     const refusal = tasksRefusal(error);
     if (!refusal) throw error;
     set.status = refusal.status;
-    return { error: refusal.error };
+    return { ...refusal.extra, error: refusal.error } as { error: string };
   }
 }
 
@@ -214,7 +215,7 @@ export const attachmentsController = new Elysia({
         ...idempotencyKeyHeader(),
       },
       response: {
-        ...errors(401, 403, 404, 409, 422, 503),
+        ...taskWriteErrors(401, 403, 404, 422, 503),
         413: UploadTooLargeResponse,
       },
     },
@@ -267,7 +268,7 @@ export const attachmentsController = new Elysia({
         ...idempotencyKeyHeader(),
       },
       response: {
-        ...errors(401, 403, 404, 409, 422, 503),
+        ...taskWriteErrors(401, 403, 404, 422, 503),
         413: UploadTooLargeResponse,
       },
     },
@@ -452,7 +453,7 @@ export const attachmentsController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: taskWriteErrors(401, 403, 404, 422, 503),
     },
   )
   .post(
@@ -497,6 +498,6 @@ export const attachmentsController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: taskWriteErrors(401, 403, 404, 422, 503),
     },
   );

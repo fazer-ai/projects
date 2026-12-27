@@ -670,9 +670,38 @@ describeIntegration("task merge (#1241)", () => {
     const elsewhere = await createProject(s.asGabriel, { title: "Outro" });
     await mergeOk(s.asGabriel, source.id, target.id);
 
+    const send = (method: string, path: string, body?: unknown) =>
+      api(`${TASKS}/${source.id}${path}`, {
+        method,
+        headers: { ...s.asGabriel, "Content-Type": "application/json" },
+        ...(body !== undefined && { body: JSON.stringify(body) }),
+      });
     const attempts: Array<[string, Promise<Response>]> = [
       ["update", patchTask(s.asGabriel, source.id, { title: "x" })],
       ["complete", completeTask(s.asGabriel, source.id)],
+      ["reopen", send("POST", "/reopen")],
+      [
+        "checkbox",
+        send("POST", "/description/checkbox", {
+          index: 0,
+          checked: false,
+          text: "x",
+        }),
+      ],
+      ["recurrence", send("PUT", "/recurrence", { rrule: "FREQ=DAILY" })],
+      [
+        "reminder",
+        send("POST", "/reminders", {
+          remindAt: "2027-06-01T12:00:00.000Z",
+        }),
+      ],
+      [
+        "review",
+        requestReview(s.asGabriel, source.id, {
+          approverId: s.lucas.id.toString(),
+        }),
+      ],
+      ["subscribe", subscribe(s.asGabriel, source.id)],
       ["comment", postTaskComment(s.asGabriel, source.id, { body: "oi" })],
       [
         "link",
@@ -686,12 +715,15 @@ describeIntegration("task merge (#1241)", () => {
       ["merge again", merge(s.asGabriel, source.id, { intoId: other.id })],
       ["merge into it", merge(s.asGabriel, other.id, { intoId: source.id })],
     ];
+    // NOTE: fazer-ai/projects#1512. The rule by name on every route: a 409 without it is read as a
+    // request still running, and sent again without end.
     const answers: string[] = [];
     for (const [name, attempt] of attempts) {
       const res = await attempt;
-      answers.push(`${name}: ${res.status}`);
+      const { code } = (await res.json()) as { code?: string };
+      answers.push(`${name}: ${res.status} ${code}`);
     }
-    expect(answers).toEqual(attempts.map(([name]) => `${name}: 409`));
+    expect(answers).toEqual(attempts.map(([name]) => `${name}: 409 merged`));
     const body = await refusal(
       await merge(s.asGabriel, other.id, { intoId: source.id }),
       409,

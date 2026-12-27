@@ -477,6 +477,38 @@ describe("the queued writes on screen", () => {
     ).toBeInTheDocument();
   });
 
+  // NOTE: fazer-ai/projects#1512.
+  test("an edit of a task merged since says so, with no server's value to choose", async () => {
+    show();
+    await act(async () => {
+      await queue.queuePatch("12", { title: "meu" }, "k1");
+    });
+    answer = () =>
+      Response.json(
+        { error: "This task was merged into another.", code: "merged" },
+        { status: 409 },
+      );
+    await act(async () => {
+      await queue.replayQueue();
+    });
+    act(() => openQueuedWrites());
+    expect(
+      await screen.findByText("This task was merged into another."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Someone changed this task/)).toBeNull();
+    expect(screen.queryByText("On the server")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /Keep the server|Save mine/ }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Try again" }),
+    ).toBeInTheDocument();
+    await act(async () => {
+      screen.getByRole("button", { name: "Dismiss" }).click();
+    });
+    expect(queue.queuedWritesNow()).toEqual([]);
+  });
+
   test("Keep the server's drops the edit", async () => {
     show();
     await act(async () => {

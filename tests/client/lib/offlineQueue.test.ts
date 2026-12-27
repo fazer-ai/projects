@@ -1194,6 +1194,30 @@ describe("the offline write queue", () => {
     );
   });
 
+  // NOTE: fazer-ai/projects#1512.
+  test("an edit, a completion, a reopen and a comment on a task merged since stay refused, and what is behind them is sent", async () => {
+    offline.on = true;
+    await tasks.completeTask("12", "kc");
+    await tasks.reopenTask("12", "kr");
+    await tasks.postComment("12", "tarde", "km");
+    await tasks.postComment("13", "depois", "kd");
+    server = (req) =>
+      req.path.includes("/tasks/12/")
+        ? Response.json(
+            { error: "This task was merged into another", code: "merged" },
+            { status: 409 },
+          )
+        : Response.json({ id: "c1" }, { status: 201 });
+    offline.on = false;
+    await queue.replayQueue();
+    expect(sent.map((req) => req.key)).toContain("kd");
+    expect(queue.queuedWritesNow().map((w) => [w.key, w.state])).toEqual([
+      ["kc", "failed"],
+      ["kr", "failed"],
+      ["km", "failed"],
+    ]);
+  });
+
   test("a write that cannot go behind the waiting ones fails instead of overtaking them", async () => {
     offline.on = true;
     await tasks.completeTask("12", "kc");

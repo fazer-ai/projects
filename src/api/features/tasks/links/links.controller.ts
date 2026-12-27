@@ -16,6 +16,7 @@ import {
   taskPathId,
   taskRef,
   taskWrite,
+  taskWriteErrors,
 } from "@/api/features/tasks/tasks/tasks.http";
 import {
   actorOf,
@@ -136,7 +137,7 @@ export const linksController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: taskWriteErrors(401, 403, 404, 422, 503),
     },
   )
   .delete(
@@ -179,6 +180,6 @@ export const linksController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: taskWriteErrors(401, 403, 404, 422, 503),
     },
   );

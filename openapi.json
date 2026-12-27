@@ -20629,17 +20629,22 @@
             }
           },
           "409": {
-            "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+            "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+                  "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "`merged`: the task was merged into another one, and nothing is written to a merged task.",
+                      "const": "merged",
                       "type": "string"
                     }
                   }
@@ -21382,6 +21387,11 @@
                     "error": {
                       "type": "string"
                     },
+                    "code": {
+                      "description": "`merged`: the task was merged into another one, and nothing is written to a merged task.",
+                      "const": "merged",
+                      "type": "string"
+                    },
                     "current": {
                       "description": "With `ifUpdatedAt`, when the task changed since: the task as it is now, in the shape this route answers."
                     }
@@ -21539,17 +21549,22 @@
             }
           },
           "409": {
-            "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+            "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+                  "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "`merged`: the task was merged into another one, and nothing is written to a merged task.",
+                      "const": "merged",
                       "type": "string"
                     }
                   }
@@ -22205,6 +22220,11 @@
                     "error": {
                       "type": "string"
                     },
+                    "code": {
+                      "description": "`merged`: the task was merged into another one, and nothing is written to a merged task.",
+                      "const": "merged",
+                      "type": "string"
+                    },
                     "current": {
                       "description": "When the item changed since: the task as it is now, in the shape this route answers."
                     }
@@ -22364,17 +22384,22 @@
             }
           },
           "409": {
-            "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+            "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+                  "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "`merged`: the task was merged into another one, and nothing is written to a merged task.",
+                      "const": "merged",
                       "type": "string"
                     }
                   }
@@ -22533,17 +22558,22 @@
             }
           },
           "409": {
-            "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+            "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+                  "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "`merged`: the task was merged into another one, and nothing is written to a merged task.",
+                      "const": "merged",
                       "type": "string"
                     }
                   }
@@ -22782,17 +22812,22 @@
             }
           },
           "409": {
-            "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+            "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+                  "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "`merged`: the task was merged into another one, and nothing is written to a merged task.",
+                      "const": "merged",
                       "type": "string"
                     }
                   }
@@ -23010,17 +23045,22 @@
             }
           },
           "409": {
-            "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+            "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+                  "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "`merged`: the task was merged into another one, and nothing is written to a merged task.",
+                      "const": "merged",
                       "type": "string"
                     }
                   }
@@ -23758,17 +23798,22 @@
             }
           },
           "409": {
-            "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+            "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+                  "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "`merged`: the task was merged into another one, and nothing is written to a merged task.",
+                      "const": "merged",
                       "type": "string"
                     }
                   }
@@ -24391,17 +24436,22 @@
             }
           },
           "409": {
-            "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+            "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+                  "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "`merged`: the task was merged into another one, and nothing is written to a merged task.",
+                      "const": "merged",
                       "type": "string"
                     }
                   }
@@ -24569,17 +24619,22 @@
             }
           },
           "409": {
-            "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+            "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+                  "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "`merged`: the task was merged into another one, and nothing is written to a merged task.",
+                      "const": "merged",
                       "type": "string"
                     }
                   }
@@ -25004,17 +25059,22 @@
             }
           },
           "409": {
-            "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+            "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+                  "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "`merged`: the task was merged into another one, and nothing is written to a merged task.",
+                      "const": "merged",
                       "type": "string"
                     }
                   }
@@ -25171,17 +25231,22 @@
             }
           },
           "409": {
-            "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+            "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+                  "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "`merged`: the task was merged into another one, and nothing is written to a merged task.",
+                      "const": "merged",
                       "type": "string"
                     }
                   }
@@ -26089,17 +26154,22 @@
             }
           },
           "409": {
-            "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+            "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+                  "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "`merged`: the task was merged into another one, and nothing is written to a merged task.",
+                      "const": "merged",
                       "type": "string"
                     }
                   }
@@ -26924,11 +26994,11 @@
             }
           },
           "409": {
-            "description": "Conflict: the conversation moved to another task since (`comment_moved`), or the idempotency key is still running.",
+            "description": "Conflict: the conversation moved to another task since (`comment_moved`), its task was merged into another one (`merged`), or the idempotency key is still running.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict: the conversation moved to another task since (`comment_moved`), or the idempotency key is still running.",
+                  "description": "Conflict: the conversation moved to another task since (`comment_moved`), its task was merged into another one (`merged`), or the idempotency key is still running.",
                   "type": "object",
                   "required": [
                     "error"
@@ -26938,9 +27008,11 @@
                       "type": "string"
                     },
                     "code": {
-                      "description": "`comment_moved`: a merge or its undo moved the conversation away from the task named in `taskId` since.",
-                      "const": "comment_moved",
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "comment_moved",
+                        "merged"
+                      ]
                     },
                     "taskId": {
                       "description": "The task the conversation is on now, null when it is not on a task.",
@@ -27103,17 +27175,22 @@
             }
           },
           "409": {
-            "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+            "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+                  "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "`merged`: the task was merged into another one, and nothing is written to a merged task.",
+                      "const": "merged",
                       "type": "string"
                     }
                   }
@@ -27544,11 +27621,11 @@
             }
           },
           "409": {
-            "description": "Conflict: the conversation moved to another task since (`comment_moved`), or the idempotency key is still running.",
+            "description": "Conflict: the conversation moved to another task since (`comment_moved`), its task was merged into another one (`merged`), or the idempotency key is still running.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict: the conversation moved to another task since (`comment_moved`), or the idempotency key is still running.",
+                  "description": "Conflict: the conversation moved to another task since (`comment_moved`), its task was merged into another one (`merged`), or the idempotency key is still running.",
                   "type": "object",
                   "required": [
                     "error"
@@ -27558,9 +27635,11 @@
                       "type": "string"
                     },
                     "code": {
-                      "description": "`comment_moved`: a merge or its undo moved the conversation away from the task named in `taskId` since.",
-                      "const": "comment_moved",
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "comment_moved",
+                        "merged"
+                      ]
                     },
                     "taskId": {
                       "description": "The task the conversation is on now, null when it is not on a task.",
@@ -27878,6 +27957,11 @@
                     "error": {
                       "type": "string"
                     },
+                    "code": {
+                      "description": "`merged`: the task was merged into another one, and nothing is written to a merged task.",
+                      "const": "merged",
+                      "type": "string"
+                    },
                     "current": {
                       "description": "When the item changed since: the comment as it is now, in the shape this route answers."
                     }
@@ -28108,17 +28192,22 @@
             }
           },
           "409": {
-            "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+            "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+                  "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "`merged`: the task was merged into another one, and nothing is written to a merged task.",
+                      "const": "merged",
                       "type": "string"
                     }
                   }
@@ -28357,17 +28446,22 @@
             }
           },
           "409": {
-            "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+            "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+                  "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "`merged`: the task was merged into another one, and nothing is written to a merged task.",
+                      "const": "merged",
                       "type": "string"
                     }
                   }
@@ -28895,17 +28989,22 @@
             }
           },
           "409": {
-            "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+            "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+                  "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "`merged`: the task was merged into another one, and nothing is written to a merged task.",
+                      "const": "merged",
                       "type": "string"
                     }
                   }
@@ -29111,17 +29210,22 @@
             }
           },
           "409": {
-            "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+            "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+                  "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "`merged`: the task was merged into another one, and nothing is written to a merged task.",
+                      "const": "merged",
                       "type": "string"
                     }
                   }
@@ -29760,17 +29864,22 @@
             }
           },
           "409": {
-            "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+            "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+                  "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "`merged`: the task was merged into another one, and nothing is written to a merged task.",
+                      "const": "merged",
                       "type": "string"
                     }
                   }
@@ -29929,17 +30038,22 @@
             }
           },
           "409": {
-            "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+            "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+                  "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "`merged`: the task was merged into another one, and nothing is written to a merged task.",
+                      "const": "merged",
                       "type": "string"
                     }
                   }
@@ -33723,17 +33837,22 @@
             }
           },
           "409": {
-            "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+            "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+                  "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "`merged`: the task was merged into another one, and nothing is written to a merged task.",
+                      "const": "merged",
                       "type": "string"
                     }
                   }
@@ -33890,17 +34009,22 @@
             }
           },
           "409": {
-            "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+            "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+                  "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "`merged`: the task was merged into another one, and nothing is written to a merged task.",
+                      "const": "merged",
                       "type": "string"
                     }
                   }
@@ -35034,17 +35158,22 @@
             }
           },
           "409": {
-            "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+            "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+                  "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "`merged`: the task was merged into another one, and nothing is written to a merged task.",
+                      "const": "merged",
                       "type": "string"
                     }
                   }
@@ -35357,17 +35486,22 @@
             }
           },
           "409": {
-            "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+            "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+                  "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "`merged`: the task was merged into another one, and nothing is written to a merged task.",
+                      "const": "merged",
                       "type": "string"
                     }
                   }
@@ -35544,17 +35678,22 @@
             }
           },
           "409": {
-            "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+            "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+                  "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "`merged`: the task was merged into another one, and nothing is written to a merged task.",
+                      "const": "merged",
                       "type": "string"
                     }
                   }
@@ -36723,17 +36862,22 @@
             }
           },
           "409": {
-            "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+            "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+                  "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "`merged`: the task was merged into another one, and nothing is written to a merged task.",
+                      "const": "merged",
                       "type": "string"
                     }
                   }
@@ -36900,17 +37044,22 @@
             }
           },
           "409": {
-            "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+            "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+                  "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "`merged`: the task was merged into another one, and nothing is written to a merged task.",
+                      "const": "merged",
                       "type": "string"
                     }
                   }
@@ -37152,17 +37301,22 @@
             }
           },
           "409": {
-            "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+            "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+                  "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "`merged`: the task was merged into another one, and nothing is written to a merged task.",
+                      "const": "merged",
                       "type": "string"
                     }
                   }
@@ -37407,17 +37561,22 @@
             }
           },
           "409": {
-            "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+            "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+                  "description": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "`merged`: the task was merged into another one, and nothing is written to a merged task.",
+                      "const": "merged",
                       "type": "string"
                     }
                   }
@@ -37658,6 +37817,11 @@
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "`merged`: the task was merged into another one, and nothing is written to a merged task.",
+                      "const": "merged",
                       "type": "string"
                     },
                     "nudgeAvailableAt": {

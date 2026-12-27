@@ -982,6 +982,7 @@
         "description": "Publica um comentário raiz na tarefa e inscreve quem escreveu e os usuários ativos mencionados. Para responder a um comentário, use `POST /comments/:id/replies`.",
         "summary": "Comentar em uma tarefa"
       },
+      "conflictCode": "`comment_moved`: uma mesclagem ou o desfazer dela tirou a conversa da tarefa informada em `taskId` desde então. `merged`: a tarefa foi mesclada em outra, e nada é gravado em uma tarefa mesclada.",
       "conflictTheItemIsNo": "Conflito. O item mudou desde que foi consultado (nesse caso, a resposta inclui `current`), ou a requisição associada à chave de idempotência ainda está em execução.",
       "deleteAComment": {
         "description": "Exclui um comentário da lista visível e atualiza as notificações que ele gerou. Quem pode editar o comentário também pode excluí-lo.",
@@ -1007,8 +1008,6 @@
       "listATaskSComments": {
         "summary": "Listar os comentários de uma tarefa"
       },
-      "movedCode": "`comment_moved`: uma mesclagem ou o desfazer dela tirou a conversa da tarefa informada em `taskId` desde então.",
-      "movedConflict": "Conflito: a conversa foi para outra tarefa desde então (`comment_moved`), ou a chave de idempotência ainda está em execução.",
       "movedTaskId": "A tarefa em que a conversa está agora, null quando ela não está numa tarefa.",
       "notificationWriteUnavailable": "Serviço indisponível. Tente novamente se uma dependência estiver indisponível. Se a gravação excedeu o tempo de espera pelo processamento das notificações, tente novamente com a mesma `Idempotency-Key`.",
       "reactionEmoji": "Um único emoji na forma totalmente qualificada, como fornecida por um seletor de emojis, por exemplo `❤️`.",
@@ -1045,7 +1044,8 @@
         "description": "Alterna uma caixa de seleção em Markdown em um comentário que quem chama pode editar. O comentário só é alterado se o item ainda estiver no estado que quem chama viu.",
         "summary": "Marcar uma caixa de seleção em um comentário"
       },
-      "whenTheItemChangedSince": "Se o item tiver mudado desde a consulta, contém o comentário atual no formato retornado por esta rota."
+      "whenTheItemChangedSince": "Se o item tiver mudado desde a consulta, contém o comentário atual no formato retornado por esta rota.",
+      "writeConflict": "Conflito: a conversa foi para outra tarefa desde então (`comment_moved`), a tarefa foi mesclada em outra (`merged`), ou a chave de idempotência ainda está em execução."
     },
     "common": {
       "cancelled": "Cancelado.",
@@ -2109,6 +2109,8 @@
         "description": "A tarefa do caminho é absorvida por `intoId`: seus comentários, arquivos, subtarefas, vínculos e pessoas vão para lá, e a revisão pendente, a recorrência e os lembretes relativos dela terminam. Ela vira um redirecionamento, fora de todas as listas, legível com `mergedInto` e fechada para escrita. Ampliar quem a vê exige o dono do projeto dela ou um admin.",
         "summary": "Mesclar uma tarefa em outra"
       },
+      "mergedCode": "`merged`: a tarefa foi mesclada em outra, e nada é gravado em uma tarefa mesclada.",
+      "mergedConflict": "Conflito: a tarefa foi mesclada em outra (`merged`), o estado atual não permite a ação ou a chave de idempotência ainda está em andamento.",
       "moveATaskToAnotherProject": {
         "description": "Move a tarefa para a última posição no projeto de destino. Referências existentes como `#<número>` continuam funcionando.",
         "summary": "Mover uma tarefa para outro projeto"

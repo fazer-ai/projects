@@ -37,6 +37,27 @@ describe("OpenAPI docs", () => {
     expect(body).not.toContain("<!doctype");
   });
 
+  // NOTE: fazer-ai/projects#1512. Elysia drops from an answer what its schema leaves out, and a 409
+  // with no `code` reads as "still running".
+  test("every write to a task, a comment or a file declares the code of its 409", async () => {
+    const spec = await specOf();
+    const silent: string[] = [];
+    let seen = 0;
+    for (const [path, methods] of Object.entries(spec.paths)) {
+      if (!/^\/v1\/(tasks|comments|attachments)\b/.test(path)) continue;
+      for (const [method, op] of Object.entries(methods)) {
+        const conflict = (op as { responses?: Record<string, unknown> })
+          .responses?.["409"];
+        if (conflict === undefined) continue;
+        seen += 1;
+        if (!JSON.stringify(conflict).includes('"merged"'))
+          silent.push(`${method.toUpperCase()} ${path}`);
+      }
+    }
+    expect(seen).toBeGreaterThan(30);
+    expect(silent).toEqual([]);
+  });
+
   // Regression: every controller must tag its operations and every declared top-level tag must
   // own at least one operation. Otherwise Scalar renders empty groups (declared-but-unused tags)
   // and a pile of loose endpoints (untagged operations) at the bottom of the list.

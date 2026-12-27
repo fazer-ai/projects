@@ -982,6 +982,7 @@
         "description": "Posts a root comment on the task and subscribes its author and the active users mentioned in it. To reply to a comment, use `POST /comments/:id/replies`.",
         "summary": "Comment on a task"
       },
+      "conflictCode": "`comment_moved`: a merge or its undo moved the conversation away from the task named in `taskId` since. `merged`: the task was merged into another one, and nothing is written to a merged task.",
       "conflictTheItemIsNo": "Conflict: the item is no longer there as the caller saw it (then with `current`), or the idempotency key is still running.",
       "deleteAComment": {
         "description": "Deletes a comment from the visible list and updates the notifications it caused. Anyone allowed to edit the comment may delete it.",
@@ -1007,8 +1008,6 @@
       "listATaskSComments": {
         "summary": "List a task's comments"
       },
-      "movedCode": "`comment_moved`: a merge or its undo moved the conversation away from the task named in `taskId` since.",
-      "movedConflict": "Conflict: the conversation moved to another task since (`comment_moved`), or the idempotency key is still running.",
       "movedTaskId": "The task the conversation is on now, null when it is not on a task.",
       "notificationWriteUnavailable": "Service unavailable. Retry if a dependency is down. If the write timed out waiting for notification processing, retry with the same `Idempotency-Key`.",
       "reactionEmoji": "One fully qualified emoji as supplied by an emoji picker, such as `❤️`.",
@@ -1045,7 +1044,8 @@
         "description": "Toggles a Markdown checkbox in a comment the caller can edit. The comment changes only if the item is still in the state the caller saw.",
         "summary": "Tick a box of a comment"
       },
-      "whenTheItemChangedSince": "When the item changed since: the comment as it is now, in the shape this route answers."
+      "whenTheItemChangedSince": "When the item changed since: the comment as it is now, in the shape this route answers.",
+      "writeConflict": "Conflict: the conversation moved to another task since (`comment_moved`), its task was merged into another one (`merged`), or the idempotency key is still running."
     },
     "common": {
       "cancelled": "Cancelled.",
@@ -2109,6 +2109,8 @@
         "description": "The task in the path is absorbed by `intoId`: its comments, files, subtasks, links and people move there, and its pending review, recurrence and relative reminders end. It becomes a redirect, out of every list, readable with `mergedInto` and closed to writes. Widening who sees it needs the owner of its project or an admin.",
         "summary": "Merge a task into another"
       },
+      "mergedCode": "`merged`: the task was merged into another one, and nothing is written to a merged task.",
+      "mergedConflict": "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
       "moveATaskToAnotherProject": {
         "description": "Moves the task to the last position in the destination project. Existing references such as `#<number>` continue to work.",
         "summary": "Move a task to another project"

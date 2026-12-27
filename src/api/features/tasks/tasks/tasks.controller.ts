@@ -18,6 +18,7 @@ import {
   ID_LIST,
   Id,
   IdParam,
+  mergedCode,
   parseRef,
   parseRefs,
   projectRef,
@@ -26,6 +27,7 @@ import {
   taskRef,
   tasksRefusal,
   taskWrite,
+  taskWriteErrors,
 } from "@/api/features/tasks/tasks/tasks.http";
 import {
   mergeTask,
@@ -455,7 +457,7 @@ export const tasksController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: taskWriteErrors(401, 403, 404, 422, 503),
     },
   )
   .get(
@@ -685,6 +687,7 @@ export const tasksController = new Elysia({
         409: t.Object(
           {
             error: t.String(),
+            code: t.Optional(mergedCode()),
             current: t.Optional(
               t.Unknown({
                 description: docText(
@@ -737,7 +740,7 @@ export const tasksController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: taskWriteErrors(401, 403, 404, 422, 503),
     },
   )
   // NOTE: fazer-ai/projects#387. The trash: what this caller may see and restore, newest deletion
@@ -834,6 +837,7 @@ export const tasksController = new Elysia({
         409: t.Object(
           {
             error: t.String(),
+            code: t.Optional(mergedCode()),
             current: t.Optional(
               t.Unknown({
                 description: docText(
@@ -890,7 +894,7 @@ export const tasksController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: taskWriteErrors(401, 403, 404, 422, 503),
     },
   )
   .post(
@@ -936,7 +940,7 @@ export const tasksController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: taskWriteErrors(401, 403, 404, 422, 503),
     },
   )
   .post(
@@ -996,7 +1000,7 @@ export const tasksController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: taskWriteErrors(401, 403, 404, 422, 503),
     },
   )
   .post(
@@ -1053,7 +1057,7 @@ export const tasksController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: taskWriteErrors(401, 403, 404, 422, 503),
     },
   )
   // NOTE: fazer-ai/projects#1241 (docs/collaboration.md "Merging tasks"). A dry run writes nothing,
@@ -1246,7 +1250,7 @@ export const tasksController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: taskWriteErrors(401, 403, 404, 422, 503),
     },
   )
   .get(

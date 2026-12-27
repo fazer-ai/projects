@@ -10,8 +10,10 @@ import {
 import {
   Id,
   IdParam,
+  mergedCode,
   taskPathId,
   taskWrite,
+  taskWriteErrors,
 } from "@/api/features/tasks/tasks/tasks.http";
 import {
   actorOf,
@@ -134,7 +136,7 @@ export const reviewsController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: taskWriteErrors(401, 403, 404, 422, 503),
     },
   )
   .delete(
@@ -203,7 +205,7 @@ export const reviewsController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: taskWriteErrors(401, 403, 404, 422, 503),
     },
   )
   .post(
@@ -266,7 +268,7 @@ export const reviewsController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: taskWriteErrors(401, 403, 404, 422, 503),
     },
   )
   .post(
@@ -329,7 +331,7 @@ export const reviewsController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: taskWriteErrors(401, 403, 404, 422, 503),
     },
   )
   .post(
@@ -394,6 +396,7 @@ export const reviewsController = new Elysia({
         409: t.Object(
           {
             error: t.String(),
+            code: t.Optional(mergedCode()),
             nudgeAvailableAt: t.Optional(
               t.String({
                 format: "date-time",

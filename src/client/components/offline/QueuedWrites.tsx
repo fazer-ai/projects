@@ -149,7 +149,12 @@ function FailedWrite({ write }: { write: QueuedWrite }) {
   // was to be linked to; any other refusal is told in the server's own words.
   const linkMerged =
     write.kind === "create" && write.failure?.code === "merged";
-  const conflict = write.failure?.status === 409 && write.kind !== "create";
+  // NOTE: fazer-ai/projects#1512. A 409 that names its rule (`merged`, `comment_moved`) is no edit
+  // conflict: there is no server's value to choose, and its sentence says what happened.
+  const conflict =
+    write.failure?.status === 409 &&
+    write.failure.code === undefined &&
+    write.kind !== "create";
   // NOTE: the panel edits labels and people with `add…`/`remove…`: those show as the set they change
   // (Codex r6 on #438).
   const sent = new Set(

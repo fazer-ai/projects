@@ -12,6 +12,7 @@ import {
   taskPathId,
   taskRef,
   taskWrite,
+  taskWriteErrors,
 } from "@/api/features/tasks/tasks/tasks.http";
 import {
   actorOf,
@@ -212,7 +213,7 @@ export const remindersController = new Elysia({
         ...idempotencyKeyHeader(),
       },
       response: {
-        ...errors(401, 403, 404, 409, 503),
+        ...taskWriteErrors(401, 403, 404, 503),
         422: REMINDER_RULE_REFUSAL,
       },
     },
@@ -286,7 +287,7 @@ export const remindersController = new Elysia({
         ...idempotencyKeyHeader(),
       },
       response: {
-        ...errors(401, 403, 404, 409, 503),
+        ...taskWriteErrors(401, 403, 404, 503),
         422: REMINDER_RULE_REFUSAL,
       },
     },
@@ -336,6 +337,6 @@ export const remindersController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: taskWriteErrors(401, 403, 404, 422, 503),
     },
   );

@@ -76,7 +76,7 @@ import {
   IDEMPOTENCY_KEY_MAX_LENGTH,
   withRequestIdempotency,
 } from "@/api/lib/idempotency";
-import { docText } from "@/api/lib/openapi";
+import { docText, errors } from "@/api/lib/openapi";
 import type { TransactionClient } from "@/api/lib/tx";
 import { formatBytes, formatDecimalBytes } from "@/shared/bytes";
 import { ID_PATTERN, parseId } from "@/shared/ids";
@@ -118,6 +118,37 @@ export const CHECKLIST_TOGGLE = t.Object({
     ),
   }),
 });
+
+// NOTE: fazer-ai/projects#1512. The rule a write to a merged task is refused by. A 409 with no `code`
+// is the idempotency key still running, which the offline queue sends again, so a route whose schema
+// leaves `code` out (Elysia then drops it from the answer) keeps that queue stuck.
+export function mergedCode() {
+  return t.Literal("merged", {
+    description: docText(
+      "openapi.tasks.mergedCode",
+      "`merged`: the task was merged into another one, and nothing is written to a merged task.",
+    ),
+  });
+}
+
+function mergedConflict() {
+  return t.Object(
+    { error: t.String(), code: t.Optional(mergedCode()) },
+    {
+      description: docText(
+        "openapi.tasks.mergedConflict",
+        "Conflict: the task was merged into another one (`merged`), the current state does not allow it, or the idempotency key is still running.",
+      ),
+    },
+  );
+}
+
+// `errors(...)` for a route that writes to a task: its 409 also says `code`.
+export function taskWriteErrors<const S extends readonly number[]>(
+  ...statuses: S
+) {
+  return { ...errors(...statuses), 409: mergedConflict() };
+}
 
 export const CHECKLIST_NOTE = docText(
   "openapi.tasks.flipsOneBoxOfA",
