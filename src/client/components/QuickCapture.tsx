@@ -53,6 +53,9 @@ export interface QuickCaptureSubmission {
   projectTitle: string | null;
   date: string | null;
   time: string | null;
+  // NOTE: the start; its time and the due date's are both set or both null.
+  startDate: string | null;
+  startTime: string | null;
   timezone: string;
   recurrence: string | null;
   assigneeIds: string[];
@@ -140,6 +143,7 @@ export function QuickCapture({
     skip,
     pinnedProjects: pinned,
     selfId,
+    repeats: manual.recurrence != null,
   });
 
   const recurrence =
@@ -148,11 +152,17 @@ export function QuickCapture({
     manual.date !== undefined
       ? manual.date
       : draft.date
-        ? { date: draft.date, time: draft.time }
+        ? {
+            date: draft.date,
+            time: draft.time,
+            startDate: draft.startDate,
+            startTime: draft.startTime,
+          }
         : null;
   // NOTE: a repetition needs a day to start from (the API refuses a rule on a task without a
   // date); one picked by hand with no date starts today.
-  if (recurrence !== null && date === null) date = { date: today, time: null };
+  if (recurrence !== null && date === null)
+    date = { date: today, time: null, startDate: null, startTime: null };
   const projectId =
     manual.projectId !== undefined
       ? manual.projectId
@@ -301,6 +311,8 @@ export function QuickCapture({
           (projectId === target?.id ? (target?.title ?? null) : null),
         date: date?.date ?? null,
         time: date?.time ?? null,
+        startDate: date?.startDate ?? null,
+        startTime: date?.startTime ?? null,
         timezone,
         recurrence,
         assigneeIds,

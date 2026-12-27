@@ -68,9 +68,20 @@ function callbackUrl(app: ForgeApp): string {
 
 // NOTE: only a path of this app, so the callback never sends the browser anywhere else.
 export function safeReturnPath(raw: string | undefined | null): string {
-  if (!raw?.startsWith("/") || raw.startsWith("//") || raw.includes("\\"))
-    return "/settings/profile";
-  return raw.slice(0, 2000);
+  const fallback = "/settings/profile";
+  if (!raw?.startsWith("/")) return fallback;
+  const own = new URL(config.publicUrl).origin;
+  let url: URL;
+  try {
+    url = new URL(raw.slice(0, 2000), own);
+  } catch {
+    return fallback;
+  }
+  // NOTE: decided on the resolved address, never on the text: `/.//host` and `/a/..//host` start with a
+  // single slash and resolve to the path `//host`, which a browser follows to another site when it
+  // comes back in `Location`. The same rule as the client's `resolveSafeRedirect`.
+  if (url.origin !== own || url.pathname.startsWith("//")) return fallback;
+  return `${url.pathname}${url.search}${url.hash}`;
 }
 
 export async function authorizeUrl(

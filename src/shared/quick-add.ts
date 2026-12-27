@@ -108,6 +108,8 @@ export interface QuickAddContext {
   pinnedProjects?: readonly { text: string; id: string }[];
   // Whoever is writing the line: `@eu` and `@me` assign them, unless someone has that handle.
   selfId?: string;
+  // The person picked a repetition by hand: like one read from the line, it leaves no range.
+  repeats?: boolean;
 }
 
 export interface QuickAddDraft {
@@ -116,6 +118,10 @@ export interface QuickAddDraft {
   date: string | null;
   // `HH:MM`, on the person's wall clock; with no time the date is a whole day.
   time: string | null;
+  // The first day of a range ("de amanhã até sexta"), whose last one is `date`. A task keeps one
+  // "whole day" for both, so the two times are both set or both null.
+  startDate: string | null;
+  startTime: string | null;
   // An RRULE the API's recurrence grammar accepts (`src/shared/recurrence/shorthand.ts`).
   recurrence: string | null;
   projectId: string | null;
@@ -135,6 +141,9 @@ interface Hit extends QuickAddMatch {
   plain: boolean;
   date?: string;
   time?: string;
+  // The first end of a range, on a `date` hit; `time` is then the last end's.
+  startDate?: string;
+  startTime?: string;
   recurrence?: string;
   id?: string;
 }
@@ -393,11 +402,15 @@ function countOf(lexicon: Lexicon, token: string): number {
 // or a time ("sexta às 15h", "sexta 9h"). "segunda via" and "quarta parcela" fail it.
 const AFTER_BARE_WEEKDAY = /^\s*(?:$|[,.;:!?)\]]|as\s|a\s+partir|\d)/u;
 
+// NOTE: `after` is what a weekday or a day without its year or month comes next to: today, or the
+// first day of a range. `end` says the text is where the end of a range is expected, so a bare
+// weekday ("de sexta até terça") needs no other sign that it is a day.
 function extractDates(
   text: string,
   folded: string,
   today: string,
   locale: QuickAddLocale,
+  { after = today, end = false }: { after?: string; end?: boolean } = {},
 ): Hit[] {
   const lexicon = LEXICONS[locale];
   const hits: Hit[] = [];
@@ -438,13 +451,13 @@ function extractDates(
   // "15/12", "15/12/2027" (pt) or "12/15", "12/15/2027" (en).
   for (const match of folded.matchAll(
     re(
-      `${B}(?:(?:ate|by|on)\\s+)?(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}|\\d{2}))?${E}`,
+      `${B}(?:(?:ate|by|on)\\s+)?(?:(?:o\\s+)?dia\\s+)?(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}|\\d{2}))?${E}`,
     ),
   )) {
     const a = Number(match[1]);
     const b = Number(match[2]);
     const [day, month] = locale === "pt" ? [a, b] : [b, a];
-    add(match, dayMonth(today, day, month, match[3]));
+    add(match, dayMonth(after, day, month, match[3]));
   }
 
   // "15 de dezembro", "dia 15 de dez de 2027" / "December 15", "Dec 15th, 2027", "15 Dec".
@@ -470,7 +483,7 @@ function extractDates(
       const day = Number(monthFirst ? match[2] : match[1]);
       const month =
         lexicon.months[(monthFirst ? match[1] : match[2]) ?? ""] ?? 0;
-      add(match, dayMonth(today, day, month, match[3]));
+      add(match, dayMonth(after, day, month, match[3]));
     }
   });
 
@@ -480,7 +493,7 @@ function extractDates(
       re(`${B}(?:(?:ate\\s+)?(?:o\\s+)?)?dia\\s+(\\d{1,2})${E}`),
     )) {
       const day = Number(match[1]);
-      if (day >= 1 && day <= 31) add(match, nextMonthDay(today, day));
+      if (day >= 1 && day <= 31) add(match, nextMonthDay(after, day));
     }
   }
 
@@ -549,8 +562,9 @@ function extractDates(
     if (index === null) continue;
     // NOTE: a three-letter form ("sex", "sat") is a word of its own far too often; only a prefix
     // ("na sex", "on sat") makes it a day.
-    if (!longForm && !hasPrefix) continue;
+    if (!longForm && !hasPrefix && !end) continue;
     if (
+      !end &&
       !hasPrefix &&
       !hasSuffix &&
       !/feira/.test(word) &&
@@ -559,7 +573,7 @@ function extractDates(
     ) {
       continue;
     }
-    add(match, nextWeekday(today, index));
+    add(match, nextWeekday(after, index));
   }
   return hits;
 }
@@ -652,6 +666,247 @@ function extractTimes(
   return hits;
 }
 
+// What an end of a range with no time of its own gets when the other has one: the panel's default
+// for the start, and the end of the day for the last, since "até sexta" takes in that Friday.
+export const RANGE_START_TIME = "09:00";
+export const RANGE_END_TIME = "23:59";
+
+// NOTE: the working week is a repetition in both languages, not a range.
+const WORKWEEK = {
+  pt: "de\\s+segunda(?:[- ]feira)?\\s+a\\s+sexta(?:[- ]feira)?",
+  en: "(?:from\\s+)?monday\\s+(?:to|through|thru)\\s+friday",
+};
+
+interface RangeEnd {
+  // `YYYY-MM-DD`, or null for a day of the month whose month the other end says ("de 10 a 15 de
+  // dezembro").
+  date: string | null;
+  // The day of the month, when it says no month.
+  day: number;
+  // It says its month.
+  month: boolean;
+  // How often the day as written comes around: "15/12" every year, "dia 15" every month.
+  cycle: "year" | "month" | null;
+  // The length read.
+  length: number;
+}
+
+// The day written at the very start of `text`.
+function rangeEnd(
+  text: string,
+  folded: string,
+  context: Pick<QuickAddContext, "today" | "locale">,
+  after?: string,
+): RangeEnd | null {
+  const { today, locale } = context;
+  const lead =
+    (locale === "pt" ? /^(?:[ao]\s+)?/u : /^(?:the\s+)?/u).exec(folded)?.[0]
+      .length ?? 0;
+  const read = (from: number) =>
+    extractDates(text.slice(from), folded.slice(from), today, locale, {
+      after,
+      end: true,
+    })
+      .filter((hit) => hit.start === 0)
+      .map((hit) => ({ hit, length: from + hit.end }));
+  const best = [...read(0), ...(lead > 0 ? read(lead) : [])].sort(
+    (a, b) => b.length - a.length,
+  )[0];
+  if (best) {
+    const words = fold(best.hit.text);
+    const months = LEXICONS[locale].monthAlternation;
+    const month =
+      words.includes("/") ||
+      new RegExp(`${B}(?:${months})${E}`, "u").test(words);
+    const year = /\d{4}|\/\d+\//.test(words);
+    const cycle =
+      month && !year ? "year" : /dia\s+\d+$/.test(words) ? "month" : null;
+    return {
+      date: best.hit.date ?? null,
+      day: Number(/^\D*(\d+)$/.exec(words)?.[1] ?? 0),
+      month,
+      cycle,
+      length: best.length,
+    };
+  }
+  // NOTE: "until 3 pm" and "até 18 horas" are an hour, not a day.
+  const bare =
+    /^(\d{1,2})(?:st|nd|rd|th)?(?![\p{L}\p{N}_/:]|\s*(?:[ap]\.?m\b|h(?:ora|r)?s?\b|o'?clock))/u.exec(
+      folded.slice(lead),
+    );
+  const day = Number(bare?.[1]);
+  return bare && day >= 1 && day <= 31
+    ? {
+        date: null,
+        day,
+        month: false,
+        cycle: null,
+        length: lead + bare[0].length,
+      }
+    : null;
+}
+
+function daysFrom(a: string, b: string): number {
+  return (utc(b).getTime() - utc(a).getTime()) / 86_400_000;
+}
+
+// The latest day `day` of a month on or before `limit`.
+function lastMonthDay(limit: string, day: number): string | null {
+  const [year = 1970, month = 1] = limit.split("-").map(Number);
+  // NOTE: no two months in a row are without a day, so three cover every one.
+  for (let i = 0; i < 3; i += 1) {
+    const at = new Date(Date.UTC(year, month - 1 - i, 1));
+    const candidate = realDate(at.getUTCFullYear(), at.getUTCMonth() + 1, day);
+    if (candidate !== null && candidate <= limit) return candidate;
+  }
+  return null;
+}
+
+// A range already under way: its days one cycle back, when it still ends today or later and is not a
+// whole cycle long ("de 15/12 a 10/12" is a year from now, not one that began last year).
+function underWay(
+  start: string,
+  near: string | null,
+  first: RangeEnd,
+  second: RangeEnd,
+  today: string,
+): { start: string; due: string } | null {
+  const yearly = first.cycle === "year";
+  const earlier = plusMonths(start, yearly ? -12 : -1);
+  // NOTE: a last day with no month of its own is the one next to the first day, wherever that is:
+  // "from Jan 20 to 25" written in December is not over in December.
+  const dayOnly = second.day > 0 && !second.month;
+  const due = dayOnly ? nextMonthDay(earlier, second.day) : near;
+  if (due === null || due < today || due >= start || earlier > due) return null;
+  // NOTE: both ends said the same way ("10/03 a 20/12") are a range however long. Any other pair
+  // ("de 20/01 até sexta") only when it is a short one.
+  const alike = yearly ? second.month || dayOnly : dayOnly;
+  const period = yearly ? 4 : 7;
+  const short = daysFrom(earlier, due) <= (yearly ? 183 : 15);
+  return short || (alike && earlier.slice(0, period) === today.slice(0, period))
+    ? { start: earlier, due }
+    : null;
+}
+
+// Two days joined by a word, "de amanhã até sexta" / "from Dec 10 to Dec 15": the start and the due
+// date (fazer-ai/projects#1501). Two loose dates in a sentence are not a range, so the joining word
+// is required, and the one that opens it too, except before "até" / "until", which only ends one, and
+// between two days that say their month ("10/12 a 15/12").
+function extractRanges(
+  text: string,
+  folded: string,
+  context: Pick<QuickAddContext, "today" | "locale">,
+): Hit[] {
+  const { today, locale } = context;
+  const hits: Hit[] = [];
+  const pt = locale === "pt";
+  const until = pt ? "ate(?:\\s+[ao]o?)?" : "until|till?|through|thru";
+  const to = pt ? `${until}|ao?` : `${until}|to`;
+  const openers: {
+    from: number;
+    start: number;
+    joins: string;
+    bare: boolean;
+  }[] = [];
+  for (const match of folded.matchAll(
+    re(
+      pt
+        ? `${B}(?:(a\\s+partir\\s+d[eoa]|d[eoa]|desde)|entre)\\s+`
+        : `${B}(?:(from|starting)|between)\\s+`,
+    ),
+  )) {
+    if (match.index === undefined) continue;
+    openers.push({
+      from: match.index,
+      start: match.index + match[0].length,
+      joins: match[1] !== undefined ? to : pt ? "e" : "and",
+      bare: false,
+    });
+  }
+  for (const hit of extractDates(text, folded, today, locale))
+    openers.push({ from: hit.start, start: hit.start, joins: to, bare: true });
+
+  const clock = (at: number) => {
+    const gap = /^(?:\s*,)?\s+/u.exec(folded.slice(at))?.[0].length ?? 0;
+    if (gap === 0) return null;
+    const from = at + gap;
+    const hit = extractTimes(text.slice(from), folded.slice(from), locale)
+      .filter((time) => time.start === 0)
+      .sort((a, b) => b.end - a.end)[0];
+    return hit?.time ? { time: hit.time, end: from + hit.end } : null;
+  };
+
+  for (const opener of openers) {
+    const first = rangeEnd(
+      text.slice(opener.start),
+      folded.slice(opener.start),
+      context,
+    );
+    if (!first) continue;
+    const firstEnd = opener.start + first.length;
+    const startClock = clock(firstEnd);
+    const joinAt = startClock?.end ?? firstEnd;
+    const join = new RegExp(`^\\s+(?:${opener.joins})\\s+`, "u").exec(
+      folded.slice(joinAt),
+    );
+    if (!join) continue;
+    const secondAt = joinAt + join[0].length;
+    const secondFrom = (after?: string) =>
+      rangeEnd(text.slice(secondAt), folded.slice(secondAt), context, after);
+    // NOTE: read from today first: it says whether the range has already begun ("de 10/12 a 15/12"
+    // written on the 12th), and gives the month of a bare first day.
+    const near = secondFrom();
+    const second = first.date === null ? near : secondFrom(first.date);
+    if (!near || !second) continue;
+    if (
+      opener.bare &&
+      !(first.month && second.month) &&
+      !new RegExp(`^\\s+(?:${until})\\s`, "u").test(join[0])
+    )
+      continue;
+    let start = first.date;
+    let due = second.date;
+    if (start === null || (first.cycle === "month" && second.month)) {
+      // NOTE: "de 10 a 15 de janeiro", "do dia 10 ao dia 15 de janeiro": the month said once is of
+      // both.
+      if (near.date === null || !near.month) continue;
+      due = near.date;
+      start = lastMonthDay(due, first.day);
+    } else if (first.cycle !== null) {
+      // NOTE: "do dia 10 ao 15", "from Dec 10 to 15": a last day with no month is the next one.
+      due ??= nextMonthDay(start, second.day);
+      const begun = underWay(start, near.date, first, second, today);
+      if (begun) ({ start, due } = begun);
+      // NOTE: "de 10/12 a 15/12/2027": the year written once is of both.
+      while (
+        first.cycle === "year" &&
+        second.cycle === null &&
+        due !== null &&
+        plusMonths(start, 12) <= due
+      )
+        start = plusMonths(start, 12);
+    }
+    if (start === null || due === null || due < start) continue;
+    const secondEnd = secondAt + second.length;
+    const endClock = clock(secondEnd);
+    const timed = startClock !== null || endClock !== null;
+    const startTime = timed
+      ? (startClock?.time ?? RANGE_START_TIME)
+      : undefined;
+    const time = timed ? (endClock?.time ?? RANGE_END_TIME) : undefined;
+    if (start === due && startTime && time && startTime >= time) continue;
+    hits.push(
+      hitOf("date", text, opener.from, endClock?.end ?? secondEnd, {
+        startDate: start,
+        startTime,
+        date: due,
+        time,
+      }),
+    );
+  }
+  return hits;
+}
+
 const WORKDAYS = "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR";
 
 function extractRecurrences(
@@ -723,7 +978,7 @@ function extractRecurrences(
     }
     for (const match of folded.matchAll(
       re(
-        `${B}(?:(?:todo\\s+)?dia\\s+util|(?:todos\\s+os\\s+|em\\s+|nos\\s+)?dias\\s+uteis|de\\s+segunda\\s+a\\s+sexta)${E}`,
+        `${B}(?:(?:todo\\s+)?dia\\s+util|(?:todos\\s+os\\s+|em\\s+|nos\\s+)?dias\\s+uteis|${WORKWEEK.pt})${E}`,
       ),
     )) {
       add(match, WORKDAYS);
@@ -791,7 +1046,9 @@ function extractRecurrences(
       add(match, "FREQ=MONTHLY;BYMONTHDAY=-1");
     }
     for (const match of folded.matchAll(
-      re(`${B}(?:every\\s+(?:weekday|workday)|on\\s+weekdays)${E}`),
+      re(
+        `${B}(?:every\\s+(?:weekday|workday)|on\\s+weekdays|${WORKWEEK.en})${E}`,
+      ),
     )) {
       add(match, WORKDAYS);
     }
@@ -1188,6 +1445,7 @@ export function parseQuickAdd(
   const all: Hit[] = [
     ...(skip.has("recurrence") ? [] : extractRecurrences(raw, folded, locale)),
     ...(skip.has("date") ? [] : extractDates(raw, folded, today, locale)),
+    ...(skip.has("date") ? [] : extractRanges(raw, folded, context)),
     ...(skip.has("time") ? [] : extractTimes(raw, folded, locale)),
     ...(skip.has("project") ? [] : projectHits),
     ...(skip.has("assignee")
@@ -1210,7 +1468,14 @@ export function parseQuickAdd(
   );
   const touches = (hit: Hit) => rejected.some((r) => overlaps(hit, r));
   const vetoed = outside.filter(touches);
-  const candidates = outside.filter((hit) => !touches(hit));
+  const allowed = outside.filter((hit) => !touches(hit));
+  // NOTE: a repetition starts on one day and has no range of its own: "todo dia de 10/12 a 15/12" is
+  // read as it was, the first date alone.
+  const repeats =
+    context.repeats || allowed.some((hit) => hit.kind === "recurrence");
+  const candidates = repeats
+    ? allowed.filter((hit) => hit.startDate === undefined)
+    : allowed;
   // NOTE: what the person marked (`#`, `@`, a picked row) is read before what the plain words
   // suggest: a longer plain-name hit never shadows an explicit tag ("#Legal Ops receipts" with a
   // project "Ops Receipts" goes to Legal Ops), and a mark that names nobody keeps its words too:
@@ -1255,6 +1520,9 @@ export function parseQuickAdd(
     refined.find((hit) => hit.kind === "project" && !hit.plain) ??
     refined.find((hit) => hit.kind === "project");
   const seen = new Set<QuickAddKind>();
+  // NOTE: a range carries its own times, and one elsewhere in the line says neither end.
+  const range = refined.find((hit) => hit.kind === "date");
+  if (range?.startDate !== undefined) seen.add("time");
   const kept = refined.filter((hit) => {
     if (hit.kind === "assignee") return true;
     if (hit.kind === "project") return hit === project;
@@ -1264,7 +1532,7 @@ export function parseQuickAdd(
   });
   const first = (kind: QuickAddKind) => kept.find((hit) => hit.kind === kind);
   const recurrence = first("recurrence")?.recurrence ?? null;
-  const time = first("time")?.time ?? null;
+  const time = first("date")?.time ?? first("time")?.time ?? null;
   let date = first("date")?.date ?? null;
   if (date === null && recurrence !== null) {
     // NOTE: a rule with a time that already passed today starts at its next day, not overdue.
@@ -1304,6 +1572,8 @@ export function parseQuickAdd(
     title,
     date,
     time,
+    startDate: first("date")?.startDate ?? null,
+    startTime: first("date")?.startTime ?? null,
     recurrence,
     projectId: first("project")?.id ?? null,
     unresolvedTag,

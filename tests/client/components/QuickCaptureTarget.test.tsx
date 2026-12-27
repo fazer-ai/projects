@@ -226,6 +226,8 @@ describe("the quick capture on a project page", () => {
         projectTitle: ACME.title,
         date: null,
         time: null,
+        startDate: null,
+        startTime: null,
         timezone: "America/Sao_Paulo",
         recurrence: null,
         assigneeIds: [],

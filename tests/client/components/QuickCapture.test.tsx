@@ -118,6 +118,8 @@ function line(
     projectTitle: null,
     date: null,
     time: null,
+    startDate: null,
+    startTime: null,
     timezone: ZONE,
     recurrence: null,
     assigneeIds: [],
@@ -222,6 +224,87 @@ describe("QuickCapture", () => {
       }),
     ]);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  // NOTE: fazer-ai/projects#1501.
+  test("a range shows both days, and the picker changes, refuses and clears each", async () => {
+    const received: QuickCaptureSubmission[] = [];
+    renderCapture(async (submission) => {
+      received.push(submission);
+    });
+    pressN();
+    await settle();
+    fireEvent.change(input(), {
+      target: { value: "Trip from 12/20 to 12/22" },
+    });
+    const chip = (name: string) => screen.getByRole("button", { name });
+    fireEvent.click(chip("Date: Dec 20 to Dec 22"));
+    const start = () => screen.getByLabelText("Start") as HTMLInputElement;
+    const due = () => screen.getByLabelText("Due") as HTMLInputElement;
+    const set = () => fireEvent.click(chip("Set"));
+    expect([start().value, due().value]).toEqual(["2026-12-20", "2026-12-22"]);
+
+    fireEvent.change(start(), { target: { value: "2026-12-23" } });
+    set();
+    expect(screen.getByRole("alert").textContent).toBe(
+      "The start is after the due date.",
+    );
+    expect(start().getAttribute("aria-invalid")).toBe("true");
+
+    fireEvent.change(start(), { target: { value: "2026-12-21" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Time: Due"), {
+      target: { value: "18:00" },
+    });
+    set();
+    fireEvent.click(chip("Date: Dec 21 09:00 to Dec 22 18:00"));
+    fireEvent.change(due(), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Time: Start"), {
+      target: { value: "" },
+    });
+    set();
+    expect(chip("Date: Starts Dec 21")).toBeInTheDocument();
+    await submit();
+    expect(received).toEqual([
+      line("Trip from 12/20 to 12/22", { startDate: "2026-12-21" }),
+    ]);
+  });
+
+  test("a repetition picked by hand leaves the range out, as one written does", async () => {
+    renderCapture();
+    pressN();
+    await settle();
+    fireEvent.change(input(), {
+      target: { value: "Water from 12/20 to 12/22" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Repeat: Repeat" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /^(Every day|Daily)$/i }),
+    );
+    expect(
+      screen.getByRole("button", { name: "Date: Dec 20" }),
+    ).toBeInTheDocument();
+  });
+
+  test("Enter hands both ends of a range read from the line", async () => {
+    const received: QuickCaptureSubmission[] = [];
+    renderCapture(async (submission) => {
+      received.push(submission);
+    });
+    pressN();
+    await settle();
+    fireEvent.change(input(), {
+      target: { value: "Trip from 12/20 at 10am to 12/22" },
+    });
+    await submit();
+    expect(received).toEqual([
+      line("Trip", {
+        startDate: "2026-12-20",
+        startTime: "10:00",
+        date: "2026-12-22",
+        time: "23:59",
+      }),
+    ]);
   });
 
   test("Backspace right after a highlight keeps it as text instead of deleting", async () => {

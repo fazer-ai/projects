@@ -29,20 +29,26 @@ import {
   PickerPopover,
 } from "@/client/components/tasks/PickerPopover";
 import { useDayWord } from "@/client/components/tasks/TaskDateChip";
+import type { DatePart } from "@/client/components/tasks/TaskDatesField";
 import type { Person } from "@/client/lib/people";
 import { POPOVER_MAX_HEIGHT } from "@/client/lib/popoverHeight";
 import { describeRecurrence } from "@/client/lib/recurrenceText";
 import { useScrollToTabbedControl } from "@/client/lib/tabScroll";
 import { addDays, relativeDay } from "@/client/lib/taskDates";
 import { cn } from "@/client/lib/utils";
+import { RANGE_END_TIME, RANGE_START_TIME } from "@/shared/quick-add";
 
 // The quick add's fields under the line (fazer-ai/projects#1075): each shows what the task will be
 // created with, whether the line said it or a picker did, and opens a picker to set it by hand. A
 // value read from the line carries an × that gives those words back to the title.
 
+// NOTE: `date` is the due date. The task has one "whole day" for both days, so when the two are set
+// their times are both set or both null.
 export interface QuickAddDateValue {
-  date: string;
+  date: string | null;
   time: string | null;
+  startDate: string | null;
+  startTime: string | null;
 }
 
 const CHIP =
@@ -53,6 +59,9 @@ const POPOVER = cn(
 );
 const OPTION =
   "rounded-md px-2 py-1.5 text-left text-sm text-text-secondary transition-colors first-letter:uppercase hover:bg-bg-hover hover:text-text-primary aria-[current=true]:text-text-primary aria-[current=true]:bg-bg-hover";
+
+const DATE_INPUT =
+  "h-8 rounded-md border border-border-hover bg-bg-tertiary px-2 text-sm text-text-primary focus:border-border-focus focus:ring-2 focus:ring-accent-soft focus:outline-none";
 
 // NOTE: a forwardRef button, since it is a Radix trigger (`asChild`) here and in PickerPopover.
 const ChipTrigger = forwardRef<
@@ -79,6 +88,75 @@ const ChipTrigger = forwardRef<
 ));
 ChipTrigger.displayName = "ChipTrigger";
 
+const NO_DATE: DatePart = { date: "", time: "" };
+
+// NOTE: with a time on one day only, the other gets the one the line's reader gives it
+// (`src/shared/quick-add.ts`).
+function datesOf(
+  start: DatePart,
+  due: DatePart,
+): QuickAddDateValue | "reversed" | null {
+  if (!start.date && !due.date) return null;
+  const timed = Boolean((start.date && start.time) || (due.date && due.time));
+  const next: QuickAddDateValue = {
+    date: due.date || null,
+    time: due.date && timed ? due.time || RANGE_END_TIME : null,
+    startDate: start.date || null,
+    startTime: start.date && timed ? start.time || RANGE_START_TIME : null,
+  };
+  if (next.date === null || next.startDate === null) return next;
+  const at = (day: string, time: string | null) => `${day}T${time ?? ""}`;
+  return at(next.startDate, next.startTime) > at(next.date, next.time)
+    ? "reversed"
+    : next;
+}
+
+function DayAndTime({
+  label,
+  part,
+  onChange,
+  invalid,
+  describedBy,
+}: {
+  label: string;
+  part: DatePart;
+  onChange: (part: DatePart) => void;
+  invalid: boolean;
+  describedBy?: string;
+}) {
+  const { t } = useTranslation();
+  const dateId = useId();
+  return (
+    <div className="flex flex-col gap-1">
+      <label htmlFor={dateId} className="text-xs text-text-secondary">
+        {label}
+      </label>
+      <div className="flex items-center gap-2">
+        <input
+          id={dateId}
+          type="date"
+          value={part.date}
+          aria-invalid={invalid}
+          aria-describedby={describedBy}
+          onChange={(event) => onChange({ ...part, date: event.target.value })}
+          className={cn(DATE_INPUT, "min-w-0 flex-1", {
+            "border-error": invalid,
+          })}
+        />
+        <input
+          type="time"
+          value={part.time}
+          aria-label={t("quickCapture.fields.timeOf", "Time: {{date}}", {
+            date: label,
+          })}
+          onChange={(event) => onChange({ ...part, time: event.target.value })}
+          className={cn(DATE_INPUT, "w-28")}
+        />
+      </div>
+    </div>
+  );
+}
+
 export function DateField({
   value,
   today,
@@ -99,15 +177,26 @@ export function DateField({
   const scrollToTabbed = useScrollToTabbedControl();
   const dayWord = useDayWord();
   const [open, setOpen] = useState(false);
-  const [date, setDate] = useState("");
-  const [time, setTime] = useState("");
-  const dateId = useId();
-  const timeId = useId();
-  const label = value
-    ? [dayWord(relativeDay(value.date, today, locale)), value.time]
-        .filter(Boolean)
-        .join(" ")
-    : t("quickCapture.fields.date", "Date");
+  const [start, setStart] = useState<DatePart>(NO_DATE);
+  const [due, setDue] = useState<DatePart>(NO_DATE);
+  const [reversed, setReversed] = useState(false);
+  const reversedId = useId();
+  const moment = (day: string, time: string | null) =>
+    [dayWord(relativeDay(day, today, locale)), time].filter(Boolean).join(" ");
+  const starts =
+    value?.startDate != null ? moment(value.startDate, value.startTime) : null;
+  const ends = value?.date != null ? moment(value.date, value.time) : null;
+  const label =
+    starts !== null && ends !== null
+      ? t("quickCapture.fields.range", "{{start}} to {{due}}", {
+          start: starts,
+          due: ends,
+        })
+      : starts !== null
+        ? t("quickCapture.fields.startsOn", "Starts {{start}}", {
+            start: starts,
+          })
+        : (ends ?? t("quickCapture.fields.date", "Date"));
   const nextWeek = addDays(today, 7);
   const quick = [today, addDays(today, 1), nextWeek].map((day) => ({
     day,
@@ -122,8 +211,12 @@ export function DateField({
       open={open}
       onOpenChange={(next) => {
         if (next) {
-          setDate(value?.date ?? "");
-          setTime(value?.time ?? "");
+          setStart({
+            date: value?.startDate ?? "",
+            time: value?.startTime ?? "",
+          });
+          setDue({ date: value?.date ?? "", time: value?.time ?? "" });
+          setReversed(false);
         }
         setOpen(next);
       }}
@@ -148,14 +241,23 @@ export function DateField({
           sideOffset={4}
           aria-label={t("quickCapture.fields.date", "Date")}
           {...scrollToTabbed}
-          className={POPOVER}
+          className={cn(POPOVER, "w-72")}
         >
           {quick.map((option) => (
             <button
               key={option.day}
               type="button"
-              aria-current={value?.date === option.day && !value.time}
-              onClick={() => pick({ date: option.day, time: null })}
+              aria-current={
+                value?.date === option.day && !value.time && !value.startDate
+              }
+              onClick={() =>
+                pick({
+                  date: option.day,
+                  time: null,
+                  startDate: null,
+                  startTime: null,
+                })
+              }
               className={OPTION}
             >
               {option.label}
@@ -166,31 +268,40 @@ export function DateField({
             onSubmit={(event) => {
               event.preventDefault();
               event.stopPropagation();
-              if (date) pick({ date, time: time || null });
+              const next = datesOf(start, due);
+              if (next === null) return;
+              if (next === "reversed") setReversed(true);
+              else pick(next);
             }}
           >
-            <div className="flex items-center gap-2">
-              <label htmlFor={dateId} className="sr-only">
-                {t("quickCapture.fields.day", "Day")}
-              </label>
-              <input
-                id={dateId}
-                type="date"
-                value={date}
-                onChange={(event) => setDate(event.target.value)}
-                className="h-8 min-w-0 flex-1 rounded-md border border-border-hover bg-bg-tertiary px-2 text-sm text-text-primary focus:border-border-focus focus:ring-2 focus:ring-accent-soft focus:outline-none"
-              />
-              <label htmlFor={timeId} className="sr-only">
-                {t("quickCapture.fields.time", "Time")}
-              </label>
-              <input
-                id={timeId}
-                type="time"
-                value={time}
-                onChange={(event) => setTime(event.target.value)}
-                className="h-8 w-24 rounded-md border border-border-hover bg-bg-tertiary px-2 text-sm text-text-primary focus:border-border-focus focus:ring-2 focus:ring-accent-soft focus:outline-none"
-              />
-            </div>
+            <DayAndTime
+              label={t("task.dates.start", "Start")}
+              part={start}
+              onChange={(part) => {
+                setStart(part);
+                setReversed(false);
+              }}
+              invalid={reversed}
+              describedBy={reversed ? reversedId : undefined}
+            />
+            <DayAndTime
+              label={t("task.dates.due", "Due")}
+              part={due}
+              onChange={(part) => {
+                setDue(part);
+                setReversed(false);
+              }}
+              invalid={reversed}
+              describedBy={reversed ? reversedId : undefined}
+            />
+            {reversed && (
+              <p id={reversedId} role="alert" className="text-xs text-error">
+                {t(
+                  "quickCapture.fields.reversed",
+                  "The start is after the due date.",
+                )}
+              </p>
+            )}
             <div className="flex justify-between gap-2">
               <Button
                 type="button"
@@ -201,7 +312,11 @@ export function DateField({
               >
                 {t("quickCapture.fields.noDate", "No date")}
               </Button>
-              <Button type="submit" size="sm" disabled={!date}>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={!start.date && !due.date}
+              >
                 {t("quickCapture.fields.apply", "Set")}
               </Button>
             </div>

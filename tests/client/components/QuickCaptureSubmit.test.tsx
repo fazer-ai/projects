@@ -38,6 +38,8 @@ function line(
     projectTitle: null,
     date: null,
     time: null,
+    startDate: null,
+    startTime: null,
     timezone: "America/Sao_Paulo",
     recurrence: null,
     assigneeIds: [],
@@ -92,6 +94,40 @@ describe("the quick capture's submit", () => {
     expect(
       screen.getAllByRole("button", { name: /^(Open|Abrir)$/ }),
     ).toHaveLength(3);
+  });
+
+  // NOTE: fazer-ai/projects#1501.
+  test("a range goes as the start and the due date, whole days or instants", async () => {
+    const api = installFakeApi({
+      "POST /api/v1/tasks": () => reply(201, makeTask({ id: "20" })),
+    });
+    restore = api.restore;
+    mount();
+    await act(async () =>
+      submit?.(line("Viagem", { startDate: "2026-12-10", date: "2026-12-11" })),
+    );
+    await act(async () =>
+      submit?.(
+        line("Obra", {
+          startDate: "2026-12-10",
+          startTime: "09:00",
+          date: "2026-12-11",
+          time: "23:59",
+        }),
+      ),
+    );
+    await act(async () =>
+      submit?.(line("Só início", { startDate: "2026-12-10" })),
+    );
+    expect(api.writes().map((c) => c.body)).toEqual([
+      { title: "Viagem", startAt: "2026-12-10", dueAt: "2026-12-11" },
+      {
+        title: "Obra",
+        startAt: "2026-12-10T09:00:00-03:00",
+        dueAt: "2026-12-11T23:59:00-03:00",
+      },
+      { title: "Só início", startAt: "2026-12-10" },
+    ]);
   });
 
   // NOTE: fazer-ai/projects#1126. The new task is not on screen, so the toast says it.

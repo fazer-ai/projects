@@ -46,23 +46,22 @@ export function useQuickCaptureSubmit(): QuickCaptureSubmit {
   );
   return useCallback(
     async (submission) => {
-      const { title, projectId, date, time, timezone, recurrence } = submission;
+      const { title, projectId, date, timezone, recurrence } = submission;
       const actionId = JSON.stringify(submission);
       const last = lastRef.current;
       const key = last && last.actionId === actionId ? last.key : newKey();
       lastRef.current = { key, actionId };
       // NOTE: fazer-ai/projects#1075. A day alone goes as `YYYY-MM-DD`, which the API keeps as a
       // whole day; a day with a time is that instant on the person's wall clock.
-      const dueAt =
-        date === null
-          ? null
-          : time === null
-            ? date
-            : zonedIso(date, time, timezone);
+      const moment = (day: string | null, time: string | null) =>
+        day === null || time === null ? day : zonedIso(day, time, timezone);
+      const startAt = moment(submission.startDate, submission.startTime);
+      const dueAt = moment(date, submission.time);
       try {
         const task = await createTask(
           {
             title,
+            ...(startAt && { startAt }),
             ...(dueAt && { dueAt }),
             ...(projectId && { projectId }),
             ...(submission.assigneeIds.length > 0 && {
