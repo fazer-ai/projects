@@ -12,7 +12,28 @@ const HOST = "https://collab.example";
 // NOTE: ⌘ on the Mac, Ctrl elsewhere, the same rule the collab reads with.
 const mac = isMacPlatform(window.navigator);
 const MOD = mac ? { metaKey: true } : { ctrlKey: true };
-const OTHER = mac ? { ctrlKey: true } : { metaKey: true };
+const CTRL = { metaKey: false, ctrlKey: true };
+const META = { metaKey: true, ctrlKey: false };
+
+// NOTE: the platform is read when the frame side is installed, so each test names its own.
+function onPlatform(platform: string) {
+  const own = Object.getOwnPropertyDescriptor(window.navigator, "platform");
+  Object.defineProperty(window.navigator, "platform", {
+    configurable: true,
+    value: platform,
+  });
+  cleanups.push(() => {
+    if (own) Object.defineProperty(window.navigator, "platform", own);
+    else delete (window.navigator as { platform?: string }).platform;
+  });
+}
+
+function field(html: string): Element {
+  const box = document.createElement("div");
+  box.innerHTML = html;
+  document.body.append(box);
+  return box.firstElementChild as Element;
+}
 const cleanups: (() => void)[] = [];
 
 afterEach(() => {
@@ -111,7 +132,7 @@ describe("installCollabEmbed", () => {
     expect(keydowns(sent)).toEqual([]);
   });
 
-  test("a key projects used, a key not announced, a single letter, the other modifier, Alt or the wrong Shift is not forwarded", () => {
+  test("a key projects used, a key not announced, a single letter, both modifiers, Alt or the wrong Shift is not forwarded", () => {
     const { win, sent } = install();
     announce(win);
     const used = document.createElement("div");
@@ -120,10 +141,7 @@ describe("installCollabEmbed", () => {
     press("u", {}, used);
     press("k");
     press("u", { metaKey: false, ctrlKey: false });
-    // NOTE: the other modifier is not the collab's ⌘ (Ctrl+D is forward delete in a Mac text field),
-    // nor are both together.
-    const other = press("d", { metaKey: false, ctrlKey: false, ...OTHER });
-    expect(other.defaultPrevented).toBe(false);
+    // NOTE: both modifiers together are no shortcut on any platform.
     press("u", { metaKey: true, ctrlKey: true });
     press("u", { altKey: true });
     press("u", { shiftKey: true });
@@ -143,6 +161,56 @@ describe("installCollabEmbed", () => {
     expect(keydowns(sent).length).toBe(1);
     press("u", {}, field);
     expect(keydowns(sent).length).toBe(2);
+  });
+
+  test("on the Mac, Ctrl outside a text field goes as it was pressed, like ⌘", () => {
+    onPlatform("MacIntel");
+    const { win, sent } = install();
+    announce(win);
+    const targets = [
+      document.body,
+      field('<input type="range">'),
+      field('<input type="checkbox">'),
+      field("<button>x</button>"),
+      field("<select><option>u</option></select>"),
+    ];
+    for (const target of targets) {
+      expect(press("u", CTRL, target).defaultPrevented).toBe(true);
+    }
+    press("V", { ...CTRL, shiftKey: true });
+    press("u", META);
+    expect(
+      keydowns(sent).map(({ data }) => [data.key, data.metaKey, data.ctrlKey]),
+    ).toEqual([
+      ...targets.map(() => ["u", false, true]),
+      ["V", false, true],
+      ["u", true, false],
+    ]);
+  });
+
+  test("on the Mac, Ctrl in a text field stays with the field, and ⌘ there still goes", () => {
+    onPlatform("MacIntel");
+    const { win, sent } = install();
+    announce(win);
+    for (const target of [
+      field("<input>"),
+      field("<textarea></textarea>"),
+      field('<div contenteditable="true">x</div>'),
+    ]) {
+      expect(press("d", CTRL, target).defaultPrevented).toBe(false);
+      expect(keydowns(sent)).toEqual([]);
+      expect(press("d", META, target).defaultPrevented).toBe(true);
+      expect(keydowns(sent.splice(0)).length).toBe(1);
+    }
+  });
+
+  test("off the Mac, Ctrl goes from a text field too, and the Windows key never does", () => {
+    onPlatform("Win32");
+    const { win, sent } = install();
+    announce(win);
+    expect(press("d", CTRL, field("<input>")).defaultPrevented).toBe(true);
+    expect(press("d", META).defaultPrevented).toBe(false);
+    expect(keydowns(sent).length).toBe(1);
   });
 
   test("⌘B stays with the sidebar even when announced, though its window listener runs after this one", () => {

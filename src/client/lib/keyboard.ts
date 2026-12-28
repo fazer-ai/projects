@@ -30,6 +30,12 @@ export function isEditableTarget(target: EventTarget | null): boolean {
   return target.isContentEditable;
 }
 
+// NOTE: a field text is edited in, where macOS gives Ctrl+A, E, K, D and others a meaning of their
+// own. A <select> takes letters (typeahead) and no text, so it is editable above and not here.
+export function isTextField(target: EventTarget | null): boolean {
+  return isEditableTarget(target) && !(target instanceof HTMLSelectElement);
+}
+
 // NOTE: a dialog, a menu or a listbox owns the keys pressed inside it: a letter there is typeahead,
 // or it belongs to whatever the dialog is about. Radix portals each of them to the end of <body>,
 // so "inside" is a DOM question, not a React one.

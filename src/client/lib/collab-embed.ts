@@ -1,4 +1,4 @@
-import { isEditableTarget } from "@/client/lib/keyboard";
+import { isEditableTarget, isTextField } from "@/client/lib/keyboard";
 import { hasUnsavedWork, onUnsavedWorkChange } from "@/client/lib/unsavedGuard";
 
 // NOTE: fazer.ai collab shows this app in a panel, an iframe of another origin (FRAME_ANCESTORS,
@@ -43,9 +43,9 @@ export function tellFrameRoute(): void {
 }
 
 // NOTE: the collab's rule for which modifier is ⌘ (its `isMacPlatform` in shortcuts.ts): Command on
-// the Mac, Ctrl elsewhere, never the other one. Both run in the same browser, so they agree; a key
-// with the other modifier is not a collab shortcut and is left alone (Ctrl+D is forward delete in a
-// Mac text field).
+// the Mac, Ctrl elsewhere, never both. Both run in the same browser, so they agree. On the Mac, Ctrl
+// is the collab's ⌘ too outside a text field (fazer-ai/collab#1325). In one it edits the text (Ctrl+D
+// is forward delete), and only this document knows where the key was pressed, so it stays here.
 export function isMacPlatform(nav: {
   platform?: string;
   userAgentData?: { platform?: string };
@@ -114,9 +114,8 @@ export function installCollabEmbed(win: Window, parent: Window): () => void {
   routeListeners.add(tellRoute);
   const onKeyDown = (e: KeyboardEvent) => {
     if (!host || e.defaultPrevented || e.isComposing) return;
-    const mod = mac ? e.metaKey : e.ctrlKey;
-    const otherMod = mac ? e.ctrlKey : e.metaKey;
-    if (e.altKey || !mod || otherMod) return;
+    if (e.altKey || e.metaKey === e.ctrlKey) return;
+    if (mac ? e.ctrlKey && isTextField(e.target) : e.metaKey) return;
     const key = e.key.toLowerCase();
     if (!keys.some((k) => k.key === key && k.shift === e.shiftKey)) return;
     if (key === "v" && e.shiftKey && isEditableTarget(e.target)) return;
