@@ -722,8 +722,15 @@ function extractFromNow(
     : "(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|half|quarter)";
   // NOTE: no `g`: tested once a match, and with it a hit would move where the next test starts.
   const words = `${word}(?:[\\s-]+(?:e\\s+)?${word})?`;
+  // NOTE: fazer-ai/projects#1534. From ten up, a number with one of these after it counts nothing, so it is
+  // the minutes ("in an hour twenty with Ana"), while "in 2 hours twenty clients call" is a count, and
+  // so are "vinte e duas pessoas", "ten to twenty people" and "ten on-call engineers". Below ten nobody
+  // says the minutes alone: "in 2 hours one on one with Ana" is two hours.
+  const linked = pt
+    ? `(?:dez|onze|doze|treze|quatorze|catorze|quinze|dez[a-z]{4,}|vinte|trinta|quarenta|cinquenta)(?:\\s+(?:e\\s+)?${word})?\\s+(?:com|para|pra|pro|pras|pros|sobre|no|na|nos|nas|em|ao|aos|e(?!\\s+(?:\\d|duas|uma|${word}${E})))`
+    : `(?:ten|eleven|twelve|[a-z]+teen|twenty|thirty|forty|fifty)(?:[\\s-]+${word})?\\s+(?:with|for|about|on|at|in|from|(?:to|by|and)(?!\\s+(?:\\d|sixty|seventy|eighty|ninety|${word}${E})))`;
   const unreadMinutes = new RegExp(
-    `^\\s+(?:(?:${and}\\s+)?(?:\\d|${words}\\s*${min}${E})|${and}\\s+${word}${E}|${words}(?!-?[\\p{L}\\p{N}_]|\\s+[\\p{L}\\p{N}]))`,
+    `^\\s+(?:(?:${and}\\s+)?(?:\\d|${words}\\s*${min}${E})|${and}\\s+${word}${E}|${words}(?!-?[\\p{L}\\p{N}_]|\\s+[\\p{L}\\p{N}])|${linked}(?![\\p{L}\\p{N}_-]))`,
     "u",
   );
   // "in 25 minute blocks", "in 2 hour shifts": a singular after more than one describes the next word.
@@ -731,7 +738,9 @@ function extractFromNow(
     ? null
     : /(?:(?!1\s)(?<!\d)\d+|two|three|four|five)\s+(?:hour|minute)$/;
   // "de 2 em 2 horas", "de meia em meia hora", "de 30 min em 30 min": every so often, not in that long.
-  const everySo = re(`${B}de\\s+(?:meia|${n}(?:\\s*(?:${hour}|${min}))?)\\s+$`);
+  const everySo = re(
+    `${B}de\\s+(?:meia|${n}(?:\\s*(?:(${hour})|(${min})))?)\\s+$`,
+  );
   const hits: Hit[] = [];
   const lengths: QuickAddRange[] = [];
   for (const match of folded.matchAll(
@@ -756,7 +765,17 @@ function extractFromNow(
     const rest = folded.slice(end);
     const hourAlone =
       hours !== undefined && !(glued ?? andHalf ?? more ?? bare);
-    const every = pt && !daqui ? everySo.exec(folded.slice(0, start)) : null;
+    const before = pt && !daqui ? everySo.exec(folded.slice(0, start)) : null;
+    // NOTE: fazer-ai/projects#1534. Two amounts that differ repeat nothing: "reunião de 15h em 10 minutos"
+    // is at 15h. The first one with no unit of its own ("de 2 em 2 horas") says no time either way.
+    const [, first, inHours, inMinutes] = before ?? [];
+    const differs =
+      (inHours ?? inMinutes) !== undefined &&
+      countOf(lexicon, first ?? "") * (inHours ? 60 : 1) !== total;
+    const every = differs ? null : before;
+    // NOTE: a few hours are how long it is ("pausa de 1h em 2 horas"), not a clock time before dawn.
+    if (differs && before && inHours && countOf(lexicon, first ?? "") < 7)
+      lengths.push({ start: before.index, end: start });
     if (
       every ||
       (!daqui && length.test(rest)) ||

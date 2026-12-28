@@ -1070,6 +1070,77 @@ describe("parseQuickAdd: hours and minutes from now", () => {
     });
   });
 
+  // NOTE: fazer-ai/projects#1534.
+  test("spelled minutes stay as text before a word that links them to the rest", () => {
+    for (const link of [
+      ...["com", "para", "pra", "pro", "pras", "pros", "sobre"],
+      ...["no", "na", "nos", "nas", "em", "ao", "aos", "e"],
+    ]) {
+      const title = `Ligar em uma hora quinze ${link} Ana`;
+      expect(read(title, at)).toEqual({ ...none, title });
+    }
+    for (const link of [
+      ...["with", "to", "for", "about", "on", "at", "in"],
+      ...["from", "by", "and"],
+    ]) {
+      const title = `Call in an hour twenty-five ${link} Ana`;
+      expect(readEn(title, at)).toEqual({ ...none, title });
+    }
+  });
+
+  test("a word that only starts like one of them is what the number counts", () => {
+    expect(read("Em 2 horas dois computadores chegam", at)).toMatchObject({
+      title: "dois computadores chegam",
+      time: "12:15",
+    });
+    expect(readEn("In 2 hours two tomatoes ripen", at)).toMatchObject({
+      title: "two tomatoes ripen",
+      time: "12:15",
+    });
+  });
+
+  test("a count linked to another number, or below ten, keeps the hour", () => {
+    for (const title of [
+      "one on one with Ana",
+      "five to ten people arrive",
+      "fifty to sixty people arrive",
+      "ten on-call engineers meet",
+    ])
+      expect(readEn(`In 2 hours ${title}`, at)).toMatchObject({
+        title,
+        time: "12:15",
+      });
+    for (const title of ["dois para dois", "vinte e duas pessoas chegam"])
+      expect(read(`Em 2 horas ${title}`, at)).toMatchObject({
+        title,
+        time: "12:15",
+      });
+  });
+
+  test("minutes in words stay as text before a counted noun", () => {
+    for (const title of [
+      "Ligar em uma hora quinze para um cliente",
+      "Ligar em uma hora quinze sobre 2 contratos",
+    ])
+      expect(read(title, at)).toEqual({ ...none, title });
+    const title = "Call in an hour twenty with two clients";
+    expect(readEn(title, at)).toEqual({ ...none, title });
+  });
+
+  test("two amounts that differ are a time, or a length, and how long from now", () => {
+    expect(read("Lembrar da reunião de 15h em 10 minutos", at)).toMatchObject({
+      title: "Lembrar da reunião em 10 minutos",
+      date: "2026-12-09",
+      time: "15:00",
+    });
+    for (const title of ["Pausa de 15 minutos", "Pausa de 1h"])
+      expect(read(`${title} em 2 horas`, at)).toMatchObject({
+        title,
+        date: "2026-12-09",
+        time: "12:15",
+      });
+  });
+
   test("the first one is read and the second stays", () => {
     expect(read("Ligar em 2h e em 3h", at)).toMatchObject({
       title: "Ligar e em 3h",
@@ -1101,6 +1172,8 @@ describe("parseQuickAdd: hours and minutes from now", () => {
     "Ligar em uma hora quinze",
     "Ligar em uma hora quinze - urgente",
     "Preparar em 1 hora-aula",
+    "Remédio de 1 hora em 60 minutos",
+    "Remédio de 8 em 12 horas",
     "Ligar em uma hora vinte e cinco, sem falta",
     "Ligar em uma hora e quinze minutos ou em uma hora e vinte minutos",
     "Remédio de 2 em 2 horas ou de 3 em 3 horas",
