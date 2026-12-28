@@ -98,12 +98,13 @@ const PERSON = (id: string, handle: string, name: string) => ({
   owner: null,
 });
 
+let tree = PROJECTS;
 let restore: (() => void) | null = null;
 beforeEach(() => {
   // NOTE: Wednesday 2026-12-09, 13:00 in São Paulo.
   setSystemTime(new Date("2026-12-09T13:00:00-03:00"));
   const api = installFakeApi({
-    "GET /api/v1/projects/tree": () => reply(200, { data: PROJECTS }),
+    "GET /api/v1/projects/tree": () => reply(200, { data: tree }),
     "GET /api/v1/people": (call) =>
       reply(200, {
         data:
@@ -117,6 +118,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   zone = ZONE;
+  tree = PROJECTS;
   setSystemTime();
   restore?.();
   restore = null;
@@ -712,6 +714,56 @@ describe("QuickCapture", () => {
       expect(received).toEqual([line("Pay !2 rent", { priority: 4 })]);
     });
 
+    // NOTE: fazer-ai/projects#1539.
+    for (const title of ["Yahoo!", "Ship !high"])
+      test(`a level picked from the list keeps #${title}, tagged before it`, async () => {
+        const project = { ...PROJECTS[1], id: "7", title };
+        tree = [...PROJECTS, project] as typeof PROJECTS;
+        const received = await opened();
+        const field = write(`Pay !2 rent #${title} !ur`);
+        fireEvent.keyDown(field, { key: "Enter" });
+        await act(async () => {
+          fireEvent.submit(field);
+        });
+        expect(received).toEqual([
+          line("Pay !2 rent", {
+            priority: 4,
+            projectId: "7",
+            projectTitle: title,
+          }),
+        ]);
+      });
+
+    test("a level picked before the projects load keeps the project tagged", async () => {
+      let load = () => {};
+      restore?.();
+      restore = installFakeApi({
+        "GET /api/v1/projects/tree": async () => {
+          await new Promise<void>((resolve) => {
+            load = resolve;
+          });
+          return reply(200, {
+            data: [...PROJECTS, { ...PROJECTS[1], id: "7", title: "Yahoo!" }],
+          });
+        },
+        "GET /api/v1/people": () => reply(200, { data: [], total: 0 }),
+      }).restore;
+      const received = await opened();
+      const field = write("Pay rent #Yahoo! !ur");
+      fireEvent.keyDown(field, { key: "Enter" });
+      await act(async () => load());
+      await act(async () => {
+        fireEvent.submit(field);
+      });
+      expect(received).toEqual([
+        line("Pay rent", {
+          priority: 4,
+          projectId: "7",
+          projectTitle: "Yahoo!",
+        }),
+      ]);
+    });
+
     test("the picker wins over the line, and can set none", async () => {
       const received = await opened();
       const field = write("Pay !3");
@@ -976,6 +1028,56 @@ describe("QuickCapture", () => {
       fireEvent.submit(field);
     });
     expect(received).toEqual([line("revisar @me")]);
+  });
+
+  // NOTE: fazer-ai/projects#1539.
+  test("a repetition before `@me` stands while the people list is missing", async () => {
+    restore?.();
+    restore = installFakeApi({
+      "GET /api/v1/projects/tree": () => reply(200, { data: PROJECTS }),
+      "GET /api/v1/people": () => reply(500, { error: "down" }),
+    }).restore;
+    const received: QuickCaptureSubmission[] = [];
+    renderCapture(async (submission) => {
+      received.push(submission);
+    });
+    pressN();
+    await settle();
+    const field = input() as HTMLInputElement;
+    fireEvent.change(field, { target: { value: "Standup daily @me" } });
+    await act(async () => {
+      fireEvent.submit(field);
+    });
+    expect(received[0]).toMatchObject({
+      title: "Standup @me",
+      recurrence: "FREQ=DAILY",
+    });
+  });
+
+  test("a repetition before a mark is drawn while the lists load, and when the projects fail", async () => {
+    let fail = () => {};
+    restore?.();
+    restore = installFakeApi({
+      "GET /api/v1/projects/tree": async () => {
+        await new Promise<void>((resolve) => {
+          fail = resolve;
+        });
+        return reply(500, { error: "down" });
+      },
+      "GET /api/v1/people": () => reply(200, { data: [], total: 0 }),
+    }).restore;
+    renderCapture(async () => undefined);
+    pressN();
+    await settle();
+    const drawn = (value: string) => {
+      fireEvent.change(input(), { target: { value } });
+      return [...document.querySelectorAll("mark")].map((m) => m.textContent);
+    };
+    expect(drawn("Standup daily @nobody")).toEqual(["daily"]);
+    expect(drawn("Standup daily #Team")).toEqual(["daily"]);
+    await act(async () => fail());
+    expect(drawn("Standup daily #Team ")).toEqual(["daily"]);
+    expect(drawn("Standup daily @nobody")).toEqual([]);
   });
 
   test("a kept-as-text piece is read again once its own letters are retyped", async () => {

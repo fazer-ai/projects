@@ -44,6 +44,7 @@ import { isoIn, todayIn, wallTimeIn } from "@/client/lib/taskDates";
 import {
   fold,
   parseQuickAdd,
+  priorityMarks,
   type QuickAddKind,
   type QuickAddMatch,
   type QuickAddRange,
@@ -177,6 +178,13 @@ export function QuickCapture({
     if (manual.priority !== undefined) kinds.add("priority");
     return kinds;
   }, [manual]);
+  const priorities = PRIORITY_LEVELS.map((value) => ({
+    value,
+    name: priorityLabel(value),
+  }));
+  const unchecked = new Set<"project" | "assignee">();
+  if (!sources.ready || sources.projectsFailed) unchecked.add("project");
+  if (!sources.ready || sources.peopleFailed) unchecked.add("assignee");
   const draft = parseQuickAdd(text, {
     today,
     now: wallTimeIn(now, timezone),
@@ -187,10 +195,8 @@ export function QuickCapture({
     locale,
     projects: sources.projects,
     people: sources.people,
-    priorities: PRIORITY_LEVELS.map((value) => ({
-      value,
-      name: priorityLabel(value),
-    })),
+    priorities,
+    unchecked,
     ignored,
     skip,
     pinnedProjects: pinned,
@@ -515,11 +521,17 @@ export function QuickCapture({
             // priority it lifts a choice made in the picker.
             if (query.sigil === "!") {
               setManual(({ priority: _, ...rest }) => rest);
-              // NOTE: the first mark of the line is the one read, so any before the pick go back to text.
+              // NOTE: the first mark of the line is the one read, so any before the pick go back to text. Only the
+              // marks: a project tagged there may have a "!" in its name ("#Yahoo!").
               reject(
-                [...text.slice(0, query.start).matchAll(/!/g)].map(
-                  ({ index }) => ({ start: index, end: index + 1 }),
-                ),
+                priorityMarks(text.slice(0, query.start), priorities)
+                  .filter(
+                    ({ start }) =>
+                      !matchesOf("project").some(
+                        (match) => match.start <= start && start < match.end,
+                      ),
+                  )
+                  .map(({ start }) => ({ start, end: start + 1 })),
               );
             }
             if (query.sigil !== "#") return;

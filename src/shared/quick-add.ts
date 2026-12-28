@@ -105,6 +105,8 @@ export interface QuickAddContext {
   projects?: readonly QuickAddProject[];
   people?: readonly QuickAddPerson[];
   priorities?: readonly QuickAddPriority[];
+  // The lists that have not loaded, or failed to: a mark that names nobody may still name someone.
+  unchecked?: ReadonlySet<"project" | "assignee">;
   // Ranges of the text the person rejected, as in a link removed in a document editor: nothing
   // that touches the range is read while it stands, a shorter reading inside it included. The
   // caller moves them with each edit and drops one whose words were edited (`shiftRejections`),
@@ -179,8 +181,6 @@ export function fold(text: string): string {
 }
 
 const B = "(?<![\\p{L}\\p{N}_])";
-// The end of the line, or nothing but marks up to it ("daily !3 #Team").
-const LAST = "(?=(?:\\s+[#@!]\\S+)*\\s*$)";
 const E = "(?![\\p{L}\\p{N}_])";
 
 function re(source: string): RegExp {
@@ -726,9 +726,14 @@ function extractFromNow(
   // the minutes ("in an hour twenty with Ana"), while "in 2 hours twenty clients call" is a count, and
   // so are "vinte e duas pessoas", "ten to twenty people" and "ten on-call engineers". Below ten nobody
   // says the minutes alone: "in 2 hours one on one with Ana" is two hours.
+  // NOTE: fazer-ai/projects#1539. "Trinta e poucas pessoas", "vinte por cento" and "fifty to a hundred people"
+  // are counts too, but "vinte e poucos minutos" are the minutes.
+  const links = pt
+    ? "com|sem|para|pra|pro|pras|pros|por(?!\\s+cento)|pel[ao]s?|via|sobre|antes|depois|no|na|nos|nas|em|ao|aos"
+    : "with|without|for|about|on|at|in|from|via|over|before|after";
   const linked = pt
-    ? `(?:dez|onze|doze|treze|quatorze|catorze|quinze|dez[a-z]{4,}|vinte|trinta|quarenta|cinquenta)(?:\\s+(?:e\\s+)?${word})?\\s+(?:com|para|pra|pro|pras|pros|sobre|no|na|nos|nas|em|ao|aos|e(?!\\s+(?:\\d|duas|uma|${word}${E})))`
-    : `(?:ten|eleven|twelve|[a-z]+teen|twenty|thirty|forty|fifty)(?:[\\s-]+${word})?\\s+(?:with|for|about|on|at|in|from|(?:to|by|and)(?!\\s+(?:\\d|sixty|seventy|eighty|ninety|${word}${E})))`;
+    ? `(?:dez|onze|doze|treze|quatorze|catorze|quinze|dezesseis|dezessete|dezoito|dezenove|vinte|trinta|quarenta|cinquenta)(?:\\s+(?:e\\s+)?${word})?\\s+(?:${links}|e(?!\\s+(?:\\d|duas|uma|${word}${E}|(?:pouc|tant)[ao]s\\s+(?!${min}${E}|(?:${links})${E})\\p{L})))`
+    : `(?:ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty)(?:[\\s-]+${word})?\\s+(?:${links}|(?:to|by|and)(?!\\s+(?:\\d|sixty|seventy|eighty|ninety|(?:an?\\s+)?(?:hundred|thousand)|${word}${E})))`;
   const unreadMinutes = new RegExp(
     `^\\s+(?:(?:${and}\\s+)?(?:\\d|${words}\\s*${min}${E})|${and}\\s+${word}${E}|${words}(?!-?[\\p{L}\\p{N}_]|\\s+[\\p{L}\\p{N}])|${linked}(?![\\p{L}\\p{N}_-]))`,
     "u",
@@ -739,7 +744,7 @@ function extractFromNow(
     : /(?:(?!1\s)(?<!\d)\d+|two|three|four|five)\s+(?:hour|minute)$/;
   // "de 2 em 2 horas", "de meia em meia hora", "de 30 min em 30 min": every so often, not in that long.
   const everySo = re(
-    `${B}de\\s+(?:meia|${n}(?:\\s*(?:(${hour})|(${min})))?)\\s+$`,
+    `${B}de\\s+(?:meia|${n}(?:\\s*(?:(${hour})(?:\\s*(?:e\\s+)?(?:(meia)|(\\d{1,2})\\s*(?:${min}|m)?))?|(${min})))?)\\s+$`,
   );
   const hits: Hit[] = [];
   const lengths: QuickAddRange[] = [];
@@ -768,12 +773,14 @@ function extractFromNow(
     const before = pt && !daqui ? everySo.exec(folded.slice(0, start)) : null;
     // NOTE: fazer-ai/projects#1534. Two amounts that differ repeat nothing: "reunião de 15h em 10 minutos"
     // is at 15h. The first one with no unit of its own ("de 2 em 2 horas") says no time either way.
-    const [, first, inHours, inMinutes] = before ?? [];
+    const [, first, inHours, andHalfHour, andMinutes, inMinutes] = before ?? [];
     const differs =
       (inHours ?? inMinutes) !== undefined &&
-      countOf(lexicon, first ?? "") * (inHours ? 60 : 1) !== total;
+      countOf(lexicon, first ?? "") * (inHours ? 60 : 1) +
+        (andHalfHour ? 30 : Number(andMinutes ?? 0)) !==
+        total;
     const every = differs ? null : before;
-    // NOTE: a few hours are how long it is ("pausa de 1h em 2 horas"), not a clock time before dawn.
+    // NOTE: a few hours are how long it is ("pausa de 1h30 em 2 horas"), not a clock time before dawn.
     if (differs && before && inHours && countOf(lexicon, first ?? "") < 7)
       lengths.push({ start: before.index, end: start });
     if (
@@ -1284,6 +1291,7 @@ function extractRecurrences(
   text: string,
   folded: string,
   locale: QuickAddLocale,
+  marks: readonly QuickAddRange[],
 ): Hit[] {
   const lexicon = LEXICONS[locale];
   const hits: Hit[] = [];
@@ -1440,15 +1448,22 @@ function extractRecurrences(
       [re(`${B}every\\s+week${E}`), "FREQ=WEEKLY"],
       [re(`${B}every\\s+month${E}`), "FREQ=MONTHLY"],
       [re(`${B}every\\s+year${E}`), "FREQ=YEARLY"],
-      // NOTE: the bare adverbs only at the end of the line: "daily standup" and "monthly report"
-      // are names; "standup daily" is a schedule, and so is "standup daily !3 #Team".
-      [re(`${B}daily${LAST}`), "FREQ=DAILY"],
-      [re(`${B}weekly${LAST}`), "FREQ=WEEKLY"],
-      [re(`${B}monthly${LAST}`), "FREQ=MONTHLY"],
-      [re(`${B}(?:yearly|annually)${LAST}`), "FREQ=YEARLY"],
     ];
     for (const [pattern, rule] of plain) {
       for (const match of folded.matchAll(pattern)) add(match, rule);
+    }
+    // NOTE: the bare adverbs only at the end of the line: "daily standup" and "monthly report"
+    // are names; "standup daily" is a schedule, and so is "standup daily !3 #Team".
+    const adverbs: [RegExp, string][] = [
+      [re(`${B}daily${E}`), "FREQ=DAILY"],
+      [re(`${B}weekly${E}`), "FREQ=WEEKLY"],
+      [re(`${B}monthly${E}`), "FREQ=MONTHLY"],
+      [re(`${B}(?:yearly|annually)${E}`), "FREQ=YEARLY"],
+    ];
+    for (const [pattern, rule] of adverbs) {
+      for (const match of folded.matchAll(pattern))
+        if (onlyMarksAfter(folded, match.index + match[0].length, marks))
+          add(match, rule);
     }
   }
   return hits.filter((hit) => {
@@ -1460,6 +1475,22 @@ function extractRecurrences(
       return false;
     }
   });
+}
+
+// NOTE: fazer-ai/projects#1539. Nothing after `at` but marks that name a level, a project or a person:
+// "Rename daily !important" and "Close daily #123" go on with words of the title.
+function onlyMarksAfter(
+  folded: string,
+  at: number,
+  marks: readonly QuickAddRange[],
+): boolean {
+  const rest = folded.slice(at);
+  if (rest.trim() === "") return true;
+  const start = at + (/^\s+/.exec(rest)?.[0].length ?? 0);
+  const end = marks.find((mark) => mark.start === start)?.end;
+  if (end === undefined) return false;
+  const pause = /^[.,;:!?)]+(?=\s|$)/.exec(folded.slice(end))?.[0].length ?? 0;
+  return onlyMarksAfter(folded, end + pause, marks);
 }
 
 const MIN_NAME_LENGTH = 3;
@@ -1721,6 +1752,16 @@ function extractPriorities(
   );
 }
 
+// Every place the line marks a level, the one read and any after it.
+export function priorityMarks(
+  text: string,
+  priorities: readonly QuickAddPriority[],
+): QuickAddRange[] {
+  return extractPriorities(text, fold(text), priorities).map(
+    ({ start, end }) => ({ start, end }),
+  );
+}
+
 const PT_CONNECTORS = "as|a|e|de|do|da|em|no|na|pra|para|pro|ate|com";
 const EN_CONNECTORS = "at|on|in|by|and|for|until|with";
 
@@ -1860,19 +1901,42 @@ export function parseQuickAdd(
     skip.has("date") || skip.has("time")
       ? { hits: [], lengths: [] }
       : extractFromNow(raw, folded, context);
+  const personHits = extractPeople(
+    raw,
+    folded,
+    context.people ?? [],
+    context.selfId,
+  );
+  const priorityHits = extractPriorities(raw, folded, context.priorities ?? []);
+  const timeHits = extractTimes(raw, folded, locale);
+  // NOTE: a mark whose field was set by hand, or put back to text, still closes the line: changing the priority
+  // does not end a repetition.
+  const marks: QuickAddRange[] = [
+    ...[...projectHits, ...personHits, ...priorityHits].filter(
+      (hit) => !hit.plain,
+    ),
+    ...[...sharedAt].map(([start, end]) => ({ start, end })),
+    ...(context.unchecked?.has("project") ? rangesOf(raw, TAG) : []),
+    ...(context.unchecked?.has("assignee") ? rangesOf(folded, HANDLE) : []),
+    // NOTE: "daily @3pm": an "at", then a time or the hours it goes between ("@9h-10h").
+    ...timeHits
+      .filter((hit) => raw[hit.start - 1] === "@")
+      .map((hit) => ({
+        start: hit.start - 1,
+        end: hit.end + (/^-\d\S*/.exec(folded.slice(hit.end))?.[0].length ?? 0),
+      })),
+  ];
   const all: Hit[] = [
     ...fromNow.hits,
-    ...(skip.has("recurrence") ? [] : extractRecurrences(raw, folded, locale)),
+    ...(skip.has("recurrence")
+      ? []
+      : extractRecurrences(raw, folded, locale, marks)),
     ...(skip.has("date") ? [] : extractDates(raw, folded, today, locale)),
     ...(skip.has("date") ? [] : extractRanges(raw, folded, context)),
-    ...(skip.has("time") ? [] : extractTimes(raw, folded, locale)),
+    ...(skip.has("time") ? [] : timeHits),
     ...(skip.has("project") ? [] : projectHits),
-    ...(skip.has("assignee")
-      ? []
-      : extractPeople(raw, folded, context.people ?? [], context.selfId)),
-    ...(skip.has("priority")
-      ? []
-      : extractPriorities(raw, folded, context.priorities ?? [])),
+    ...(skip.has("assignee") ? [] : personHits),
+    ...(skip.has("priority") ? [] : priorityHits),
   ];
   const rejected = context.ignored ?? [];
   const marked = (hit: Hit) =>

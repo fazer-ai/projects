@@ -1127,6 +1127,73 @@ describe("parseQuickAdd: hours and minutes from now", () => {
     expect(readEn(title, at)).toEqual({ ...none, title });
   });
 
+  // NOTE: fazer-ai/projects#1539.
+  test("a word that only looks like a number, and a loose count, keep the hour", () => {
+    for (const title of [
+      "canteen for the team opens",
+      "fifty to a hundred people arrive",
+      "fifty to hundred people arrive",
+    ])
+      expect(readEn(`In 2 hours ${title}`, at)).toMatchObject({
+        title,
+        time: "12:15",
+      });
+    for (const title of [
+      "dezenas para revisar",
+      "trinta e poucas pessoas chegam",
+      "vinte e tantos clientes ligam",
+      "vinte por cento da equipe sai",
+    ])
+      expect(read(`Em 2 horas ${title}`, at)).toMatchObject({
+        title,
+        time: "12:15",
+      });
+  });
+
+  test("spelled minutes stay as text before more linking words", () => {
+    for (const rest of [
+      "vinte para um cliente",
+      ...["por vídeo", "pelo Zoom", "pela sala nova", "sem falta"],
+      ...["antes do voo", "depois do almoço", "via Zoom"],
+      ...["e poucos minutos", "e poucos com Ana"].map((end) => `vinte ${end}`),
+    ]) {
+      const minutes = rest.startsWith("vinte") ? rest : `quinze ${rest}`;
+      const title = `Ligar em uma hora ${minutes}`;
+      expect(read(title, at)).toEqual({ ...none, title });
+    }
+    for (const rest of [
+      ...["via Zoom", "before lunch", "after lunch"],
+      ...["without Ana", "over Zoom"],
+    ]) {
+      const title = `Call in an hour twenty ${rest}`;
+      expect(readEn(title, at)).toEqual({ ...none, title });
+    }
+  });
+
+  test("hours and minutes are a length too, and repeat when they are the same", () => {
+    for (const title of [
+      "Pausa de 1h30",
+      "Pausa de 1h30min",
+      "Pausa de 1 hora e meia",
+      "Pausa de 1 hora e 30 minutos",
+    ])
+      expect(read(`${title} em 2 horas`, at)).toEqual({
+        ...none,
+        title,
+        date: "2026-12-09",
+        time: "12:15",
+      });
+    for (const title of [
+      "Remédio de 1h30 em 1h30",
+      "Remédio de 1h30min em 1h30",
+      "Remédio de 1 hora e meia em 1h30",
+    ])
+      expect(read(title, at)).toEqual({ ...none, title });
+    expect(read("Lembrar da reunião de 15h30 em 10 minutos", at)).toMatchObject(
+      { title: "Lembrar da reunião em 10 minutos", time: "15:30" },
+    );
+  });
+
   test("two amounts that differ are a time, or a length, and how long from now", () => {
     expect(read("Lembrar da reunião de 15h em 10 minutos", at)).toMatchObject({
       title: "Lembrar da reunião em 10 minutos",
@@ -1969,11 +2036,106 @@ describe("parseQuickAdd: priority", () => {
     ]);
   });
 
-  test("a closing daily is a schedule with marks after it, and a name with words after it", () => {
-    expect(readEn("Standup daily !3 #Team")).toMatchObject({
-      recurrence: "FREQ=DAILY",
+  // NOTE: fazer-ai/projects#1539.
+  test("a closing daily is a schedule with marks after it, and a name with anything else after it", () => {
+    const priorities = levels(en);
+    const opsProject = { id: "90", title: "Acme Ops", personal: false };
+    const extra = { priorities, projects: [opsProject], selfId: "10" };
+    for (const [adverb, recurrence] of [
+      ["daily", "FREQ=DAILY"],
+      ["weekly", "FREQ=WEEKLY"],
+      ["monthly", "FREQ=MONTHLY"],
+      ["yearly", "FREQ=YEARLY"],
+    ])
+      for (const marks of [
+        "!3",
+        "!Do now",
+        "#Acme Ops",
+        "@me",
+        "#Acme Ops !Do now @me",
+        "!3, #Acme Ops.",
+      ])
+        expect(readEn(`Standup ${adverb} ${marks}`, extra)).toMatchObject({
+          recurrence,
+        });
+    for (const rest of [
+      "!important",
+      "#123",
+      "#unknown",
+      "@nobody",
+      "!3 report",
+      "(late)",
+      "Acme Ops",
+    ])
+      expect(readEn(`Rename daily ${rest}`, extra)).toMatchObject({
+        recurrence: null,
+      });
+    expect(readEn("Prepare daily standup", extra)).toMatchObject({
+      recurrence: null,
     });
-    expect(readEn("Prepare daily standup")).toMatchObject({ recurrence: null });
+  });
+
+  test("a mark whose field was set by hand, or put back to text, keeps the repetition", () => {
+    const line = "Standup daily !3";
+    const priorities = levels(en);
+    expect(
+      readEn(line, { priorities, skip: new Set(["priority"] as const) }),
+    ).toMatchObject({ title: "Standup !3", recurrence: "FREQ=DAILY" });
+    expect(
+      readEn(line, { priorities, ignored: [{ start: 14, end: 16 }] }),
+    ).toMatchObject({ title: "Standup !3", recurrence: "FREQ=DAILY" });
+  });
+
+  test("a time written with @ after a closing daily keeps the repetition", () => {
+    for (const [mark, time] of [
+      ["@3pm", "15:00"],
+      ["@15:00", "15:00"],
+      ["@3pm !3", "15:00"],
+      ["@3pm-4pm", "15:00"],
+    ])
+      expect(
+        readEn(`Standup daily ${mark}`, { priorities: levels(en) }),
+      ).toMatchObject({ recurrence: "FREQ=DAILY", time });
+    for (const rest of ["@3pm-ish", "3pm"])
+      expect(readEn(`Standup daily ${rest}`)).toMatchObject({
+        recurrence: null,
+      });
+  });
+
+  test("a mark whose list did not load may name someone, so the repetition stays", () => {
+    for (const [kind, mark, other] of [
+      ["assignee", "@nobody", "#unknown"],
+      ["project", "#unknown", "@nobody"],
+    ] as const) {
+      const extra = { unchecked: new Set([kind]) };
+      expect(readEn(`Standup daily ${mark}`, extra)).toMatchObject({
+        title: `Standup ${mark}`,
+        recurrence: "FREQ=DAILY",
+      });
+      for (const rest of [other, "#123"])
+        expect(readEn(`Standup daily ${rest}`, extra)).toMatchObject({
+          recurrence: null,
+        });
+    }
+  });
+
+  test("a project two share still closes the line", () => {
+    const twins = ["91", "92"].map((id) => ({
+      id,
+      title: "Acme Ops",
+      personal: false,
+    }));
+    expect(
+      readEn("Standup daily #Acme Ops", { projects: twins }),
+    ).toMatchObject({ recurrence: "FREQ=DAILY" });
+  });
+
+  test("a connector away from the mark goes with its own date", () => {
+    expect(readLevel("Pay !4 rent on friday", "en")).toEqual([
+      "Pay rent",
+      4,
+      "2026-12-11",
+    ]);
   });
 
   test("a name of two words, and the other language's name is text", () => {
