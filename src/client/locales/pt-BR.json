@@ -2311,12 +2311,14 @@
     "updateReady": "Há uma versão nova disponível."
   },
   "quickCapture": {
+    "addDescription": "Adicionar descrição",
     "createdIn": "Tarefa criada em {{project}}",
     "createdOn": "Tarefa criada para {{date}}",
     "createdPersonal": "Tarefa criada em Pessoal",
     "createdToday": "Tarefa criada para hoje",
     "createdTomorrow": "Tarefa criada para amanhã",
     "descriptionPersonalWords": "Vai para o seu projeto Pessoal. Escreva a data, o horário ou a repetição com palavras, # para um projeto, @ para uma pessoa, ! para a prioridade e + para uma etiqueta.",
+    "descriptionPlaceholder": "Descrição, em Markdown se quiser",
     "descriptionProjectWords": "Vai para {{project}}. Escreva a data, o horário ou a repetição com palavras, # para outro projeto, @ para uma pessoa, ! para a prioridade e + para uma etiqueta.",
     "errors": {
       "empty": "Escreva o que precisa ser feito.",

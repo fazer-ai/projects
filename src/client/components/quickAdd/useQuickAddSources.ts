@@ -106,9 +106,10 @@ export function useQuickAddSources(open: boolean): QuickAddSources & {
       live = false;
     };
   }, [open, titleOf, attempt]);
-  const { labels, labelsFailed } = sources;
+  const { labels, labelsFailed, ready } = sources;
   const loadLabels = useCallback(async () => {
-    if (!labelsFailed) return labels;
+    // NOTE: before the first answer the empty list is not one: the picker would say there are none.
+    if (!labelsFailed && (ready || labels.length > 0)) return labels;
     const loaded = await fetchLabels();
     setSources((current) => ({
       ...current,
@@ -116,6 +117,6 @@ export function useQuickAddSources(open: boolean): QuickAddSources & {
       labelsFailed: false,
     }));
     return loaded;
-  }, [labels, labelsFailed]);
+  }, [labels, labelsFailed, ready]);
   return { ...sources, retry, loadLabels };
 }

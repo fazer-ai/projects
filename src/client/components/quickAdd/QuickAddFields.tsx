@@ -1,4 +1,5 @@
 import {
+  AlignLeft,
   CalendarDays,
   FolderOpen,
   Repeat,
@@ -94,6 +95,33 @@ const ChipTrigger = forwardRef<
   </button>
 ));
 ChipTrigger.displayName = "ChipTrigger";
+
+export function AddDescriptionButton({
+  keys,
+  onClick,
+}: {
+  keys: string;
+  onClick: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <ChipTrigger
+      icon={<AlignLeft className="h-3.5 w-3.5" aria-hidden="true" />}
+      set={false}
+      aria-label={t("quickCapture.addDescription", "Add description")}
+      aria-keyshortcuts="Shift+Enter"
+      onClick={onClick}
+    >
+      {t("quickCapture.addDescription", "Add description")}
+      <kbd
+        aria-hidden
+        className="ml-1.5 hidden font-sans text-text-muted sm:inline"
+      >
+        {keys}
+      </kbd>
+    </ChipTrigger>
+  );
+}
 
 const NO_DATE: DatePart = { date: "", time: "" };
 

@@ -142,6 +142,7 @@ function line(
     priority: 0,
     assigneeIds: [],
     labelIds: [],
+    description: null,
     ...extra,
   };
 }
@@ -905,6 +906,7 @@ describe("QuickCapture", () => {
       const received = await opened();
       const field = write("Review +2026");
       expect(document.querySelectorAll("mark")).toHaveLength(0);
+      expect(names()).toEqual(["2026"]);
       write("Review +26");
       expect(names()).toEqual([]);
       write("Review +20");
@@ -931,6 +933,25 @@ describe("QuickCapture", () => {
       expect(received).toEqual([
         line("Call +casa +cliente", { labelIds: ["4"] }),
       ]);
+    });
+
+    test("the field opened before the lists arrive waits for the labels", async () => {
+      type Reply = ReturnType<typeof reply>;
+      let answer = (_: Reply) => {};
+      const slow = new Promise<Reply>((resolve) => {
+        answer = resolve;
+      });
+      restore?.();
+      restore = installFakeApi({
+        "GET /api/v1/projects/tree": () => slow,
+        "GET /api/v1/people": () => reply(200, { data: [], total: 0 }),
+        "GET /api/v1/labels": () => reply(200, { data: LABELS }),
+      }).restore;
+      renderCapture(async () => undefined);
+      pressN();
+      fireEvent.click(await screen.findByRole("button", { name: "Label" }));
+      expect(await screen.findByRole("option", { name: "Casa" })).toBeVisible();
+      await act(async () => answer(reply(200, { data: PROJECTS })));
     });
 
     test("the field finds a label by part of its name, accents and case aside", async () => {
@@ -987,6 +1008,150 @@ describe("QuickCapture", () => {
       ).toBeInTheDocument();
       await send();
       expect(again).toEqual([line("Call", { labelIds: ["2"] })]);
+    });
+  });
+
+  // NOTE: fazer-ai/projects#1556.
+  describe("description", () => {
+    const add = () => screen.queryByRole("button", { name: "Add description" });
+    const area = () => screen.getByRole("textbox", { name: "Description" });
+    const write = (value: string) =>
+      fireEvent.change(area(), { target: { value } });
+    async function opened(onSubmit?: QuickCaptureSubmit) {
+      const received: QuickCaptureSubmission[] = [];
+      renderCapture(
+        onSubmit ??
+          (async (submission) => {
+            received.push(submission);
+          }),
+      );
+      pressN();
+      await settle();
+      fireEvent.change(input(), { target: { value: "Call" } });
+      return received;
+    }
+
+    test("the button opens it, and its text goes as written, with nothing read in it", async () => {
+      const received = await opened();
+      fireEvent.click(add() as HTMLElement);
+      expect(area()).toHaveFocus();
+      expect(add()).toBeNull();
+      const text = "  tomorrow #Financeiro @lucas !3\n- one\n";
+      write(text);
+      expect(fireEvent.keyDown(area(), { key: "Enter" })).toBe(true);
+      expect(fireEvent.keyDown(area(), { key: "Enter", shiftKey: true })).toBe(
+        true,
+      );
+      expect(received).toEqual([]);
+      await submit();
+      expect(received).toEqual([line("Call", { description: text })]);
+    });
+
+    test("Shift+Enter on the line opens it, goes back to it, and picks nothing from an open list", async () => {
+      await opened();
+      const field = input() as HTMLInputElement;
+      fireEvent.change(field, { target: { value: "Call #Fin" } });
+      field.setSelectionRange(9, 9);
+      fireEvent.select(field);
+      expect(screen.getAllByRole("option")).toHaveLength(1);
+      fireEvent.keyDown(field, { key: "Enter", shiftKey: true });
+      expect(field).toHaveValue("Call #Fin");
+      expect(area()).toHaveFocus();
+      write("Notes");
+      act(() => field.focus());
+      fireEvent.keyDown(field, { key: "Enter", shiftKey: true });
+      expect(area()).toHaveFocus();
+      expect(area()).toHaveValue("Notes");
+    });
+
+    test.each([{ metaKey: true }, { ctrlKey: true }])(
+      "Shift+Enter with %o picks from an open list, and creates nothing",
+      async (modifier) => {
+        const received = await opened();
+        const field = input() as HTMLInputElement;
+        fireEvent.change(field, { target: { value: "Call #Fin" } });
+        field.setSelectionRange(9, 9);
+        fireEvent.select(field);
+        await act(async () => {
+          fireEvent.keyDown(field, {
+            key: "Enter",
+            shiftKey: true,
+            ...modifier,
+          });
+        });
+        expect(field.value).toContain("#Financeiro");
+        expect(add()).toBeInTheDocument();
+        expect(received).toEqual([]);
+      },
+    );
+
+    test("only a plain Shift+Enter opens it: not Enter, nor one that confirms an IME word, nor Cmd+Shift+Enter", async () => {
+      const received = await opened();
+      expect(fireEvent.keyDown(input(), { key: "Enter" })).toBe(true);
+      fireEvent.keyDown(input(), {
+        key: "Enter",
+        shiftKey: true,
+        isComposing: true,
+      });
+      expect(add()).toBeInTheDocument();
+      expect(received).toEqual([]);
+      await act(async () => {
+        fireEvent.keyDown(input(), {
+          key: "Enter",
+          shiftKey: true,
+          metaKey: true,
+        });
+      });
+      expect(add()).toBeInTheDocument();
+      expect(received).toEqual([line("Call")]);
+    });
+
+    test("the shortcut from it creates, and the next task starts with it closed", async () => {
+      const received = await opened();
+      fireEvent.click(add() as HTMLElement);
+      write("Notes");
+      await act(async () => {
+        fireEvent.keyDown(area(), { key: "Enter", metaKey: true });
+      });
+      expect(add()).toBeInTheDocument();
+      expect(input()).toHaveFocus();
+      fireEvent.change(input(), { target: { value: "Two" } });
+      fireEvent.click(add() as HTMLElement);
+      write(" \n ");
+      await submit();
+      expect(received).toEqual([
+        line("Call", { description: "Notes" }),
+        line("Two"),
+      ]);
+    });
+
+    test("over the limit it says so and sends nothing, and a failed create keeps it", async () => {
+      let calls = 0;
+      await opened(async () => {
+        calls++;
+        throw new Error("offline");
+      });
+      fireEvent.click(add() as HTMLElement);
+      write("a".repeat(50_001));
+      expect(area()).toBeInvalid();
+      act(() => input().focus());
+      await submit();
+      expect(calls).toBe(0);
+      expect(area()).toHaveFocus();
+      write("a".repeat(50_000));
+      expect(area()).toBeValid();
+      await submit();
+      expect(calls).toBe(1);
+      expect(area()).toHaveValue("a".repeat(50_000));
+    });
+
+    test("closing with only a description written asks first", async () => {
+      await opened();
+      fireEvent.change(input(), { target: { value: "" } });
+      fireEvent.click(add() as HTMLElement);
+      write("Notes");
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.getByText("Discard changes?")).toBeInTheDocument();
     });
   });
 

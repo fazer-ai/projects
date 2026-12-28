@@ -106,8 +106,9 @@ export function noteCommentWithoutAccess<T extends { id: string }>(
   return comment;
 }
 
-export function assignedWithoutAccess(task: object): PersonWithoutAccess[] {
-  return namedIn(task).filter((person) => person.as.includes("assigned"));
+// Everyone the answer names, assigned or mentioned, each once: for a toast, which has one sentence.
+export function peopleWithoutAccess(answer: object): PersonWithoutAccess[] {
+  return namedIn(answer);
 }
 
 export function withoutAccessSentence(

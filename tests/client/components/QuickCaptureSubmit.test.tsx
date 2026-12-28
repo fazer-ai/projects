@@ -45,6 +45,7 @@ function line(
     priority: 0,
     assigneeIds: [],
     labelIds: [],
+    description: null,
     ...extra,
   };
 }
@@ -81,6 +82,7 @@ describe("the quick capture's submit", () => {
           recurrence: "FREQ=WEEKLY;BYDAY=TH",
           priority: 4,
           labelIds: ["8", "9"],
+          description: "Pauta:\n- metas",
         }),
       ),
     );
@@ -94,6 +96,7 @@ describe("the quick capture's submit", () => {
         recurrence: "FREQ=WEEKLY;BYDAY=TH",
         priority: 4,
         labelIds: ["8", "9"],
+        description: "Pauta:\n- metas",
       },
     ]);
     expect(api.writes()[0]?.headers["idempotency-key"]).toBeTruthy();
@@ -182,6 +185,43 @@ describe("the quick capture's submit", () => {
     expect(
       screen.getByText(
         /\. Bruno Lima (has no access to this task|não tem acesso a esta tarefa)/,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  // NOTE: review of the PR of fazer-ai/projects#1556. A description can mention someone too, and one who
+  // is also assigned is named once.
+  test("someone the description mentions without access is in the toast too", async () => {
+    const api = installFakeApi({
+      "POST /api/v1/tasks": () =>
+        reply(201, {
+          ...makeTask({ id: "20" }),
+          withoutAccess: [
+            {
+              id: "7",
+              handle: "bruno",
+              name: "Bruno Lima",
+              kind: "HUMAN",
+              as: ["assigned", "mentioned"],
+            },
+            {
+              id: "8",
+              handle: "lucas",
+              name: null,
+              kind: "HUMAN",
+              as: ["mentioned"],
+            },
+          ],
+        }),
+    });
+    restore = api.restore;
+    mount();
+    await act(async () =>
+      submit?.(line("Fechar o mês", { description: "ask @lucas and @bruno" })),
+    );
+    expect(
+      screen.getByText(
+        /\. Bruno Lima (and lucas have no access to this task|e lucas não têm acesso a esta tarefa)/,
       ),
     ).toBeInTheDocument();
   });

@@ -2262,12 +2262,14 @@
     "updateReady": "A new version is available."
   },
   "quickCapture": {
+    "addDescription": "Add description",
     "createdIn": "Task created in {{project}}",
     "createdOn": "Task created for {{date}}",
     "createdPersonal": "Task created in Personal",
     "createdToday": "Task created for today",
     "createdTomorrow": "Task created for tomorrow",
     "descriptionPersonalWords": "It goes to your Personal project. Write the date, the time or the repetition in plain words, # for a project, @ for a person, ! for the priority and + for a label.",
+    "descriptionPlaceholder": "Description, in Markdown if you like",
     "descriptionProjectWords": "It goes to {{project}}. Write the date, the time or the repetition in plain words, # for another project, @ for a person, ! for the priority and + for a label.",
     "errors": {
       "empty": "Write what needs to be done.",

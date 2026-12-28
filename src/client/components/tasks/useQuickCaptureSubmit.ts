@@ -4,7 +4,7 @@ import type { QuickCaptureSubmit } from "@/client/components/QuickCapture";
 import { useToast } from "@/client/components/Toast";
 import { useTasksLive } from "@/client/contexts/TasksLiveContext";
 import {
-  assignedWithoutAccess,
+  peopleWithoutAccess,
   withoutAccessSentence,
 } from "@/client/lib/noAccess";
 import { isQueuedResult } from "@/client/lib/offlineQueue";
@@ -70,6 +70,9 @@ export function useQuickCaptureSubmit(): QuickCaptureSubmit {
             ...(submission.labelIds.length > 0 && {
               labelIds: submission.labelIds,
             }),
+            ...(submission.description && {
+              description: submission.description,
+            }),
             ...(recurrence && { recurrence }),
             ...(submission.priority && { priority: submission.priority }),
           },
@@ -113,7 +116,7 @@ export function useQuickCaptureSubmit(): QuickCaptureSubmit {
                     );
         // NOTE: fazer-ai/projects#1126. The task is not on screen yet, so the toast says it here, and the
         // panel's notice once the task is opened.
-        const left = assignedWithoutAccess(task);
+        const left = peopleWithoutAccess(task);
         const told =
           left.length > 0
             ? `${message}. ${withoutAccessSentence(t, i18n.language, left, "task")}`

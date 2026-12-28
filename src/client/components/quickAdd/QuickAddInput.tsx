@@ -173,7 +173,13 @@ export function QuickAddInput({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (open) {
+    // NOTE: a plain Shift+Enter is the form's, with the list open too (fazer-ai/projects#1556).
+    const opensDescription =
+      event.key === "Enter" &&
+      event.shiftKey &&
+      !event.metaKey &&
+      !event.ctrlKey;
+    if (open && !opensDescription) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
         const step = event.key === "ArrowDown" ? 1 : -1;

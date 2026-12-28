@@ -15,6 +15,7 @@ import {
   useOnModalOpen,
 } from "@/client/components/Modal";
 import {
+  AddDescriptionButton,
   AssigneesField,
   Avatar,
   agentOf,
@@ -34,6 +35,7 @@ import {
   rankByQuery,
 } from "@/client/components/quickAdd/QuickAddInput";
 import { useQuickAddSources } from "@/client/components/quickAdd/useQuickAddSources";
+import { Textarea } from "@/client/components/Textarea";
 import { LabelDot } from "@/client/components/tasks/LabelDot";
 import {
   PriorityIcon,
@@ -55,7 +57,10 @@ import {
   shiftRejections,
   standingPins,
 } from "@/shared/quick-add";
-import { TASK_TITLE_MAX_LENGTH } from "@/shared/text-limits";
+import {
+  TASK_DESCRIPTION_MAX_LENGTH,
+  TASK_TITLE_MAX_LENGTH,
+} from "@/shared/text-limits";
 
 // The global quick add (`n`, fazer-ai/projects#1075): one line read as it is typed into a title, a
 // date and time, a repetition, a project and assignees, with a picker for each under it. What the
@@ -82,6 +87,8 @@ export interface QuickCaptureSubmission {
   priority: number;
   assigneeIds: string[];
   labelIds: string[];
+  // Markdown, as written; null when there is none.
+  description: string | null;
 }
 
 // NOTE: resolves once the task exists; rejects to keep the form open with the text intact (the
@@ -105,10 +112,9 @@ interface Manual {
 }
 
 // NOTE: read once: the platform does not change.
-const CONTINUE_KEYS =
-  typeof navigator !== "undefined" && isMacPlatform(navigator)
-    ? "⌘↵"
-    : "Ctrl+↵";
+const IS_MAC = typeof navigator !== "undefined" && isMacPlatform(navigator);
+const CONTINUE_KEYS = IS_MAC ? "⌘↵" : "Ctrl+↵";
+const DESCRIPTION_KEYS = IS_MAC ? "⇧↵" : "Shift+↵";
 
 export function QuickCapture({
   modal,
@@ -130,6 +136,9 @@ export function QuickCapture({
   const [manual, setManual] = useState<Manual>({});
   const [added, setAdded] = useState<string[]>([]);
   const [addedLabels, setAddedLabels] = useState<string[]>([]);
+  // NOTE: null while its field is closed.
+  const [description, setDescription] = useState<string | null>(null);
+  const descriptionRef = useRef<HTMLTextAreaElement>(null);
   const [attempted, setAttempted] = useState(false);
   const [busy, setBusy] = useState<"close" | "continue" | null>(null);
   // NOTE: fazer-ai/projects#1527. The project of the task just created, where the next one starts, in
@@ -154,6 +163,7 @@ export function QuickCapture({
     setAddedLabels([]);
     setPinned([]);
     setPinnedLabels([]);
+    setDescription(null);
     setAttempted(false);
     setBusy(null);
     setNow(new Date());
@@ -277,9 +287,14 @@ export function QuickCapture({
       }));
     }
     if (query.sigil === "+") {
-      // NOTE: a whole name is read already, and its chip says it: Enter creates the task.
+      // NOTE: a whole name is read already, and its chip says it: Enter creates the task. One made only of
+      // digits is read once picked, so it stays on the list.
       const q = fold(query.text);
-      if (sources.labels.some(({ title }) => q === fold(title))) return [];
+      if (
+        !/^\d+$/.test(q) &&
+        sources.labels.some(({ title }) => q === fold(title))
+      )
+        return [];
       const rows = sources.labels.filter(({ id }) => !labelIds.includes(id));
       return (
         // NOTE: "+2" is most often a count, so it offers only the names that start with it.
@@ -410,11 +425,26 @@ export function QuickCapture({
               )
             : undefined;
 
+  const descriptionError =
+    description !== null && description.length > TASK_DESCRIPTION_MAX_LENGTH
+      ? t("quickCapture.errors.tooLong", "Keep it under {{max}} characters.", {
+          max: TASK_DESCRIPTION_MAX_LENGTH,
+        })
+      : undefined;
+  const openDescription = () => {
+    setDescription((current) => current ?? "");
+    descriptionRef.current?.focus();
+  };
+
   const create = async (then: "close" | "continue") => {
     setAttempted(true);
     // NOTE: nothing is sent before the projects and people arrive: the line is read against them,
     // and what it reads shows in the chips before the person confirms it with the next Enter.
     if (problem || !onSubmit || busy || !sources.ready) return;
+    if (descriptionError) {
+      descriptionRef.current?.focus();
+      return;
+    }
     setBusy(then);
     const projectTitle =
       sources.projectOptions.find((option) => option.id === projectId)?.title ??
@@ -439,6 +469,7 @@ export function QuickCapture({
         priority,
         assigneeIds,
         labelIds,
+        description: description?.trim() ? description : null,
       });
       if (then === "close") {
         modal.close();
@@ -459,6 +490,19 @@ export function QuickCapture({
     void create("close");
   };
   const onKeyDown = (event: KeyboardEvent<HTMLFormElement>) => {
+    // NOTE: from the line alone, the form's only input: in the description it breaks the line.
+    if (
+      event.key === "Enter" &&
+      event.shiftKey &&
+      !(event.metaKey || event.ctrlKey) &&
+      !event.nativeEvent.isComposing &&
+      event.target instanceof HTMLInputElement &&
+      event.currentTarget.contains(event.target)
+    ) {
+      event.preventDefault();
+      openDescription();
+      return;
+    }
     if (
       event.key !== "Enter" ||
       !(event.metaKey || event.ctrlKey) ||
@@ -497,7 +541,7 @@ export function QuickCapture({
               "It goes to your Personal project. Write the date, the time or the repetition in plain words, # for a project, @ for a person, ! for the priority and + for a label.",
             )
       }
-      unsavedChanges={text.trim() !== ""}
+      unsavedChanges={text.trim() !== "" || Boolean(description?.trim())}
       closeDisabled={busy !== null}
       footer={({ requestClose }) => (
         <div className="flex justify-end gap-2">
@@ -592,6 +636,25 @@ export function QuickCapture({
           errorMessage={errorMessage}
           disabled={busy !== null}
         />
+        {description !== null && (
+          <div className="mt-2">
+            <Textarea
+              ref={descriptionRef}
+              autoFocus
+              rows={4}
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+              aria-label={t("task.fields.description", "Description")}
+              placeholder={t(
+                "quickCapture.descriptionPlaceholder",
+                "Description, in Markdown if you like",
+              )}
+              errorMessage={descriptionError}
+              disabled={busy !== null}
+              className="block field-sizing-content max-h-60 min-h-22"
+            />
+          </div>
+        )}
         {/* NOTE: with no project list, a project named in the line stays in the title and the task goes
             to this page's project: said before it is created, never blocking the capture. */}
         <div role="status">
@@ -730,6 +793,12 @@ export function QuickCapture({
               setAddedLabels(ids.filter((id) => !draft.labelIds.includes(id)));
             }}
           />
+          {description === null && (
+            <AddDescriptionButton
+              keys={DESCRIPTION_KEYS}
+              onClick={openDescription}
+            />
+          )}
         </div>
       </form>
     </Modal>
