@@ -8,6 +8,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router";
 import { usePortalContainer } from "@/client/components/PortalContainer";
@@ -142,6 +143,10 @@ export function ScopeTabs({
   // NOTE: where the tabs do not fit their room they are the menu, as below `sm`, rather than push
   // the controls beside them out of the panel.
   const [fits, setFits] = useState(true);
+  // NOTE: fazer-ai/projects#1568. Opening the menu closes an empty search, and the tabs may fit again:
+  // the button stays until the menu is gone, since the menu is placed against it.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const collapsed = !fits || menuOpen;
   useLayoutEffect(() => {
     const nav = navRef.current;
     const copy = copyRef.current;
@@ -200,7 +205,7 @@ export function ScopeTabs({
       <div
         className={cn(
           "gap-0.5 rounded-md border border-border bg-bg-tertiary p-0.5",
-          fits ? "inline-flex max-sm:hidden" : "hidden",
+          collapsed ? "hidden" : "inline-flex max-sm:hidden",
         )}
       >
         {tabs.map((tab) => {
@@ -223,7 +228,14 @@ export function ScopeTabs({
           );
         })}
       </div>
-      <ScopeMenu tabs={tabs} current={current} search={search} always={!fits} />
+      <ScopeMenu
+        tabs={tabs}
+        current={current}
+        search={search}
+        always={collapsed}
+        onOpen={() => setMenuOpen(true)}
+        onGone={() => setMenuOpen(false)}
+      />
     </nav>
   );
 }
@@ -238,10 +250,15 @@ function ScopeMenu({
   current,
   search,
   always,
+  onOpen,
+  onGone,
 }: {
   tabs: readonly ScopeTab[];
   current: string;
   search: string;
+  onOpen: () => void;
+  // The menu left the screen, past its closing animation.
+  onGone: () => void;
   // NOTE: shown at any width, where the tabs do not fit their room.
   always: boolean;
 }) {
@@ -275,7 +292,11 @@ function ScopeMenu({
   }, [refocus, always]);
   const active = tabs.find((tab) => tab.key === current);
   return (
-    <DropdownMenuPrimitive.Root>
+    <DropdownMenuPrimitive.Root
+      onOpenChange={(open) => {
+        if (open) onOpen();
+      }}
+    >
       <DropdownMenuPrimitive.Trigger asChild>
         <button
           ref={trigger}
@@ -310,8 +331,9 @@ function ScopeMenu({
           sideOffset={6}
           className={menuContentCls}
           // NOTE: fazer-ai/projects#1300. With the pointer, an open search closes as the menu opens, so the
-          // tabs may be back, and the button hidden, before the menu closes and hands it the focus.
+          // tabs may be back, and the button hidden, once the menu is gone and hands it the focus.
           onCloseAutoFocus={(event) => {
+            flushSync(onGone);
             const button = trigger.current;
             if (!button?.isConnected || isShown(button)) return;
             event.preventDefault();

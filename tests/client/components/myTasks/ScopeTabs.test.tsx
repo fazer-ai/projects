@@ -222,11 +222,15 @@ describe("ScopeTabs", () => {
       act(() => {
         for (const callback of callbacks) callback([]);
       });
-      expect(document.activeElement?.getAttribute("aria-current")).toBe("page");
+      await waitFor(() =>
+        expect(document.activeElement?.getAttribute("aria-current")).toBe(
+          "page",
+        ),
+      );
       expect(document.activeElement?.closest("nav")).not.toBeNull();
 
-      // NOTE: the tabs back while the menu is open, twice, as the second choice changes no state.
-      for (const _ of [1, 2]) {
+      // NOTE: the tabs fit again while the menu is open. Twice by a choice, as the second changes no state.
+      for (const leave of ["choice", "choice", "Escape"]) {
         room = 300;
         act(() => {
           for (const callback of callbacks) callback([]);
@@ -237,7 +241,16 @@ describe("ScopeTabs", () => {
         act(() => {
           for (const callback of callbacks) callback([]);
         });
-        fireEvent.click(screen.getByRole("menuitem", { name: /Today/ }));
+        // NOTE: fazer-ai/projects#1568. The open menu is placed against its button, which stays.
+        expect(drawn(again)).toBe(true);
+        expect(
+          document.querySelector("nav a")?.closest(".hidden"),
+        ).toBeTruthy();
+        const today = screen.getByRole("menuitem", { name: /Today/ });
+        if (leave === "choice") fireEvent.click(today);
+        else fireEvent.keyDown(today, { key: "Escape" });
+        // NOTE: until the menu is gone, its closing animation included.
+        expect(drawn(again)).toBe(true);
         await waitFor(() =>
           expect(
             document.activeElement
@@ -245,10 +258,25 @@ describe("ScopeTabs", () => {
               ?.contains(document.activeElement),
           ).toBe(true),
         );
-        expect(document.activeElement?.getAttribute("aria-current")).toBe(
-          "page",
+        await waitFor(() =>
+          expect(document.activeElement?.getAttribute("aria-current")).toBe(
+            "page",
+          ),
         );
+        expect(drawn(again)).toBe(false);
       }
+      // NOTE: where the tabs still do not fit, the button takes the focus back.
+      room = 300;
+      act(() => {
+        for (const callback of callbacks) callback([]);
+      });
+      const kept = screen.getByRole("button", { name: /Today \(3\)/ });
+      fireEvent.pointerDown(kept, { button: 0, ctrlKey: false });
+      fireEvent.keyDown(screen.getByRole("menuitem", { name: /Today/ }), {
+        key: "Escape",
+      });
+      await waitFor(() => expect(document.activeElement).toBe(kept));
+      expect(drawn(kept)).toBe(true);
     } finally {
       proto.focus = focus;
       globalThis.ResizeObserver = ambient;
