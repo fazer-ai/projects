@@ -5,7 +5,10 @@ import {
   useLayoutEffect,
   useRef,
 } from "react";
-import { topmostModalDialog } from "@/client/lib/keyboard";
+import {
+  isPageBehindModalDialog,
+  topmostModalDialog,
+} from "@/client/lib/keyboard";
 
 // NOTE: fazer-ai/projects#276. A modal Radix dialog traps the focus with FocusScope: its listeners on
 // the document take back any focus that lands outside the dialog's content. The toasts' list is
@@ -67,8 +70,18 @@ export function useToastsReachableFromDialogs(
     // on to the element it had. One that cannot take the focus any more (disabled, hidden, gone)
     // leaves it where it was, so the answer is read back and the dialog's content takes it instead,
     // the same fallback as #314's return on close (Codex r2 on #346).
-    returnTo.current?.focus();
-    if (!dialog.contains(document.activeElement)) dialog.focus();
+    const target = returnTo.current;
+    target?.focus();
+    if (dialog.contains(document.activeElement)) return;
+    if (dialog.getAttribute("aria-modal") !== "false") {
+      dialog.focus();
+      return;
+    }
+    // NOTE: the problem report's card leaves the page in use, so a control of the page keeps the focus
+    // it got back. The card's field takes it when that control is gone: the button that removes an
+    // image is, by the time the toast's Undo is pressed (#1522).
+    if (target?.isConnected && document.activeElement === target) return;
+    dialog.querySelector<HTMLElement>("textarea")?.focus();
   }, []);
 
   // NOTE: listeners on one target run in the order they were added, and `stopImmediatePropagation`
@@ -146,6 +159,8 @@ export function useToastsReachableFromDialogs(
         event.metaKey ||
         !(event.target instanceof Node) ||
         !viewportRef.current?.contains(event.target) ||
+        // NOTE: the problem report's card traps nothing, so Tab goes on to the page (#1522).
+        !isPageBehindModalDialog() ||
         !underDialogOnly()
       )
         return;

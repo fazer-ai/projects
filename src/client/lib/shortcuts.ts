@@ -2,8 +2,8 @@ import { isInToastsOverDialog } from "@/client/lib/focusToasts";
 import {
   isEditableTarget,
   isInsideOverlay,
+  isPageBehindModalDialog,
   ownsArrowKeys,
-  topmostModalDialog,
 } from "@/client/lib/keyboard";
 
 // Single-key shortcuts (`n`, `c`, `p`, `/`), registered by whatever is on screen and dispatched by
@@ -72,7 +72,7 @@ function pick(event: KeyboardEvent): ShortcutRegistration | null {
   // NOTE: what held the focus in a dialog can go away and leave it on <body> with the dialog still
   // open; the page under it stays quiet all the same (fazer-ai/projects#686: `v` there closed the
   // task panel).
-  if (target === document.body && topmostModalDialog() !== null) return null;
+  if (target === document.body && isPageBehindModalDialog()) return null;
   for (let i = candidates.length - 1; i >= 0; i -= 1) {
     const candidate = candidates[i];
     if (candidate && !candidate.scope) return candidate;

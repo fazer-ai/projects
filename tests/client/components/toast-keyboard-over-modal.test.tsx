@@ -1037,3 +1037,107 @@ describe("a toast still leaving is not a toast on screen", () => {
     }
   });
 });
+
+// NOTE: fazer-ai/projects#1522. The card that reports a problem is a dialog that is not modal: nothing
+// traps the focus, so closing a toast has to put it back by itself.
+describe("the toasts' region with the problem report's card open", () => {
+  let captured: string[] = [];
+
+  function Card() {
+    useShortcut("n", () => captured.push("n"));
+    useShortcut("v", () => captured.push("v"));
+    return (
+      <section role="dialog" aria-modal="false">
+        <button type="button">Remove image</button>
+        <textarea aria-label="What happened?" />
+      </section>
+    );
+  }
+
+  async function writingWithToast() {
+    captured = [];
+    render(
+      <Page>
+        <Card />
+      </Page>,
+    );
+    act(() => button("raise on page").click());
+    act(() => report().focus());
+    await settle();
+    expect(toastOnScreen()).toBe(true);
+    press("F8");
+    expect(focused()).toBe(viewport());
+  }
+
+  function report(): HTMLElement {
+    const found = document.querySelector<HTMLElement>("section textarea");
+    if (!found) throw new Error("no report field");
+    return found;
+  }
+
+  test("with the control it came from gone, Undo gives the focus to the report's field", async () => {
+    await writingWithToast();
+    act(() => button("Remove image").focus());
+    press("F8");
+    button("Remove image").remove();
+    press("Tab");
+    press("Tab");
+    act(() => button("Undo").click());
+    await settle();
+    expect(focused()).toBe(report());
+  });
+
+  test("entered from the page behind the card, the toasts give the focus back to the page", async () => {
+    await writingWithToast();
+    act(() => button("raise on page").focus());
+    press("F8");
+    expect(focused()).toBe(viewport());
+    press("Escape");
+    await settle();
+    expect(focused()).toBe(button("raise on page"));
+  });
+
+  test("Tab past the toast's last button leaves the toasts, and is not sent back to the card", async () => {
+    await writingWithToast();
+    const buttons = Array.from(viewport().querySelectorAll("button"));
+    act(() => buttons.at(-1)?.focus());
+    const last = focused() as HTMLElement;
+    let prevented = true;
+    act(() => {
+      prevented = !fireEvent.keyDown(last, { key: "Tab", code: "Tab" });
+    });
+    expect(prevented).toBe(false);
+    expect(focused()).not.toBe(report());
+  });
+
+  test("Undo gives the focus back to the field being written in", async () => {
+    await writingWithToast();
+    press("Tab");
+    press("Tab");
+    expect(focused()).toBe(button("Undo"));
+    act(() => button("Undo").click());
+    await settle();
+    expect(undone).toBe(1);
+    expect(focused()).toBe(report());
+  });
+
+  test("Escape on the list closes the toast and gives the focus back to the field", async () => {
+    await writingWithToast();
+    press("Escape");
+    await settle();
+    expect(toastOnScreen()).toBe(false);
+    expect(focused()).toBe(report());
+  });
+
+  test("a page shortcut does not answer in the toasts, and answers on the page's body", async () => {
+    await writingWithToast();
+    press("n");
+    press("v");
+    expect(captured).toEqual([]);
+    act(() => (focused() as HTMLElement).blur());
+    expect(focused()).toBe(document.body);
+    press("n");
+    press("v");
+    expect(captured).toEqual(["n", "v"]);
+  });
+});
