@@ -1,5 +1,11 @@
-import { Elysia } from "elysia";
+import { Elysia, t } from "elysia";
+import {
+  PEOPLE_QUERY,
+  serializePeoplePage,
+} from "@/api/features/core/principals/principals.http";
+import { searchPeople } from "@/api/features/core/principals/principals.service";
 import { viewerOf } from "@/api/features/tasks/projects/projects.service";
+import { followerCandidatesWhere } from "@/api/features/tasks/reviews/approvers.service";
 import {
   authorizeProjectSubscription,
   listProjectSubscribers,
@@ -10,6 +16,7 @@ import {
   unsubscribeFromTask,
 } from "@/api/features/tasks/subscriptions/subscriptions.service";
 import {
+  Id,
   IdParam,
   projectRef,
   taskPathId,
@@ -33,11 +40,24 @@ import {
   jsonResponse,
   successResponses,
 } from "@/api/lib/openapi";
+import { parseId } from "@/shared/ids";
 
 async function authorizedTask(actor: TaskActor, raw: string): Promise<bigint> {
   const id = await taskPathId(actor.viewer.orgId, raw);
   await authorizeTasks(actor.viewer, [id]);
   return id;
+}
+
+const FOLLOWER_PARAMS = t.Object({ id: Id, userId: Id });
+
+async function authorizedFollower(
+  actor: TaskActor,
+  params: { id: string; userId: string },
+): Promise<{ id: bigint; userId: bigint }> {
+  const id = await authorizedTask(actor, params.id);
+  const userId = parseId(params.userId);
+  if (userId === null) throw new TaskNotFoundError("person");
+  return { id, userId };
 }
 
 // NOTE: Who follows a task, and the caller's own subscription. The automatic ones are written by
@@ -80,7 +100,7 @@ export const subscriptionsController = new Elysia({
           200: jsonResponse(
             docText(
               "openapi.subscriptions.theTaskSSubscribers",
-              "Returns subscribers in `data`. Each subscription has `{ user: { id, handle, name, kind }, reason, reasons, createdAt }`. The `reasons` array lists the reasons in the order they were acquired (`AUTHOR`, `ASSIGNEE`, `COMMENTER`, `MENTIONED` or `MANUAL`), and `reason` is the most recent one.",
+              "Returns subscribers in `data`. Each subscription has `{ user: { id, handle, name, kind, avatarUrl, owner }, reason, reasons, createdAt }`. The `reasons` array lists the reasons in the order they were acquired (`AUTHOR`, `ASSIGNEE`, `COMMENTER`, `MENTIONED` or `MANUAL`), and `reason` is the most recent one.",
             ),
           ),
         }),
@@ -97,7 +117,8 @@ export const subscriptionsController = new Elysia({
         { principal, request, headers, body, set },
         200,
         () => authorizedTask(actor, params.id),
-        (tx, id) => subscribeToTask(id, actor, tx),
+        (tx, id, changes) =>
+          subscribeToTask(id, actor, tx, actor.viewer.userId, changes),
       );
     },
     {
@@ -118,7 +139,7 @@ export const subscriptionsController = new Elysia({
           200: jsonResponse(
             docText(
               "openapi.subscriptions.subscribeToATask.response",
-              "Returns the caller’s subscription. Each subscription has `{ user: { id, handle, name, kind }, reason, reasons, createdAt }`. The `reasons` array lists the reasons in the order they were acquired (`AUTHOR`, `ASSIGNEE`, `COMMENTER`, `MENTIONED` or `MANUAL`), and `reason` is the most recent one.",
+              "Returns the caller’s subscription. Each subscription has `{ user: { id, handle, name, kind, avatarUrl, owner }, reason, reasons, createdAt }`. The `reasons` array lists the reasons in the order they were acquired (`AUTHOR`, `ASSIGNEE`, `COMMENTER`, `MENTIONED` or `MANUAL`), and `reason` is the most recent one.",
             ),
           ),
         }),
@@ -136,8 +157,14 @@ export const subscriptionsController = new Elysia({
         { principal, request, headers, body, set },
         200,
         () => authorizedTask(actor, params.id),
-        async (tx, id) => {
-          await unsubscribeFromTask(id, actor, tx);
+        async (tx, id, changes) => {
+          await unsubscribeFromTask(
+            id,
+            actor,
+            tx,
+            actor.viewer.userId,
+            changes,
+          );
           return { success: true as const };
         },
       );
@@ -161,6 +188,139 @@ export const subscriptionsController = new Elysia({
             docText(
               "openapi.subscriptions.theCallerIsNoLonger",
               "The caller is no longer subscribed.",
+            ),
+          ),
+        }),
+        ...idempotencyKeyHeader(),
+      },
+      response: taskWriteErrors(401, 403, 404, 422, 503),
+    },
+  )
+  // NOTE: fazer-ai/projects#736. The same two writes for someone else, by whoever sees the task: a
+  // subscription decides only what a person is notified about, and any new reason to follow undoes a
+  // removal.
+  .get(
+    "/tasks/:id/subscribers/candidates",
+    async ({ requirePrincipal, params, query, set }) => {
+      const principal = await requirePrincipal();
+      const id = await taskRef(principal.orgId, params.id);
+      const among =
+        id === null
+          ? null
+          : await followerCandidatesWhere(viewerOf(principal), id);
+      if (!among) {
+        set.status = 404;
+        return { error: translate("errors.taskNotFound", "Task not found") };
+      }
+      return serializePeoplePage(
+        await searchPeople({
+          orgId: principal.orgId,
+          q: query.q,
+          kind: query.kind,
+          limit: query.limit,
+          offset: query.offset,
+          among,
+        }),
+      );
+    },
+    {
+      requireScope: "read",
+      params: IdParam,
+      query: PEOPLE_QUERY,
+      detail: {
+        ...doc(
+          docText(
+            "openapi.subscriptions.whoCanFollowATask.summary",
+            "Who can follow a task",
+          ),
+          docText(
+            "openapi.subscriptions.whoCanFollowATask.description",
+            "Lists the active people and agents who can see the task, with the search and pagination of `GET /people`. An agent sees what its owner sees.",
+          ),
+        ),
+        ...successResponses({
+          200: jsonResponse(
+            docText("openapi.subscriptions.aPageOfPeople", "A page of people."),
+          ),
+        }),
+      },
+      response: errors(401, 403, 404, 503),
+    },
+  )
+  .put(
+    "/tasks/:id/subscribers/:userId",
+    async ({ requirePrincipal, params, body, set, headers, request }) => {
+      const principal = await requirePrincipal();
+      const actor = actorOf(principal);
+      return taskWrite(
+        { principal, request, headers, body, set },
+        200,
+        () => authorizedFollower(actor, params),
+        (tx, { id, userId }, changes) =>
+          subscribeToTask(id, actor, tx, userId, changes),
+      );
+    },
+    {
+      requireScope: "write",
+      params: FOLLOWER_PARAMS,
+      detail: {
+        ...doc(
+          docText(
+            "openapi.subscriptions.addASubscriber.summary",
+            "Add a subscriber to a task",
+          ),
+          docText(
+            "openapi.subscriptions.addASubscriber.description",
+            "Makes a person or an agent follow the task, with the reason `MANUAL` kept next to any other. Answers 404 for someone who cannot see the task. Repeating the request has no additional effect.",
+          ),
+        ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.subscriptions.addASubscriber.response",
+              "The person's subscription, in the shape of `GET /tasks/{id}/subscribers`.",
+            ),
+          ),
+        }),
+        ...idempotencyKeyHeader(),
+      },
+      response: taskWriteErrors(401, 403, 404, 422, 503),
+    },
+  )
+  .delete(
+    "/tasks/:id/subscribers/:userId",
+    async ({ requirePrincipal, params, body, set, headers, request }) => {
+      const principal = await requirePrincipal();
+      const actor = actorOf(principal);
+      return taskWrite(
+        { principal, request, headers, body, set },
+        200,
+        () => authorizedFollower(actor, params),
+        async (tx, { id, userId }, changes) => {
+          await unsubscribeFromTask(id, actor, tx, userId, changes);
+          return { success: true as const };
+        },
+      );
+    },
+    {
+      requireScope: "write",
+      params: FOLLOWER_PARAMS,
+      detail: {
+        ...doc(
+          docText(
+            "openapi.subscriptions.removeASubscriber.summary",
+            "Remove a subscriber from a task",
+          ),
+          docText(
+            "openapi.subscriptions.removeASubscriber.description",
+            "Removes a person from the task's subscribers, whatever their reasons. A later assignment, mention or comment can subscribe them again. Someone who does not follow the task answers the same success.",
+          ),
+        ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.subscriptions.thePersonIsNoLonger",
+              "The person is no longer subscribed.",
             ),
           ),
         }),
@@ -223,7 +383,7 @@ export const projectSubscriptionsController = new Elysia({
           200: jsonResponse(
             docText(
               "openapi.subscriptions.theProjectSSubscribers",
-              "Returns subscribers in `data`. Each subscription has `{ user: { id, handle, name, kind }, reason, reasons, createdAt }`. The `reasons` array lists the reasons in the order they were acquired (`COMMENTER`, `MENTIONED` or `MANUAL`), and `reason` is the most recent one.",
+              "Returns subscribers in `data`. Each subscription has `{ user: { id, handle, name, kind, avatarUrl, owner }, reason, reasons, createdAt }`. The `reasons` array lists the reasons in the order they were acquired (`COMMENTER`, `MENTIONED` or `MANUAL`), and `reason` is the most recent one.",
             ),
           ),
         }),
@@ -261,7 +421,7 @@ export const projectSubscriptionsController = new Elysia({
           200: jsonResponse(
             docText(
               "openapi.subscriptions.subscribeToAProject.response",
-              "Returns the caller’s subscription. Each subscription has `{ user: { id, handle, name, kind }, reason, reasons, createdAt }`. The `reasons` array lists the reasons in the order they were acquired (`COMMENTER`, `MENTIONED` or `MANUAL`), and `reason` is the most recent one.",
+              "Returns the caller’s subscription. Each subscription has `{ user: { id, handle, name, kind, avatarUrl, owner }, reason, reasons, createdAt }`. The `reasons` array lists the reasons in the order they were acquired (`COMMENTER`, `MENTIONED` or `MANUAL`), and `reason` is the most recent one.",
             ),
           ),
         }),

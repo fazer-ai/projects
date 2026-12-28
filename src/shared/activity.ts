@@ -97,13 +97,9 @@ export type ActivityActionOf<E extends ActivityEntityTypeName> =
 
 export type ActivityAction = ActivityActionOf<ActivityEntityTypeName>;
 
-// NOTE: What `GET /tasks/:id/activity` returns: everything recorded on the task except who follows
-// it (`listTaskActivity` leaves `subscription.*` out). The feed's `switch` is exhaustive over this.
-export type TaskFeedAction = Exclude<
-  ActivityActionOf<"TASK">,
-  `subscription.${string}`
->;
+// NOTE: What `GET /tasks/:id/activity` returns. Of who follows the task, only what one person did to
+// another (`listTaskActivity`, fazer-ai/projects#736). The feed's `switch` is exhaustive over this.
+export type TaskFeedAction = ActivityActionOf<"TASK">;
 
-export const TASK_FEED_ACTIONS = ACTIVITY_ACTIONS.TASK.filter(
-  (action): action is TaskFeedAction => !action.startsWith("subscription."),
-);
+export const TASK_FEED_ACTIONS: readonly TaskFeedAction[] =
+  ACTIVITY_ACTIONS.TASK;

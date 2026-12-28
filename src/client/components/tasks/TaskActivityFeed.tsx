@@ -80,6 +80,14 @@ function record(value: unknown): Record<string, unknown> {
     : {};
 }
 
+function followerName(person: unknown, t: TFunction): string {
+  const { name, handle } = record(person);
+  if (typeof name === "string" && name.trim() !== "") return name;
+  return typeof handle === "string"
+    ? `@${handle}`
+    : t("task.activity.someone", "someone");
+}
+
 // NOTE: `taskTimezone` is only for `previousDueAt`/`nextDueAt` (a recurring task's roll): both are
 // whole-day dates stored as the TASK's own local noon (docs/data-model.md), so their calendar date
 // must be read in the task's own zone, exactly like `TaskDateChip`/`TaskDatesField`/`useTaskActions`
@@ -292,6 +300,21 @@ export function useDescribeActivity(
               );
       case "review.nudged":
         return t("task.activity.reviewNudged", "nudged the approver");
+      // NOTE: fazer-ai/projects#736. Only when someone did it to another person, whom the API names here.
+      case "subscription.added":
+        return t(
+          "task.activity.followerAdded",
+          "added {{name}} as a follower",
+          {
+            name: followerName(meta.person, t),
+          },
+        );
+      case "subscription.removed":
+        return t(
+          "task.activity.followerRemoved",
+          "removed {{name}} from the followers",
+          { name: followerName(meta.person, t) },
+        );
       default:
         action satisfies never;
         return t("task.activity.unknown", "updated the task");

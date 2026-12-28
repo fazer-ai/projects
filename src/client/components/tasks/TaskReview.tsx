@@ -23,6 +23,7 @@ import {
   type PickerOption,
   PickerPopover,
 } from "@/client/components/tasks/PickerPopover";
+import { personOption } from "@/client/components/tasks/personOption";
 import { useTaskActions } from "@/client/components/tasks/useTaskActions";
 import { useMe } from "@/client/contexts/MeContext";
 import { useSharedReachScheduler } from "@/client/hooks/useReachedAt";
@@ -205,32 +206,7 @@ export function TaskReview({
       (await searchApprovers(task.id)(query))
         // NOTE: one approver, a person or an agent, among who the task says can be one: who sees
         // it, never me nor an agent of mine (fazer-ai/projects#273).
-        .map((person) => ({
-          id: person.id,
-          label: person.name ?? person.handle,
-          section:
-            person.kind === "AGENT"
-              ? t("people.sections.agents", "Agents")
-              : t("people.sections.people", "People"),
-          hint: `@${person.handle}`,
-          leading: (
-            <PersonAvatar
-              name={person.name}
-              handle={person.handle}
-              kind={person.kind}
-              avatarUrl={person.avatarUrl}
-              owner={person.owner}
-            />
-          ),
-          trailing:
-            person.kind === "AGENT"
-              ? person.owner
-                ? t("markdown.mentions.agentOf", "agent of @{{owner}}", {
-                    owner: person.owner.handle,
-                  })
-                : t("markdown.mentions.agent", "agent")
-              : undefined,
-        }));
+        .map((person) => personOption(person, t));
     return (
       <section className="flex flex-col gap-2" data-review-section>
         <div className="flex items-center justify-between gap-2">

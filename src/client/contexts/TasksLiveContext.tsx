@@ -503,7 +503,9 @@ export function TasksLiveProvider({
         invalidateAttachments(event.taskId);
         return;
       }
-      if (event.action === "comments") {
+      // NOTE: fazer-ai/projects#736. Who follows the task is read again with its comments, since a comment
+      // changes that list too.
+      if (event.action === "comments" || event.action === "subscribers") {
         invalidateComments(event.taskId);
         return;
       }

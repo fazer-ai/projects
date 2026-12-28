@@ -186,7 +186,7 @@ fazer-ai/projects#1345. An organization writes rules for every agent that works 
 | `task_link` | write | BLOCKS, SUBTASK_OF, RELATED... and their inverses | `POST /tasks/:id/links` |
 | `task_unlink` | write | remove a link, from either of its tasks | `DELETE /tasks/:id/links/:linkId` |
 | `task_subscribers` | read | who follows a task, with each person's reasons | `GET /tasks/:id/subscribers` |
-| `task_subscribe` | write | follow a task yourself, or stop with `unsubscribe: true` | `PUT`/`DELETE /tasks/:id/subscription` |
+| `task_subscribe` | write | follow a task yourself, or stop with `unsubscribe: true`; with `personId` or `personHandle`, the same for someone else | `PUT`/`DELETE /tasks/:id/subscription` and `/tasks/:id/subscribers/:userId` |
 | `project_subscribers` | read | who follows a project's comment thread | `GET /projects/:id/subscribers` |
 | `project_subscribe` | write | follow a project's comment thread yourself, or leave it with `unsubscribe: true` | `PUT`/`DELETE /projects/:id/subscription` |
 | `attachment_limits` | read | whether attachments are on, and the limits this server enforces | `GET /attachments/limits` |
@@ -656,7 +656,7 @@ Each entry of `links` names the linked task, and gives it a `news` when other pe
 { "data": [{ "id": "88", "at": "2026-09-23T20:39:08.337Z", "actor": { "id": "3", "handle": "gabriel-agente", "...": "..." }, "via": "MCP", "action": "task.updated", "before": { "priority": 0 }, "after": { "priority": 3 }, "meta": null }], "total": 1, "limit": 20, "offset": 0 }
 ```
 
-The task's own history, newest first, in the shape of `changes_since`: every activity whose entity is the task, its comments included, except subscriptions and reactions. `limit` defaults to 50, at most 200. A task the key cannot see is `not_found`.
+The task's own history, newest first, in the shape of `changes_since`: every activity whose entity is the task, its comments included, except reactions and subscriptions. A subscription is there only when someone added or removed another person, whom `meta.person` names (`{ handle, name }`). `limit` defaults to 50, at most 200. A task the key cannot see is `not_found`.
 
 ### `task_create`
 
@@ -965,7 +965,7 @@ Either task of the link removes it, and `before` reads from `taskId`'s side. A l
 ```
 
 ```json
-{ "data": [{ "user": { "id": "2", "handle": "lucas", "name": "Lucas", "kind": "HUMAN" }, "reason": "COMMENTER", "reasons": ["AUTHOR", "COMMENTER"], "createdAt": "2026-10-20T13:04:51.000Z" }, { "user": { "id": "7", "handle": "gabriel-claude", "name": "Claude do Gabriel", "kind": "AGENT" }, "reason": "MANUAL", "reasons": ["MANUAL"], "createdAt": "2026-10-21T09:12:30.000Z" }] }
+{ "data": [{ "user": { "id": "2", "handle": "lucas", "name": "Lucas", "kind": "HUMAN", "owner": null }, "reason": "COMMENTER", "reasons": ["AUTHOR", "COMMENTER"], "createdAt": "2026-10-20T13:04:51.000Z" }, { "user": { "id": "7", "handle": "gabriel-claude", "name": "Claude do Gabriel", "kind": "AGENT", "owner": { "id": "1", "handle": "gabriel", "name": "Gabriel" } }, "reason": "MANUAL", "reasons": ["MANUAL"], "createdAt": "2026-10-21T09:12:30.000Z" }] }
 ```
 
 The people a new comment on the task is announced to, oldest subscription first, active users only. `reasons` are every reason the person follows the task (`AUTHOR`, `ASSIGNEE`, `COMMENTER`, `MENTIONED`, `MANUAL`) in the order they were acquired, and `reason` is the most recent of them ([`collaboration.md`](collaboration.md)). A task the key cannot see is `not_found`.
@@ -977,10 +977,12 @@ The people a new comment on the task is announced to, oldest subscription first,
 ```
 
 ```json
-{ "before": null, "after": { "user": { "id": "7", "handle": "gabriel-claude", "name": "Claude do Gabriel", "kind": "AGENT" }, "reason": "MANUAL", "reasons": ["MANUAL"], "createdAt": "2026-10-21T09:12:30.000Z" } }
+{ "before": null, "after": { "user": { "id": "7", "handle": "gabriel-claude", "name": "Claude do Gabriel", "kind": "AGENT", "owner": { "id": "1", "handle": "gabriel", "name": "Gabriel" } }, "reason": "MANUAL", "reasons": ["MANUAL"], "createdAt": "2026-10-21T09:12:30.000Z" } }
 ```
 
 The key's own subscription, as itself: an agent follows the task as the agent, not as its owner. It adds `MANUAL` next to any reason already there, so a call by someone already subscribed as `ASSIGNEE` returns `reasons: ["ASSIGNEE", "MANUAL"]`, and a second call returns `before` equal to `after`. `unsubscribe: true` removes the subscription whatever its reasons and returns `after: null` (and `before: null` when there was none); a later assignment, mention or comment subscribes the key again. Each change records `subscription.added` or `subscription.removed` on the task.
+
+With `personId` or `personHandle` (one of them, or the call is `invalid_arguments`), the same for someone else, and `before` and `after` are that person's: `{ "taskId": "#4", "personHandle": "ana" }` puts Ana on the list. A person who is unknown or cannot see the task is `not_found` when added, and a removal of someone who does not follow the task answers `before: null`.
 
 ### `project_subscribers`
 
@@ -989,7 +991,7 @@ The key's own subscription, as itself: an agent follows the task as the agent, n
 ```
 
 ```json
-{ "data": [{ "user": { "id": "2", "handle": "lucas", "name": "Lucas", "kind": "HUMAN" }, "reason": "MENTIONED", "reasons": ["MENTIONED"], "createdAt": "2026-10-22T16:40:02.000Z" }] }
+{ "data": [{ "user": { "id": "2", "handle": "lucas", "name": "Lucas", "kind": "HUMAN", "owner": null }, "reason": "MENTIONED", "reasons": ["MENTIONED"], "createdAt": "2026-10-22T16:40:02.000Z" }] }
 ```
 
 The people a new comment on the project is announced to, with the reasons a project has (`COMMENTER`, `MENTIONED`, `MANUAL`). It says nothing about the project's tasks, each of which has its own subscribers. A project the key cannot see is `not_found`.

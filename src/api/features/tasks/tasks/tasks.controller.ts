@@ -9,6 +9,10 @@ import {
 import { viewerOf } from "@/api/features/tasks/projects/projects.service";
 import { setRecurrence } from "@/api/features/tasks/recurrence/recurrence.service";
 import {
+  listSubscribers,
+  type Subscriber,
+} from "@/api/features/tasks/subscriptions/subscriptions.store";
+import {
   listTaskActivity,
   TASK_ACTIVITY_DEFAULT_LIMIT,
   TASK_ACTIVITY_MAX_LIMIT,
@@ -44,6 +48,7 @@ import {
   createTask,
   deleteTask,
   getTask,
+  getTaskWith,
   listProjectTasks,
   listTrash,
   moveTask,
@@ -468,7 +473,17 @@ export const tasksController = new Elysia({
       const task =
         id === null
           ? null
-          : await getTask(viewerOf(principal), id, { news: true });
+          : await getTaskWith(
+              viewerOf(principal),
+              id,
+              // NOTE: fazer-ai/projects#736. Who follows it comes with the task a panel opens on, so an
+              // open still costs one request (fazer-ai/projects#297). Only here: optional in the type,
+              // since no row of a list and no answer of a write carries it.
+              async (tx): Promise<{ followers?: Subscriber[] }> => ({
+                followers: await listSubscribers(tx, { type: "TASK", id }),
+              }),
+              { news: true },
+            );
       if (!task) {
         set.status = 404;
         return { error: notFound() };
@@ -490,7 +505,7 @@ export const tasksController = new Elysia({
           200: jsonResponse(
             docText(
               "openapi.tasks.theTaskDetails",
-              "Includes the project, status, assignees, labels, author and `createdVia`. A personal project has `kind: PERSONAL`, and `createdBy.owner` identifies an agent’s owner and is null for a person. `recurrence` is null without a rule. The link, comment and attachment counts reflect what the caller can see, and `completionsCount` includes recorded occurrences even after the rule is removed.",
+              "Includes the project, status, assignees, labels, author and `createdVia`. A personal project has `kind: PERSONAL`, and `createdBy.owner` identifies an agent’s owner and is null for a person. `recurrence` is null without a rule. The link, comment and attachment counts reflect what the caller can see, and `completionsCount` includes recorded occurrences even after the rule is removed. `followers` lists who follows the task, as `GET /tasks/{id}/subscribers` does, and no other answer carries it.",
             ),
           ),
         }),
@@ -547,7 +562,7 @@ export const tasksController = new Elysia({
           ),
           docText(
             "openapi.tasks.listATaskSActivity.description",
-            "Lists the task's activity newest first, including comments. Subscription changes and reactions to comments are excluded.",
+            "Lists the task's activity newest first, including comments. Reactions are excluded, and so are subscriptions, except when someone adds or removes another person: `meta.person` is then who.",
           ),
         ),
         ...successResponses({

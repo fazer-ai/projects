@@ -1218,6 +1218,32 @@ export async function removeReminder(
   );
 }
 
+export type Follower = NonNullable<Task["followers"]>[number];
+
+export async function addFollower(
+  taskId: string,
+  userId: string,
+): Promise<Follower> {
+  return unwrap(
+    await api.api.v1
+      .tasks({ id: taskId })
+      .subscribers({ userId })
+      .put({}, idempotencyHeaders()),
+  );
+}
+
+export async function removeFollower(
+  taskId: string,
+  userId: string,
+): Promise<void> {
+  unwrap(
+    await api.api.v1
+      .tasks({ id: taskId })
+      .subscribers({ userId })
+      .delete({}, idempotencyHeaders()),
+  );
+}
+
 export async function setRecurrence(
   taskId: string,
   spec: string,

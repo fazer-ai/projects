@@ -22,24 +22,36 @@ export async function approverCandidatesWhere(
     select: { projectId: true },
   });
   if (!task) return null;
-  const audience = (await projectAudiences(prisma, [task.projectId])).get(
-    task.projectId,
-  );
   const notSelf: Prisma.UserWhereInput[] = [
     { id: { not: viewer.userId } },
     { OR: [{ ownerId: null }, { ownerId: { not: viewer.userId } }] },
   ];
-  if (audience?.everyone) return { AND: notSelf };
+  return { AND: [...notSelf, await seesProjectWhere(task.projectId)] };
+}
+
+async function seesProjectWhere(
+  projectId: bigint,
+): Promise<Prisma.UserWhereInput> {
+  const audience = (await projectAudiences(prisma, [projectId])).get(projectId);
+  if (audience?.everyone) return {};
   const people = [...(audience?.userIds ?? [])];
   return {
-    AND: [
-      ...notSelf,
-      {
-        OR: [
-          { kind: "HUMAN", id: { in: people } },
-          { kind: "AGENT", ownerId: { in: people } },
-        ],
-      },
+    OR: [
+      { kind: "HUMAN", id: { in: people } },
+      { kind: "AGENT", ownerId: { in: people } },
     ],
   };
+}
+
+// NOTE: fazer-ai/projects#736. Everyone who sees the task, the caller included, by the same rule: who can
+// be put on the list of its followers. Null when the caller cannot see it.
+export async function followerCandidatesWhere(
+  viewer: ProjectViewer,
+  id: bigint,
+): Promise<Prisma.UserWhereInput | null> {
+  const task = await prisma.task.findFirst({
+    where: { AND: [{ id }, taskVisibleWhere(viewer)] },
+    select: { projectId: true },
+  });
+  return task && seesProjectWhere(task.projectId);
 }

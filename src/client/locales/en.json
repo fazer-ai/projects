@@ -2639,6 +2639,8 @@
         "timezone": "timezone",
         "title": "title"
       },
+      "followerAdded": "added {{name}} as a follower",
+      "followerRemoved": "removed {{name}} from the followers",
       "loadFailed": "Could not load the activity.",
       "merged": "merged this task into #{{number}}",
       "mergedHere": "merged #{{number}} into this task",
@@ -2665,6 +2667,7 @@
       "reviewRemindedRequester": "told whoever asked that the review request is still waiting",
       "reviewRequested": "asked for a review",
       "rolled": "completed the {{previous}} occurrence; next on {{next}}",
+      "someone": "someone",
       "system": "system",
       "title": "Activity",
       "unassigned": "removed an assignee",
@@ -2895,6 +2898,26 @@
       "project": "Project",
       "status": "Status",
       "title": "Title"
+    },
+    "followers": {
+      "add": "Add person",
+      "addFailed": "{{name}} was not added.",
+      "count_one": "{{count}} person follows this task",
+      "count_other": "{{count}} people follow this task",
+      "follow": "Follow",
+      "none": "Nobody follows this task",
+      "pick": "Who follows the task",
+      "reasons": {
+        "assignee": "assigned",
+        "author": "created the task",
+        "commenter": "commented",
+        "manual": "added manually",
+        "mentioned": "mentioned"
+      },
+      "remove": "Remove {{name}} from the followers",
+      "removeFailed": "{{name}} was not removed.",
+      "stop": "Stop following",
+      "title": "Followers"
     },
     "labels": {
       "add": "Label",

@@ -8,6 +8,14 @@ import {
   recordActivity,
 } from "@/api/features/core/activity/activity.service";
 import { ACTIVE_USER_WHERE } from "@/api/features/core/principals/active-user";
+import {
+  AVATAR_SELECT,
+  type AvatarSource,
+  avatarUrlOf,
+  type OwnerSource,
+  type OwnerView,
+  ownerOf,
+} from "@/api/features/core/principals/avatar";
 import type prisma from "@/api/lib/prisma";
 import type { TransactionClient } from "@/api/lib/tx";
 
@@ -103,6 +111,16 @@ export interface SubscriptionActor {
   orgId: bigint;
 }
 
+// NOTE: fazer-ai/projects#736. Someone put on, or taken off, the list by hand by another person: the only
+// subscription changes the task's activity shows (`listTaskActivity`), which reads this mark.
+function byAnother(
+  byHand: boolean,
+  userId: bigint,
+  actor: SubscriptionActor,
+): { byAnother?: true } {
+  return byHand && userId !== actor.actorId ? { byAnother: true } : {};
+}
+
 // NOTE: One `subscription.added` per reason a person gained, on the entity they follow, with the
 // person in `meta.userId`: `before` is null when the subscription is new. `recordActivities`, not
 // `recordActivity` in a loop: a comment or a description mentioning hundreds of people would
@@ -126,7 +144,16 @@ export async function recordSubscriptionChanges(
       action: "subscription.added",
       before: change.before === null ? undefined : { reasons: change.before },
       after: { reasons: change.after },
-      meta: { userId: change.userId.toString(), reason: change.reason },
+      meta: {
+        userId: change.userId.toString(),
+        reason: change.reason,
+        // NOTE: whoever already followed the task was not put on its list by this.
+        ...byAnother(
+          change.reason === "MANUAL" && change.before === null,
+          change.userId,
+          actor,
+        ),
+      },
     })),
   );
 }
@@ -146,12 +173,19 @@ export async function recordSubscriptionRemoved(
     actorVia: actor.via,
     action: "subscription.removed",
     before: { reasons },
-    meta: { userId: userId.toString() },
+    meta: { userId: userId.toString(), ...byAnother(true, userId, actor) },
   });
 }
 
 export interface Subscriber {
-  user: { id: string; handle: string; name: string | null; kind: UserKind };
+  user: {
+    id: string;
+    handle: string;
+    name: string | null;
+    kind: UserKind;
+    avatarUrl: string | null;
+    owner: OwnerView | null;
+  };
   reason: SubscriptionReason;
   reasons: SubscriptionReason[];
   createdAt: string;
@@ -160,13 +194,14 @@ export interface Subscriber {
 const SUBSCRIBER_SELECT = {
   reasons: true,
   createdAt: true,
-  user: { select: { id: true, handle: true, name: true, kind: true } },
+  user: { select: { id: true, handle: true, name: true, ...AVATAR_SELECT } },
 } as const;
 
 interface SubscriberRow {
   reasons: SubscriptionReason[];
   createdAt: Date;
-  user: { id: bigint; handle: string; name: string | null; kind: UserKind };
+  user: { id: bigint; handle: string; name: string | null } & AvatarSource &
+    OwnerSource;
 }
 
 // NOTE: `reason` is the most recent of `reasons`: why the person is subscribed, as of the last
@@ -178,6 +213,8 @@ function serializeSubscriber(row: SubscriberRow): Subscriber {
       handle: row.user.handle,
       name: row.user.name,
       kind: row.user.kind,
+      avatarUrl: avatarUrlOf(row.user),
+      owner: ownerOf(row.user),
     },
     reason: row.reasons.at(-1) as SubscriptionReason,
     reasons: row.reasons,

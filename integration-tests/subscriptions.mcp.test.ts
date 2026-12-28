@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
-import { toolData, toolError } from "./helpers/mcp";
+import { toolData, toolError, withoutAvatars } from "./helpers/mcp";
 import {
   api,
   createHuman,
@@ -48,7 +48,8 @@ async function rest<T>(
 ): Promise<T> {
   const res = await api(path, { method, headers: withBearer(token) });
   expect(res.status).toBe(200);
-  return (await res.json()) as T;
+  // NOTE: a tool answers no avatar (fazer-ai/projects#1239), and REST does.
+  return withoutAvatars((await res.json()) as T);
 }
 
 async function newTask(token: string, title: string) {
@@ -144,6 +145,73 @@ describeIntegration("subscriptions over MCP", () => {
     expect(
       await subscriptionActivities("TASK", taskId, "subscription.removed"),
     ).toBe(1);
+  });
+
+  test("task_subscribe with personHandle or personId adds and removes someone else, and refuses who cannot see the task", async () => {
+    const { write: token } = await keysFor("ana");
+    await keysFor("bia");
+    const { id } = await prisma.user.findFirstOrThrow({
+      where: { handle: "bia" },
+      select: { id: true },
+    });
+    const bia = { id: id.toString() };
+    const project = (
+      await toolData<{ created: { id: string } }>(token, "project_create", {
+        title: "Aberto",
+        access: "PUBLIC",
+      })
+    ).created.id;
+    const taskId = (
+      await toolData<{ task: { id: string } }>(token, "task_create", {
+        title: "t",
+        projectId: project,
+      })
+    ).task.id;
+    const added = await toolData<SubscriptionWrite>(token, "task_subscribe", {
+      taskId,
+      personHandle: "@bia",
+    });
+    expect(added.before).toBeNull();
+    expect(added.after).toMatchObject({
+      user: { id: bia.id, handle: "bia" },
+      reasons: ["MANUAL"],
+    });
+    expect(
+      await toolData<SubscriptionWrite>(token, "task_subscribe", {
+        taskId,
+        personId: bia.id,
+      }),
+    ).toEqual({ before: added.after, after: added.after });
+    const activity = await toolData<{
+      data: { action: string; meta: { person?: { handle: string } } }[];
+    }>(token, "task_activity", { taskId });
+    expect(activity.data[0]).toMatchObject({
+      action: "subscription.added",
+      meta: { person: { handle: "bia" } },
+    });
+    expect(
+      await toolData<SubscriptionWrite>(token, "task_subscribe", {
+        taskId,
+        personId: bia.id,
+        unsubscribe: true,
+      }),
+    ).toEqual({ before: added.after, after: null });
+
+    expect(
+      (
+        await toolError(token, "task_subscribe", {
+          taskId,
+          personId: bia.id,
+          personHandle: "bia",
+        })
+      ).code,
+    ).toBe("invalid_arguments");
+    const mine = await newTask(token, "só minha");
+    for (const person of [{ personHandle: "bia" }, { personHandle: "ninguem" }])
+      expect(
+        (await toolError(token, "task_subscribe", { taskId: mine, ...person }))
+          .code,
+      ).toBe("not_found");
   });
 
   test("project_subscribers is GET /subscribers, and project_subscribe follows and leaves the thread as PUT and DELETE do", async () => {

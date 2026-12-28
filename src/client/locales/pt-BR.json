@@ -2698,6 +2698,8 @@
         "timezone": "fuso",
         "title": "título"
       },
+      "followerAdded": "colocou {{name}} para seguir a tarefa",
+      "followerRemoved": "tirou {{name}} de quem segue a tarefa",
       "loadFailed": "Não foi possível carregar a atividade.",
       "merged": "mesclou esta tarefa em #{{number}}",
       "mergedHere": "mesclou #{{number}} nesta tarefa",
@@ -2724,6 +2726,7 @@
       "reviewRemindedRequester": "avisou quem pediu que o pedido de revisão continua esperando",
       "reviewRequested": "pediu revisão",
       "rolled": "concluiu a ocorrência de {{previous}}; próxima em {{next}}",
+      "someone": "alguém",
       "system": "sistema",
       "title": "Atividade",
       "unassigned": "removeu um responsável",
@@ -2962,6 +2965,27 @@
       "project": "Projeto",
       "status": "Status",
       "title": "Título"
+    },
+    "followers": {
+      "add": "Adicionar pessoa",
+      "addFailed": "Não foi possível adicionar {{name}}.",
+      "count_one": "{{count}} pessoa segue esta tarefa",
+      "count_many": "{{count}} pessoas seguem esta tarefa",
+      "count_other": "{{count}} pessoas seguem esta tarefa",
+      "follow": "Seguir",
+      "none": "Ninguém segue esta tarefa",
+      "pick": "Quem segue a tarefa",
+      "reasons": {
+        "assignee": "responsável",
+        "author": "criou a tarefa",
+        "commenter": "comentou",
+        "manual": "inscrição manual",
+        "mentioned": "recebeu menção"
+      },
+      "remove": "Tirar {{name}} de quem segue",
+      "removeFailed": "Não foi possível tirar {{name}}.",
+      "stop": "Deixar de seguir",
+      "title": "Quem segue"
     },
     "labels": {
       "add": "Etiqueta",

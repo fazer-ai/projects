@@ -326,6 +326,7 @@
     "exportPersonalForbidden": "To export your own data, use a credential with the write scope",
     "fieldInvalid": "The field \"{{field}}\" is invalid",
     "fieldRequired": "The field \"{{field}}\" is required",
+    "followerNotFound": "This person was not found or cannot see the task",
     "forbidden": "Forbidden",
     "forgeUnknown": "This forge is not configured on this server.",
     "googleSignInFailed": "Google sign-in failed",
@@ -395,6 +396,7 @@
     "mcpConsentAgentInvalid": "Choose one of your active agents for this connection",
     "mcpConsentNotFound": "This authorization request expired or was already answered. Start the connection again from the app.",
     "mcpConsentOrganizationInvalid": "Choose one of your organizations for this connection",
+    "mcpFollower": "Name the person with personId or personHandle, not both",
     "mcpInvalidArguments": "Invalid arguments",
     "mcpInvalidRedirectUri": "Invalid redirect URI ({{reason}})",
     "mcpMethodNotAllowed": "Method not allowed: this MCP endpoint only accepts POST",
@@ -2052,6 +2054,12 @@
       "theStatusesInTheirNew": "The statuses, in their new order."
     },
     "subscriptions": {
+      "addASubscriber": {
+        "description": "Makes a person or an agent follow the task, with the reason `MANUAL` kept next to any other. Answers 404 for someone who cannot see the task. Repeating the request has no additional effect.",
+        "response": "The person's subscription, in the shape of `GET /tasks/{id}/subscribers`.",
+        "summary": "Add a subscriber to a task"
+      },
+      "aPageOfPeople": "A page of people.",
       "listAProjectSSubscribers": {
         "description": "Lists the active users who receive notifications about new project comments, ordered from the oldest subscription to the newest.",
         "summary": "List a project's subscribers"
@@ -2060,19 +2068,24 @@
         "description": "Lists active subscribers to the task, oldest subscription first. These subscribers are notified when a new comment is posted.",
         "summary": "List a task's subscribers"
       },
+      "removeASubscriber": {
+        "description": "Removes a person from the task's subscribers, whatever their reasons. A later assignment, mention or comment can subscribe them again. Someone who does not follow the task answers the same success.",
+        "summary": "Remove a subscriber from a task"
+      },
       "subscribeToAProject": {
         "description": "Subscribes the caller to project comments by adding the `MANUAL` reason alongside any existing reasons. Repeating the request is idempotent.",
-        "response": "Returns the caller’s subscription. Each subscription has `{ user: { id, handle, name, kind }, reason, reasons, createdAt }`. The `reasons` array lists the reasons in the order they were acquired (`COMMENTER`, `MENTIONED` or `MANUAL`), and `reason` is the most recent one.",
+        "response": "Returns the caller’s subscription. Each subscription has `{ user: { id, handle, name, kind, avatarUrl, owner }, reason, reasons, createdAt }`. The `reasons` array lists the reasons in the order they were acquired (`COMMENTER`, `MENTIONED` or `MANUAL`), and `reason` is the most recent one.",
         "summary": "Subscribe to a project"
       },
       "subscribeToATask": {
         "description": "Adds `MANUAL` as a reason for the caller to follow the task, preserving any existing reasons. Repeating the request has no additional effect.",
-        "response": "Returns the caller’s subscription. Each subscription has `{ user: { id, handle, name, kind }, reason, reasons, createdAt }`. The `reasons` array lists the reasons in the order they were acquired (`AUTHOR`, `ASSIGNEE`, `COMMENTER`, `MENTIONED` or `MANUAL`), and `reason` is the most recent one.",
+        "response": "Returns the caller’s subscription. Each subscription has `{ user: { id, handle, name, kind, avatarUrl, owner }, reason, reasons, createdAt }`. The `reasons` array lists the reasons in the order they were acquired (`AUTHOR`, `ASSIGNEE`, `COMMENTER`, `MENTIONED` or `MANUAL`), and `reason` is the most recent one.",
         "summary": "Subscribe to a task"
       },
       "theCallerIsNoLonger": "The caller is no longer subscribed.",
-      "theProjectSSubscribers": "Returns subscribers in `data`. Each subscription has `{ user: { id, handle, name, kind }, reason, reasons, createdAt }`. The `reasons` array lists the reasons in the order they were acquired (`COMMENTER`, `MENTIONED` or `MANUAL`), and `reason` is the most recent one.",
-      "theTaskSSubscribers": "Returns subscribers in `data`. Each subscription has `{ user: { id, handle, name, kind }, reason, reasons, createdAt }`. The `reasons` array lists the reasons in the order they were acquired (`AUTHOR`, `ASSIGNEE`, `COMMENTER`, `MENTIONED` or `MANUAL`), and `reason` is the most recent one.",
+      "thePersonIsNoLonger": "The person is no longer subscribed.",
+      "theProjectSSubscribers": "Returns subscribers in `data`. Each subscription has `{ user: { id, handle, name, kind, avatarUrl, owner }, reason, reasons, createdAt }`. The `reasons` array lists the reasons in the order they were acquired (`COMMENTER`, `MENTIONED` or `MANUAL`), and `reason` is the most recent one.",
+      "theTaskSSubscribers": "Returns subscribers in `data`. Each subscription has `{ user: { id, handle, name, kind, avatarUrl, owner }, reason, reasons, createdAt }`. The `reasons` array lists the reasons in the order they were acquired (`AUTHOR`, `ASSIGNEE`, `COMMENTER`, `MENTIONED` or `MANUAL`), and `reason` is the most recent one.",
       "unsubscribeFromAProject": {
         "description": "Unsubscribes the caller from project comments regardless of the subscription reason. A later comment or mention subscribes the caller again.",
         "summary": "Unsubscribe from a project"
@@ -2080,6 +2093,10 @@
       "unsubscribeFromATask": {
         "description": "Unsubscribes the caller from the task regardless of why they were subscribed. A later assignment, mention or comment can subscribe them again.",
         "summary": "Unsubscribe from a task"
+      },
+      "whoCanFollowATask": {
+        "description": "Lists the active people and agents who can see the task, with the search and pagination of `GET /people`. An agent sees what its owner sees.",
+        "summary": "Who can follow a task"
       }
     },
     "tasks": {
@@ -2129,7 +2146,7 @@
         "summary": "List a project's tasks"
       },
       "listATaskSActivity": {
-        "description": "Lists the task's activity newest first, including comments. Subscription changes and reactions to comments are excluded.",
+        "description": "Lists the task's activity newest first, including comments. Reactions are excluded, and so are subscriptions, except when someone adds or removes another person: `meta.person` is then who.",
         "summary": "List a task's activity"
       },
       "listTheTrash": {
@@ -2175,7 +2192,7 @@
       "theReopenedTask": "Returns the reopened task. An already open task without a recurrence rule is returned unchanged.",
       "theReorderedTasks": "Returns `{ data }` with the tasks in the requested order. A task that was advanced or closed by the requested status change may include `completionId`.",
       "theRestoredTask": "Returns the task after restoration or as it is if it is already outside the trash. Review requests ended by deletion stay ended.",
-      "theTaskDetails": "Includes the project, status, assignees, labels, author and `createdVia`. A personal project has `kind: PERSONAL`, and `createdBy.owner` identifies an agent’s owner and is null for a person. `recurrence` is null without a rule. The link, comment and attachment counts reflect what the caller can see, and `completionsCount` includes recorded occurrences even after the rule is removed.",
+      "theTaskDetails": "Includes the project, status, assignees, labels, author and `createdVia`. A personal project has `kind: PERSONAL`, and `createdBy.owner` identifies an agent’s owner and is null for a person. `recurrence` is null without a rule. The link, comment and attachment counts reflect what the caller can see, and `completionsCount` includes recorded occurrences even after the rule is removed. `followers` lists who follows the task, as `GET /tasks/{id}/subscribers` does, and no other answer carries it.",
       "theTaskIsDeleted": "The task is deleted.",
       "theTaskIsGone": "The task is gone.",
       "theUnmergedTask": "`{ task, kept }`: the task back on its own, and what the undo left on the target because it changed since the merge (`priority`, `dates`, `description`, `assignees`, `labels`, `subscribers`).",

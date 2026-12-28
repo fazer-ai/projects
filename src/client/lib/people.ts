@@ -126,6 +126,14 @@ export function searchApprovers(taskId: string): SearchPeople {
   );
 }
 
+// `GET /api/v1/tasks/:id/subscribers/candidates`: the same search among who sees the task, the reader
+// included, which is who can be put on the list of its followers (fazer-ai/projects#736).
+export function searchFollowerCandidates(taskId: string): SearchPeople {
+  return bothKinds((query) =>
+    api.api.v1.tasks({ id: taskId }).subscribers.candidates.get({ query }),
+  );
+}
+
 const KIND_ORDER: Record<Person["kind"], number> = { HUMAN: 0, AGENT: 1 };
 
 // NOTE: people before agents, wherever a list offers both (fazer-ai/projects#211).

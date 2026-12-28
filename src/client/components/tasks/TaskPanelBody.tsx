@@ -76,6 +76,7 @@ import { TaskAgentSessions } from "@/client/components/tasks/TaskAgentSessions";
 import { TaskAttachments } from "@/client/components/tasks/TaskAttachments";
 import { TaskComments } from "@/client/components/tasks/TaskComments";
 import { TaskDatesField } from "@/client/components/tasks/TaskDatesField";
+import { TaskFollowers } from "@/client/components/tasks/TaskFollowers";
 import {
   TaskLinks,
   useLinkedTaskDraft,
@@ -1381,6 +1382,13 @@ function TaskDetail({
                 )}
               </Tabs>
             </div>
+
+            <TaskFollowers
+              key={`followers:${task.id}`}
+              taskId={task.id}
+              followers={task.followers}
+              asOf={countsAsOf}
+            />
           </div>
 
           <MoveTaskDialog modal={move} />

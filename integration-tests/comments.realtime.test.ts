@@ -2,10 +2,12 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { describeIntegration } from "@/tests/utils/integration-db";
 import {
   deleteComment,
+  follow,
   patchComment,
   postProjectComment,
   postTaskComment,
   reactTo,
+  unfollow,
   unreact,
 } from "./helpers/collaboration";
 import { callTool } from "./helpers/mcp";
@@ -193,6 +195,31 @@ describeIntegration("comments realtime", () => {
       expect(reader.ofTask(task.id)).toEqual(
         Array.from({ length: 3 }, () => commentsOf(task.id, project.id)),
       );
+    } finally {
+      reader.ws.close(1000, "test");
+    }
+  });
+
+  // NOTE: fazer-ai/projects#736. Who follows the task is on its panel too.
+  test("a follower added or removed reaches a reader of the task, and a repeat announces nothing", async () => {
+    const { lucas, cookies } = await people();
+    const asGabriel = withCookie(cookies.gabriel);
+    const project = await createProject(asGabriel, { title: "Time" });
+    const task = await createTask(asGabriel, {
+      title: "Seguida",
+      projectId: project.id,
+    });
+    const reader = subscribe(cookies.lucas);
+    await reader.opened;
+    try {
+      const id = lucas.id.toString();
+      for (const write of [follow, follow, unfollow, unfollow])
+        expect((await write(asGabriel, task.id, id)).status).toBe(200);
+      await marker(asGabriel, project.id, [reader]);
+      expect(reader.ofTask(task.id).map((event) => event.action)).toEqual([
+        "subscribers",
+        "subscribers",
+      ]);
     } finally {
       reader.ws.close(1000, "test");
     }

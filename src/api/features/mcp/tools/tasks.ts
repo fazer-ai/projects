@@ -822,7 +822,7 @@ const TASK_CHECKLIST_TOGGLE = defineTool({
 
 const TASK_ACTIVITY = defineTool({
   name: "task_activity",
-  description: `A task's own history, newest first, in the shape of changes_since (id, at, actor, via, action, before, after, meta): every activity whose entity is the task, its comments included, except who subscribed or unsubscribed and who reacted to a comment. { data, total, limit, offset }; limit defaults to ${TASK_ACTIVITY_DEFAULT_LIMIT}, at most ${TASK_ACTIVITY_MAX_LIMIT}. Same answer as GET /api/v1/tasks/:id/activity; a task you cannot see is not_found.`,
+  description: `A task's own history, newest first, in the shape of changes_since (id, at, actor, via, action, before, after, meta): every activity whose entity is the task, its comments included, except reactions and who subscribed or unsubscribed; when someone added or removed another person, it is there, with meta.person saying whom. { data, total, limit, offset }; limit defaults to ${TASK_ACTIVITY_DEFAULT_LIMIT}, at most ${TASK_ACTIVITY_MAX_LIMIT}. Same answer as GET /api/v1/tasks/:id/activity; a task you cannot see is not_found.`,
   mode: "read",
   scope: "read",
   input: Type.Object({

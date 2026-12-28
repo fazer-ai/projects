@@ -241,6 +241,8 @@ const PARAM_KIND: Record<string, IdKind> = {
   "tasks.id": "task",
   "tasks.linkId": "link",
   "tasks.reminderId": "reminder",
+  // NOTE: fazer-ai/projects#736. Someone of B put on, or taken off, the list of who follows a task.
+  "tasks.userId": "user",
   "projects.id": "project",
   "labels.id": "label",
   "comments.id": "comment",
@@ -1276,6 +1278,9 @@ describeIntegration("an organization never reaches another's data", () => {
       where: { handle: "beto-b" },
       select: { id: true },
     });
+    const before = await prisma.entitySubscription.count({
+      where: { userId: beto.id },
+    });
     const created = await json(
       "/api/v1/tasks",
       "POST",
@@ -1305,6 +1310,44 @@ describeIntegration("an organization never reaches another's data", () => {
       a.headers,
     );
     expect(project.status).toBe(422);
+    // NOTE: fazer-ai/projects#736. Nor to the followers of a task everyone in A sees.
+    const open = await okJson<{ id: string }>(
+      await json("/api/v1/projects", "POST", { title: "Aberto" }, a.headers),
+      201,
+    );
+    const seen = await okJson<{ id: string }>(
+      await json(
+        "/api/v1/tasks",
+        "POST",
+        { title: "De todos", projectId: open.id },
+        a.headers,
+      ),
+      201,
+    );
+    const followed = await json(
+      `/api/v1/tasks/${seen.id}/subscribers/${beto.id}`,
+      "PUT",
+      {},
+      a.headers,
+    );
+    expect(followed.status).toBe(404);
+    const token = a.headers.Authorization?.replace("Bearer ", "") as string;
+    for (const unsubscribe of [false, true]) {
+      const [foreign, unknown] = await Promise.all(
+        ["beto-b", "ninguem-aqui"].map((personHandle) =>
+          callTool(token, "task_subscribe", {
+            taskId: seen.id,
+            personHandle,
+            unsubscribe,
+          }),
+        ),
+      );
+      expect(foreign?.isError).toBe(true);
+      expect(foreign?.content).toEqual(unknown?.content as never);
+    }
+    expect(
+      await prisma.entitySubscription.count({ where: { userId: beto.id } }),
+    ).toBe(before);
   });
 
   test("a label of B is not A's by its title over MCP", async () => {

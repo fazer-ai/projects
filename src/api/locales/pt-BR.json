@@ -326,6 +326,7 @@
     "exportPersonalForbidden": "Para exportar os seus dados, use uma credencial com escopo write",
     "fieldInvalid": "O campo \"{{field}}\" é inválido",
     "fieldRequired": "O campo \"{{field}}\" é obrigatório",
+    "followerNotFound": "Esta pessoa não foi encontrada ou não enxerga a tarefa",
     "forbidden": "Acesso negado",
     "forgeUnknown": "Esta forja não está configurada neste servidor.",
     "googleSignInFailed": "Falha ao entrar com o Google",
@@ -395,6 +396,7 @@
     "mcpConsentAgentInvalid": "Escolha um dos seus agentes ativos para esta conexão",
     "mcpConsentNotFound": "Este pedido de autorização expirou ou já foi respondido. Comece a conexão de novo pelo app.",
     "mcpConsentOrganizationInvalid": "Escolha uma das suas organizações para esta conexão",
+    "mcpFollower": "Diga a pessoa com personId ou personHandle, não com os dois",
     "mcpInvalidArguments": "Argumentos inválidos",
     "mcpInvalidRedirectUri": "URI de redirecionamento inválida ({{reason}})",
     "mcpMethodNotAllowed": "Método não permitido: este endpoint MCP só aceita POST",
@@ -2052,6 +2054,12 @@
       "theStatusesInTheirNew": "Os status na nova ordem."
     },
     "subscriptions": {
+      "addASubscriber": {
+        "description": "Faz uma pessoa ou um agente seguir a tarefa, com o motivo `MANUAL` ao lado de qualquer outro. Responde 404 para quem não enxerga a tarefa. Repetir o pedido não tem efeito adicional.",
+        "response": "A inscrição da pessoa, no formato de `GET /tasks/{id}/subscribers`.",
+        "summary": "Inscrever alguém em uma tarefa"
+      },
+      "aPageOfPeople": "Uma página de pessoas.",
       "listAProjectSSubscribers": {
         "description": "Lista os usuários ativos que recebem notificações de novos comentários no projeto, da inscrição mais antiga à mais recente.",
         "summary": "Listar os inscritos de um projeto"
@@ -2060,19 +2068,24 @@
         "description": "Lista os usuários ativos inscritos na tarefa, da inscrição mais antiga à mais recente. Esses usuários recebem notificações de novos comentários.",
         "summary": "Listar os inscritos de uma tarefa"
       },
+      "removeASubscriber": {
+        "description": "Tira a pessoa de quem segue a tarefa, quaisquer que sejam os motivos. Uma atribuição, menção ou comentário posterior pode inscrevê-la de novo. Para quem não segue a tarefa, a resposta é o mesmo sucesso.",
+        "summary": "Tirar alguém de quem segue uma tarefa"
+      },
       "subscribeToAProject": {
         "description": "Inscreve quem faz a chamada nos comentários do projeto, acrescentando o motivo `MANUAL` aos motivos existentes. A requisição é idempotente.",
-        "response": "Retorna a inscrição do solicitante. Cada inscrição contém `{ user: { id, handle, name, kind }, reason, reasons, createdAt }`. A lista `reasons` traz os motivos na ordem em que foram adicionados (`COMMENTER`, `MENTIONED` ou `MANUAL`), e `reason` é o mais recente.",
+        "response": "Retorna a inscrição do solicitante. Cada inscrição contém `{ user: { id, handle, name, kind, avatarUrl, owner }, reason, reasons, createdAt }`. A lista `reasons` traz os motivos na ordem em que foram adicionados (`COMMENTER`, `MENTIONED` ou `MANUAL`), e `reason` é o mais recente.",
         "summary": "Inscrever-se em um projeto"
       },
       "subscribeToATask": {
         "description": "Adiciona `MANUAL` como motivo para quem chama acompanhar a tarefa, preservando os motivos já registrados. Repetir a requisição não tem efeito adicional.",
-        "response": "Retorna a inscrição do solicitante. Cada inscrição contém `{ user: { id, handle, name, kind }, reason, reasons, createdAt }`. A lista `reasons` traz os motivos na ordem em que foram adicionados (`AUTHOR`, `ASSIGNEE`, `COMMENTER`, `MENTIONED` ou `MANUAL`), e `reason` é o mais recente.",
+        "response": "Retorna a inscrição do solicitante. Cada inscrição contém `{ user: { id, handle, name, kind, avatarUrl, owner }, reason, reasons, createdAt }`. A lista `reasons` traz os motivos na ordem em que foram adicionados (`AUTHOR`, `ASSIGNEE`, `COMMENTER`, `MENTIONED` ou `MANUAL`), e `reason` é o mais recente.",
         "summary": "Inscrever-se em uma tarefa"
       },
       "theCallerIsNoLonger": "Quem chama já não está inscrito.",
-      "theProjectSSubscribers": "Retorna os inscritos em `data`. Cada inscrição contém `{ user: { id, handle, name, kind }, reason, reasons, createdAt }`. A lista `reasons` traz os motivos na ordem em que foram adicionados (`COMMENTER`, `MENTIONED` ou `MANUAL`), e `reason` é o mais recente.",
-      "theTaskSSubscribers": "Retorna os inscritos em `data`. Cada inscrição contém `{ user: { id, handle, name, kind }, reason, reasons, createdAt }`. A lista `reasons` traz os motivos na ordem em que foram adicionados (`AUTHOR`, `ASSIGNEE`, `COMMENTER`, `MENTIONED` ou `MANUAL`), e `reason` é o mais recente.",
+      "thePersonIsNoLonger": "A pessoa não está mais inscrita.",
+      "theProjectSSubscribers": "Retorna os inscritos em `data`. Cada inscrição contém `{ user: { id, handle, name, kind, avatarUrl, owner }, reason, reasons, createdAt }`. A lista `reasons` traz os motivos na ordem em que foram adicionados (`COMMENTER`, `MENTIONED` ou `MANUAL`), e `reason` é o mais recente.",
+      "theTaskSSubscribers": "Retorna os inscritos em `data`. Cada inscrição contém `{ user: { id, handle, name, kind, avatarUrl, owner }, reason, reasons, createdAt }`. A lista `reasons` traz os motivos na ordem em que foram adicionados (`AUTHOR`, `ASSIGNEE`, `COMMENTER`, `MENTIONED` ou `MANUAL`), e `reason` é o mais recente.",
       "unsubscribeFromAProject": {
         "description": "Cancela a inscrição de quem faz a chamada nos comentários do projeto, independentemente do motivo da inscrição. Um comentário ou uma menção posterior inscreve essa pessoa novamente.",
         "summary": "Cancelar a inscrição em um projeto"
@@ -2080,6 +2093,10 @@
       "unsubscribeFromATask": {
         "description": "Remove a inscrição de quem faz a chamada, independentemente do motivo da inscrição. Uma atribuição, menção ou comentário posterior pode voltar a inscrever a pessoa na tarefa.",
         "summary": "Cancelar a inscrição em uma tarefa"
+      },
+      "whoCanFollowATask": {
+        "description": "Lista as pessoas e os agentes ativos que enxergam a tarefa, com a busca e a paginação de `GET /people`. Um agente enxerga o que o dono enxerga.",
+        "summary": "Quem pode seguir uma tarefa"
       }
     },
     "tasks": {
@@ -2129,7 +2146,7 @@
         "summary": "Listar as tarefas de um projeto"
       },
       "listATaskSActivity": {
-        "description": "Lista a atividade da tarefa da mais recente para a mais antiga, incluindo comentários. Alterações de assinatura e reações a comentários ficam de fora.",
+        "description": "Lista a atividade da tarefa, da mais nova para a mais antiga, com os comentários. As reações ficam de fora, e as inscrições também, exceto quando alguém põe ou tira outra pessoa: `meta.person` diz quem.",
         "summary": "Listar as atividades de uma tarefa"
       },
       "listTheTrash": {
@@ -2175,7 +2192,7 @@
       "theReopenedTask": "Retorna a tarefa reaberta. Uma tarefa já aberta e sem regra de recorrência é devolvida como está.",
       "theReorderedTasks": "Retorna `{ data }` com as tarefas na ordem solicitada. Uma tarefa que avançou ou foi fechada pela mudança de status solicitada pode incluir `completionId`.",
       "theRestoredTask": "Retorna a tarefa após a restauração ou em seu estado atual se ela já estiver fora da lixeira. Solicitações de revisão encerradas pela exclusão permanecem encerradas.",
-      "theTaskDetails": "Inclui o projeto, o status, os responsáveis, as etiquetas, a autoria e `createdVia`. Um projeto pessoal tem `kind: PERSONAL`, e `createdBy.owner` identifica o dono de um agente e é nulo para uma pessoa. `recurrence` é nulo quando não há regra. As contagens de vínculos, comentários e anexos refletem o que quem chama pode ver, e `completionsCount` inclui as ocorrências registradas mesmo após a remoção da regra.",
+      "theTaskDetails": "Inclui o projeto, o status, os responsáveis, as etiquetas, a autoria e `createdVia`. Um projeto pessoal tem `kind: PERSONAL`, e `createdBy.owner` identifica o dono de um agente e é nulo para uma pessoa. `recurrence` é nulo quando não há regra. As contagens de vínculos, comentários e anexos refletem o que quem chama pode ver, e `completionsCount` inclui as ocorrências registradas mesmo após a remoção da regra. `followers` traz quem segue a tarefa, como em `GET /tasks/{id}/subscribers`, e nenhuma outra resposta o traz.",
       "theTaskIsDeleted": "A tarefa foi excluída.",
       "theTaskIsGone": "A tarefa foi removida.",
       "theUnmergedTask": "`{ task, kept }`: a tarefa de volta, separada, e o que o desfazer deixou no destino porque mudou depois da mesclagem (`priority`, `dates`, `description`, `assignees`, `labels`, `subscribers`).",

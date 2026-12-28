@@ -207,6 +207,8 @@ export const API_ROUTE_PATTERNS: readonly string[] = [
   "/api/v1/tasks/:id/review/nudge",
   "/api/v1/tasks/:id/review/request-changes",
   "/api/v1/tasks/:id/subscribers",
+  "/api/v1/tasks/:id/subscribers/:userId",
+  "/api/v1/tasks/:id/subscribers/candidates",
   "/api/v1/tasks/:id/subscription",
   "/api/v1/tasks/:id/unmerge",
   "/api/v1/tasks/reorder",

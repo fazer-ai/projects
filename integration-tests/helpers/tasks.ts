@@ -227,7 +227,12 @@ export async function readTask(headers: Headers, id: string): Promise<Task> {
   if (res.status !== 200) {
     throw new Error(`task read failed: ${res.status} ${await res.text()}`);
   }
-  return (await res.json()) as Task;
+  // NOTE: who follows it comes with this read alone (fazer-ai/projects#736), so it is left out for a
+  // test to compare the task with a write's answer or a list's row.
+  const { followers: _, ...task } = (await res.json()) as Task & {
+    followers: unknown[];
+  };
+  return task;
 }
 
 export async function okJson<T>(res: Response, status = 200): Promise<T> {

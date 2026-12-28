@@ -1,7 +1,9 @@
 import { Type } from "@sinclair/typebox";
+import { memberWhere } from "@/api/features/core/principals/active-user";
 import { MAX_PAGINATION_OFFSET } from "@/api/features/core/principals/principals.service";
 import {
   IdArg,
+  idOfHandle,
   requireProjectToolId,
   requireTaskToolId,
   requireToolId,
@@ -532,27 +534,31 @@ const TASK_UNLINK = defineTool({
 });
 
 const SUBSCRIBER_FIELDS =
-  "{ user: { id, handle, name, kind }, reason, reasons, createdAt }";
+  "{ user: { id, handle, name, kind, owner }, reason, reasons, createdAt }";
 
-// NOTE: The caller's own subscription as it is now, read inside the write's transaction, then the
-// same service the REST PUT or DELETE calls, so `before` and `after` bracket exactly that write.
+// NOTE: The subscription as it is now, read inside the write's transaction, then the same service the
+// REST PUT or DELETE calls, so `before` and `after` bracket exactly that write. It is the caller's own,
+// or a person's, on a task (fazer-ai/projects#736).
 async function writeSubscription(
   entity: SubscribedEntity,
   unsubscribe: boolean,
-  context: McpToolContext<bigint>,
+  context: McpToolContext<unknown>,
   write: {
     subscribe: typeof subscribeToTask;
     unsubscribe: typeof unsubscribeFromTask;
   },
+  userId = actorOf(context.principal).viewer.userId,
 ) {
   const tx = writeClient(context);
   const actor = actorOf(context.principal);
-  const before = await readSubscriber(tx, entity, actor.viewer.userId);
+  const { changes } = context;
+  const before = await readSubscriber(tx, entity, userId);
   if (unsubscribe) {
-    await write.unsubscribe(entity.id, actor, tx);
-    return { before, after: null };
+    await write.unsubscribe(entity.id, actor, tx, userId, changes);
+    return withoutAvatars({ before, after: null });
   }
-  return { before, after: await write.subscribe(entity.id, actor, tx) };
+  const after = await write.subscribe(entity.id, actor, tx, userId, changes);
+  return withoutAvatars({ before, after });
 }
 
 const TASK_SUBSCRIBERS = defineTool({
@@ -567,20 +573,63 @@ const TASK_SUBSCRIBERS = defineTool({
       await requireTaskToolId(principal.orgId, args.taskId, taskNotFound),
     );
     if (!data) throw taskNotFound();
-    return { data };
+    return withoutAvatars({ data });
   },
 });
 
+const personNotFound = () => new TaskNotFoundError("person");
+
+// NOTE: handles are looked up across organizations, so one from outside this organization that is not on
+// the task's list answers as an unknown one, on the way out too, where nothing else checks the person.
+async function followerNamed(
+  args: { personId?: string | number; personHandle?: string },
+  entity: SubscribedEntity,
+  context: McpToolContext<unknown>,
+): Promise<bigint | undefined> {
+  if (args.personId !== undefined)
+    return requireToolId(args.personId, personNotFound);
+  if (args.personHandle === undefined) return undefined;
+  const tx = writeClient(context);
+  const id = await idOfHandle(args.personHandle, tx);
+  if (id === null) throw personNotFound();
+  const member = await tx.user.count({
+    where: { AND: [{ id }, memberWhere(context.principal.orgId)] },
+  });
+  if (member === 0 && !(await readSubscriber(tx, entity, id)))
+    throw personNotFound();
+  return id;
+}
+
 const TASK_SUBSCRIBE = defineTool({
   name: "task_subscribe",
-  description: `Follow a task yourself, with the reason MANUAL kept next to any reason you already had, or stop following it with unsubscribe: true, whatever your reasons (a later assignment, mention or comment subscribes you again). Both are idempotent. Returns { before, after }: your own subscription, ${SUBSCRIBER_FIELDS}, or null when you do not follow the task (after is always null for unsubscribe). A task you cannot see is not_found. Same rules as PUT and DELETE /api/v1/tasks/:id/subscription.`,
+  description: `Follow a task yourself, with the reason MANUAL kept next to any reason you already had, or stop following it with unsubscribe: true, whatever your reasons (a later assignment, mention or comment subscribes you again). With personId or personHandle, one of them, the same for someone else: a person or an agent, who must see the task to be added; the task's activity says who did it. Both are idempotent. Returns { before, after }: the subscription, ${SUBSCRIBER_FIELDS}, or null when that person does not follow the task (after is always null for unsubscribe). A task you cannot see, and a person who is unknown or cannot see it, is not_found. Same rules as PUT and DELETE /api/v1/tasks/:id/subscription, and /api/v1/tasks/:id/subscribers/:userId for someone else.`,
   mode: "write",
   scope: "write",
   input: Type.Object({
     taskId: TaskIdArg,
     unsubscribe: Type.Optional(Type.Boolean()),
+    personId: Type.Optional(
+      IdArg("The person or agent to add or remove, by user id."),
+    ),
+    personHandle: Type.Optional(
+      Type.String({
+        minLength: 1,
+        maxLength: 64,
+        description:
+          "The person or agent to add or remove, by handle, with or without the @.",
+      }),
+    ),
   }),
   prepare: async (args, { principal }) => {
+    if (args.personId !== undefined && args.personHandle !== undefined) {
+      throw new McpToolError(
+        "invalid_arguments",
+        translate(
+          "errors.mcpFollower",
+          "Name the person with personId or personHandle, not both",
+        ),
+      );
+    }
     const id = await requireTaskToolId(
       principal.orgId,
       args.taskId,
@@ -589,13 +638,16 @@ const TASK_SUBSCRIBE = defineTool({
     await authorizeTasks(viewerOf(principal), [id]);
     return id;
   },
-  handler: async (args, context) =>
-    writeSubscription(
-      { type: "TASK", id: context.prepared },
+  handler: async (args, context) => {
+    const entity: SubscribedEntity = { type: "TASK", id: context.prepared };
+    return writeSubscription(
+      entity,
       args.unsubscribe === true,
       context,
       { subscribe: subscribeToTask, unsubscribe: unsubscribeFromTask },
-    ),
+      await followerNamed(args, entity, context),
+    );
+  },
 });
 
 const PROJECT_SUBSCRIBERS = defineTool({
@@ -614,7 +666,7 @@ const PROJECT_SUBSCRIBERS = defineTool({
       ),
     );
     if (!data) throw projectNotFound();
-    return { data };
+    return withoutAvatars({ data });
   },
 });
 

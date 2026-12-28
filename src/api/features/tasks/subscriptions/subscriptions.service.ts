@@ -1,5 +1,9 @@
 import { Prisma } from "@/../generated/prisma/client";
 import {
+  ACTIVE_USER_WHERE,
+  memberWhere,
+} from "@/api/features/core/principals/active-user";
+import {
   isProjectAuthorized,
   isProjectVisible,
   type ProjectViewer,
@@ -17,12 +21,19 @@ import {
   isTaskVisible,
   requireVisibleTask,
   type TaskActor,
+  type TaskChange,
   TaskNotFoundError,
+  withAudiences,
 } from "@/api/features/tasks/tasks/tasks.service";
 import prisma from "@/api/lib/prisma";
 import type { TransactionClient } from "@/api/lib/tx";
+import {
+  isOrganizationAdmin,
+  organizationRoleOf,
+} from "@/shared/organizations";
 
-// NOTE: The subscription routes of a task and of a project, for the caller's own subscription. The
+// NOTE: The subscription routes of a task (the caller's own subscription, or someone else's,
+// fazer-ai/projects#736) and of a project (the caller's own). The
 // automatic ones (author, assignee, commenter, mentioned) are written by the task and comment
 // services; a project's come from its comments only (commenter, mentioned).
 
@@ -43,23 +54,79 @@ export async function listTaskSubscribers(
   );
 }
 
-// NOTE: Idempotent: MANUAL is added once, next to whatever reasons the caller already had.
+// NOTE: fazer-ai/projects#736. Who may be put on the task's list: an active member of the
+// organization who sees the task, an agent through its owner, as in the review's approvers. Anyone else
+// is one 404, so the answer does not tell a person who exists elsewhere from one who does not.
+async function requireFollower(
+  tx: TransactionClient,
+  userId: bigint,
+  taskId: bigint,
+  orgId: bigint,
+): Promise<void> {
+  const user = await tx.user.findFirst({
+    where: {
+      AND: [{ id: userId }, ACTIVE_USER_WHERE, memberWhere(orgId)],
+    },
+    select: { id: true, ownerId: true },
+  });
+  if (!user) throw new TaskNotFoundError("person");
+  const personId = user.ownerId ?? user.id;
+  const visible = await isTaskVisible(
+    {
+      userId: personId,
+      visibleAs: personId,
+      // NOTE: by the organization role, never `users.role` (fazer-ai/projects#646).
+      isAdmin: isOrganizationAdmin(
+        await organizationRoleOf(tx, orgId, personId),
+      ),
+      orgId,
+    },
+    taskId,
+    tx,
+  );
+  if (!visible) throw new TaskNotFoundError("person");
+}
+
+// NOTE: `tasks.changed` after the commit, for the panels open on the task.
+async function told(
+  tx: TransactionClient,
+  taskId: bigint,
+  changes: TaskChange[] | undefined,
+): Promise<void> {
+  if (!changes) return;
+  const { projectId } = await tx.task.findUniqueOrThrow({
+    where: { id: taskId },
+    select: { projectId: true },
+  });
+  changes.push(
+    ...(await withAudiences(tx, [
+      { taskId, projectId, action: "subscribers" },
+    ])),
+  );
+}
+
+// NOTE: Idempotent: MANUAL is added once, next to whatever reasons the person already had. `userId` is
+// the caller unless it names someone else (fazer-ai/projects#736).
 export async function subscribeToTask(
   taskId: bigint,
   actor: TaskActor,
   tx: TransactionClient,
+  userId: bigint = actor.viewer.userId,
+  published?: TaskChange[],
 ): Promise<Subscriber> {
   const { viewer } = actor;
   await requireVisibleTask(tx, viewer, taskId);
+  if (userId !== viewer.userId)
+    await requireFollower(tx, userId, taskId, viewer.orgId);
   const entity = { type: "TASK" as const, id: taskId };
   const changes = await addSubscriptions(
     tx,
     viewer.orgId,
     entity,
-    [viewer.userId],
+    [userId],
     "MANUAL",
   );
-  const subscriber = await readSubscriber(tx, entity, viewer.userId);
+  const subscriber = await readSubscriber(tx, entity, userId);
   if (!subscriber)
     throw new Error("subscription vanished inside its own write");
   await recordSubscriptionChanges(tx, entity, changes, {
@@ -67,26 +134,31 @@ export async function subscribeToTask(
     via: actor.via,
     orgId: viewer.orgId,
   });
+  if (changes.length > 0) await told(tx, taskId, published);
   return subscriber;
 }
 
-// NOTE: Removes the caller whatever their reasons; idempotent. A later assignment, mention or
-// comment subscribes them again, because each of those is a new reason to follow the task.
+// NOTE: Removes the person (the caller, or whoever `userId` names) whatever their reasons;
+// idempotent, for someone who does not follow it, or does not exist, as well. A later assignment,
+// mention or comment subscribes them again, because each of those is a new reason to follow the task.
 export async function unsubscribeFromTask(
   taskId: bigint,
   actor: TaskActor,
   tx: TransactionClient,
+  userId: bigint = actor.viewer.userId,
+  published?: TaskChange[],
 ): Promise<void> {
   const { viewer } = actor;
   await requireVisibleTask(tx, viewer, taskId);
   const entity = { type: "TASK" as const, id: taskId };
-  const reasons = await removeSubscription(tx, entity, viewer.userId);
+  const reasons = await removeSubscription(tx, entity, userId);
   if (reasons === null) return;
-  await recordSubscriptionRemoved(tx, entity, viewer.userId, reasons, {
+  await recordSubscriptionRemoved(tx, entity, userId, reasons, {
     actorId: viewer.userId,
     via: actor.via,
     orgId: viewer.orgId,
   });
+  await told(tx, taskId, published);
 }
 
 // NOTE: fazer-ai/projects#26. A project's subscribers are who a new comment in its thread is

@@ -365,6 +365,9 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   "POST /api/v1/tasks/:id/review/nudge": { tool: "task_review_nudge" },
   "GET /api/v1/tasks/:id/review/approvers": { none: PICKER },
   "GET /api/v1/tasks/:id/subscribers": { tool: "task_subscribers" },
+  "GET /api/v1/tasks/:id/subscribers/candidates": { none: PICKER },
+  "PUT /api/v1/tasks/:id/subscribers/:userId": { tool: "task_subscribe" },
+  "DELETE /api/v1/tasks/:id/subscribers/:userId": { tool: "task_subscribe" },
   "PUT /api/v1/tasks/:id/subscription": { tool: "task_subscribe" },
   "DELETE /api/v1/tasks/:id/subscription": { tool: "task_subscribe" },
 

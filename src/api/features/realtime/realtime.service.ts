@@ -75,6 +75,9 @@ export type TaskChangeAction =
   // NOTE: a comment on the task written, edited or deleted. Nothing but the task's comments, its
   // activity and its `commentsCount` changes, so a client rereads only those (fazer-ai/projects#313).
   | "comments"
+  // NOTE: fazer-ai/projects#736. Someone started or stopped following the task by hand: only the list of
+  // who follows it and its activity change, so a client rereads what a comment makes it reread.
+  | "subscribers"
   // NOTE: fazer-ai/projects#407. A project's own comment thread changed: published as
   // `projects.changed` with the action `comments`, never as `tasks.changed` (`taskId` is unused).
   | "project_comments";

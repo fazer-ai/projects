@@ -175,6 +175,14 @@ export function tasksRefusal(error: unknown): {
   extra?: Record<string, unknown>;
 } | null {
   if (error instanceof TaskNotFoundError) {
+    if (error.which === "person")
+      return {
+        status: 404,
+        error: translate(
+          "errors.followerNotFound",
+          "This person was not found or cannot see the task",
+        ),
+      };
     return error.which === "project"
       ? {
           status: 404,

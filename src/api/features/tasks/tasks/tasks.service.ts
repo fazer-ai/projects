@@ -215,7 +215,9 @@ export async function withAudiences(
 }
 
 export class TaskNotFoundError extends Error {
-  constructor(readonly which: "task" | "project") {
+  // NOTE: `person` is who a write on the task names, unknown here or without access to it
+  // (fazer-ai/projects#736).
+  constructor(readonly which: "task" | "project" | "person") {
     super(`${which} not found`);
     this.name = "TaskNotFoundError";
   }

@@ -63,7 +63,14 @@ export interface Link {
 }
 
 export interface Subscriber {
-  user: { id: string; handle: string; name: string | null; kind: string };
+  user: {
+    id: string;
+    handle: string;
+    name: string | null;
+    kind: string;
+    avatarUrl: string | null;
+    owner: { id: string; handle: string } | null;
+  };
   reason: string;
   reasons: string[];
   createdAt: string;
@@ -196,6 +203,12 @@ export async function subscriberList(
   }
   return (JSON.parse(body) as { data: Subscriber[] }).data;
 }
+
+// NOTE: fazer-ai/projects#736: the same two writes for someone else.
+export const follow = (headers: Headers, taskId: string, userId: string) =>
+  json(`/api/v1/tasks/${taskId}/subscribers/${userId}`, "PUT", {}, headers);
+export const unfollow = (headers: Headers, taskId: string, userId: string) =>
+  json(`/api/v1/tasks/${taskId}/subscribers/${userId}`, "DELETE", {}, headers);
 
 // NOTE: `{ handle: reasons }`, which is what most assertions compare.
 export async function reasonsByHandle(
