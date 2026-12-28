@@ -189,6 +189,10 @@ const AttachmentMetaSchema = t.Object({
   sha256: t.String(),
 });
 
+const duplicateOfSchema = t.Nullable(
+  t.Object({ id: t.String(), status: StatusSchema }),
+);
+
 export const AdminBugReportSchema = t.Object({
   id: t.String(),
   description: t.String(),
@@ -217,6 +221,7 @@ export const AdminBugReportSchema = t.Object({
     updated: t.Boolean(),
     lastUpdateAt: nullableDate,
     resolvedVersion: nullableString,
+    duplicateOf: duplicateOfSchema,
   }),
   admin: t.Object({
     internalNote: nullableString,
@@ -228,6 +233,7 @@ export const AdminBugReportSchema = t.Object({
     releaseNote: nullableString,
     issueAttemptAt: nullableDate,
     updatedAt: date,
+    duplicateOf: duplicateOfSchema,
   }),
 });
 

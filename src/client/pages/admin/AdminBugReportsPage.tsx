@@ -1,7 +1,18 @@
-import { Bug, MessageSquare, Paperclip } from "lucide-react";
+import {
+  Bug,
+  CircleCheck,
+  CircleX,
+  Clock,
+  Copy,
+  MessageSquare,
+  Paperclip,
+  RotateCcw,
+  Save,
+  ThumbsUp,
+} from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Navigate, useLocation, useSearchParams } from "react-router";
+import { Link, Navigate, useLocation, useSearchParams } from "react-router";
 import {
   Button,
   Card,
@@ -11,8 +22,10 @@ import {
   Input,
   Modal,
   type ModalController,
+  PagedSearchPicker,
   Select,
   Textarea,
+  useLeaveModal,
   useModal,
   useModalController,
   useOnModalOpen,
@@ -34,7 +47,9 @@ import {
   STATUS_ORDER,
   withActivity,
 } from "@/client/components/BugReportDetails";
+import { DiscardDialog } from "@/client/components/DiscardDialog";
 import { EventTime } from "@/client/components/EventTime";
+import { HelpPopover } from "@/client/components/HelpPopover";
 import {
   FillerDash,
   PagedListBar,
@@ -57,7 +72,7 @@ import { ADMIN_BUG_REPORTS_PAGE_SIZE } from "@/shared/page-limits";
 // NOTE: the admin inbox of bug reports (#506, #524, docs/bug-reports.md), the "Reported problems" tab
 // of the admin panel: dense rows filtered by status or by a new reply from the reporter, and a detail
 // with everything the reporter sent, the conversation with them, and the triage fields only admins
-// see (status, issue link, fixed-in version, internal note).
+// see (outcome, issue link, internal note).
 
 type AdminReport = NonNullable<
   Awaited<ReturnType<(typeof api.api.admin)["bug-reports"]["get"]>>["data"]
@@ -83,18 +98,56 @@ type ListMeta = {
   organizationId: string | null;
 };
 
-// NOTE: a status, or the reports whose reporter wrote since an admin last opened them.
-type Filter = BugReportStatus | "newReply" | null;
+// NOTE: fazer-ai/projects#1103, the inbox's views: the reports still waiting on an outcome (the default), every report,
+// and the reports whose reporter wrote since an admin last opened them. Kept in the address
+// (`?view=`), so a link or a reload shows the same view.
+type Filter = "open" | "all" | "newReply";
+const VIEW_PARAM = "view";
+const OPEN_STATUSES: BugReportStatus[] = ["new", "triaged", "accepted"];
+
+// NOTE: fazer-ai/projects#1103, whether a saved outcome came back as asked. A server from before the outcomes sends
+// no `duplicateOf` at all and drops a message or an original, and a duplicate comes back linked,
+// resolved at once when its original is.
+function recordsOutcome(
+  report: { server: { status: BugReportStatus }; admin: object },
+  patch: { status: BugReportStatus; message?: string; duplicateOf?: string },
+): boolean {
+  const sendsNewField =
+    patch.message !== undefined || patch.duplicateOf !== undefined;
+  if (sendsNewField && !("duplicateOf" in report.admin)) return false;
+  const status = report.server.status;
+  if (patch.status !== "duplicate") return status === patch.status;
+  const { duplicateOf } = report.admin as { duplicateOf: unknown };
+  return (
+    duplicateOf !== null && (status === "duplicate" || status === "resolved")
+  );
+}
+
+function filterFrom(value: string | null): Filter {
+  return value === "all"
+    ? "all"
+    : value === "new-replies"
+      ? "newReply"
+      : "open";
+}
 
 export function AdminBugReportsPage() {
   const { t, i18n } = useTranslation();
   const { bugReportsEnabled } = useAuth();
   const summary = useAdminBugReportSummary(bugReportsEnabled);
-  const [filter, setFilter] = useState<Filter>(null);
   // NOTE: fazer-ai/projects#654. One organization's reports, picked from a report's detail; the
   // status chips and their counts then speak of that organization only.
   const [organizationFilter, setOrganizationFilter] =
     useState<BugReportOrganization | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const filter = filterFrom(searchParams.get(VIEW_PARAM));
+  const setFilter = (next: Filter) =>
+    setSearchParams((params) => {
+      if (next === "open") params.delete(VIEW_PARAM);
+      else params.set(VIEW_PARAM, next === "all" ? "all" : "new-replies");
+      return params;
+    });
+  const showsNewReplies = !!summary?.newReplies || filter === "newReply";
   const detail = useModalController<AdminReport>();
   const openReport = useRef<string | null>(null);
   openReport.current = detail.isOpen ? (detail.payload?.id ?? null) : null;
@@ -118,8 +171,8 @@ export function AdminBugReportsPage() {
         query: {
           ...(filter === "newReply"
             ? { newReply: "true" as const }
-            : filter
-              ? { status: filter }
+            : filter === "open"
+              ? { open: "true" as const }
               : {}),
           ...(organizationFilter
             ? { organizationId: organizationFilter.id }
@@ -151,16 +204,15 @@ export function AdminBugReportsPage() {
       pageSize: ADMIN_BUG_REPORTS_PAGE_SIZE,
       fitTo: listRef,
       enabled: bugReportsEnabled,
+      // NOTE: the New replies chip comes from its own request, and can push the chips onto another line
+      // after the rows were measured.
+      refitOn: `${showsNewReplies}:${organizationFilter !== null}`,
     },
   );
-  // NOTE: the counts of the last page that answered, kept while a new filter loads so the chips do
-  // not blink empty.
-  const [listMeta, setListMeta] = useState<ListMeta | null>(null);
-  useEffect(() => {
-    if (reports.meta) setListMeta(reports.meta);
-  }, [reports.meta]);
-  // NOTE: the counts per status are kept while another status loads (they do not depend on it), and
-  // shown only while they speak of the organization picked now (Codex r3 on #1015).
+  // NOTE: the counts of the last page that answered (the hook keeps them while a new filter loads), read
+  // in the same render as the rows, so the page fit measures the chips with their numbers. Shown only
+  // while they speak of the organization picked now (Codex r3 on #1015).
+  const listMeta = reports.meta ?? null;
   const counts =
     listMeta && listMeta.organizationId === (organizationFilter?.id ?? null)
       ? listMeta.counts
@@ -172,10 +224,27 @@ export function AdminBugReportsPage() {
       ? listMeta.newReplies
       : undefined
     : (summary?.newReplies ?? listMeta?.newReplies);
+  // NOTE: fazer-ai/projects#1103, the view of new replies exists while there is one: with the last one read and its
+  // report closed, the list goes back to Open.
+  const repliesOver =
+    filter === "newReply" &&
+    !detail.isOpen &&
+    newReplies === 0 &&
+    !listMeta?.newReplies;
+  useEffect(() => {
+    if (!repliesOver) return;
+    setSearchParams(
+      (params) => {
+        params.delete(VIEW_PARAM);
+        return params;
+      },
+      { replace: true },
+    );
+  }, [repliesOver, setSearchParams]);
 
   // NOTE: the link a destination's email or webhook carries (?report=<id>) opens that report, read on
-  // its own, wherever it sits in the list; the parameter is then dropped from the address.
-  const [searchParams, setSearchParams] = useSearchParams();
+  // its own, wherever it sits in the list; the parameter is then dropped from the address. The link of
+  // a duplicate to its original (fazer-ai/projects#1103) takes the same way, from inside the modal, which closes first.
   const linked = searchParams.get("report");
   // NOTE: #1378. One per navigation: a notice may lead to the address a failed link left in place.
   const { key: visit } = useLocation();
@@ -260,9 +329,12 @@ export function AdminBugReportsPage() {
 
   if (!bugReportsEnabled) return <Navigate to="/admin" replace />;
 
+  // NOTE: a status the answering instance does not know yet (rolling deploy) counts as none.
   const allCount = counts
-    ? // NOTE: a status the answering instance does not know yet (rolling deploy) counts as none.
-      STATUS_ORDER.reduce((sum, s) => sum + (counts[s] ?? 0), 0)
+    ? STATUS_ORDER.reduce((sum, s) => sum + (counts[s] ?? 0), 0)
+    : null;
+  const openCount = counts
+    ? OPEN_STATUSES.reduce((sum, s) => sum + (counts[s] ?? 0), 0)
     : null;
 
   const onSaved = (report: AdminReport) => {
@@ -275,12 +347,12 @@ export function AdminBugReportsPage() {
   };
 
   const filters: { value: Filter; count: number | null | undefined }[] = [
-    { value: null, count: allCount },
+    { value: "open", count: openCount },
+    { value: "all", count: allCount },
     // NOTE: shown while there is something to see, or while it is the filter on screen.
     ...(newReplies || filter === "newReply"
       ? [{ value: "newReply" as const, count: newReplies }]
       : []),
-    ...STATUS_ORDER.map((value) => ({ value, count: counts?.[value] })),
   ];
 
   return (
@@ -328,50 +400,54 @@ export function AdminBugReportsPage() {
         </div>
       )}
 
-      <fieldset className="flex flex-wrap gap-1.5">
-        <legend className="sr-only">
-          {t("adminBugReports.filter", "Filter by status")}
-        </legend>
-        {filters.map(({ value, count }) => {
-          const active = filter === value;
-          return (
-            <button
-              key={value ?? "all"}
-              type="button"
-              aria-pressed={active}
-              onClick={() => setFilter(value)}
-              className={cn(
-                "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs transition-colors",
-                {
-                  "border-accent bg-accent-soft text-accent": active,
-                  "border-border text-text-secondary hover:bg-bg-hover":
-                    !active,
-                },
-              )}
-            >
-              {value === "newReply" ? (
-                <>
-                  <MessageSquare className="size-3" aria-hidden="true" />
-                  {t("adminBugReports.newReplies", "New replies")}
-                </>
-              ) : value ? (
-                <BugReportStatusLabel status={value} />
-              ) : (
-                t("adminBugReports.all", "All")
-              )}
-              {count !== undefined && count !== null && (
-                <span className="text-text-muted tabular-nums">{count}</span>
-              )}
-            </button>
-          );
-        })}
-      </fieldset>
+      {/* NOTE: the count of reports sits on the filters' line, the pages to its right (fazer-ai/projects#1103). */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <fieldset className="flex flex-wrap gap-1.5">
+          <legend className="sr-only">
+            {t("adminBugReports.view", "Show")}
+          </legend>
+          {filters.map(({ value, count }) => {
+            const active = filter === value;
+            return (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setFilter(value)}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs transition-colors",
+                  {
+                    "border-accent bg-accent-soft text-accent": active,
+                    "border-border text-text-secondary hover:bg-bg-hover":
+                      !active,
+                  },
+                )}
+              >
+                {value === "newReply" ? (
+                  <>
+                    <MessageSquare className="size-3" aria-hidden="true" />
+                    {t("adminBugReports.newReplies", "New replies")}
+                  </>
+                ) : value === "open" ? (
+                  t("adminBugReports.open", "Open")
+                ) : (
+                  t("adminBugReports.all", "All")
+                )}
+                {count !== undefined && count !== null && (
+                  <span className="text-text-muted tabular-nums">{count}</span>
+                )}
+              </button>
+            );
+          })}
+        </fieldset>
 
-      <PagedListBar
-        list={reports}
-        label={t("adminBugReports.pages", "Pages of reports")}
-        noun={(count) => t("adminBugReports.noun", "reports", { count })}
-      />
+        <PagedListBar
+          list={reports}
+          label={t("adminBugReports.pages", "Pages of reports")}
+          noun={(count) => t("adminBugReports.noun", "reports", { count })}
+          className="min-w-0 flex-1"
+        />
+      </div>
 
       <PagedListBoundary
         list={reports}
@@ -402,17 +478,17 @@ export function AdminBugReportsPage() {
             as="li"
             className="gap-3 border-b border-border/40 px-3"
             fields={
-              <>
-                <span className="hidden w-44 shrink-0 pl-4 @min-[44rem]/reports:block">
-                  <FillerDash className="text-xs" />
+              <div className="flex w-full flex-col gap-1 pl-4">
+                <span className="flex items-start gap-3">
+                  <span className="min-w-0 flex-1">
+                    <FillerDash className="text-sm" />
+                  </span>
+                  <span className="shrink-0 text-right @min-[44rem]/reports:w-40">
+                    <FillerDash className="text-xs" />
+                  </span>
                 </span>
-                <span className="min-w-0 flex-1">
-                  <FillerDash className="text-sm" />
-                </span>
-                <span className="hidden w-40 shrink-0 text-right @min-[44rem]/reports:block">
-                  <FillerDash className="text-xs" />
-                </span>
-              </>
+                <FillerDash className="text-xs" />
+              </div>
             }
           />
         </ul>
@@ -460,83 +536,82 @@ function ReportRow({
     context.browser,
   ].filter((part): part is string => !!part);
   return (
+    // NOTE: fazer-ai/projects#1103, the number and the description open the row at its left, and the status goes on
+    // the line under them with who reported it, so no column wide enough for the longest status pushes
+    // the description to the middle of the row.
     <button
       type="button"
       onClick={onOpen}
-      className="flex w-full flex-col gap-1 px-3 py-2 text-left hover:bg-bg-hover @min-[44rem]/reports:flex-row @min-[44rem]/reports:items-start @min-[44rem]/reports:gap-3"
+      className="hover:bg-bg-hover flex w-full items-start gap-2 px-3 py-2 text-left"
     >
-      <div className="flex shrink-0 items-center gap-2 @min-[44rem]/reports:w-44 @min-[44rem]/reports:pt-0.5">
-        <span
-          className={cn("size-2 shrink-0 rounded-full", {
-            "bg-accent-solid": activity.newReply,
-            "bg-transparent": !activity.newReply,
-          })}
-          aria-hidden="true"
-        />
-        <BugReportStatusBadge status={server.status} />
-        <span className="ml-auto text-xs whitespace-nowrap text-text-muted @min-[44rem]/reports:hidden">
-          {formatRelativeTime(activity.lastActivityAt, language)}
-        </span>
-      </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5 pl-4 @min-[44rem]/reports:pl-0">
-        <p className="line-clamp-2 text-sm break-words text-text-primary">
-          {activity.newReply && (
-            <span className="sr-only">
-              {t(
-                "adminBugReports.row.newReply",
-                "New reply from the reporter.",
-              )}{" "}
-            </span>
-          )}
-          {`#${report.id} · ${report.description}`}
-        </p>
-        <p className="truncate text-xs text-text-muted">{meta.join(" · ")}</p>
-      </div>
-      {/* NOTE: a fixed width when side by side, like the status column, so the description column keeps its
-          width from one page to the next whatever the counts and the relative time read (#684). */}
-      <div className="flex shrink-0 items-center gap-3 pl-4 text-xs text-text-muted @min-[44rem]/reports:w-40 @min-[44rem]/reports:justify-end @min-[44rem]/reports:pt-0.5 @min-[44rem]/reports:pl-0">
-        {report.attachments.length > 0 && (
-          <span className="inline-flex items-center gap-0.5">
-            <Paperclip className="size-3" aria-hidden="true" />
-            <span className="sr-only">
-              {t("adminBugReports.row.images", "Images:")}
-            </span>
-            {report.attachments.length}
-          </span>
-        )}
-        {activity.messages > 0 && (
-          <span
-            className={cn("inline-flex items-center gap-0.5", {
-              "font-medium text-accent": activity.newReply,
-            })}
-          >
-            <MessageSquare className="size-3" aria-hidden="true" />
-            <span className="sr-only">
-              {t("adminBugReports.row.messages", "Replies:")}
-            </span>
-            {activity.messages}
-          </span>
-        )}
-        <time
-          dateTime={activity.lastActivityAt}
-          className="hidden whitespace-nowrap @min-[44rem]/reports:inline"
-        >
-          <span className="sr-only">
-            {formatDateTime(activity.lastActivityAt, language)}
-          </span>
-          <span aria-hidden="true">
-            {formatRelativeTime(activity.lastActivityAt, language)}
-          </span>
-        </time>
+      <span
+        className={cn("mt-1.5 size-2 shrink-0 rounded-full", {
+          "bg-accent-solid": activity.newReply,
+          "bg-transparent": !activity.newReply,
+        })}
+        aria-hidden="true"
+      />
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex items-start gap-3">
+          <p className="text-text-primary line-clamp-2 min-w-0 flex-1 text-sm break-words">
+            {activity.newReply && (
+              <span className="sr-only">
+                {t(
+                  "adminBugReports.row.newReply",
+                  "New reply from the reporter.",
+                )}{" "}
+              </span>
+            )}
+            <span className="text-text-muted tabular-nums">{`#${report.id}`}</span>
+            {` · ${report.description}`}
+          </p>
+          {/* NOTE: a fixed width from `@3xl`, so the description keeps its width from one page to the
+              next whatever the counts and the relative time read (#684). */}
+          <div className="text-text-muted flex shrink-0 items-center justify-end gap-3 pt-0.5 text-xs @min-[44rem]/reports:w-40">
+            {report.attachments.length > 0 && (
+              <span className="inline-flex items-center gap-0.5">
+                <Paperclip className="size-3" aria-hidden="true" />
+                <span className="sr-only">
+                  {t("adminBugReports.row.images", "Images:")}
+                </span>
+                {report.attachments.length}
+              </span>
+            )}
+            {activity.messages > 0 && (
+              <span
+                className={cn("inline-flex items-center gap-0.5", {
+                  "text-accent font-medium": activity.newReply,
+                })}
+              >
+                <MessageSquare className="size-3" aria-hidden="true" />
+                <span className="sr-only">
+                  {t("adminBugReports.row.messages", "Replies:")}
+                </span>
+                {activity.messages}
+              </span>
+            )}
+            <time
+              dateTime={activity.lastActivityAt}
+              className="whitespace-nowrap"
+            >
+              <span className="sr-only">
+                {formatDateTime(activity.lastActivityAt, language)}
+              </span>
+              <span aria-hidden="true">
+                {formatRelativeTime(activity.lastActivityAt, language)}
+              </span>
+            </time>
+          </div>
+        </div>
+        <div className="flex min-w-0 items-center gap-2">
+          <BugReportStatusBadge status={server.status} />
+          <p className="text-text-muted min-w-0 truncate text-xs">
+            {meta.join(" · ")}
+          </p>
+        </div>
       </div>
     </button>
   );
-}
-
-function BugReportStatusLabel({ status }: { status: BugReportStatus }) {
-  const { t } = useTranslation();
-  // biome-ignore lint/plugin/no-dynamic-i18n-key: extracted via magic comments in BugReportDetails
-  return <>{t(`bugReports.status.${status}`)}</>;
 }
 
 function AdminReportModal({
@@ -646,13 +721,13 @@ function AdminReportBody({
   const { showToast } = useToast();
   const modal = useModal<AdminReport>();
   const report = modal.payload;
-  const [status, setStatus] = useState<BugReportStatus>("new");
   const [note, setNote] = useState("");
   const [issueUrl, setIssueUrl] = useState("");
-  const [version, setVersion] = useState("");
   // NOTE: a triage save and an issue creation never run together: both write the report's issue
   // link, and the later answer would put back the value the other replaced.
   const [issueBusy, setIssueBusy] = useState(false);
+  // NOTE: the report whose issue form holds text not yet sent (fazer-ai/projects#1103).
+  const [issueDraftFor, setIssueDraftFor] = useState<string | null>(null);
   // NOTE: bumped after every issue attempt, failed ones included (each is a delivery record), and
   // after every reply or notice about this report, so the deliveries and the conversation are read again.
   const [issueAttempts, setIssueAttempts] = useState(0);
@@ -660,13 +735,10 @@ function AdminReportBody({
   // NOTE: one per opening, so reopening the same report reads its conversation again.
   const [openings, setOpenings] = useState(0);
   const [saving, setSaving] = useState(false);
-  // NOTE: "fixed in the next version" in flight: the triage form, the note and an issue wait for it,
-  // since its answer moves the status under them.
-  const [releaseBusy, setReleaseBusy] = useState(false);
-  const [error, setError] = useState<{
-    scope: "triage" | "note";
-    text: string;
-  } | null>(null);
+  // NOTE: an outcome in flight (fazer-ai/projects#1103): the note, the issue link and an issue wait for it, since its
+  // answer moves the status under them.
+  const [outcomeBusy, setOutcomeBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [current, setCurrent] = useState<AdminReport | null>(null);
   // NOTE: one per opening (docs/modals.md, async flows): a save that answers after the modal was
   // closed, or reopened on another report, must not write into what is on screen now.
@@ -674,10 +746,8 @@ function AdminReportBody({
 
   const fill = (r: AdminReport) => {
     setCurrent(r);
-    setStatus(r.server.status);
     setNote(r.admin.internalNote ?? "");
     setIssueUrl(r.admin.issueUrl ?? "");
-    setVersion(r.admin.resolvedVersion ?? "");
   };
 
   // NOTE: a save answers with the whole report, which may carry what another admin changed meanwhile.
@@ -686,33 +756,18 @@ function AdminReportBody({
   const rebase = (
     saved: AdminReport,
     previous: AdminReport,
-    force: { triage?: boolean; note?: boolean },
+    force: { triage?: boolean },
   ) => {
     setCurrent(saved);
     const follow = (input: string, was: string | null, now: string | null) =>
       input === (was ?? "") ? (now ?? "") : input;
     if (force.triage) {
-      setStatus(saved.server.status);
       setIssueUrl(saved.admin.issueUrl ?? "");
-      setVersion(saved.admin.resolvedVersion ?? "");
+      setNote(saved.admin.internalNote ?? "");
     } else {
-      setStatus((value) =>
-        value === previous.server.status ? saved.server.status : value,
-      );
       setIssueUrl((value) =>
         follow(value, previous.admin.issueUrl, saved.admin.issueUrl),
       );
-      setVersion((value) =>
-        follow(
-          value,
-          previous.admin.resolvedVersion,
-          saved.admin.resolvedVersion,
-        ),
-      );
-    }
-    if (force.note) {
-      setNote(saved.admin.internalNote ?? "");
-    } else {
       setNote((value) =>
         follow(value, previous.admin.internalNote, saved.admin.internalNote),
       );
@@ -728,7 +783,7 @@ function AdminReportBody({
     setSaving(false);
     // NOTE: an issue attempt of the previous opening clears only its own opening's busy state.
     setIssueBusy(false);
-    setReleaseBusy(false);
+    setOutcomeBusy(false);
   };
   const openedWith = useRef<AdminReport | null>(null);
   useOnModalOpen(modal, () => {
@@ -768,6 +823,10 @@ function AdminReportBody({
   const latest = useRef(shown);
   latest.current = shown;
   const acknowledged = useRef<string | null>(null);
+  // NOTE: the read this opening sent, and whether the server says it takes a New report out of New.
+  const ownRead = useRef<{ id: string; triages: Promise<boolean> } | null>(
+    null,
+  );
   // NOTE: a read that failed (429, 503, network) forgets its mark and is tried again a few seconds
   // later, up to three times per loaded reply; a refresh of the detail starts over.
   const [ackRetry, setAckRetry] = useState(0);
@@ -790,8 +849,8 @@ function AdminReportBody({
     rebasedFrom.current = loaded;
     const now = latest.current;
     if (!now || now.id !== loaded.id) return;
-    // NOTE: a read that left before a save answers with the report as it was before it; the save's
-    // copy is newer, and rebasing onto the read would put the old status back on screen.
+    // NOTE: a read that left before a save answers with the row as it was before it; the save's copy
+    // is newer, and rebasing onto the read would put the old status back on screen.
     if (Date.parse(loaded.admin.updatedAt) < Date.parse(now.admin.updatedAt))
       return;
     rebase(loaded, now, {});
@@ -818,10 +877,11 @@ function AdminReportBody({
             : c,
         );
       }
-      return;
+      // NOTE: fazer-ai/projects#1103, a report still New is read all the same: the first opening triages it.
+      if (loaded.server.status !== "new") return;
     }
-    // NOTE: keyed by the newest reporter message loaded too, which carries the database's clock (#537):
-    // a report created on a node whose clock ran ahead keeps that future time as its last activity
+    // NOTE: keyed by the newest reporter message loaded too, which carries the database's clock (#537): a
+    // report created on a node whose clock ran ahead keeps that future time as its last activity
     // across later replies, so the activity alone would take a newly loaded reply as acknowledged.
     const mark = `${loaded.id}:${loaded.activity.lastActivityAt}:${lastReporterAt ?? ""}`;
     void ackRetry;
@@ -834,42 +894,51 @@ function AdminReportBody({
       ackFailures.current = { mark, count: failures };
       if (failures < 3) setTimeout(() => setAckRetry((n) => n + 1), 3000);
     };
-    void api.api.admin["bug-reports"]({ id: loaded.id })
-      .read.post(loadedUpTo ? { upTo: loadedUpTo } : {})
-      .then(({ data }) => {
-        if (!data) {
-          failed();
-          return;
-        }
-        // NOTE: only the flag changes, on the report as it is now (a save or a reply may have
-        // answered while this read was in flight).
-        const now = latest.current?.id === loaded.id ? latest.current : loaded;
-        onSavedRef.current({
-          ...now,
-          activity: { ...now.activity, newReply: false },
-        });
-        // NOTE: and on the modal's own copy, so a reply sent next does not bring the marker back.
-        setCurrent((c) =>
-          c && c.id === loaded.id
-            ? { ...c, activity: { ...c.activity, newReply: false } }
-            : c,
-        );
-      }, failed);
+    const reading = api.api.admin["bug-reports"]({ id: loaded.id }).read.post(
+      loadedUpTo ? { upTo: loadedUpTo } : {},
+    );
+    ownRead.current = {
+      id: loaded.id,
+      triages: reading.then(
+        ({ data }) =>
+          !!data && "read" in data && typeof data.triaged === "boolean",
+        () => false,
+      ),
+    };
+    void reading.then(({ data }) => {
+      if (!data || !("read" in data)) {
+        failed();
+        return;
+      }
+      // NOTE: a server from before #1103 answers without `triaged`. From one that has it no report is
+      // still New after a read: `false` says another opening triaged it first.
+      const triaged = typeof data.triaged === "boolean";
+      // NOTE: only the flag changes, and a New report's status, on the report as it is now (a save or a reply may have answered while this read was in flight).
+      const read = (r: AdminReport): AdminReport => ({
+        ...r,
+        activity: { ...r.activity, newReply: false },
+        ...(triaged && r.server.status === "new"
+          ? { server: { ...r.server, status: "triaged" as const } }
+          : {}),
+      });
+      const now = latest.current?.id === loaded.id ? latest.current : loaded;
+      onSavedRef.current(read(now));
+      // NOTE: and on the modal's own copy, so a reply sent next does not bring the marker back.
+      setCurrent((c) => (c && c.id === loaded.id ? read(c) : c));
+      if (data.triaged) void refreshAdminBugReportSummary();
+    }, failed);
   }, [isOpen, loaded, loadedUpTo, lastReporterAt, ackRetry, openedId]);
-  // NOTE: against the last saved values, so a closed modal with unsaved triage asks first.
+  // NOTE: against the last saved values, so a closed modal with an unsaved note or link asks first.
   const dirty =
     !!shown &&
-    (status !== shown.server.status ||
-      note !== (shown.admin.internalNote ?? "") ||
-      issueUrl !== (shown.admin.issueUrl ?? "") ||
-      (status === "resolved" &&
-        version !== (shown.admin.resolvedVersion ?? "")));
+    (note !== (shown.admin.internalNote ?? "") ||
+      issueUrl !== (shown.admin.issueUrl ?? ""));
   useUnsavedChanges(dirty);
   if (!shown) return null;
 
-  // NOTE: the internal note and the triage fields save on their own buttons (#524), and each sends
-  // only its own fields: saving the note never carries a status being edited, and the other way round.
-  const save = async (scope: "triage" | "note") => {
+  // NOTE: the note and the issue link save together, and only what changed (fazer-ai/projects#1103): an outcome moves
+  // the status on its own buttons, so this save never carries one.
+  const save = async () => {
     const mine = session.current;
     setSaving(true);
     setError(null);
@@ -879,22 +948,12 @@ function AdminReportBody({
         api.api.admin["bug-reports"]({
           id: shown.id,
         }).patch(
-          triagePatch(
-            loaded,
-            scope === "note"
-              ? {
-                  status: loaded.status,
-                  internalNote: note,
-                  issueUrl: loaded.issueUrl ?? "",
-                  resolvedVersion: loaded.resolvedVersion ?? "",
-                }
-              : {
-                  status,
-                  internalNote: loaded.internalNote ?? "",
-                  issueUrl,
-                  resolvedVersion: version,
-                },
-          ),
+          triagePatch(loaded, {
+            status: loaded.status,
+            internalNote: note,
+            issueUrl,
+            resolvedVersion: loaded.resolvedVersion ?? "",
+          }),
         ),
       );
       if (mine !== session.current) {
@@ -903,48 +962,22 @@ function AdminReportBody({
       }
       if (!data || !("report" in data)) {
         const value = failure?.value as { error?: string } | undefined;
-        setError({
-          scope,
-          text:
-            value?.error ?? t("adminBugReports.saveFailed", "Could not save."),
-        });
+        setError(
+          value?.error ?? t("adminBugReports.saveFailed", "Could not save."),
+        );
         return;
       }
       const saved = withActivity(data.report);
-      // NOTE: the saved scope's inputs take the saved values (the version the server filled in, the
-      // trimmed note), so the next save does not send back an empty version over the one just
-      // recorded; the other scope follows the server where it was not edited.
-      // NOTE: against the form's baseline as it is now, not the one this save started from: a detail
-      // read that rebased the form meanwhile (#532) is not an edit of the admin's.
+      // NOTE: the inputs take the saved values (the trimmed note), so the next save compares against
+      // what was recorded. Against the form's baseline as it is now, not the one this save started from
+      // (#532).
       rebase(saved, latest.current?.id === saved.id ? latest.current : shown, {
-        triage: scope === "triage",
-        note: scope === "note",
+        triage: true,
       });
       onSaved(saved);
-      const notice = data.notice;
       showToast(
-        notice === "sent"
-          ? t(
-              "adminBugReports.savedNotified",
-              "Saved. The reporter was emailed that it is fixed.",
-            )
-          : notice === "skipped"
-            ? t(
-                "adminBugReports.savedMailOff",
-                "Saved. Mail is off on this instance, so no email was sent.",
-              )
-            : notice === "opted_out"
-              ? t(
-                  "adminBugReports.savedMailOptedOut",
-                  "Saved. The reporter does not get emails about their reports, so they see the update in the app only.",
-                )
-              : notice === "failed"
-                ? t(
-                    "adminBugReports.savedMailFailed",
-                    "Saved, but the email to the reporter failed.",
-                  )
-                : t("adminBugReports.saved", "Saved."),
-        notice === "failed" ? "warning" : "success",
+        t("adminBugReports.saved", "Saved."),
+        "success",
         "admin-bug-report-saved",
       );
     } finally {
@@ -1016,10 +1049,6 @@ function AdminReportBody({
   };
 
   const messages: BugReportMessage[] | null = detail.data?.messages ?? null;
-  // NOTE: the version the server records for an empty field (#524, "resolve now" pre-fills it). Only
-  // the server's: a tab on an older bundle would otherwise pre-fill its own, older version, and before
-  // the detail answers the field stays empty, which records the running version all the same.
-  const runningVersion = detail.data?.runningVersion ?? "";
 
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -1029,56 +1058,155 @@ function AdminReportBody({
           viewer="admin"
           onFilterOrganization={onFilterOrganization}
         />
-        {/* NOTE: keyed by the report: the modal is reused when another report opens before the exit
-            animation ends, and a pending issue request of the previous report may not carry over. */}
         <Deliveries
           deliveries={detail.data?.deliveries ?? null}
           failed={detail.failed}
           onRetry={detail.retry}
         />
-        <TrackerIssue
-          key={`issue-${shown.id}`}
-          report={shown}
-          // NOTE: from the detail read again after each attempt, not from the row being edited: an
-          // attempt that just ended unknown, or a refusal that cleared one, shows without a reopen.
-          attemptPending={
-            !!(detail.data ?? { report: shown }).report.admin.issueAttemptAt
-          }
-          blocked={saving || releaseBusy}
-          // NOTE: each attempt carries the opening it started in (docs/modals.md, async flows), so an
-          // answer for a report this modal no longer shows (closed, or reopened on another, maybe with an
-          // attempt of its own) can tell itself apart from the one on screen.
-          onStart={() => {
-            setIssueBusy(true);
-            return session.current;
-          }}
-          onDone={(opening) => {
-            if (opening === session.current) setIssueBusy(false);
-            setIssueAttempts((n) => n + 1);
-          }}
-          onCreated={(issueUrl, opening) => {
-            // NOTE: created for a report this modal no longer shows: the list learns the link, the
-            // editor on screen is left alone.
-            const withLink = (r: AdminReport): AdminReport => ({
-              ...r,
-              admin: { ...r.admin, issueUrl },
-            });
-            const base =
-              latest.current?.id === shown.id ? latest.current : shown;
-            if (opening !== session.current) {
-              onSaved(withLink(base));
-              return;
-            }
-            // NOTE: only the issue link and its saved baseline change; a status, note or version
-            // being edited stays as typed.
-            setCurrent((c) => (c && c.id === shown.id ? withLink(c) : c));
-            setIssueUrl(issueUrl);
-            onSaved(withLink(base));
-          }}
-        />
       </div>
 
       <div className="flex min-w-0 flex-col gap-6">
+        {/* NOTE: keyed by the opening, so a form left open on another report never carries over. */}
+        <OutcomeBar
+          key={`outcome-${shown.id}-${openings}`}
+          report={shown}
+          blocked={saving || issueBusy}
+          triagedByOpening={async () =>
+            ownRead.current?.id === shown.id && (await ownRead.current.triages)
+          }
+          // NOTE: each outcome carries the opening it started in (docs/modals.md, async flows): an
+          // answer for an opening that is over only updates the list, and never unlocks or edits the
+          // one on screen now.
+          onStart={() => {
+            setOutcomeBusy(true);
+            return session.current;
+          }}
+          onDone={(opening) => {
+            if (opening === session.current) setOutcomeBusy(false);
+          }}
+          onSaved={(saved, previous, opening) => {
+            if (opening !== session.current || saved.id !== shownId.current) {
+              onSaved(saved);
+              return;
+            }
+            // NOTE: the status follows the outcome; a note or link being edited stays.
+            rebase(
+              saved,
+              latest.current?.id === saved.id ? latest.current : previous,
+              {},
+            );
+            onSaved(saved);
+            // NOTE: an outcome with a message adds it to the conversation.
+            setReplies((n) => n + 1);
+          }}
+        />
+
+        {/* NOTE: set apart from the reply on purpose (#524): on a different surface, with "only admins"
+            in the label and its own Save, so nobody types for the reporter here. */}
+        <section className="border-border bg-bg-tertiary flex flex-col gap-3 rounded-md border border-dashed p-3">
+          {/* NOTE: frozen while a save is in flight: the answer replaces the inputs with the saved
+              values, which would silently drop an edit made in between. */}
+          <fieldset
+            disabled={saving || issueBusy || outcomeBusy}
+            className="flex min-w-0 flex-col gap-3"
+          >
+            <FormField
+              label={t(
+                "adminBugReports.noteLabel",
+                "Internal note · only the operator sees it",
+              )}
+              helperText={t(
+                "adminBugReports.noteHelp",
+                "Never sent to the reporter, by email or on their screen.",
+              )}
+            >
+              <Textarea
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+                rows={3}
+              />
+            </FormField>
+            <FormField label={t("adminBugReports.issueUrl", "Issue link")}>
+              <Input
+                type="url"
+                value={issueUrl}
+                onChange={(event) => setIssueUrl(event.target.value)}
+                placeholder="https://"
+              />
+            </FormField>
+          </fieldset>
+          {error && (
+            <p role="alert" className="text-error text-sm">
+              {error}
+            </p>
+          )}
+          <div className="flex justify-end">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void save()}
+              loading={saving}
+              disabled={issueBusy || outcomeBusy || !dirty}
+            >
+              {t("common.save", "Save")}
+            </Button>
+          </div>
+        </section>
+
+        {/* NOTE: an issue is created while the report still waits on an outcome (fazer-ai/projects#1103). Keyed by the
+            report: the modal is reused when another report opens before the exit animation ends, and
+            a pending issue request of the previous report may not carry over. */}
+        {/* NOTE: an issue being written stays on screen when the report gets an outcome, so its
+            text is not dropped without the discard confirmation. */}
+        {(OPEN_STATUSES.includes(shown.server.status) ||
+          issueDraftFor === shown.id) && (
+          <TrackerIssue
+            key={`issue-${shown.id}`}
+            report={shown}
+            // NOTE: from the detail read again after each attempt, not from the row being edited: an
+            // attempt that just ended unknown, or a refusal that cleared one, shows without a reopen.
+            attemptPending={
+              !!(detail.data ?? { report: shown }).report.admin.issueAttemptAt
+            }
+            blocked={saving || outcomeBusy}
+            onDraft={(dirty) =>
+              setIssueDraftFor((id) =>
+                dirty ? shown.id : id === shown.id ? null : id,
+              )
+            }
+            // NOTE: each attempt carries the opening it started in (docs/modals.md, async flows), so
+            // an answer for a report this modal no longer shows (closed, or reopened on another, maybe
+            // with an attempt of its own) can tell itself apart from the one on screen.
+            onStart={() => {
+              setIssueBusy(true);
+              return session.current;
+            }}
+            onDone={(opening) => {
+              if (opening === session.current) setIssueBusy(false);
+              setIssueAttempts((n) => n + 1);
+            }}
+            onCreated={(issueUrl, opening) => {
+              // NOTE: created for a report this modal no longer shows: the list learns the link, the
+              // editor on screen is left alone.
+              const withLink = (r: AdminReport): AdminReport => ({
+                ...r,
+                admin: { ...r.admin, issueUrl },
+              });
+              const base =
+                latest.current?.id === shown.id ? latest.current : shown;
+              if (opening !== session.current) {
+                onSaved(withLink(base));
+                return;
+              }
+              // NOTE: only the issue link and its saved baseline change; a note being edited stays
+              // as typed.
+              setCurrent((c) => (c && c.id === shown.id ? withLink(c) : c));
+              setIssueUrl(issueUrl);
+              onSaved(withLink(base));
+            }}
+          />
+        )}
+
         {/* NOTE: a failed read shows with a retry even over a conversation already on screen, so a
             refresh that failed after a reply is never silent. */}
         {detail.failed !== null && (
@@ -1114,187 +1242,31 @@ function AdminReportBody({
             disabled={!detail.data}
           />
         )}
-
-        {/* NOTE: set apart from the reply on purpose (#524): next to it, so the two read as the two
-            places to write, but on a different surface, with "only admins" in the label and its own
-            Save, so nobody types for the reporter here. */}
-        <section className="flex flex-col gap-2 rounded-md border border-dashed border-border bg-bg-tertiary p-3">
-          <fieldset
-            disabled={saving || issueBusy || releaseBusy}
-            className="flex min-w-0 flex-col gap-2"
-          >
-            <FormField
-              label={t(
-                "adminBugReports.noteLabel",
-                "Internal note · only the operator sees it",
-              )}
-              helperText={t(
-                "adminBugReports.noteHelp",
-                "Never sent to the reporter, by email or on their screen.",
-              )}
-            >
-              <Textarea
-                value={note}
-                onChange={(event) => setNote(event.target.value)}
-                rows={3}
-              />
-            </FormField>
-          </fieldset>
-          {error?.scope === "note" && (
-            <p role="alert" className="text-sm text-error">
-              {error.text}
-            </p>
-          )}
-          <div className="flex justify-end">
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => void save("note")}
-              loading={saving}
-              disabled={
-                issueBusy ||
-                releaseBusy ||
-                note === (shown.admin.internalNote ?? "")
-              }
-            >
-              {t("adminBugReports.saveNote", "Save note")}
-            </Button>
-          </div>
-        </section>
-
-        <ReleaseActions
-          key={`release-${shown.id}-${openings}`}
-          report={shown}
-          blocked={saving || issueBusy || status !== shown.server.status}
-          onResolveNow={() => {
-            setStatus("resolved");
-            if (!version && runningVersion) setVersion(runningVersion);
-          }}
-          // NOTE: each mark carries the opening it started in (docs/modals.md, async flows): an answer
-          // for an opening that is over only updates the list, and never unlocks or edits the one on
-          // screen now.
-          onStart={() => {
-            setReleaseBusy(true);
-            return session.current;
-          }}
-          onDone={(opening) => {
-            if (opening === session.current) setReleaseBusy(false);
-          }}
-          onMarked={(saved, previous, opening) => {
-            if (opening !== session.current || saved.id !== shownId.current) {
-              onSaved(saved);
-              return;
-            }
-            // NOTE: the status follows the mark; a note or link being edited stays.
-            rebase(
-              saved,
-              latest.current?.id === saved.id ? latest.current : previous,
-              {},
-            );
-            setStatus(saved.server.status);
-            onSaved(saved);
-            setReplies((n) => n + 1);
-          }}
-        />
-
-        <section className="flex flex-col gap-4 border-t border-border pt-4">
-          <h3 className="text-sm font-semibold text-text-primary">
-            {t("adminBugReports.triage", "Triage")}
-          </h3>
-          {/* NOTE: the triage fields are frozen while a save is in flight: the answer replaces them with
-              the saved values, which would silently drop an edit made in between. */}
-          <fieldset
-            disabled={saving || issueBusy || releaseBusy}
-            className="flex min-w-0 flex-col gap-4"
-          >
-            <FormField label={t("adminBugReports.status", "Status")}>
-              <Select
-                value={status}
-                onChange={(event) => {
-                  const next = event.target.value as BugReportStatus;
-                  setStatus(next);
-                  // NOTE: "resolve now" names the running version unless the admin types another.
-                  if (next === "resolved" && !version && runningVersion) {
-                    setVersion(runningVersion);
-                  }
-                }}
-              >
-                {STATUS_ORDER.map((value) => (
-                  <option key={value} value={value}>
-                    {/* biome-ignore lint/plugin/no-dynamic-i18n-key: extracted via magic comments in BugReportDetails */}
-                    {t(`bugReports.status.${value}`)}
-                  </option>
-                ))}
-              </Select>
-            </FormField>
-            {status === "resolved" && (
-              <FormField
-                label={t("adminBugReports.version", "Fixed in version")}
-                helperText={t(
-                  "adminBugReports.versionHelp",
-                  "Named in the notice to the reporter. Empty uses the running version.",
-                )}
-              >
-                <Input
-                  value={version}
-                  onChange={(event) => setVersion(event.target.value)}
-                  placeholder={runningVersion || undefined}
-                />
-              </FormField>
-            )}
-            <FormField
-              label={t("adminBugReports.issueUrl", "Issue link")}
-              helperText={t(
-                "adminBugReports.issueUrlHelp",
-                "The issue created for this report, if any.",
-              )}
-            >
-              <Input
-                type="url"
-                value={issueUrl}
-                onChange={(event) => setIssueUrl(event.target.value)}
-                placeholder="https://"
-              />
-            </FormField>
-          </fieldset>
-          {error?.scope === "triage" && (
-            <p role="alert" className="text-sm text-error">
-              {error.text}
-            </p>
-          )}
-          <div className="flex justify-end">
-            <Button
-              onClick={() => void save("triage")}
-              loading={saving}
-              disabled={issueBusy || releaseBusy}
-            >
-              {t("common.save", "Save")}
-            </Button>
-          </div>
-        </section>
       </div>
     </div>
   );
 }
 
-// NOTE: "fixed in the next version" (#524). Marking it records the running version; the first boot
-// of another version resolves the report and emails "fixed in version X", quoting the optional reply,
-// which the reporter also sees in the conversation right away. Disabled while the triage form holds
-// unsaved status, so the two never race over it.
-function ReleaseActions({
+type Outcome = "resolved" | "awaiting_release" | "duplicate" | "not_a_bug";
+
+// NOTE: fazer-ai/projects#1103, the outcomes of a report waiting on one, each a button with what the reporter gets in a
+// sentence; the four that close it ask for their one field first, Accept moves it at once and keeps it
+// open. A closed report shows its outcome in one line instead, with Reopen.
+function OutcomeBar({
   report,
   blocked,
-  onResolveNow,
+  triagedByOpening,
   onStart,
   onDone,
-  onMarked,
+  onSaved,
 }: {
   report: AdminReport;
   blocked: boolean;
-  onResolveNow: () => void;
+  // NOTE: whether opening this report took it out of New, once the server said so.
+  triagedByOpening: () => Promise<boolean>;
   onStart: () => number;
   onDone: (opening: number) => void;
-  onMarked: (
+  onSaved: (
     report: AdminReport,
     previous: AdminReport,
     opening: number,
@@ -1302,51 +1274,55 @@ function ReleaseActions({
 }) {
   const { t } = useTranslation();
   const { showToast } = useToast();
-  const [open, setOpen] = useState(false);
-  const [note, setNote] = useState("");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const leave = useLeaveModal();
+  const [form, setForm] = useState<Exclude<Outcome, "resolved"> | null>(null);
+  // NOTE: the outcome being saved, so only its button spins.
+  const [pending, setPending] = useState<Outcome | "accepted" | null>(null);
+  // NOTE: fazer-ai/projects#1103, the status the form opened on: the save sends it, and the server refuses it (409)
+  // when another admin moved the report since.
+  const [seen, setSeen] = useState<BugReportStatus | null>(null);
+  const [text, setText] = useState("");
+  const [original, setOriginal] = useState<string | null>(null);
+  // NOTE: the outcome clicked with a reply typed, waiting for the answer to "Discard changes?".
+  const [asking, setAsking] = useState<{
+    value: Outcome | "accepted";
+    seen: BugReportStatus;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // NOTE: a note hidden by Cancel is kept, and still guarded (docs/unsaved-changes.md).
-  useUnsavedChanges(note.trim() !== "");
+  // NOTE: a message typed or an original chosen in a form is guarded like any unsaved input
+  // (docs/unsaved-changes.md).
+  const draft = form !== null && (text.trim() !== "" || original !== null);
+  useUnsavedChanges(draft);
   const status = report.server.status;
+  // NOTE: fazer-ai/projects#1103, a report another admin closed while this form held text keeps the form on screen
+  // with a notice, so what was typed is not hidden until it is sent or discarded.
+  const closedMeanwhile = draft && !OPEN_STATUSES.includes(status);
 
-  if (status === "resolved") return null;
-
-  if (status === "awaiting_release") {
-    return (
-      <section className="flex flex-col gap-2 rounded-md border border-border bg-info-soft p-3">
-        <p className="text-sm text-text-primary">
-          {t(
-            "adminBugReports.awaitingHelp",
-            "Fixed, waiting for the next version (marked under {{version}}). When another version starts, the report is resolved and the reporter gets “fixed in version X”.",
-            { version: report.admin.markedVersion ?? "?" },
-          )}
-        </p>
-        <div className="flex justify-end">
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={onResolveNow}
-            disabled={blocked}
-          >
-            {t("adminBugReports.resolveNow", "Resolve now")}
-          </Button>
-        </div>
-      </section>
-    );
-  }
-
-  const mark = async () => {
+  const submit = async (
+    patch: {
+      status: "triaged" | "accepted" | Outcome;
+      releaseNote?: string;
+      message?: string;
+      duplicateOf?: string;
+      expectedStatus: BugReportStatus;
+    },
+    done: string,
+  ) => {
     setBusy(true);
     const opening = onStart();
     setError(null);
     try {
+      // NOTE: an outcome chosen on a New report before its opening answered: that move is nobody else's.
+      const expectedStatus =
+        patch.expectedStatus === "new" && (await triagedByOpening())
+          ? "triaged"
+          : patch.expectedStatus;
       const { data, error: failure } = await settled(
-        api.api.admin["bug-reports"]({
-          id: report.id,
-        }).patch({
-          status: "awaiting_release",
-          ...(note.trim() ? { releaseNote: note } : {}),
+        api.api.admin["bug-reports"]({ id: report.id }).outcome.post({
+          ...patch,
+          expectedStatus,
         }),
       );
       if (!data || !("report" in data)) {
@@ -1356,15 +1332,43 @@ function ReleaseActions({
         );
         return;
       }
-      setOpen(false);
-      setNote("");
-      onMarked(withActivity(data.report), report, opening);
+      // NOTE: fazer-ai/projects#1103, a server from before the outcomes (a rolling deploy) answers without the link
+      // and drops a message or an original it does not know. The form stays open with what was
+      // typed, so it is not lost, and a reload shows what the server kept.
+      if (!recordsOutcome(data.report, patch)) {
+        setError(
+          t(
+            "adminBugReports.outcomeIncomplete",
+            "The server did not record the whole outcome. Reload the page and check the report.",
+          ),
+        );
+        return;
+      }
+      setForm(null);
+      setText("");
+      setOriginal(null);
+      onSaved(withActivity(data.report), report, opening);
+      const notice = data.notice;
       showToast(
-        t(
-          "adminBugReports.markedFixed",
-          "Marked fixed. The reporter is told when the next version starts.",
-        ),
-        "success",
+        notice === "sent"
+          ? t("adminBugReports.outcomeSent", "Saved. The reporter was emailed.")
+          : notice === "skipped"
+            ? t(
+                "adminBugReports.savedMailOff",
+                "Saved. Mail is off on this instance: the reporter is told in the app only.",
+              )
+            : notice === "opted_out"
+              ? t(
+                  "adminBugReports.savedMailOptedOut",
+                  "Saved. The reporter does not get emails about their reports, so they see the update in the app only.",
+                )
+              : notice === "failed"
+                ? t(
+                    "adminBugReports.savedMailFailed",
+                    "Saved, but the email failed: the reporter is told in the app only.",
+                  )
+                : done,
+        notice === "failed" ? "warning" : "success",
         "admin-bug-report-saved",
       );
     } finally {
@@ -1373,58 +1377,437 @@ function ReleaseActions({
     }
   };
 
-  if (!open) {
+  const saved = t("adminBugReports.saved", "Saved.");
+
+  if (!OPEN_STATUSES.includes(status) && !closedMeanwhile) {
+    const originalLink = (id: string) => {
+      const params = new URLSearchParams(searchParams);
+      params.set("report", id);
+      return `?${params.toString()}`;
+    };
+    const duplicateOf = report.admin.duplicateOf ?? null;
     return (
-      <div className="flex justify-end">
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={() => setOpen(true)}
-          disabled={blocked}
-        >
-          {t("adminBugReports.markFixed", "Fixed in the next version")}
-        </Button>
-      </div>
+      <section
+        data-outcome
+        className="border-border flex flex-col gap-3 rounded-md border p-3"
+      >
+        <h3 className="text-text-primary text-sm font-semibold">
+          {t("adminBugReports.outcome.title", "Outcome")}
+        </h3>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-text-primary text-sm">
+            {status === "resolved" && report.admin.resolvedVersion ? (
+              t(
+                "adminBugReports.outcome.resolvedLine",
+                "Resolved in version {{version}}.",
+                { version: report.admin.resolvedVersion },
+              )
+            ) : status === "resolved" ? (
+              t("adminBugReports.outcome.resolvedPlain", "Resolved.")
+            ) : status === "awaiting_release" ? (
+              t(
+                "adminBugReports.outcome.awaitingLine",
+                "Fixed. Waiting for the version after {{version}}.",
+                { version: report.admin.markedVersion ?? "?" },
+              )
+            ) : status === "duplicate" && duplicateOf ? (
+              <>
+                {t("adminBugReports.outcome.duplicateLine", "Duplicate of")}{" "}
+                <Link
+                  to={originalLink(duplicateOf.id)}
+                  className="text-accent underline"
+                  // NOTE: the original opens in this modal, so a draft typed here asks first.
+                  onClick={(event) => {
+                    event.preventDefault();
+                    const id = duplicateOf.id;
+                    void leave(() =>
+                      setSearchParams((params) => {
+                        params.set("report", id);
+                        return params;
+                      }),
+                    );
+                  }}
+                >
+                  {`#${duplicateOf.id}`}
+                </Link>
+              </>
+            ) : status === "duplicate" ? (
+              t("adminBugReports.outcome.duplicateGone", "Duplicate.")
+            ) : (
+              t("adminBugReports.outcome.notABugLine", "Not a bug.")
+            )}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {/* NOTE: a report marked fixed is resolved from here at once. Reopening it first would let its duplicates go. */}
+            {status === "awaiting_release" && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setPending("resolved");
+                  void submit(
+                    { status: "resolved", expectedStatus: status },
+                    saved,
+                  );
+                }}
+                loading={busy && pending === "resolved"}
+                disabled={blocked || busy}
+              >
+                <CircleCheck aria-hidden="true" />
+                {t("adminBugReports.outcome.resolved", "Resolved")}
+              </Button>
+            )}
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setPending(null);
+                void submit(
+                  { status: "triaged", expectedStatus: status },
+                  t("adminBugReports.outcome.reopened", "Reopened."),
+                );
+              }}
+              loading={busy && pending === null}
+              disabled={blocked || busy}
+            >
+              <RotateCcw aria-hidden="true" />
+              {t("adminBugReports.outcome.reopen", "Reopen")}
+            </Button>
+          </div>
+        </div>
+        {error && (
+          <p role="alert" className="text-error text-sm">
+            {error}
+          </p>
+        )}
+      </section>
     );
   }
 
+  const choices: {
+    value: Outcome | "accepted";
+    icon: React.ReactNode;
+    label: string;
+    // What the reporter is told, said before the click.
+    effect: string;
+  }[] = [
+    {
+      value: "resolved",
+      icon: <CircleCheck aria-hidden="true" />,
+      label: t("adminBugReports.outcome.resolved", "Resolved"),
+      effect: t(
+        "adminBugReports.outcome.resolvedEffect",
+        "Tells the reporter, and the reporters of its duplicates.",
+      ),
+    },
+    {
+      value: "awaiting_release",
+      icon: <Clock aria-hidden="true" />,
+      label: t(
+        "adminBugReports.outcome.nextVersion",
+        "Fix in the next version",
+      ),
+      effect: t(
+        "adminBugReports.outcome.nextVersionEffect",
+        "Tells the reporter that the fix is coming, and again when the version is live.",
+      ),
+    },
+    {
+      value: "duplicate",
+      icon: <Copy aria-hidden="true" />,
+      label: t("adminBugReports.outcome.duplicate", "Duplicate"),
+      effect: t(
+        "adminBugReports.outcome.duplicateEffect",
+        "Tells the reporter that it follows another report, and again when that one is resolved.",
+      ),
+    },
+    {
+      value: "not_a_bug",
+      icon: <CircleX aria-hidden="true" />,
+      label: t("adminBugReports.outcome.notABug", "Not a bug"),
+      effect: t(
+        "adminBugReports.outcome.notABugEffect",
+        "Tells the reporter, with your reply if you write one.",
+      ),
+    },
+    ...(status === "accepted"
+      ? []
+      : [
+          {
+            value: "accepted" as const,
+            icon: <ThumbsUp aria-hidden="true" />,
+            label: t("adminBugReports.outcome.accept", "Accept"),
+            effect: t(
+              "adminBugReports.outcome.acceptEffect",
+              "Tells the reporter. The report stays open.",
+            ),
+          },
+        ]),
+  ];
+
+  // NOTE: fazer-ai/projects#1103, opening a New report triages it while a form may already be open, and that move is
+  // nobody's outcome.
+  const expectedFrom = (from: BugReportStatus): BugReportStatus =>
+    from === "new" && status === "triaged" ? "triaged" : from;
+  const expectedStatus = expectedFrom(seen ?? status);
+  // NOTE: Only these two outcomes have the reply field, and leaving them clears it.
+  const losesReply = (value: (typeof choices)[number]["value"]) =>
+    text.trim() !== "" &&
+    (value === form || (value !== "not_a_bug" && value !== "awaiting_release"));
+  // NOTE: `from` is the status on screen at the click, which another admin may change while the
+  // confirmation is open.
+  const choose = (
+    value: (typeof choices)[number]["value"],
+    from: BugReportStatus,
+  ) => {
+    setError(null);
+    if (value === "accepted" || value === "resolved") {
+      // NOTE: an open form closes only once the save went through (submit), so a failed one
+      // neither hides what was typed nor leaves it unguarded.
+      setPending(value);
+      void submit({ status: value, expectedStatus: expectedFrom(from) }, saved);
+      return;
+    }
+    if (form === value) {
+      setForm(null);
+      setText("");
+      setOriginal(null);
+      return;
+    }
+    if (value === "duplicate") setText("");
+    setSeen(from);
+    setForm(value);
+  };
+  const save = () => {
+    if (form === "awaiting_release") {
+      void submit(
+        {
+          status: "awaiting_release",
+          expectedStatus,
+          ...(text.trim() ? { releaseNote: text } : {}),
+        },
+        t(
+          "adminBugReports.markedFixed",
+          "Marked fixed. The reporter is told when the next version starts.",
+        ),
+      );
+    } else if (form === "duplicate") {
+      if (original === null) return;
+      void submit(
+        { status: "duplicate", duplicateOf: original, expectedStatus },
+        saved,
+      );
+    } else if (form === "not_a_bug") {
+      void submit(
+        {
+          status: "not_a_bug",
+          expectedStatus,
+          ...(text.trim() ? { message: text } : {}),
+        },
+        saved,
+      );
+    }
+  };
+
+  // NOTE: fazer-ai/projects#1103, one row of outcomes that never changes. Resolved and Accept save at once; the other
+  // three open their field below the row with one Save, and choosing another outcome (or the same one
+  // again) closes it, so there is no Cancel.
   return (
-    <section className="flex flex-col gap-3 rounded-md border border-border p-3">
-      <h3 className="text-sm font-semibold text-text-primary">
-        {t("adminBugReports.markFixed", "Fixed in the next version")}
+    <section
+      data-outcome
+      className="border-border flex flex-col gap-3 rounded-md border p-3"
+    >
+      <h3 className="text-text-primary flex items-center gap-1.5 text-sm font-semibold">
+        {t("adminBugReports.outcome.title", "Outcome")}
+        <HelpPopover
+          label={t("adminBugReports.outcome.title", "Outcome")}
+          content={
+            <dl className="flex flex-col gap-2">
+              {choices.map((choice) => (
+                <div key={choice.value}>
+                  <dt className="font-semibold">{choice.label}</dt>
+                  <dd>{choice.effect}</dd>
+                </div>
+              ))}
+              <div>
+                <dd>
+                  {t(
+                    "adminBugReports.outcome.emailNote",
+                    "Everyone is told in the app. Resolved, Duplicate and Not a bug also go by email to those who turned it on.",
+                  )}
+                </dd>
+              </div>
+            </dl>
+          }
+        />
       </h3>
-      <fieldset disabled={busy} className="flex min-w-0 flex-col gap-3">
-        <FormField
-          label={t(
-            "adminBugReports.releaseNoteLabel",
-            "Reply to the reporter (optional)",
+      {closedMeanwhile && (
+        <p role="status" className="text-warning text-sm">
+          {t(
+            "adminBugReports.outcome.closedMeanwhileLeave",
+            "Another operator closed this report meanwhile. Copy what you wrote before you leave.",
           )}
-          helperText={t(
-            "adminBugReports.releaseNoteHelp",
-            "The reporter sees it now in their reports. If they get emails about them, the “fixed in version X” one quotes it.",
-          )}
-        >
-          <Textarea
-            rows={3}
-            value={note}
-            onChange={(event) => setNote(event.target.value)}
-          />
-        </FormField>
-      </fieldset>
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {choices.map((choice) => {
+          const direct =
+            choice.value === "accepted" || choice.value === "resolved";
+          const chosen = form === choice.value;
+          return (
+            <Button
+              key={choice.value}
+              variant={chosen ? "primary" : "secondary"}
+              size="sm"
+              aria-pressed={direct ? undefined : chosen}
+              // NOTE: with a report closed meanwhile, only the open outcome answers, and closing it drops what was typed.
+              disabled={blocked || busy || (closedMeanwhile && !chosen)}
+              loading={busy && direct && pending === choice.value}
+              onClick={() => {
+                if (losesReply(choice.value)) {
+                  setAsking({ value: choice.value, seen: status });
+                  return;
+                }
+                choose(choice.value, status);
+              }}
+            >
+              {choice.icon}
+              {choice.label}
+            </Button>
+          );
+        })}
+      </div>
+      {form !== null && (
+        <p className="text-text-secondary text-sm">
+          {choices.find((choice) => choice.value === form)?.effect}
+        </p>
+      )}
+      {form === "duplicate" ? (
+        <OriginalPicker
+          reportId={report.id}
+          value={original}
+          onChange={setOriginal}
+          disabled={busy}
+        />
+      ) : form !== null ? (
+        <fieldset disabled={busy} className="flex min-w-0 flex-col gap-3">
+          <FormField
+            label={t(
+              "adminBugReports.releaseNoteLabel",
+              "Reply to the reporter (optional)",
+            )}
+          >
+            <Textarea
+              rows={3}
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+            />
+          </FormField>
+        </fieldset>
+      ) : null}
       {error && (
         <p role="alert" className="text-sm text-error">
           {error}
         </p>
       )}
-      <div className="flex justify-end gap-2">
-        <Button variant="ghost" onClick={() => setOpen(false)} disabled={busy}>
-          {t("common.cancel", "Cancel")}
-        </Button>
-        <Button onClick={() => void mark()} loading={busy} disabled={blocked}>
-          {t("adminBugReports.markFixedConfirm", "Mark fixed")}
-        </Button>
-      </div>
+      {form !== null && (
+        <div className="flex justify-end">
+          <Button
+            onClick={() => {
+              setPending(form);
+              save();
+            }}
+            loading={busy && pending === form}
+            disabled={
+              blocked ||
+              closedMeanwhile ||
+              (form === "duplicate" && original === null)
+            }
+          >
+            <Save aria-hidden="true" />
+            {t("adminBugReports.outcome.save", "Save outcome")}
+          </Button>
+        </div>
+      )}
+      <DiscardDialog
+        open={asking !== null}
+        onKeep={() => setAsking(null)}
+        onDiscard={() => {
+          if (asking === null) return;
+          setAsking(null);
+          choose(asking.value, asking.seen);
+        }}
+      />
     </section>
+  );
+}
+
+// NOTE: fazer-ai/projects#1103, the original of a duplicate, chosen from the other reports instead of typed by number:
+// searched by number or by the description's text, a page at a time. The server leaves out this
+// report and the reports that follow it, which the save would refuse as a cycle.
+const ORIGINAL_PAGE_SIZE = 8;
+
+function OriginalPicker({
+  reportId,
+  value,
+  onChange,
+  disabled,
+}: {
+  reportId: string;
+  value: string | null;
+  onChange: (id: string) => void;
+  disabled: boolean;
+}) {
+  const { t } = useTranslation();
+  const load = async (q: string, page: number) => {
+    const { data } = await settled(
+      api.api.admin["bug-reports"].get({
+        query: {
+          candidatesFor: reportId,
+          ...(q ? { q } : {}),
+          page,
+          pageSize: ORIGINAL_PAGE_SIZE,
+        },
+      }),
+    );
+    if (!data || !("reports" in data)) return null;
+    return {
+      items: data.reports,
+      total: data.total,
+      page: data.page,
+      pageSize: data.pageSize,
+      totalPages: data.totalPages,
+    };
+  };
+  return (
+    <PagedSearchPicker<AdminReport>
+      label={t("adminBugReports.outcome.originalLabel", "Original report")}
+      searchLabel={t(
+        "adminBugReports.outcome.originalSearch",
+        "Search by number or text",
+      )}
+      emptyTitle={t(
+        "adminBugReports.outcome.originalNone",
+        "No report matches",
+      )}
+      noun={(count) => t("adminBugReports.noun", "reports", { count })}
+      load={load}
+      itemKey={(item) => item.id}
+      value={value}
+      onChange={onChange}
+      disabled={disabled}
+      renderItem={(item) => (
+        <span className="flex min-w-0 flex-col gap-1">
+          <span className="text-text-primary line-clamp-2 break-words">
+            <span className="text-text-muted tabular-nums">{`#${item.id}`}</span>
+            {` · ${item.description}`}
+          </span>
+          <span className="flex items-center gap-2">
+            <BugReportStatusBadge status={item.server.status} />
+          </span>
+        </span>
+      )}
+    />
   );
 }
 
@@ -1528,6 +1911,7 @@ const TITLE_MAX = 80;
 function TrackerIssue({
   report,
   blocked,
+  onDraft,
   onStart,
   onDone,
   onCreated,
@@ -1535,6 +1919,7 @@ function TrackerIssue({
 }: {
   report: AdminReport;
   blocked: boolean;
+  onDraft: (dirty: boolean) => void;
   onStart: () => number;
   onDone: (opening: number) => void;
   onCreated: (issueUrl: string, opening: number) => void;
@@ -1601,7 +1986,14 @@ function TrackerIssue({
   // NOTE: issue text being rewritten counts as unsaved in the report modal (docs/unsaved-changes.md,
   // pattern B), so closing the modal asks first.
   // NOTE: hidden by Cancel, the rewritten text is kept, and still guarded.
-  useUnsavedChanges(title !== initialTitle || body !== report.description);
+  const draft = title !== initialTitle || body !== report.description;
+  useUnsavedChanges(draft);
+  const onDraftRef = useRef(onDraft);
+  onDraftRef.current = onDraft;
+  useEffect(() => {
+    onDraftRef.current(draft);
+  }, [draft]);
+  useEffect(() => () => onDraftRef.current(false), []);
 
   // NOTE: Retry on a visibility check that failed reads it again.
   const [checkAttempt, setCheckAttempt] = useState(0);

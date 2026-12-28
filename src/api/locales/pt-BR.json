@@ -33,6 +33,12 @@
       "preheader": "Os relatos de problema de {{appName}} vão chegar a este endereço.",
       "subject": "Teste do destino {{name}} em {{appName}}"
     },
+    "bugReportDuplicate": {
+      "body": "A equipe já conhece este problema pelo relato #{{original}}. O seu relato acompanha esse, e você recebe um e-mail quando ele for corrigido.",
+      "heading": "Já relatado como #{{original}}",
+      "preheader": "O seu relato #{{id}} acompanha o relato #{{original}}.",
+      "subject": "O problema que você relatou em {{appName}} já tinha sido relatado"
+    },
     "bugReportNew": {
       "body": "{{reporter}} relatou um problema em {{appName}}:",
       "cta": "Abrir no Admin",
@@ -40,6 +46,11 @@
       "heading": "Relato #{{id}}",
       "preheader": "{{reporter}} relatou um problema.",
       "subject": "Novo relato de problema #{{id}} em {{appName}}"
+    },
+    "bugReportNotABug": {
+      "heading": "O seu relato foi fechado como não é bug",
+      "preheader": "A equipe olhou o seu relato e o fechou como não é bug.",
+      "subject": "Sobre o problema que você relatou em {{appName}}"
     },
     "bugReportReply": {
       "cta": "Ver e responder",
@@ -51,13 +62,17 @@
     },
     "bugReportResolved": {
       "body": "O problema que você relatou em {{appName}} foi corrigido na versão {{version}}. Obrigado por avisar.",
+      "bodyPlain": "O problema que você relatou em {{appName}} foi resolvido. Obrigado por avisar.",
       "cta": "Ver seus relatos",
       "footer": "Você recebeu este e-mail porque relatou um problema em {{appName}}.",
       "heading": "Corrigido na versão {{version}}",
+      "headingPlain": "Resolvido",
       "noteLead": "A equipe escreveu:",
       "preheader": "O problema que você relatou em {{appName}} foi corrigido na versão {{version}}.",
+      "preheaderPlain": "O problema que você relatou em {{appName}} foi resolvido.",
       "reportLead": "O seu relato:",
-      "subject": "Corrigido na versão {{version}}: o problema que você relatou"
+      "subject": "Corrigido na versão {{version}}: o problema que você relatou",
+      "subjectPlain": "Resolvido: o problema que você relatou"
     },
     "buttonFallback": "Se o botão não funcionar, copie este link e cole no navegador:",
     "exportReady": {
@@ -238,8 +253,14 @@
     "bugReport": {
       "accountChanged": "Este navegador agora está conectado com outra conta. Recarregue a página para relatar com essa conta.",
       "alreadyAwaiting": "Este relato já está aguardando a próxima versão. Responda a quem relatou",
+      "alreadyDuplicate": "Este relato já é um duplicado. Reabra o relato para informar outro original",
+      "alreadyNotABug": "Este relato já está fechado como não é bug. Responda a quem relatou",
       "descriptionRequired": "Descreva o problema",
       "descriptionTooLong": "A descrição pode ter no máximo {{max}} caracteres",
+      "duplicateMoved": "O relato #{{id}} mudou enquanto isso. Abra o relato e tente de novo",
+      "duplicateOriginal": "Informe o número do relato original",
+      "duplicateSelf": "Um relato não pode ser duplicado dele mesmo",
+      "duplicateStatus": "O relato original só vai junto com o estado duplicate",
       "fieldTooLong": "{{field}} pode ter no máximo {{max}} caracteres",
       "imageEmpty": "Uma imagem está vazia",
       "imageEncoding": "Uma imagem não está em base64 válido",
@@ -249,11 +270,15 @@
       "issueUrl": "O link da issue precisa ser uma URL http(s)",
       "messageLimit": "No máximo {{max}} respostas por hora. Tente de novo mais tarde",
       "messageRequired": "Escreva a resposta",
+      "messageStatus": "Uma mensagem a quem relatou só vai junto com o estado not_a_bug",
       "messageTooLong": "A resposta pode ter no máximo {{max}} caracteres",
       "notFound": "Relato não encontrado",
+      "originalNotABug": "O relato #{{id}} foi fechado como \"não é bug\". Reabra-o ou feche este como \"não é bug\" também",
+      "originalNotFound": "Não existe o relato #{{id}}",
       "perClientLimit": "No máximo {{max}} relatos por hora por este cliente MCP. Tente mais tarde",
       "perPersonLimit": "No máximo {{max}} relatos por hora. Tente mais tarde",
       "releaseNoteStatus": "Uma resposta para a próxima versão só vai junto com o estado awaiting_release",
+      "statusChanged": "Este relato mudou enquanto isso. Abra de novo e escolha o desfecho.",
       "tooManyImages": "No máximo {{max}} imagens por relato"
     },
     "bugReportDestination": {
@@ -909,12 +934,15 @@
         "summary": "Listar os destinos de relatos (operador)"
       },
       "listTheReportsAdminInbox": {
+        "candidatesFor": "O número de um relato. Lista só os relatos dos quais ele pode ser marcado como duplicado, o que deixa de fora ele mesmo e os que o acompanham.",
         "description": "Lista os relatos de todas as organizações por número de página, do mais novo para o mais antigo. A lista pode mostrar apenas relatos com novas respostas de quem os enviou. Exige a sessão do operador da instância.",
         "newReply": "Use `newReply=true` para incluir apenas relatos em que a pessoa que os enviou escreveu desde a última vez que o operador os abriu.",
+        "open": "`true` lista só os relatos que ainda esperam um desfecho: `new`, `triaged` e `accepted`. `status` vale mais que ele.",
+        "q": "O número de um relato (com ou sem `#` na frente) ou um texto contido na descrição.",
         "summary": "Listar os relatos (operador)"
       },
       "markAReportAsReadAdmin": {
-        "description": "Limpa a marca de resposta nova até `upTo`, o horário da mensagem mais nova que o relato carregou no Admin (agora, quando omitido). O Admin chama esta rota quando o relato é aberto.",
+        "description": "Limpa a marca de resposta nova até `upTo`, o horário da mensagem mais nova que o relato carregou no Admin (agora, quando omitido). O Admin chama esta rota quando o relato é aberto: um relato ainda `new` passa a `triaged` nessa hora (`triaged: true`), o que não é novidade para quem relatou.",
         "summary": "Marcar um relato como lido (operador)"
       },
       "markOneOfMyReportsAs": {
@@ -930,7 +958,7 @@
         "summary": "Ler uma imagem de um relato (operador)"
       },
       "readAReportAdmin": {
-        "description": "O relato com os campos de triagem, `deliveries`, a conversa com quem relatou (`messages`, da mais antiga à mais nova) e `runningVersion`, a versão que um `resolvedVersion` vazio assume.",
+        "description": "O relato com os campos de triagem, `deliveries`, a conversa com quem relatou (`messages`, da mais antiga à mais nova) e `runningVersion`, a versão em execução agora, que a mudança para `awaiting_release` marca.",
         "summary": "Ler um relato (operador)"
       },
       "readATrackerDestinationSRepository": {
@@ -944,6 +972,10 @@
       "readOneOfMyReports": {
         "description": "O relato e a conversa com a equipe (`messages`, da mais antiga para a mais nova). A nota interna nunca vem. 404 para um relato que não é de quem chama, ou que não é desta organização.",
         "summary": "Ler um dos meus relatos"
+      },
+      "recordAnOutcomeAdmin": {
+        "description": "A mesma mudança de `status` do PATCH, com `expectedStatus` obrigatório, para que um desfecho escolhido numa tela desatualizada nunca desfaça o de outro operador. `duplicateOf`, `message` e `releaseNote` seguem as regras do PATCH.",
+        "summary": "Registrar um desfecho (operador)"
       },
       "reportAProblem": {
         "accountConflict": "Conflito. A sessão do navegador pertence a uma conta diferente da indicada em `?account=<id>`.",
@@ -960,9 +992,14 @@
       "theImageBase64AData": "A imagem, em base64 (um prefixo de data: URL é aceito).",
       "theReplyMayBeEmpty": "A resposta. Pode vir vazia quando traz imagens.",
       "triageAReportAdmin": {
-        "description": "Atualiza os dados de triagem de um relato, e mudar o estado avisa quem o enviou no app. Mover o relato para `resolved` envia um e-mail a quem o enviou, se a pessoa tiver ligado esses e-mails. Mover para `awaiting_release` adia a resolução e o e-mail até que uma versão posterior entre em execução.",
+        "conflict": "Conflito, e nada muda: `expectedStatus` já não é o estado do relato, um `releaseNote`, `message` ou `duplicateOf` veio para um relato que já está naquele estado, ou o relato original virou duplicado nesse meio-tempo.",
+        "description": "Muda o estado, a nota interna, o link da issue ou a versão da correção, e um texto vazio limpa o campo. Mudar o estado avisa quem relatou, e `resolved`, `duplicate` e `not_a_bug` também por e-mail, se ligado. Resolver um relato resolve os duplicados dele, e reabrir devolve os duplicados a `triaged`.",
+        "duplicateOf": "Obrigatório na mudança para `duplicate`, e só com ela: o número do relato que este repete (com ou sem `#` na frente). Dá 400 quando esse relato não existe, ou quando é este mesmo ou um dos duplicados dele. O vínculo fica com o relato original da cadeia.",
+        "expectedStatus": "O estado que quem chamou viu. Um relato que já está em outro estado responde 409 e não muda.",
+        "message": "Só junto com a mudança para `not_a_bug`: uma resposta que quem relatou vê na conversa e que o e-mail leva.",
         "releaseNote": "Use apenas ao mover o relato para `awaiting_release`. Quem enviou o relato vê a resposta imediatamente, e o e-mail de resolução a cita.",
-        "response": "Retorna o relato atualizado. Quando o relato passa para `resolved`, `notice` indica se o e-mail de resolução foi enviado (`sent`), não se aplica porque o e-mail está desligado aqui ou a pessoa saiu da organização (`skipped`), quem relatou não tem esses e-mails ligados (`opted_out`) ou falhou (`failed`). A atualização é salva em todos os casos.",
+        "resolvedVersion": "A versão que o e-mail de `resolved` cita. Sem ela, o e-mail diz que o problema foi resolvido e não cita versão.",
+        "response": "Retorna o relato atualizado. Quando o relato passa para `resolved`, `duplicate` ou `not_a_bug`, `notice` indica se o e-mail foi enviado (`sent`), não se aplica porque o e-mail está desligado aqui ou a pessoa saiu da organização (`skipped`), quem relatou não tem esses e-mails ligados (`opted_out`) ou falhou (`failed`). A atualização é salva em todos os casos.",
         "summary": "Fazer a triagem de um relato (operador)"
       },
       "whetherAnyOfMyReportsHas": {

@@ -479,14 +479,15 @@ describeIntegration("news on a bug report (fazer-ai/projects#1374)", () => {
     });
     expect(await rowsOf(op.user.id)).toEqual([]);
 
-    await patch({ status: "duplicate" }, { by: bob, to: own });
+    await patch({ status: "duplicate", duplicateOf: id }, { by: bob, to: own });
     published = [];
     await patch({ status: "resolved" }, { to: own });
     const { items } = await inbox(op.cookie);
     expect(items.map((n) => n.bugReportUpdate)).toEqual([
       expect.objectContaining({
         status: "resolved",
-        version: config.packageInfo.version,
+        // NOTE: resolved by hand names no version (fazer-ai/projects#1103).
+        version: null,
       }),
     ]);
     // NOTE: the correction reaches the tabs already open too.
@@ -648,6 +649,128 @@ describeIntegration("news on a bug report (fazer-ai/projects#1374)", () => {
     expect(await rowsOf(ana.user.id)).toHaveLength(1);
     expect((await inbox(ana.cookie)).items[0]?.bugReportUpdate?.status).toBe(
       "resolved",
+    );
+  });
+
+  // NOTE: fazer-ai/projects#1103. The outcomes tell the reporter in the app too, those of the reports that
+  // follow another included.
+  test("a duplicate hears it follows another, then that the other was fixed, then that it was reopened", async () => {
+    const bia = await person("bia@example.com");
+    const copy = await file(bia, "Same hang");
+    await patch({ status: "duplicate", duplicateOf: id }, { to: copy });
+    const now = async () => {
+      const { items, unread } = await inbox(bia.cookie);
+      expect([items.length, unread]).toEqual([1, 1]);
+      return items[0]?.bugReportUpdate;
+    };
+    expect(await now()).toMatchObject({ id: copy, status: "duplicate" });
+    await patch({ status: "resolved", resolvedVersion: "3.0.0" });
+    expect(await now()).toMatchObject({ status: "resolved", version: "3.0.0" });
+    await patch({ status: "triaged" });
+    expect(await now()).toMatchObject({ status: "triaged", version: null });
+  });
+
+  test("deleting the original sends its duplicates back to Triaged and tells their reporters, and leaves alone one already resolved", async () => {
+    const bia = await person("bia@example.com");
+    const copy = await file(bia, "Same hang");
+    await patch({ status: "duplicate", duplicateOf: id }, { to: copy });
+    const fixed = await file(ana, "Import hangs");
+    const done = await file(bia, "Import too");
+    await patch({ status: "duplicate", duplicateOf: fixed }, { to: done });
+    await patch(
+      { status: "resolved", resolvedVersion: "3.0.0" },
+      { to: fixed },
+    );
+    const remove = (by: Person, report: string) =>
+      api(`/api/v1/bug-reports/${report}`, {
+        method: "DELETE",
+        headers: withCookie(by.cookie),
+      });
+    const states = () =>
+      prisma.bugReport.findMany({
+        where: { id: { in: [BigInt(copy), BigInt(done)] } },
+        orderBy: { id: "asc" },
+        select: { status: true, duplicateOfId: true, resolvedVersion: true },
+      });
+    // NOTE: nobody but its reporter deletes it, and a refused delete releases nothing.
+    expect((await remove(bia, id)).status).toBe(404);
+    expect((await states())[0]?.status).toBe("DUPLICATE");
+    published = [];
+    for (const original of [id, fixed])
+      expect((await remove(ana, original)).status).toBe(200);
+    expect(await states()).toEqual([
+      { status: "TRIAGED", duplicateOfId: null, resolvedVersion: null },
+      { status: "RESOLVED", duplicateOfId: null, resolvedVersion: "3.0.0" },
+    ]);
+    const { items } = await inbox(bia.cookie);
+    expect(
+      items.map((n) => [n.bugReportUpdate?.id, n.bugReportUpdate?.status]),
+    ).toEqual([
+      [copy, "triaged"],
+      [done, "resolved"],
+    ]);
+    expect(toldAgain()).toBe(true);
+  });
+
+  test("a duplicate of a report already fixed hears only of the fix, and nobody of their own marking", async () => {
+    await patch({ status: "resolved", resolvedVersion: "3.0.0" });
+    const bia = await person("bia@example.com");
+    const copy = await file(bia, "Same hang");
+    const own = await file(op, "Mine too");
+    const outcome = async (report: string) => {
+      const res = await json(
+        `/api/admin/bug-reports/${report}/outcome`,
+        "POST",
+        { status: "duplicate", expectedStatus: "new", duplicateOf: id },
+        withCookie(op.cookie),
+      );
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+    expect(await outcome(copy)).toMatchObject({
+      report: { server: { status: "resolved" } },
+    });
+    await outcome(own);
+    expect(await rowsOf(bia.user.id)).toHaveLength(1);
+    expect((await inbox(bia.cookie)).items[0]?.bugReportUpdate).toMatchObject({
+      status: "resolved",
+      version: "3.0.0",
+    });
+    expect(await rowsOf(op.user.id)).toEqual([]);
+  });
+
+  test("Not a bug puts its message in the one notice of the move", async () => {
+    await patch({ status: "not_a_bug", message: "That is the key repeat." });
+    const { items, unread } = await inbox(ana.cookie);
+    expect(unread).toBe(1);
+    expect(items[0]?.bugReportUpdate).toMatchObject({
+      status: "not_a_bug",
+      excerpt: "That is the key repeat.",
+    });
+  });
+
+  test("the emails of an outcome go in the language the report was filed in", async () => {
+    const filed = async (description: string) => {
+      const res = await json(
+        "/api/v1/bug-reports",
+        "POST",
+        { description, context: { locale: "pt-BR" } },
+        withCookie(ana.cookie),
+      );
+      return ((await res.json()) as { report: { id: string } }).report.id;
+    };
+    const closed = await filed("Repete a tecla");
+    const copy = await filed("Trava ao exportar");
+    await patch({ status: "not_a_bug" }, { to: closed });
+    await patch({ status: "duplicate", duplicateOf: id }, { to: copy });
+    await patch({ status: "resolved" });
+    expect(mailOutbox.map((m) => m.subject).sort()).toEqual(
+      [
+        `Sobre o problema que você relatou em ${config.appName}`,
+        `O problema que você relatou em ${config.appName} já tinha sido relatado`,
+        "Resolved: the problem you reported",
+        "Resolvido: o problema que você relatou",
+      ].sort(),
     );
   });
 

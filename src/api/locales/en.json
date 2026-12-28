@@ -33,6 +33,12 @@
       "preheader": "Problem reports of {{appName}} will reach this address.",
       "subject": "Test of the destination {{name}} in {{appName}}"
     },
+    "bugReportDuplicate": {
+      "body": "The team already knows this problem from report #{{original}}. Your report follows it, and you get an email when it is fixed.",
+      "heading": "Already reported as #{{original}}",
+      "preheader": "Your report #{{id}} follows report #{{original}}.",
+      "subject": "The problem you reported in {{appName}} was already reported"
+    },
     "bugReportNew": {
       "body": "{{reporter}} reported a problem in {{appName}}:",
       "cta": "Open in the Admin",
@@ -40,6 +46,11 @@
       "heading": "Report #{{id}}",
       "preheader": "{{reporter}} reported a problem.",
       "subject": "New problem report #{{id}} in {{appName}}"
+    },
+    "bugReportNotABug": {
+      "heading": "Your report was closed as not a bug",
+      "preheader": "The team looked at your report and closed it as not a bug.",
+      "subject": "About the problem you reported in {{appName}}"
     },
     "bugReportReply": {
       "cta": "See and answer",
@@ -51,13 +62,17 @@
     },
     "bugReportResolved": {
       "body": "The problem you reported in {{appName}} was fixed in version {{version}}. Thank you for letting us know.",
+      "bodyPlain": "The problem you reported in {{appName}} was resolved. Thank you for letting us know.",
       "cta": "See your reports",
       "footer": "You received this email because you reported a problem in {{appName}}.",
       "heading": "Fixed in version {{version}}",
+      "headingPlain": "Resolved",
       "noteLead": "The team wrote:",
       "preheader": "The problem you reported in {{appName}} was fixed in version {{version}}.",
+      "preheaderPlain": "The problem you reported in {{appName}} was resolved.",
       "reportLead": "Your report:",
-      "subject": "Fixed in version {{version}}: the problem you reported"
+      "subject": "Fixed in version {{version}}: the problem you reported",
+      "subjectPlain": "Resolved: the problem you reported"
     },
     "buttonFallback": "If the button doesn't work, copy this link into your browser:",
     "exportReady": {
@@ -238,8 +253,14 @@
     "bugReport": {
       "accountChanged": "This browser is now signed in as another account. Reload the page to report as that account.",
       "alreadyAwaiting": "This report is already waiting for the next version. Answer the reporter instead",
+      "alreadyDuplicate": "This report is already a duplicate. Reopen it to name another original",
+      "alreadyNotABug": "This report is already closed as not a bug. Answer the reporter instead",
       "descriptionRequired": "Describe the problem",
       "descriptionTooLong": "The description must be at most {{max}} characters",
+      "duplicateMoved": "Report #{{id}} changed meanwhile; open it and try again",
+      "duplicateOriginal": "Name the report this one repeats",
+      "duplicateSelf": "A report cannot repeat itself",
+      "duplicateStatus": "The original goes only with the status duplicate",
       "fieldTooLong": "{{field}} must be at most {{max}} characters",
       "imageEmpty": "An image is empty",
       "imageEncoding": "An image is not valid base64",
@@ -249,11 +270,15 @@
       "issueUrl": "The issue link must be an http(s) URL",
       "messageLimit": "At most {{max}} replies per hour. Try again later",
       "messageRequired": "Write the reply",
+      "messageStatus": "A message to the reporter goes only with the status not_a_bug",
       "messageTooLong": "The reply must be at most {{max}} characters",
       "notFound": "Report not found",
+      "originalNotABug": "Report #{{id}} is closed as not a bug. Reopen it, or close this one as not a bug too",
+      "originalNotFound": "There is no report #{{id}}",
       "perClientLimit": "At most {{max}} reports per hour through this MCP client. Try again later",
       "perPersonLimit": "At most {{max}} reports per hour. Try again later",
       "releaseNoteStatus": "A reply for the next version goes only with the status awaiting_release",
+      "statusChanged": "This report changed meanwhile. Open it again and choose its outcome.",
       "tooManyImages": "At most {{max}} images per report"
     },
     "bugReportDestination": {
@@ -909,12 +934,15 @@
         "summary": "List the report destinations (operator)"
       },
       "listTheReportsAdminInbox": {
+        "candidatesFor": "The number of a report. Lists only the reports it can be marked a duplicate of, which leaves out itself and the reports that follow it.",
         "description": "Lists reports across organizations by page number, newest first. The list can focus on reports with new replies from the reporter. Requires the instance operator's session.",
         "newReply": "Use `newReply=true` to include only reports whose reporter wrote since the operator last opened them.",
+        "open": "`true` lists only the reports still waiting on an outcome: `new`, `triaged` and `accepted`. `status` wins over it.",
+        "q": "The number of a report (with or without a leading `#`) or text its description holds.",
         "summary": "List the reports (operator)"
       },
       "markAReportAsReadAdmin": {
-        "description": "Clears its new-reply marker up to `upTo`, the time of the newest message the Admin's report loaded (now when left out). The Admin calls it when the report is opened.",
+        "description": "Clears its new-reply marker up to `upTo`, the time of the newest message the Admin's report loaded (now when left out). The Admin calls it when the report is opened: a report still `new` becomes `triaged` then (`triaged: true`), which is no news for the reporter.",
         "summary": "Mark a report as read (operator)"
       },
       "markOneOfMyReportsAs": {
@@ -930,7 +958,7 @@
         "summary": "Read an image of a report (operator)"
       },
       "readAReportAdmin": {
-        "description": "The report with its triage fields, `deliveries`, the conversation with the reporter (`messages`, oldest first) and `runningVersion`, the version an empty `resolvedVersion` resolves to.",
+        "description": "The report with its triage fields, `deliveries`, the conversation with the reporter (`messages`, oldest first) and `runningVersion`, the version running now, which a move into `awaiting_release` marks.",
         "summary": "Read a report (operator)"
       },
       "readATrackerDestinationSRepository": {
@@ -944,6 +972,10 @@
       "readOneOfMyReports": {
         "description": "The report and its conversation with the team (`messages`, oldest first). The internal note is never included. 404 for a report that is not the caller's, or not of this organization.",
         "summary": "Read one of my reports"
+      },
+      "recordAnOutcomeAdmin": {
+        "description": "The same move into `status` as the PATCH, with `expectedStatus` required, so an outcome chosen on a stale screen never undoes another operator's. `duplicateOf`, `message` and `releaseNote` follow the PATCH's rules.",
+        "summary": "Record an outcome (operator)"
       },
       "reportAProblem": {
         "accountConflict": "Conflict. The browser session belongs to a different account from the one specified by `?account=<id>`.",
@@ -960,9 +992,14 @@
       "theImageBase64AData": "The image, base64 (a data: URL prefix is accepted).",
       "theReplyMayBeEmpty": "The reply. May be empty when it carries images.",
       "triageAReportAdmin": {
-        "description": "Updates a report's triage details, and a status change notifies the reporter in the app. Moving it to `resolved` emails the reporter, if they turned these emails on. Moving it to `awaiting_release` defers resolution and email until a later version starts.",
+        "conflict": "Conflict, and nothing changes: `expectedStatus` is no longer the report's status, a `releaseNote`, `message` or `duplicateOf` came for a report already in that status, or the original became a duplicate meanwhile.",
+        "description": "Changes the status, internal note, issue link or fixed-in version, and an empty string clears a text field. A status change notifies the reporter in the app, and `resolved`, `duplicate` and `not_a_bug` also email them, if they turned these emails on. Resolving a report resolves its duplicates, and reopening it sends them back to `triaged`.",
+        "duplicateOf": "Required by a move into `duplicate`, and only with it: the number of the report this one repeats (with or without a leading `#`). A 400 when there is no such report, or when it is this one or one of its duplicates. The link is kept to the root of that report.",
+        "expectedStatus": "The status the caller saw. A report whose status is another by now answers 409 and is not changed.",
+        "message": "Only with a move into `not_a_bug`: a reply the reporter sees in the conversation and the email carries.",
         "releaseNote": "Use only when moving the report to `awaiting_release`. The reporter sees this reply immediately, and the resolution email quotes it.",
-        "response": "Returns the updated report. When the report moves to `resolved`, `notice` indicates whether the resolution email was `sent`, `skipped` (mail is off here, or they left the organization), `opted_out` (the reporter does not have these emails on) or `failed`. The update is saved in every case.",
+        "resolvedVersion": "The version the `resolved` email names. Without it the email says the problem was resolved and names no version.",
+        "response": "Returns the updated report. When the report moves to `resolved`, `duplicate` or `not_a_bug`, `notice` indicates whether the email was `sent`, `skipped` (mail is off here, or they left the organization), `opted_out` (the reporter does not have these emails on) or `failed`. The update is saved in every case.",
         "summary": "Triage a report (operator)"
       },
       "whetherAnyOfMyReportsHas": {

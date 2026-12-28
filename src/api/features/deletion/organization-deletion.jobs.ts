@@ -28,6 +28,7 @@
 
 import { CLOCK_SKEW_MS } from "@/api/features/attachments/attachments.jobs";
 import { deleteObject } from "@/api/features/attachments/attachments.storage";
+import { releaseDuplicatesOfOrganization } from "@/api/features/bug-reports/bug-reports.service";
 import {
   type ClaimedJob,
   type JobHandler,
@@ -704,6 +705,7 @@ export async function deleteRowBatches(
     // NOTE: the memberships go in the last transaction, all at once: a batch could take the last
     // active owner while members stay, which the deferred owner check refuses at commit.
     if (table === "organization_members") continue;
+    if (table === "bug_reports") await releaseDuplicatesOfOrganization(orgId);
     for (;;) {
       if (worked && Date.now() - started >= budgetMs) return "paused";
       const step = await prisma.$transaction(

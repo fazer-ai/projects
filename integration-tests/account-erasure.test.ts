@@ -1604,6 +1604,64 @@ describeIntegration("account erasure at the due date", () => {
     expect(await traces([ana.id], ["ana@example.com"])).toEqual([]);
   });
 
+  // NOTE: fazer-ai/projects#1103. Someone else's report follows theirs, from another organization.
+  test("the reports that followed theirs go back to Triaged and their reporters are told, and one already resolved stays", async () => {
+    const { user: ana, orgId: orgA } = await signUp(
+      "ana@example.com",
+      "time-a",
+    );
+    const { user: bia, orgId } = await signUp("bia@example.com", "time-b");
+    const file = (org: bigint, reporterId: bigint, data: object = {}) =>
+      prisma.bugReport.create({
+        data: {
+          orgId: org,
+          reporterId,
+          description: "Trava ao exportar",
+          source: "WEB",
+          context: {},
+          contentHash: crypto.randomUUID(),
+          ...data,
+        },
+      });
+    const original = await file(orgA, ana.id);
+    const waiting = await file(orgId, bia.id, {
+      status: "DUPLICATE",
+      duplicateOfId: original.id,
+    });
+    const fixed = await file(orgId, bia.id, {
+      status: "RESOLVED",
+      duplicateOfId: original.id,
+      resolvedVersion: "3.0.0",
+    });
+    const { deletion } = await schedule(await headersFor(ana, "time-a"));
+    await makeDue(BigInt(deletion.id));
+    expect(
+      (await executeAccountDeletion(BigInt(deletion.id), new Date())).kind,
+    ).toBe("executed");
+    const states = await prisma.bugReport.findMany({
+      orderBy: { id: "asc" },
+      select: { id: true, status: true, duplicateOfId: true },
+    });
+    expect(states).toEqual([
+      { id: waiting.id, status: "TRIAGED", duplicateOfId: null },
+      { id: fixed.id, status: "RESOLVED", duplicateOfId: null },
+    ]);
+    const told = await prisma.notification.findMany({
+      where: { kind: "bug_report_update" },
+      select: { userId: true, orgId: true, payload: true },
+    });
+    expect(told).toEqual([
+      {
+        userId: bia.id,
+        orgId,
+        payload: expect.objectContaining({
+          reportId: waiting.id.toString(),
+          status: "triaged",
+        }),
+      },
+    ]);
+  });
+
   test("an organization's instructions for agents name and sign them no more, and keep the rest", async () => {
     await prisma.$executeRaw`SELECT setval(pg_get_serial_sequence('users', 'id'), GREATEST(7350000000, (SELECT max(id) FROM users)))`;
     const { user: ana } = await signUp("ana@example.com", "time-a");

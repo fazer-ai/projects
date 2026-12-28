@@ -1421,6 +1421,60 @@ describeIntegration("scheduled organization deletion", () => {
       ).warnedAt,
     ).not.toBeNull();
   });
+
+  // NOTE: fazer-ai/projects#1103. The operator links reports across organizations, and the purge acts in
+  // the one that goes, which does not see the others.
+  test(
+    "a report of another organization that followed one of this goes back to Triaged, and its reporter is told",
+    async () => {
+      const { user: ana, orgId } = await signUp("ana@example.com", "time-b");
+      const { user: bia, orgId: orgC } = await signUp(
+        "bia@example.com",
+        "time-c",
+      );
+      const file = (org: bigint, reporterId: bigint, original?: bigint) =>
+        prisma.bugReport.create({
+          data: {
+            orgId: org,
+            reporterId,
+            source: "WEB",
+            description: "Trava ao exportar",
+            context: {},
+            contentHash: crypto.randomUUID(),
+            ...(original
+              ? { status: "DUPLICATE" as const, duplicateOfId: original }
+              : {}),
+          },
+        });
+      const original = await file(orgId, ana.id);
+      const inside = await file(orgId, ana.id);
+      await file(orgId, ana.id, inside.id);
+      const outside = await file(orgC, bia.id, original.id);
+      expect(
+        (await schedule(await headersFor(ana, "time-b"), "time-b")).status,
+      ).toBe(201);
+      const request = await prisma.deletionRequest.findFirstOrThrow({
+        where: { orgId },
+      });
+      const due = new Date(request.dueAt.getTime() + 1000);
+      let finished = await purgeOrganization(request.id, orgId, due);
+      for (let run = 0; finished.kind === "retry" && run < 10; run++)
+        finished = await purgeOrganization(request.id, orgId, due);
+      expect(finished.kind).toBe("executed");
+      expect(
+        await prisma.bugReport.findMany({
+          select: { id: true, status: true, duplicateOfId: true },
+        }),
+      ).toEqual([{ id: outside.id, status: "TRIAGED", duplicateOfId: null }]);
+      const told = await prisma.notification.findMany({
+        where: { kind: "bug_report_update" },
+        select: { userId: true, orgId: true },
+      });
+      expect(told).toEqual([{ userId: bia.id, orgId: orgC }]);
+    },
+    PURGE_TEST_TIMEOUT_MS,
+  );
+
   test(
     "the rows go a batch at a time, a reply before its root and a subproject before its parent",
     async () => {

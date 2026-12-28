@@ -354,6 +354,7 @@ export async function executeAccountDeletion(
     invalidateEntitlements(orgId);
   for (const photo of result.erased.photos) await afterCommit(photo);
   for (const id of result.erased.ids) closeUserSockets(id);
+  for (const tell of result.erased.released) tell();
   // NOTE: fazer-ai/projects#1050. The reviews asked of the person, on the tombstone now: ended here
   // instead of at the planner's next pass, which ends whatever this one does not reach.
   await sweepReviews({ approverId: result.erased.tombstoneId }, now);

@@ -38,6 +38,7 @@ export function withActivity<
       lastActivityAt: report.server.createdAt,
       newReply: false,
       resolvedVersion: null,
+      duplicateOf: null,
     },
   };
 }

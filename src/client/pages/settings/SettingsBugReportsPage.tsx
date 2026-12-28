@@ -903,6 +903,19 @@ function MyReportBody({
                 )
               : null}
         </span>
+        {/* NOTE: #1103, the report this one repeats belongs to someone else: only its number and where
+            it stands. An older server answers no `duplicateOf`. */}
+        {report.activity.duplicateOf && (
+          <span
+            data-follows
+            className="text-text-secondary flex w-full flex-wrap items-center gap-2 text-sm"
+          >
+            {t("myBugReports.follows", "Follows report #{{id}}:", {
+              id: report.activity.duplicateOf.id,
+            })}
+            <BugReportStatusBadge status={report.activity.duplicateOf.status} />
+          </span>
+        )}
       </section>
       {failed !== null && messages === null ? (
         <DataBoundary

@@ -47,9 +47,9 @@ The tab shows only the reports you made in that organization. You can check the 
 
 The news also reaches your inbox, and clicking it opens the report.
 
-The statuses are **New**, **Triaged**, **Accepted**, **Fixed, awaiting release**, **Resolved**, **Duplicate**, and **Not a bug**. When a report moves to **Resolved**, the notice names the version that fixed it.
+The statuses are **New**, **Triaged**, **Accepted**, **Fixed, awaiting release**, **Resolved**, **Duplicate**, and **Not a bug**. When a report moves to **Resolved**, the notice names the version when the fix came with one. A **Duplicate** shows the number of the report it follows and is resolved with it.
 
-If the instance sends email, you can also get the team's replies and the fix by email. Open **Settings**, then **Notifications**, and turn on **Email** in the **Updates on my reports** row.
+If the instance sends email, you can also get the team's replies and the outcome by email. Open **Settings**, then **Notifications**, and turn on **Email** in the **Updates on my reports** row.
 
 If it's **Fixed, awaiting release**, it moves to **Resolved** when the next version goes live, and you're told then. The limit is 10 reports per hour per person in each organization and 30 replies per hour.
 
@@ -58,16 +58,26 @@ If it's **Fixed, awaiting release**, it moves to **Resolved** when the next vers
 1. With an account that has the instance operator role, open **Admin**.
 2. Open **Reported problems**.
 
-![In Admin, under Reported problems, the status filters and the list of reports with each one's organization](./admin-relatos-en.png)
+![In Admin, under Reported problems, the views and the list of reports with each one's organization](./admin-relatos-en.png)
 
-The paginated list includes reports from every organization and shows the organization in each row. You can filter by status or by **New replies**.
+The paginated list includes reports from every organization and shows the organization in each row. It opens on **Open**, the reports still waiting for an outcome. **All** shows every report, and **New replies** appears when someone answered you.
 
 To filter the list to a report's organization:
 
 1. Open the report's details.
 2. Click **Show only its reports**.
 
-In the report's details, you can also talk to the reporter, write an internal note that only the instance operator can see, and set the status, issue link, and fix version.
+Open a report and choose its outcome:
+
+- **Resolved** closes it and tells the reporter.
+- **Fix in the next version** resolves it on its own when the next version goes live.
+- **Duplicate** links it to the report it repeats, and both are resolved together.
+- **Not a bug** closes it, with an optional message to the reporter.
+- **Accept** keeps it open.
+
+A closed report shows its outcome and the **Reopen** button. One that waits for the next version also has **Resolved**, to close it without waiting.
+
+In the report's details, you can also talk to the reporter, add an issue link, and write an internal note that only the instance operator can see.
 
 To set up report destinations:
 

@@ -11,6 +11,7 @@ export const API_ROUTE_PATTERNS: readonly string[] = [
   "/api/admin/bug-reports/:id/attachments/:attachmentId",
   "/api/admin/bug-reports/:id/issue",
   "/api/admin/bug-reports/:id/messages",
+  "/api/admin/bug-reports/:id/outcome",
   "/api/admin/bug-reports/:id/read",
   "/api/admin/bug-reports/summary",
   "/api/admin/deletions",

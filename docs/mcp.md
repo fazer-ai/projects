@@ -1936,7 +1936,11 @@ Answers the reporter in the report's conversation and by e-mail. The reply commi
 { "report": { "id": "13", "server": { "status": "awaiting_release", "...": "..." }, "...": "..." }, "notice": null }
 ```
 
-Triages a report. Into `resolved` it e-mails the reporter "fixed in version X", if they turned these emails on, after the save commits with the call's idempotency record, so `notice` is `queued`, `skipped` or `opted_out` (null for a save that did not resolve). Any status change also tells the reporter in the app. Into `awaiting_release` it records the running version, and the first boot of a later version resolves it.
+Triages a report. Into `resolved`, `duplicate` or `not_a_bug` it e-mails the reporter, if they turned these emails on, after the save commits with the call's idempotency record, so `notice` is `queued`, `skipped` or `opted_out` (null for any other save). The resolved email names a version only when the call gives `resolvedVersion`. Any status change also tells the reporter in the app.
+
+Into `duplicate` it needs `duplicateOf`, the number of the original (400 without it). Resolving an original resolves its duplicates, and reopening it or closing it as not a bug sends the waiting ones back to `triaged`. `message` goes with `not_a_bug` and reaches the reporter. `expectedStatus` refuses the call (409) when the report moved since it was read.
+
+ Into `awaiting_release` it records the running version, and the first boot of a later version resolves it.
 
 ### `bug_report_destination_list`
 

@@ -2550,6 +2550,11 @@ model BugReport {
   // a later version resolves it (`resolveAwaitingRelease`); `releaseNote` goes in that final email.
   markedVersion             String?         @map("marked_version")
   releaseNote               String?         @map("release_note")
+  // NOTE: fazer-ai/projects#1103 (template #774). The report this one repeats, only while it is a
+  // duplicate or was resolved with it, and always the root (a report that is not a duplicate itself).
+  // Of any organization: the operator triages them all. A root that is deleted sends its duplicates
+  // back to Triaged first.
+  duplicateOfId             BigInt?         @map("duplicate_of_id")
   // NOTE: the conversation. The last message of each side, and when each side last read it: a reply
   // newer than the other side's read is the "new reply" marker.
   lastAdminMessageAt        DateTime?       @map("last_admin_message_at") @db.Timestamptz(3)
@@ -2565,6 +2570,8 @@ model BugReport {
 
   reporter    User                  @relation("BugReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
   org         Organization          @relation(fields: [orgId], references: [id], onDelete: Restrict)
+  duplicateOf BugReport?            @relation("BugReportDuplicates", fields: [duplicateOfId], references: [id], onDelete: SetNull)
+  duplicates  BugReport[]           @relation("BugReportDuplicates")
   attachments BugReportAttachment[]
   deliveries  BugReportDelivery[]
   messages    BugReportMessage[]
@@ -2572,6 +2579,7 @@ model BugReport {
   @@unique([orgId, id])
   @@index([orgId, reporterId, id])
   @@index([orgId, createdAt, id])
+  @@index([duplicateOfId])
   @@index([status, createdAt])
   @@index([createdAt, id])
   @@map("bug_reports")

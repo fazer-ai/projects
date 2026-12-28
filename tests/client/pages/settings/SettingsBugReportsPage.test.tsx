@@ -2004,3 +2004,36 @@ test("opening a report already seen still reads its notices, up to what was load
   expect(readBodies).toEqual([{ upTo: updated }]);
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+// NOTE: #1103, a duplicate names the report it follows and where that one stands, nothing more.
+test("a duplicate shows the number of the report it follows and that report's status", async () => {
+  active = true;
+  detailAnswer = async (id) => {
+    const own = report(id, "My mic vanished");
+    return {
+      data: {
+        report: {
+          ...own,
+          server: { ...own.server, status: "duplicate" },
+          activity: {
+            ...own.activity,
+            duplicateOf: { id: "12", status: "awaiting_release" },
+          },
+        },
+        messages: [],
+      },
+    };
+  };
+  render(
+    <ToastProvider>
+      <MemoryRouter initialEntries={["/settings/bug-reports?report=9"]}>
+        <SettingsBugReportsPage />
+      </MemoryRouter>
+    </ToastProvider>,
+    { wrapper: i18nWrapper() },
+  );
+  const follows = await screen.findByText(/Follows report #12/);
+  expect(follows.closest("[data-follows]")?.textContent).toContain(
+    "bugReports.status.awaiting_release",
+  );
+});

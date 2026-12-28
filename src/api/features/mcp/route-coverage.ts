@@ -141,6 +141,9 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
     none: "clears the inbox's new-reply marker when the operator opens the report; an agent reading it (bug_report_admin_get) must not clear what the operator has not seen",
   },
   "PATCH /api/admin/bug-reports/:id": { tool: "bug_report_admin_update" },
+  "POST /api/admin/bug-reports/:id/outcome": {
+    tool: "bug_report_admin_update",
+  },
   "POST /api/admin/bug-reports/:id/issue": {
     tool: "bug_report_issue_create",
   },

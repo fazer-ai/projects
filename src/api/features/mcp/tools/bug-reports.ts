@@ -376,6 +376,8 @@ const BUG_REPORT_DELETE = defineTool({
     "Delete, for good, one report of the person this key acts for, with its images and its conversation.",
   mode: "write",
   scope: "write",
+  // NOTE: fazer-ai/projects#1103. The duplicates of the report may be of other organizations.
+  instanceWide: true,
   enabled,
   requiresConfirm: { undo: "Nothing brings a deleted report back." },
   input: Type.Object({ id: IdArg("The report's id.") }),
@@ -387,6 +389,7 @@ const BUG_REPORT_DELETE = defineTool({
       writeClient(context),
     );
     if (!deleted) return reportNotFound();
+    context.afterCommit.push(deleted);
     // NOTE: fazer-ai/projects#1251. The operators' notices of it go once the delete commits.
     context.afterCommit.push(() =>
       inBackground(() => retractReportNoticesOf(id)),
@@ -397,14 +400,17 @@ const BUG_REPORT_DELETE = defineTool({
 
 const BUG_REPORT_ADMIN_LIST = defineTool({
   name: "bug_report_admin_list",
-  description: `Instance operator only. The reports of every organization of this instance (the operator's list of reports), newest first, by page number: \`{ reports, total, page, pageSize, totalPages, counts, newReplies }\` (\`counts\` per status and \`newReplies\` within the organization filter). \`pageSize\` is ${ADMIN_BUG_REPORTS_PAGE_SIZE} by default and at most ${PAGE_SIZE_MAX} (a larger one is unprocessable, and the message names the ceiling). A page past the last one answers the last page. Filtered by status when given, by \`organizationId\` to one organization's reports, and with newReply: true to the reports whose reporter wrote since the operator last opened them. Each report names its organization in \`server.organization\`. Same as GET /api/admin/bug-reports.`,
+  description: `Instance operator only. The reports of every organization of this instance (the operator's list of reports), newest first, by page number: \`{ reports, total, page, pageSize, totalPages, counts, newReplies }\` (\`counts\` per status and \`newReplies\` within the organization filter). \`pageSize\` is ${ADMIN_BUG_REPORTS_PAGE_SIZE} by default and at most ${PAGE_SIZE_MAX} (a larger one is unprocessable, and the message names the ceiling). A page past the last one answers the last page. Filtered by status when given, by \`organizationId\` to one organization's reports, with open: true to the reports still waiting on an outcome (new, triaged and accepted), with newReply: true to the reports whose reporter wrote since the operator last opened them, with q to the report of that number (with or without a leading \`#\`) or the reports whose description holds the text, and with candidatesFor (a report's number) to the reports it may be marked a duplicate of: every other report, without its own duplicates. Each report names its organization in \`server.organization\`. Same as GET /api/admin/bug-reports.`,
   mode: "read",
   scope: "admin",
   operatorOnly: true,
   enabled,
   input: Type.Object({
     status: Type.Optional(literalUnion(BUG_REPORT_STATUSES)),
+    open: Type.Optional(Type.Boolean()),
     newReply: Type.Optional(Type.Boolean()),
+    q: Type.Optional(Type.String({ maxLength: 200 })),
+    candidatesFor: Type.Optional(Type.String({ maxLength: 30 })),
     organizationId: Type.Optional(IdArg("Only this organization's reports.")),
     page: Type.Optional(
       Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }),
@@ -416,7 +422,10 @@ const BUG_REPORT_ADMIN_LIST = defineTool({
   handler: async (args) =>
     listReportsForAdmin({
       status: args.status,
+      open: args.open,
       newReply: args.newReply,
+      q: args.q,
+      candidatesFor: args.candidatesFor,
       organizationId:
         args.organizationId === undefined
           ? undefined
@@ -517,7 +526,7 @@ const BUG_REPORT_ADMIN_REPLY = defineTool({
 const BUG_REPORT_ADMIN_UPDATE = defineTool({
   name: "bug_report_admin_update",
   description:
-    'Instance operator only. Triage a report: status (new, triaged, accepted, duplicate, not_a_bug, awaiting_release, resolved), internal note (never shown to the reporter), issue link, fixed-in version. An empty string clears a text field. Moving a report into resolved emails the reporter, if they turned these emails on, "fixed in version X" (the running version unless resolvedVersion names one). `notice` is queued (the email goes out right after the save), skipped (mail off) or opted_out (the reporter does not have these emails on). Moving it into awaiting_release ("fixed, awaiting the next version") records the running version. The first boot of a later version resolves it and sends that email. releaseNote, only with that move, is a reply the reporter sees now and that email quotes. Every status change also goes to the notifications of the reporter.',
+    'Instance operator only. Triage a report: status (new, triaged, accepted, duplicate, not_a_bug, awaiting_release, resolved), internal note (never shown to the reporter), issue link, fixed-in version. An empty string clears a text field. Moving a report into resolved emails the reporter, if they turned these emails on, "fixed in version X" when resolvedVersion names one and "resolved" otherwise. `notice` is queued (the email goes out right after the save), skipped (mail off) or opted_out (the reporter does not have these emails on). Moving it into awaiting_release ("fixed, awaiting the next version") records the running version. The first boot of a later version resolves it and sends that email. releaseNote, only with that move, is a reply the reporter sees now and that email quotes. Moving it into not_a_bug emails the reporter the same way, with `message` (only with that move) as a reply they also see. Moving it into duplicate needs `duplicateOf`, the number of the report it repeats: the reporter is emailed the same way, and resolving that original resolves the duplicate and emails its reporter too. Any other status drops the link, and reopening a report sends its duplicates back to triaged. With `expectedStatus`, the status you read, a report whose status is another by now is refused and not changed. Every status change also goes to the notifications of the reporter.',
   mode: "write",
   scope: "admin",
   operatorOnly: true,
@@ -533,6 +542,11 @@ const BUG_REPORT_ADMIN_UPDATE = defineTool({
     releaseNote: Type.Optional(
       Type.String({ maxLength: BUG_REPORT_LIMITS.messageMax * 2 }),
     ),
+    message: Type.Optional(
+      Type.String({ maxLength: BUG_REPORT_LIMITS.messageMax * 2 }),
+    ),
+    duplicateOf: Type.Optional(Type.String({ maxLength: 30 })),
+    expectedStatus: Type.Optional(literalUnion(BUG_REPORT_STATUSES)),
   }),
   handler: async ({ id, ...patch }, context) => {
     const stored = await storeReportUpdateForAdmin(
@@ -542,18 +556,18 @@ const BUG_REPORT_ADMIN_UPDATE = defineTool({
       writeClient(context),
     );
     if (!stored) reportNotFound();
-    const { email, optedOut } = stored;
+    const { finish, emails, optedOut } = stored;
     context.afterCommit.push(stored.announce);
-    if (email && !optedOut) {
+    if (finish) {
       context.afterCommit.push(() =>
         inBackground(async () => {
-          await email();
+          await finish();
         }),
       );
     }
     return {
       report: stored.report,
-      notice: stored.resolved ? mcpNotice(stored) : null,
+      notice: finish ? mcpNotice({ email: emails, optedOut }) : null,
     };
   },
 });

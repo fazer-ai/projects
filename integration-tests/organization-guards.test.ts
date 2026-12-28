@@ -133,6 +133,11 @@ describeIntegration(
         ["GET", "/admin/bug-reports/summary"],
         ["GET", "/admin/bug-reports/999999"],
         ["PATCH", "/admin/bug-reports/999999", { status: "triaged" }],
+        [
+          "POST",
+          "/admin/bug-reports/999999/outcome",
+          { status: "accepted", expectedStatus: "new" },
+        ],
         ["GET", "/admin/bug-reports/999999/attachments/999999"],
         ["POST", "/admin/bug-reports/999999/messages", { body: "Oi" }],
         ["POST", "/admin/bug-reports/999999/read", {}],

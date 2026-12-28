@@ -45,12 +45,14 @@ import { translate } from "@/api/lib/i18n";
 import {
   docText,
   errors,
+  fieldDescriptions,
   jsonResponse,
   pagedErrors,
   sessionDoc,
   successResponses,
 } from "@/api/lib/openapi";
 import { PAGE_QUERY, pageQueryDocs } from "@/api/lib/page-query";
+import { refuseUnknownFields } from "@/api/lib/unknown-fields";
 import config from "@/config";
 import { ID_PATTERN, parseId } from "@/shared/ids";
 import { ADMIN_BUG_REPORTS_PAGE_SIZE } from "@/shared/page-limits";
@@ -79,6 +81,16 @@ import { ADMIN_BUG_REPORTS_PAGE_SIZE } from "@/shared/page-limits";
 // translate('errors.bugReport.messageRequired', 'Write the reply')
 // translate('errors.bugReport.messageTooLong', 'The reply must be at most {{max}} characters')
 // translate('errors.bugReport.messageLimit', 'At most {{max}} replies per hour. Try again later')
+// translate('errors.bugReport.messageStatus', 'A message to the reporter goes only with the status not_a_bug')
+// translate('errors.bugReport.alreadyDuplicate', 'This report is already a duplicate. Reopen it to name another original')
+// translate('errors.bugReport.alreadyNotABug', 'This report is already closed as not a bug. Answer the reporter instead')
+// translate('errors.bugReport.duplicateStatus', 'The original goes only with the status duplicate')
+// translate('errors.bugReport.duplicateOriginal', 'Name the report this one repeats')
+// translate('errors.bugReport.originalNotFound', 'There is no report #{{id}}')
+// translate('errors.bugReport.duplicateSelf', 'A report cannot repeat itself')
+// translate('errors.bugReport.originalNotABug', 'Report #{{id}} is closed as not a bug. Reopen it, or close this one as not a bug too')
+// translate('errors.bugReport.duplicateMoved', 'Report #{{id}} changed meanwhile. Open it and try again')
+// translate('errors.bugReport.statusChanged', 'This report changed meanwhile. Open it again and choose its outcome.')
 function failure(
   set: { status?: number | string },
   error: unknown,
@@ -399,6 +411,7 @@ export const bugReportsController = new Elysia({
         params.id,
       );
       if (!deleted) return notFound(set);
+      deleted();
       // NOTE: fazer-ai/projects#1251. The operators' notices of it go too, after the delete.
       await retractReportNoticesOf(params.id);
       return { deleted: true as const };
@@ -447,6 +460,27 @@ export const bugReportsController = new Elysia({
     },
   );
 
+const TriageConflict = t.Object(
+  { error: t.String() },
+  {
+    description: docText(
+      "openapi.bugReports.triageAReportAdmin.conflict",
+      "Conflict, and nothing changes: `expectedStatus` is no longer the report's status, a `releaseNote`, `message` or `duplicateOf` came for a report already in that status, or the original became a duplicate meanwhile.",
+    ),
+  },
+);
+
+// NOTE: beside the schemas: a status is a literal union, whose own description the document drops.
+const expectedStatusDoc = () =>
+  fieldDescriptions({
+    body: {
+      expectedStatus: docText(
+        "openapi.bugReports.triageAReportAdmin.expectedStatus",
+        "The status the caller saw. A report whose status is another by now answers 409 and is not changed.",
+      ),
+    },
+  });
+
 // NOTE: the operator's inbox. Every organization's reports, each with its organization, through the
 // system client (`listReportsForAdmin` and the others in bug-reports.service.ts).
 export const adminBugReportsController = new Elysia({
@@ -461,11 +495,14 @@ export const adminBugReportsController = new Elysia({
     async ({ query }) =>
       listReportsForAdmin({
         status: query.status,
+        open: query.open === "true",
         newReply: query.newReply === "true",
         organizationId:
           query.organizationId !== undefined
             ? (parseId(query.organizationId) ?? -1n)
             : undefined,
+        q: query.q,
+        candidatesFor: query.candidatesFor,
         page: query.page,
         pageSize: query.pageSize,
       }),
@@ -474,6 +511,33 @@ export const adminBugReportsController = new Elysia({
         status: t.Optional(StatusSchema),
         newReply: t.Optional(t.Union([t.Literal("true"), t.Literal("false")])),
         organizationId: t.Optional(t.String({ pattern: ID_PATTERN })),
+        // NOTE: "false" first: Elysia fills an absent optional UnionEnum with its first value.
+        open: t.Optional(
+          t.UnionEnum(["false", "true"], {
+            description: docText(
+              "openapi.bugReports.listTheReportsAdminInbox.open",
+              "`true` lists only the reports still waiting on an outcome: `new`, `triaged` and `accepted`. `status` wins over it.",
+            ),
+          }),
+        ),
+        q: t.Optional(
+          t.String({
+            maxLength: 200,
+            description: docText(
+              "openapi.bugReports.listTheReportsAdminInbox.q",
+              "The number of a report (with or without a leading `#`) or text its description holds.",
+            ),
+          }),
+        ),
+        candidatesFor: t.Optional(
+          t.String({
+            maxLength: 30,
+            description: docText(
+              "openapi.bugReports.listTheReportsAdminInbox.candidatesFor",
+              "The number of a report. Lists only the reports it can be marked a duplicate of, which leaves out itself and the reports that follow it.",
+            ),
+          }),
+        ),
         ...PAGE_QUERY,
       }),
       detail: {
@@ -528,7 +592,7 @@ export const adminBugReportsController = new Elysia({
             report: detail.report,
             deliveries: await listDeliveries(params.id),
             messages: detail.messages,
-            // NOTE: what an empty "fixed in version" resolves to, so the screen can pre-fill it.
+            // NOTE: the version running now, the one a move into awaiting_release marks.
             runningVersion: config.packageInfo.version,
           }
         : notFound(set);
@@ -542,7 +606,7 @@ export const adminBugReportsController = new Elysia({
         ),
         docText(
           "openapi.bugReports.readAReportAdmin.description",
-          "The report with its triage fields, `deliveries`, the conversation with the reporter (`messages`, oldest first) and `runningVersion`, the version an empty `resolvedVersion` resolves to.",
+          "The report with its triage fields, `deliveries`, the conversation with the reporter (`messages`, oldest first) and `runningVersion`, the version running now, which a move into `awaiting_release` marks.",
         ),
       ),
       response: errors(401, 403, 404, 503),
@@ -619,10 +683,12 @@ export const adminBugReportsController = new Elysia({
   )
   .post(
     "/:id/read",
-    async ({ params, body, set }) =>
-      (await markReadByAdmin(params.id, body?.upTo))
-        ? { read: true as const }
-        : notFound(set),
+    async ({ params, body, set }) => {
+      const read = await markReadByAdmin(params.id, body?.upTo);
+      return read
+        ? { read: true as const, triaged: read.triaged }
+        : notFound(set);
+    },
     {
       params: IdParams,
       body: t.Optional(ReadBody),
@@ -633,7 +699,7 @@ export const adminBugReportsController = new Elysia({
         ),
         docText(
           "openapi.bugReports.markAReportAsReadAdmin.description",
-          "Clears its new-reply marker up to `upTo`, the time of the newest message the Admin's report loaded (now when left out). The Admin calls it when the report is opened.",
+          "Clears its new-reply marker up to `upTo`, the time of the newest message the Admin's report loaded (now when left out). The Admin calls it when the report is opened: a report still `new` becomes `triaged` then (`triaged: true`), which is no news for the reporter.",
         ),
       ),
       response: errors(401, 403, 404, 503),
@@ -656,12 +722,33 @@ export const adminBugReportsController = new Elysia({
     },
     {
       params: IdParams,
+      // NOTE: fazer-ai/projects#1103 (template #774). Elysia strips a field the schema does not name, so a server that does not know a
+      // field yet (a rolling deploy) would save the status and drop the field. Refused instead, so a
+      // newer screen keeps what it sent.
+      transform: refuseUnknownFields(
+        "status",
+        "internalNote",
+        "issueUrl",
+        "resolvedVersion",
+        "releaseNote",
+        "message",
+        "duplicateOf",
+        "expectedStatus",
+      ),
       body: t.Object(
         {
           status: t.Optional(StatusSchema),
           internalNote: t.Optional(t.String({ maxLength: 10000 })),
           issueUrl: t.Optional(t.String({ maxLength: 4000 })),
-          resolvedVersion: t.Optional(t.String({ maxLength: 200 })),
+          resolvedVersion: t.Optional(
+            t.String({
+              maxLength: 200,
+              description: docText(
+                "openapi.bugReports.triageAReportAdmin.resolvedVersion",
+                "The version the `resolved` email names. Without it the email says the problem was resolved and names no version.",
+              ),
+            }),
+          ),
           releaseNote: t.Optional(
             t.String({
               maxLength: BUG_REPORT_LIMITS.messageMax * 2,
@@ -671,6 +758,25 @@ export const adminBugReportsController = new Elysia({
               ),
             }),
           ),
+          message: t.Optional(
+            t.String({
+              maxLength: BUG_REPORT_LIMITS.messageMax * 2,
+              description: docText(
+                "openapi.bugReports.triageAReportAdmin.message",
+                "Only with a move into `not_a_bug`: a reply the reporter sees in the conversation and the email carries.",
+              ),
+            }),
+          ),
+          duplicateOf: t.Optional(
+            t.String({
+              maxLength: 30,
+              description: docText(
+                "openapi.bugReports.triageAReportAdmin.duplicateOf",
+                "Required by a move into `duplicate`, and only with it: the number of the report this one repeats (with or without a leading `#`). A 400 when there is no such report, or when it is this one or one of its duplicates. The link is kept to the root of that report.",
+              ),
+            }),
+          ),
+          expectedStatus: t.Optional(StatusSchema),
         },
         { additionalProperties: false },
       ),
@@ -682,19 +788,111 @@ export const adminBugReportsController = new Elysia({
           ),
           docText(
             "openapi.bugReports.triageAReportAdmin.description",
-            "Updates a report's triage details, and a status change notifies the reporter in the app. Moving it to `resolved` emails the reporter, if they turned these emails on. Moving it to `awaiting_release` defers resolution and email until a later version starts.",
+            "Changes the status, internal note, issue link or fixed-in version, and an empty string clears a text field. A status change notifies the reporter in the app, and `resolved`, `duplicate` and `not_a_bug` also email them, if they turned these emails on. Resolving a report resolves its duplicates, and reopening it sends them back to `triaged`.",
           ),
         ),
+        ...expectedStatusDoc(),
         ...successResponses({
           200: jsonResponse(
             docText(
               "openapi.bugReports.triageAReportAdmin.response",
-              "Returns the updated report. When the report moves to `resolved`, `notice` indicates whether the resolution email was `sent`, `skipped` (mail is off here, or they left the organization), `opted_out` (the reporter does not have these emails on) or `failed`. The update is saved in every case.",
+              "Returns the updated report. When the report moves to `resolved`, `duplicate` or `not_a_bug`, `notice` indicates whether the email was `sent`, `skipped` (mail is off here, or they left the organization), `opted_out` (the reporter does not have these emails on) or `failed`. The update is saved in every case.",
             ),
           ),
         }),
       },
-      response: errors(400, 401, 403, 404, 409, 422, 503),
+      response: {
+        ...errors(400, 401, 403, 404, 422, 503),
+        409: TriageConflict,
+      },
+    },
+  )
+  // NOTE: fazer-ai/projects#1103 (template #774), the outcome bar's own route. A server from before it
+  // answers 404 and writes nothing, where its PATCH would drop `expectedStatus` and save over another
+  // operator's outcome during a rolling deploy.
+  .post(
+    "/:id/outcome",
+    async ({ params, body, set, getAuthUser }) => {
+      const user = await getAuthUser();
+      try {
+        const result = await updateReportForAdmin(
+          params.id,
+          body,
+          user ? { id: user.id } : null,
+        );
+        return result ?? notFound(set);
+      } catch (error) {
+        return failure(set, error);
+      }
+    },
+    {
+      params: IdParams,
+      transform: refuseUnknownFields(
+        "status",
+        "expectedStatus",
+        "releaseNote",
+        "message",
+        "duplicateOf",
+      ),
+      body: t.Object(
+        {
+          status: StatusSchema,
+          expectedStatus: StatusSchema,
+          releaseNote: t.Optional(
+            t.String({
+              maxLength: BUG_REPORT_LIMITS.messageMax * 2,
+              description: docText(
+                "openapi.bugReports.triageAReportAdmin.releaseNote",
+                "Use only when moving the report to `awaiting_release`. The reporter sees this reply immediately, and the resolution email quotes it.",
+              ),
+            }),
+          ),
+          message: t.Optional(
+            t.String({
+              maxLength: BUG_REPORT_LIMITS.messageMax * 2,
+              description: docText(
+                "openapi.bugReports.triageAReportAdmin.message",
+                "Only with a move into `not_a_bug`: a reply the reporter sees in the conversation and the email carries.",
+              ),
+            }),
+          ),
+          duplicateOf: t.Optional(
+            t.String({
+              maxLength: 30,
+              description: docText(
+                "openapi.bugReports.triageAReportAdmin.duplicateOf",
+                "Required by a move into `duplicate`, and only with it: the number of the report this one repeats (with or without a leading `#`). A 400 when there is no such report, or when it is this one or one of its duplicates. The link is kept to the root of that report.",
+              ),
+            }),
+          ),
+        },
+        { additionalProperties: false },
+      ),
+      detail: {
+        ...sessionDoc(
+          docText(
+            "openapi.bugReports.recordAnOutcomeAdmin.summary",
+            "Record an outcome (operator)",
+          ),
+          docText(
+            "openapi.bugReports.recordAnOutcomeAdmin.description",
+            "The same move into `status` as the PATCH, with `expectedStatus` required, so an outcome chosen on a stale screen never undoes another operator's. `duplicateOf`, `message` and `releaseNote` follow the PATCH's rules.",
+          ),
+        ),
+        ...expectedStatusDoc(),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.bugReports.triageAReportAdmin.response",
+              "Returns the updated report. When the report moves to `resolved`, `duplicate` or `not_a_bug`, `notice` indicates whether the email was `sent`, `skipped` (mail is off here, or they left the organization), `opted_out` (the reporter does not have these emails on) or `failed`. The update is saved in every case.",
+            ),
+          ),
+        }),
+      },
+      response: {
+        ...errors(400, 401, 403, 404, 422, 503),
+        409: TriageConflict,
+      },
     },
   )
   .post(

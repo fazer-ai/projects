@@ -32,6 +32,7 @@ function report(context: BugReportView["context"]): BugReportView {
       updated: false,
       lastUpdateAt: null,
       resolvedVersion: null,
+      duplicateOf: null,
     },
   } as BugReportView;
 }

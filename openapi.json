@@ -56049,6 +56049,40 @@
             }
           },
           {
+            "name": "open",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "false",
+              "description": "`true` lists only the reports still waiting on an outcome: `new`, `triaged` and `accepted`. `status` wins over it.",
+              "type": "string",
+              "enum": [
+                "false",
+                "true"
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "description": "The number of a report (with or without a leading `#`) or text its description holds.",
+              "type": "string"
+            }
+          },
+          {
+            "name": "candidatesFor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maxLength": 30,
+              "description": "The number of a report. Lists only the reports it can be marked a duplicate of, which leaves out itself and the reports that follow it.",
+              "type": "string"
+            }
+          },
+          {
             "name": "page",
             "in": "query",
             "required": false,
@@ -56307,7 +56341,8 @@
                               "newReply",
                               "updated",
                               "lastUpdateAt",
-                              "resolvedVersion"
+                              "resolvedVersion",
+                              "duplicateOf"
                             ],
                             "properties": {
                               "messages": {
@@ -56344,6 +56379,57 @@
                                     "type": "null"
                                   }
                                 ]
+                              },
+                              "duplicateOf": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "required": [
+                                      "id",
+                                      "status"
+                                    ],
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "status": {
+                                        "anyOf": [
+                                          {
+                                            "const": "new",
+                                            "type": "string"
+                                          },
+                                          {
+                                            "const": "triaged",
+                                            "type": "string"
+                                          },
+                                          {
+                                            "const": "accepted",
+                                            "type": "string"
+                                          },
+                                          {
+                                            "const": "duplicate",
+                                            "type": "string"
+                                          },
+                                          {
+                                            "const": "not_a_bug",
+                                            "type": "string"
+                                          },
+                                          {
+                                            "const": "awaiting_release",
+                                            "type": "string"
+                                          },
+                                          {
+                                            "const": "resolved",
+                                            "type": "string"
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
                               }
                             }
                           },
@@ -56358,7 +56444,8 @@
                               "markedVersion",
                               "releaseNote",
                               "issueAttemptAt",
-                              "updatedAt"
+                              "updatedAt",
+                              "duplicateOf"
                             ],
                             "properties": {
                               "internalNote": {
@@ -56447,6 +56534,57 @@
                               "updatedAt": {
                                 "format": "date-time",
                                 "type": "string"
+                              },
+                              "duplicateOf": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "required": [
+                                      "id",
+                                      "status"
+                                    ],
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "status": {
+                                        "anyOf": [
+                                          {
+                                            "const": "new",
+                                            "type": "string"
+                                          },
+                                          {
+                                            "const": "triaged",
+                                            "type": "string"
+                                          },
+                                          {
+                                            "const": "accepted",
+                                            "type": "string"
+                                          },
+                                          {
+                                            "const": "duplicate",
+                                            "type": "string"
+                                          },
+                                          {
+                                            "const": "not_a_bug",
+                                            "type": "string"
+                                          },
+                                          {
+                                            "const": "awaiting_release",
+                                            "type": "string"
+                                          },
+                                          {
+                                            "const": "resolved",
+                                            "type": "string"
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
                               }
                             }
                           }
@@ -56780,7 +56918,7 @@
           "Bug reports"
         ],
         "summary": "Read a report (operator)",
-        "description": "The report with its triage fields, `deliveries`, the conversation with the reporter (`messages`, oldest first) and `runningVersion`, the version an empty `resolvedVersion` resolves to.",
+        "description": "The report with its triage fields, `deliveries`, the conversation with the reporter (`messages`, oldest first) and `runningVersion`, the version running now, which a move into `awaiting_release` marks.",
         "security": [
           {
             "sessionCookie": []
@@ -56917,7 +57055,7 @@
           "Bug reports"
         ],
         "summary": "Triage a report (operator)",
-        "description": "Updates a report's triage details, and a status change notifies the reporter in the app. Moving it to `resolved` emails the reporter, if they turned these emails on. Moving it to `awaiting_release` defers resolution and email until a later version starts.",
+        "description": "Changes the status, internal note, issue link or fixed-in version, and an empty string clears a text field. A status change notifies the reporter in the app, and `resolved`, `duplicate` and `not_a_bug` also email them, if they turned these emails on. Resolving a report resolves its duplicates, and reopening it sends them back to `triaged`.",
         "security": [
           {
             "sessionCookie": []
@@ -56963,12 +57101,36 @@
                   },
                   "resolvedVersion": {
                     "maxLength": 200,
+                    "description": "The version the `resolved` email names. Without it the email says the problem was resolved and names no version.",
                     "type": "string"
                   },
                   "releaseNote": {
                     "maxLength": 10000,
                     "description": "Use only when moving the report to `awaiting_release`. The reporter sees this reply immediately, and the resolution email quotes it.",
                     "type": "string"
+                  },
+                  "message": {
+                    "maxLength": 10000,
+                    "description": "Only with a move into `not_a_bug`: a reply the reporter sees in the conversation and the email carries.",
+                    "type": "string"
+                  },
+                  "duplicateOf": {
+                    "maxLength": 30,
+                    "description": "Required by a move into `duplicate`, and only with it: the number of the report this one repeats (with or without a leading `#`). A 400 when there is no such report, or when it is this one or one of its duplicates. The link is kept to the root of that report.",
+                    "type": "string"
+                  },
+                  "expectedStatus": {
+                    "type": "string",
+                    "enum": [
+                      "new",
+                      "triaged",
+                      "accepted",
+                      "duplicate",
+                      "not_a_bug",
+                      "awaiting_release",
+                      "resolved"
+                    ],
+                    "description": "The status the caller saw. A report whose status is another by now answers 409 and is not changed."
                   }
                 }
               }
@@ -57000,12 +57162,36 @@
                   },
                   "resolvedVersion": {
                     "maxLength": 200,
+                    "description": "The version the `resolved` email names. Without it the email says the problem was resolved and names no version.",
                     "type": "string"
                   },
                   "releaseNote": {
                     "maxLength": 10000,
                     "description": "Use only when moving the report to `awaiting_release`. The reporter sees this reply immediately, and the resolution email quotes it.",
                     "type": "string"
+                  },
+                  "message": {
+                    "maxLength": 10000,
+                    "description": "Only with a move into `not_a_bug`: a reply the reporter sees in the conversation and the email carries.",
+                    "type": "string"
+                  },
+                  "duplicateOf": {
+                    "maxLength": 30,
+                    "description": "Required by a move into `duplicate`, and only with it: the number of the report this one repeats (with or without a leading `#`). A 400 when there is no such report, or when it is this one or one of its duplicates. The link is kept to the root of that report.",
+                    "type": "string"
+                  },
+                  "expectedStatus": {
+                    "type": "string",
+                    "enum": [
+                      "new",
+                      "triaged",
+                      "accepted",
+                      "duplicate",
+                      "not_a_bug",
+                      "awaiting_release",
+                      "resolved"
+                    ],
+                    "description": "The status the caller saw. A report whose status is another by now answers 409 and is not changed."
                   }
                 }
               }
@@ -57037,12 +57223,36 @@
                   },
                   "resolvedVersion": {
                     "maxLength": 200,
+                    "description": "The version the `resolved` email names. Without it the email says the problem was resolved and names no version.",
                     "type": "string"
                   },
                   "releaseNote": {
                     "maxLength": 10000,
                     "description": "Use only when moving the report to `awaiting_release`. The reporter sees this reply immediately, and the resolution email quotes it.",
                     "type": "string"
+                  },
+                  "message": {
+                    "maxLength": 10000,
+                    "description": "Only with a move into `not_a_bug`: a reply the reporter sees in the conversation and the email carries.",
+                    "type": "string"
+                  },
+                  "duplicateOf": {
+                    "maxLength": 30,
+                    "description": "Required by a move into `duplicate`, and only with it: the number of the report this one repeats (with or without a leading `#`). A 400 when there is no such report, or when it is this one or one of its duplicates. The link is kept to the root of that report.",
+                    "type": "string"
+                  },
+                  "expectedStatus": {
+                    "type": "string",
+                    "enum": [
+                      "new",
+                      "triaged",
+                      "accepted",
+                      "duplicate",
+                      "not_a_bug",
+                      "awaiting_release",
+                      "resolved"
+                    ],
+                    "description": "The status the caller saw. A report whose status is another by now answers 409 and is not changed."
                   }
                 }
               }
@@ -57051,7 +57261,7 @@
         },
         "responses": {
           "200": {
-            "description": "Returns the updated report. When the report moves to `resolved`, `notice` indicates whether the resolution email was `sent`, `skipped` (mail is off here, or they left the organization), `opted_out` (the reporter does not have these emails on) or `failed`. The update is saved in every case."
+            "description": "Returns the updated report. When the report moves to `resolved`, `duplicate` or `not_a_bug`, `notice` indicates whether the email was `sent`, `skipped` (mail is off here, or they left the organization), `opted_out` (the reporter does not have these emails on) or `failed`. The update is saved in every case."
           },
           "400": {
             "description": "Bad request: validation failed or the input was malformed.",
@@ -57130,11 +57340,11 @@
             }
           },
           "409": {
-            "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+            "description": "Conflict, and nothing changes: `expectedStatus` is no longer the report's status, a `releaseNote`, `message` or `duplicateOf` came for a report already in that status, or the original became a duplicate meanwhile.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict: a duplicate, or the resource is in the wrong state.",
+                  "description": "Conflict, and nothing changes: `expectedStatus` is no longer the report's status, a `releaseNote`, `message` or `duplicateOf` came for a report already in that status, or the original became a duplicate meanwhile.",
                   "type": "object",
                   "required": [
                     "error"
@@ -57676,7 +57886,7 @@
           "Bug reports"
         ],
         "summary": "Mark a report as read (operator)",
-        "description": "Clears its new-reply marker up to `upTo`, the time of the newest message the Admin's report loaded (now when left out). The Admin calls it when the report is opened.",
+        "description": "Clears its new-reply marker up to `upTo`, the time of the newest message the Admin's report loaded (now when left out). The Admin calls it when the report is opened: a report still `new` becomes `triaged` then (`triaged: true`), which is no news for the reporter.",
         "security": [
           {
             "sessionCookie": []
@@ -57866,6 +58076,348 @@
           }
         },
         "operationId": "postAdminBug-reportsByIdRead"
+      }
+    },
+    "/admin/bug-reports/{id}/outcome": {
+      "post": {
+        "tags": [
+          "Bug reports"
+        ],
+        "summary": "Record an outcome (operator)",
+        "description": "The same move into `status` as the PATCH, with `expectedStatus` required, so an outcome chosen on a stale screen never undoes another operator's. `duplicateOf`, `message` and `releaseNote` follow the PATCH's rules.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "status",
+                  "expectedStatus"
+                ],
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "new",
+                      "triaged",
+                      "accepted",
+                      "duplicate",
+                      "not_a_bug",
+                      "awaiting_release",
+                      "resolved"
+                    ]
+                  },
+                  "expectedStatus": {
+                    "type": "string",
+                    "enum": [
+                      "new",
+                      "triaged",
+                      "accepted",
+                      "duplicate",
+                      "not_a_bug",
+                      "awaiting_release",
+                      "resolved"
+                    ],
+                    "description": "The status the caller saw. A report whose status is another by now answers 409 and is not changed."
+                  },
+                  "releaseNote": {
+                    "maxLength": 10000,
+                    "description": "Use only when moving the report to `awaiting_release`. The reporter sees this reply immediately, and the resolution email quotes it.",
+                    "type": "string"
+                  },
+                  "message": {
+                    "maxLength": 10000,
+                    "description": "Only with a move into `not_a_bug`: a reply the reporter sees in the conversation and the email carries.",
+                    "type": "string"
+                  },
+                  "duplicateOf": {
+                    "maxLength": 30,
+                    "description": "Required by a move into `duplicate`, and only with it: the number of the report this one repeats (with or without a leading `#`). A 400 when there is no such report, or when it is this one or one of its duplicates. The link is kept to the root of that report.",
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "status",
+                  "expectedStatus"
+                ],
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "new",
+                      "triaged",
+                      "accepted",
+                      "duplicate",
+                      "not_a_bug",
+                      "awaiting_release",
+                      "resolved"
+                    ]
+                  },
+                  "expectedStatus": {
+                    "type": "string",
+                    "enum": [
+                      "new",
+                      "triaged",
+                      "accepted",
+                      "duplicate",
+                      "not_a_bug",
+                      "awaiting_release",
+                      "resolved"
+                    ],
+                    "description": "The status the caller saw. A report whose status is another by now answers 409 and is not changed."
+                  },
+                  "releaseNote": {
+                    "maxLength": 10000,
+                    "description": "Use only when moving the report to `awaiting_release`. The reporter sees this reply immediately, and the resolution email quotes it.",
+                    "type": "string"
+                  },
+                  "message": {
+                    "maxLength": 10000,
+                    "description": "Only with a move into `not_a_bug`: a reply the reporter sees in the conversation and the email carries.",
+                    "type": "string"
+                  },
+                  "duplicateOf": {
+                    "maxLength": 30,
+                    "description": "Required by a move into `duplicate`, and only with it: the number of the report this one repeats (with or without a leading `#`). A 400 when there is no such report, or when it is this one or one of its duplicates. The link is kept to the root of that report.",
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "status",
+                  "expectedStatus"
+                ],
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "new",
+                      "triaged",
+                      "accepted",
+                      "duplicate",
+                      "not_a_bug",
+                      "awaiting_release",
+                      "resolved"
+                    ]
+                  },
+                  "expectedStatus": {
+                    "type": "string",
+                    "enum": [
+                      "new",
+                      "triaged",
+                      "accepted",
+                      "duplicate",
+                      "not_a_bug",
+                      "awaiting_release",
+                      "resolved"
+                    ],
+                    "description": "The status the caller saw. A report whose status is another by now answers 409 and is not changed."
+                  },
+                  "releaseNote": {
+                    "maxLength": 10000,
+                    "description": "Use only when moving the report to `awaiting_release`. The reporter sees this reply immediately, and the resolution email quotes it.",
+                    "type": "string"
+                  },
+                  "message": {
+                    "maxLength": 10000,
+                    "description": "Only with a move into `not_a_bug`: a reply the reporter sees in the conversation and the email carries.",
+                    "type": "string"
+                  },
+                  "duplicateOf": {
+                    "maxLength": 30,
+                    "description": "Required by a move into `duplicate`, and only with it: the number of the report this one repeats (with or without a leading `#`). A 400 when there is no such report, or when it is this one or one of its duplicates. The link is kept to the root of that report.",
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Returns the updated report. When the report moves to `resolved`, `duplicate` or `not_a_bug`, `notice` indicates whether the email was `sent`, `skipped` (mail is off here, or they left the organization), `opted_out` (the reporter does not have these emails on) or `failed`. The update is saved in every case."
+          },
+          "400": {
+            "description": "Bad request: validation failed or the input was malformed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Bad request: validation failed or the input was malformed.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized: missing or invalid credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Unauthorized: missing or invalid credentials.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden: authenticated but not allowed, or the action is disabled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Forbidden: authenticated but not allowed, or the action is disabled.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Not found.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict, and nothing changes: `expectedStatus` is no longer the report's status, a `releaseNote`, `message` or `duplicateOf` came for a report already in that status, or the original became a duplicate meanwhile.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Conflict, and nothing changes: `expectedStatus` is no longer the report's status, a `releaseNote`, `message` or `duplicateOf` came for a report already in that status, or the original became a duplicate meanwhile.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable: syntactically valid but semantically rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Unprocessable: syntactically valid but semantically rejected.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests: a budget is exhausted. Every /api path is under RATE_LIMIT_PER_MIN per client IP, or USER_RATE_LIMIT_PER_MIN per person for a verified session, or API_KEY_RATE_LIMIT_PER_MIN per key for a valid API key; the credential endpoint (POST /auth/google) carries a second, tighter STRICT_RATE_LIMIT_PER_MIN budget per IP on top of it. Answered by the rate limiter before the route runs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable: a dependency is down, retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Service unavailable: a dependency is down, retry.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postAdminBug-reportsByIdOutcome"
       }
     },
     "/admin/bug-reports/{id}/issue": {

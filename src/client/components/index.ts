@@ -21,6 +21,7 @@ export { Layout } from "./Layout";
 export {
   Modal,
   type ModalController,
+  useLeaveModal,
   useModal,
   useModalController,
   useOnModalOpen,
@@ -28,6 +29,7 @@ export {
   useUnsavedChanges,
 } from "./Modal";
 export { PageContainer } from "./PageContainer";
+export { PagedSearchPicker, type PickerPage } from "./PagedSearchPicker";
 export { Popover } from "./Popover";
 export { type ProFeature, ProGate } from "./ProGate";
 export { ProtectedRoute } from "./ProtectedRoute";

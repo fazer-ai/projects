@@ -15,6 +15,7 @@
 // in it, so a new table cannot keep a deleted account's data unnoticed.
 
 import { clearAccountFailures } from "@/api/features/auth/password-budget.service";
+import { releaseDuplicatesOfReporters } from "@/api/features/bug-reports/bug-reports.service";
 import { cancelJob } from "@/api/features/core/jobs/jobs.service";
 import {
   type Replaced,
@@ -194,6 +195,9 @@ async function redactRows(
 export type Erased = {
   // NOTE: the bucket photos retired here, whose objects go once the transaction committed.
   photos: Replaced[];
+  // NOTE: fazer-ai/projects#1103. To run after the commit: the reporters of the duplicates let go are
+  // told, in their own organizations.
+  released: (() => void)[];
   ids: bigint[];
   tombstoneId: bigint;
   // NOTE: the verifier on #962. The bucket keys of the files of the person's Pessoal (its tasks, the
@@ -1178,10 +1182,13 @@ export async function eraseAccount(
     },
   });
   await tx.organizationMember.deleteMany({ where: { userId: everyone } });
+  // NOTE: fazer-ai/projects#1103. Someone else's report may be a duplicate of one that goes.
+  const released = await releaseDuplicatesOfReporters(tx, ids);
   await tx.user.deleteMany({ where: { id: { in: agents } } });
   await tx.user.delete({ where: { id: personId } });
   return {
     photos,
+    released,
     ids,
     tombstoneId,
     objectKeys: [...objectKeys],
