@@ -370,7 +370,9 @@ describe("authController", () => {
         const user = { ...mockUser, passwordHash, googleId, totpEnabledAt };
         mockFindUnique.mockImplementation(() => Promise.resolve(user));
         const { data } = await authedJson("GET", "/auth/me", undefined, user);
-        expect(data.signInMethods).toEqual(expected);
+        expect(data.signInMethods).toEqual({
+          ...expected,
+        });
       }
     });
 

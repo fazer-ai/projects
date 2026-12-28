@@ -43,6 +43,7 @@ The daily count is per account, **whatever the password**. Counting only under t
 | Google | No | Unchanged by #633: trust Google's own 2FA. **Trade-off:** with Google linked, the code here only guards the password route, and a compromised Google account gets in without it. The Settings copy says this when Google sign-in is enabled. |
 | MCP OAuth | Inherited | Consent rides on the session cookie, which only exists after the login above. Nothing in `src/api/features/mcp/` checks a password. |
 
+
 **Adding a passkey with the password as proof also asks for a code** when 2FA is on. A passkey later signs in without one, so without this a stolen session plus a phished password would plant a permanent way around the second factor. A fresh Google sign-in as the proof needs no code, as a Google login needs none. The exemption follows the proof that is actually verified: a request carrying a password is checked by the password, so a Google field sent next to it does not exempt it.
 
 ## What does not change

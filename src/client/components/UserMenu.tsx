@@ -131,9 +131,8 @@ export function UserMenu() {
       await logout();
     } catch (error) {
       console.warn("Logout request failed; signing out locally", error);
-    } finally {
-      navigate("/login");
     }
+    navigate("/login");
   };
 
   const email = user?.email ?? "";

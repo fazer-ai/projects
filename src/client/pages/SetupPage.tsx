@@ -130,6 +130,10 @@ export function SetupPage() {
   };
 
   const pending = googlePending || passwordPending;
+  const dividerBeforeGoogle = [
+    // NOTE: what sits above the Google button, which the "or" divider separates it from.
+    passwordLoginEnabled,
+  ].some(Boolean);
   // NOTE: the field is disabled while the request is out, which drops its focus, so a refusal waits for
   // it to be enabled again. The scroll brings the message under the field too, not only the input.
   useEffect(() => {
@@ -229,7 +233,11 @@ export function SetupPage() {
   // NOTE: Drop the token from the URL once captured so it does not linger in
   // history or leak via the Referer header. The field keeps the captured value.
   useEffect(() => {
-    if (searchParams.has("token")) {
+    const leftInUrl = [
+      // NOTE: what the page reads from its address once.
+      "token",
+    ].some((name) => searchParams.has(name));
+    if (leftInUrl) {
       setSearchParams({}, { replace: true });
     }
   }, [searchParams, setSearchParams]);
@@ -421,7 +429,7 @@ export function SetupPage() {
 
           {providers.google && (
             <>
-              {passwordLoginEnabled && (
+              {dividerBeforeGoogle && (
                 <div className="flex items-center gap-3">
                   <div className="h-px flex-1 bg-border" />
                   <span className="text-xs text-text-secondary uppercase">

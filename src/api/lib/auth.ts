@@ -73,7 +73,7 @@ export const LEGACY_COOKIE_NAME = "projects_auth_token";
 // `/auth/me` extends it, only when that moves the end by at least SESSION_RENEW_AFTER_S.
 const DAY_S = 24 * 60 * 60;
 const SESSION_IDLE_S = 30 * DAY_S;
-const SESSION_MAX_S = 180 * DAY_S;
+export const SESSION_MAX_S = 180 * DAY_S;
 const SESSION_RENEW_AFTER_S = DAY_S;
 
 const nowInSeconds = () => Math.floor(Date.now() / 1000);
@@ -211,17 +211,15 @@ export interface JWTPayload {
 // "password" one did not, so it proves less once the account turns the second factor on.
 // "email" is the code mailed to the address (EMAIL_CODE_LOGIN_ENABLED, fazer-ai/projects#1032), "email+code"
 // the same plus the second step: it proves the mailbox, as a password proves the secret, and no more.
-export type SignInMethod =
-  "password" | "password+code" | "email" | "email+code" | "google" | "passkey";
-
-const SIGN_IN_METHODS: readonly SignInMethod[] = [
+const SIGN_IN_METHODS = [
   "password",
   "password+code",
   "email",
   "email+code",
   "google",
   "passkey",
-];
+] as const;
+export type SignInMethod = (typeof SIGN_IN_METHODS)[number];
 
 // NOTE: the browser session with what it was signed under: the password fingerprint (what a
 // change made from it is checked against again under a lock) and how and when it opened, or null

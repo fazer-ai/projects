@@ -6,6 +6,7 @@ Google Identity Services wiring, enable/disable steps. Read when adding social l
 
 Google Sign-In is wired via Google Identity Services. It is one of the two ways a person signs in to fazer.ai projects on `/login`, next to an email and a password (fazer-ai/projects#632, the password flows are in `docs/email.md`), and one of the two ways through the first-run `/setup`, next to an email and a password (fazer-ai/projects#1021).
 
+
 ## What the screens show
 
 | | `GOOGLE_CLIENT_ID` set | `GOOGLE_CLIENT_ID` empty |

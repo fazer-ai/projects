@@ -493,9 +493,10 @@ async function postLogout(
   };
   try {
     await first;
-    const { error } = await api.api.auth.logout.post(undefined, {
+    const response = await api.api.auth.logout.post(undefined, {
       fetch: { signal },
     });
+    const { error } = response;
     const status = (error as { status?: unknown; value?: unknown } | null)
       ?.status;
     const answered = !error || status === 401;

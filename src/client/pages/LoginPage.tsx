@@ -158,6 +158,11 @@ export function LoginPage() {
     };
   }, []);
   const authPending = loading || googlePending || passkeyPending || codePending;
+  const otherWayIn = [
+    // NOTE: a way in besides the form, which the "or" divider stands before.
+    providers.google,
+    passkeyCapable,
+  ].some(Boolean);
   // NOTE: the passkey offered in the email field's autofill, a request that waits in the
   // background while the form is on screen. Every other way in stops it first (one WebAuthn
   // request at a time) and starts it again when that attempt fails; the code step has no email
@@ -719,16 +724,15 @@ export function LoginPage() {
               </form>
             )}
 
-            {(usingCode || usingPassword) &&
-              (providers.google || passkeyCapable) && (
-                <div className="flex items-center gap-3">
-                  <div className="h-px flex-1 bg-border" />
-                  <span className="text-xs text-text-secondary uppercase">
-                    {t("auth.or", "or")}
-                  </span>
-                  <div className="h-px flex-1 bg-border" />
-                </div>
-              )}
+            {(usingCode || usingPassword) && otherWayIn && (
+              <div className="flex items-center gap-3">
+                <div className="h-px flex-1 bg-border" />
+                <span className="text-xs text-text-secondary uppercase">
+                  {t("auth.or", "or")}
+                </span>
+                <div className="h-px flex-1 bg-border" />
+              </div>
+            )}
 
             {(providers.google || passkeyCapable) && framedSignIn.framed ? (
               <FramedSignInPanel

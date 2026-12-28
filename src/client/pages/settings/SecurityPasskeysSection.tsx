@@ -100,6 +100,22 @@ function AddPasskeyModal({
     : useGoogle
       ? !!googleCredential
       : password.length > 0 && (!needsCode || code.trim().length > 0);
+  const description = (() => {
+    return useRecentCode
+      ? t(
+          "settings.passkeyAddRecentCodeDescription",
+          "Your recent sign-in with a code by email confirms it is you, then your browser asks for your fingerprint, face or device PIN. If you signed in more than 5 minutes ago, sign out and sign in again with a code first.",
+        )
+      : useGoogle
+        ? t(
+            "settings.passkeyAddGoogleDescription",
+            "Sign in with Google again to confirm it is you, then your browser asks for your fingerprint, face or device PIN.",
+          )
+        : t(
+            "settings.passkeyAddPasswordDescription",
+            "Enter your password to confirm it is you, then your browser asks for your fingerprint, face or device PIN.",
+          );
+  })();
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -155,22 +171,7 @@ function AddPasskeyModal({
     <Modal
       modal={modal}
       title={t("settings.passkeyAddTitle", "Add a passkey")}
-      description={
-        useRecentCode
-          ? t(
-              "settings.passkeyAddRecentCodeDescription",
-              "Your recent sign-in with a code by email confirms it is you, then your browser asks for your fingerprint, face or device PIN. If you signed in more than 5 minutes ago, sign out and sign in again with a code first.",
-            )
-          : useGoogle
-            ? t(
-                "settings.passkeyAddGoogleDescription",
-                "Sign in with Google again to confirm it is you, then your browser asks for your fingerprint, face or device PIN.",
-              )
-            : t(
-                "settings.passkeyAddPasswordDescription",
-                "Enter your password to confirm it is you, then your browser asks for your fingerprint, face or device PIN.",
-              )
-      }
+      description={description}
       closeDisabled={saving}
       unsavedChanges={
         name !== "" || password !== "" || code !== "" || !!googleCredential

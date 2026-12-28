@@ -1089,6 +1089,26 @@ export const EXCLUDED_MODELS: Readonly<
   Record<string, { excluded: ExcludedKind; why: string }>
 > = {
   ApiKey: { excluded: "secret", why: "credentials are never exported (2.5)" },
+  OidcIdentity: {
+    excluded: "secret",
+    why: "a person's link to the OpenID provider (#1546), a credential: never exported, the destination links on the first sign-in",
+  },
+  OidcAuthRequest: {
+    excluded: "internal",
+    why: "an OpenID sign-in in flight (#1546), minutes long",
+  },
+  OidcPendingSignIn: {
+    excluded: "secret",
+    why: "an OpenID sign-in waiting for Continue as (#1546), minutes long, its ID token encrypted",
+  },
+  OidcSession: {
+    excluded: "secret",
+    why: "a session opened through the OpenID provider (#1546), its ID token encrypted",
+  },
+  OidcLogout: {
+    excluded: "internal",
+    why: "a back-channel logout kept for the length of a sign-in (#1546)",
+  },
   Organization: {
     excluded: "internal",
     why: "the tenant itself: its slug and name travel in the manifest (source.organization), its counters are the destination's (#644)",

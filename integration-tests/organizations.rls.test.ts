@@ -22,6 +22,13 @@ const GLOBAL_TABLES = [
   "forge_connections",
   "mcp_oauth_clients",
   "notification_preferences",
+  // NOTE: fazer-ai/projects#1546. A sign-in through the OpenID provider: how a person signs in, and the
+  // provider's sessions and logouts, none of it any organization's.
+  "oidc_auth_requests",
+  "oidc_identities",
+  "oidc_logouts",
+  "oidc_pending_sign_ins",
+  "oidc_sessions",
   "organizations",
   "passkeys",
   // NOTE: fazer-ai/projects#1188. The wrong passwords counted per account or per typed address: how a

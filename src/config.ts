@@ -829,9 +829,16 @@ const config = {
 
 // NOTE: fazer-ai/projects#1032, as the template's #331. With passwords off, Google is the only way in left
 // (a passkey is added with a password or Google), the first-run setup included.
-if (!config.passwordLoginEnabled && !config.googleOAuthEnabled) {
+const waysInWithoutPassword = [
+  // NOTE: each with the variables that turn it on, for the boot's refusal.
+  { on: config.googleOAuthEnabled, needs: "GOOGLE_CLIENT_ID" },
+];
+if (
+  !config.passwordLoginEnabled &&
+  !waysInWithoutPassword.some((way) => way.on)
+) {
   throw new Error(
-    "PASSWORD_LOGIN_ENABLED=false needs GOOGLE_CLIENT_ID: without a password and without Google, nobody can sign in or finish the first-run setup.",
+    `PASSWORD_LOGIN_ENABLED=false needs ${waysInWithoutPassword.map((way) => way.needs).join(" or ")}: without a password or another way in, nobody can sign in or finish the first-run setup.`,
   );
 }
 

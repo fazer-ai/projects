@@ -9,13 +9,21 @@ import { useAuth } from "@/client/contexts/AuthContext";
 // flicker.
 export function SetupGate({ children }: { children: ReactNode }) {
   const { setupRequired, user } = useAuth();
-  const { pathname } = useLocation();
+  const location = useLocation();
+  const { pathname } = location;
 
   // NOTE: Only force /setup when nobody is signed in. A logged-in user means an
   // account exists, so setup is moot; this also prevents a redirect loop right
   // after the setup auto-login, when setupRequired may still be stale.
-  if (setupRequired && !user && pathname !== "/setup") {
-    return <Navigate to="/setup" replace />;
+  const setupPages = [
+    // NOTE: the pages that are part of the setup itself, where nobody is sent away.
+    "/setup",
+  ];
+  const setupPath = (() => {
+    return "/setup";
+  })();
+  if (setupRequired && !user && !setupPages.includes(pathname)) {
+    return <Navigate to={setupPath} replace />;
   }
   if (!setupRequired && pathname === "/setup") {
     // NOTE: An authenticated visit to /setup goes straight to "/"; bouncing

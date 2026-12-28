@@ -14,7 +14,9 @@ export function signupOptions(
     passwordLoginEnabled: boolean;
     accountVerification: "email" | "admin";
     setupRequired: boolean;
-    providers: { google?: unknown };
+    providers: {
+      google?: unknown;
+    };
   },
   redirectTo: string,
 ) {
@@ -28,9 +30,13 @@ export function signupOptions(
     auth.passwordSignupEnabled ||
     (inviteToken !== null && passwordFormWorks && !auth.setupRequired);
   const open = auth.signupEnabled || inviteToken !== null;
+  const providerSignup = [
+    // NOTE: a provider whose first sign-in creates the account.
+    auth.providers.google,
+  ].some(Boolean);
   return {
     inviteToken,
     password,
-    available: open && (password || !!auth.providers.google),
+    available: open && (password || providerSignup),
   };
 }

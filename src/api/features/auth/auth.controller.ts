@@ -263,16 +263,18 @@ const baseAuthController = () =>
         // NOTE: `flow` tells the login and setup screens which Google client to load: the code
         // client when the server holds a client secret (fazer-ai/projects#239), the ID-token button
         // otherwise. The secret itself never leaves the server.
-        const providers = config.googleOAuthEnabled
-          ? {
-              google: {
-                clientId: config.googleClientId,
-                flow: googleCodeFlowEnabled()
-                  ? ("code" as const)
-                  : ("id_token" as const),
-              },
-            }
-          : {};
+        const providers = {
+          ...(config.googleOAuthEnabled
+            ? {
+                google: {
+                  clientId: config.googleClientId,
+                  flow: googleCodeFlowEnabled()
+                    ? ("code" as const)
+                    : ("id_token" as const),
+                },
+              }
+            : {}),
+        };
 
         // NOTE: fazer-ai/projects#632. How the signed-in person can get in, for Settings → Security:
         // whether the account has a password and whether a Google identity is linked. Read here and
@@ -281,7 +283,10 @@ const baseAuthController = () =>
         const methodsRow = user
           ? await prisma.user.findUnique({
               where: { id: user.id },
-              select: { passwordHash: true, totpEnabledAt: true },
+              select: {
+                passwordHash: true,
+                totpEnabledAt: true,
+              },
             })
           : null;
         const signInMethods = user
@@ -1246,7 +1251,8 @@ const baseAuthController = () =>
     )
     .post(
       "/logout",
-      async ({ endSession, clearAuthCookie }) => {
+      async (context) => {
+        const { endSession, clearAuthCookie } = context;
         // NOTE: fazer-ai/projects#1548. Recorded before the cookie goes, so a failure (503) keeps it and
         // the sign-out can be sent again. The sockets it opened close here, and the sweep closes the
         // ones another replica holds.

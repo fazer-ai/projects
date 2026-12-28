@@ -34,7 +34,9 @@ interface AuthUser {
 let authState: {
   passwordLoginEnabled?: boolean;
   user: AuthUser | null;
-  providers: { google?: { clientId: string; flow?: "code" | "id_token" } };
+  providers: {
+    google?: { clientId: string; flow?: "code" | "id_token" };
+  };
   login: typeof mockLogin;
   refresh?: () => Promise<void>;
   signupEnabled?: boolean;

@@ -107,6 +107,10 @@ export function SignupPage() {
   });
   const framedSignIn = useFramedSignIn({ redirectTo, refresh });
   const authPending = loading || googlePending;
+  const providerButton = [
+    // NOTE: a provider's button, which the "or" divider separates from the form.
+    providers.google,
+  ].some(Boolean);
   // NOTE: Synchronous cross-method lock so a Google credential callback, a
   // form submit and a completed code (which submits itself) cannot both pass
   // their guards before React commits the pending state update.
@@ -490,7 +494,7 @@ export function SignupPage() {
           />
         ) : null}
 
-        {providers.google && passwordForm && (
+        {providerButton && passwordForm && (
           <div className="flex items-center gap-3">
             <div className="h-px flex-1 bg-border" />
             <span className="text-xs text-text-secondary uppercase">

@@ -63,10 +63,9 @@ export function SettingsSecurityPage() {
       await logout();
     } catch (error) {
       console.warn("Logout request failed; signing out locally", error);
-    } finally {
-      // NOTE: the local session is cleared regardless of the server response.
-      navigate("/login");
     }
+    // NOTE: the local session is cleared regardless of the server response.
+    navigate("/login");
   };
 
   // NOTE: fazer-ai/projects#1032, as the template's #331. With password sign-in off a stored password signs
@@ -74,6 +73,10 @@ export function SettingsSecurityPage() {
   // (whose routes are off with it), and a passkey confirmed with Google.
   const hasPassword = passwordLoginEnabled && signInMethods?.password === true;
   const googleLinked = signInMethods?.google === true;
+  const proveByRecentCode = [
+    // NOTE: a recent sign-in that proves a new passkey where no usable Google does.
+    codeSignInEnabled && !(googleLinked && !!providers.google),
+  ].some(Boolean);
 
   return (
     <>
@@ -190,9 +193,7 @@ export function SettingsSecurityPage() {
             hasPassword={hasPassword}
             twoFactorEnabled={signInMethods.twoFactor}
             googleClientId={providers.google?.clientId ?? null}
-            proveByRecentCode={
-              codeSignInEnabled && !(googleLinked && !!providers.google)
-            }
+            proveByRecentCode={proveByRecentCode}
             otherWayIn={
               hasPassword ||
               (googleLinked && !!providers.google) ||

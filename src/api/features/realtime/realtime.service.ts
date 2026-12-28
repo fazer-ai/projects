@@ -375,7 +375,12 @@ export function registerUserSocket(
 ): void {
   const key = userId.toString();
   const sockets = userSockets.get(key) ?? new Map();
-  sockets.set(socketId, { close, orgId, pwd, sessionId });
+  sockets.set(socketId, {
+    close,
+    orgId,
+    pwd,
+    sessionId,
+  });
   userSockets.set(key, sockets);
 }
 

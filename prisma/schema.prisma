@@ -135,6 +135,9 @@ model User {
   // NOTE: fazer-ai/projects#633, two-step verification and passkeys.
   passkeys            Passkey[]
   forgeConnections    ForgeConnection[]
+  // NOTE: fazer-ai/projects#1546 (docs/oidc.md). Sign-in through an OpenID provider.
+  oidcIdentities      OidcIdentity[]
+  oidcSessions        OidcSession[]
   webauthnChallenges  WebauthnChallenge[]
   recoveryCodes       TwoFactorRecoveryCode[]
   twoFactorChallenges TwoFactorChallenge[]
@@ -2744,4 +2747,104 @@ model BugReportDelivery {
 
   @@index([reportId])
   @@map("bug_report_deliveries")
+}
+
+// NOTE: fazer-ai/projects#1546 (docs/oidc.md), ported from the template (fullstack-master#853, #1082,
+// #1130). The account an OpenID provider's subject signs in to, found by (issuer, subject) and never
+// by address: a provider that lets a person change the address, or hands the same subject to two
+// people at two issuers, cannot move a sign-in to someone else. Global, like the person.
+model OidcIdentity {
+  id        BigInt   @id @default(autoincrement())
+  issuer    String
+  subject   String
+  userId    BigInt   @map("user_id")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([issuer, subject])
+  // NOTE: one identity per issuer and account, which the linking already enforces in code; the
+  // constraint closes the race of two first sign-ins of two subjects onto one account.
+  @@unique([userId, issuer])
+  @@map("oidc_identities")
+}
+
+// NOTE: one authorization request in flight: the PKCE verifier and the nonce stay on the server, and
+// the browser holds only the state, in a cookie. Deleted on the first callback that names it, whatever
+// that callback's outcome, so a state is used once.
+model OidcAuthRequest {
+  state        String   @id
+  nonce        String
+  codeVerifier String   @map("code_verifier")
+  // NOTE: the first-run bootstrap: the setup token was checked when the request started, and the
+  // organization the setup screen asked for, `{ name, slug }`, both optional.
+  bootstrap    Boolean  @default(false)
+  organization Json?
+  // NOTE: the invite the sign-in came through (`/convite/<token>`), which admits its address's
+  // sign-up with SIGNUP_ENABLED=false, as with Google. Encrypted (`encryptJson`).
+  inviteToken  String?  @map("invite_token")
+  expiresAt    DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([expiresAt])
+  @@map("oidc_auth_requests")
+}
+
+// NOTE: a sign-in waiting for "Continue as": the verified profile and ID token, encrypted
+// (`encryptJson`), for a few minutes, used once. The browser that came back from the provider holds a
+// secret in a cookie, of which only the SHA-256 is kept.
+model OidcPendingSignIn {
+  id          String   @id
+  browserHash String   @map("browser_hash")
+  issuer      String
+  subject     String
+  sid         String?
+  payload     String
+  expiresAt   DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([issuer, sid])
+  @@index([issuer, subject])
+  @@index([expiresAt])
+  @@map("oidc_pending_sign_ins")
+}
+
+// NOTE: an app session opened through the provider. Its id rides in the session token (`oidc_session`),
+// and the session holds only while the row exists (`readSession`): a back-channel logout deletes the
+// rows of the provider session (by `sid`, or every one of the subject), and the app's own logout
+// deletes its row and hands the ID token back as `id_token_hint`, encrypted at rest (`encryptJson`).
+model OidcSession {
+  id        String   @id
+  userId    BigInt   @map("user_id")
+  issuer    String
+  subject   String
+  sid       String?
+  idToken   String   @map("id_token")
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([issuer, sid])
+  @@index([issuer, subject])
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("oidc_sessions")
+}
+
+// NOTE: every back-channel logout accepted, kept for as long as a sign-in that started before it can
+// still record its session (the authorization request's life plus the "Continue as" wait): a logout
+// that lands while the callback is exchanging the code finds no session to end yet, and the sign-in
+// checks this table before it records one (fullstack-master#1130).
+model OidcLogout {
+  id         BigInt   @id @default(autoincrement())
+  issuer     String
+  sid        String?
+  subject    String?
+  receivedAt DateTime @map("received_at") @db.Timestamptz(3)
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz(3)
+
+  @@index([issuer, receivedAt])
+  @@index([expiresAt])
+  @@map("oidc_logouts")
 }

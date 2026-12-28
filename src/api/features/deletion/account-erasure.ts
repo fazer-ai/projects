@@ -87,6 +87,9 @@ export const ACCOUNT_ERASURE: Record<string, ErasureFate> = {
   "notification_preferences.user_id": "deleted",
   "notifications.actor_id": "anonymized",
   "notifications.user_id": "deleted",
+  // NOTE: fazer-ai/projects#1546. The OpenID provider's identity and the sessions it opened: a way in.
+  "oidc_identities.user_id": "deleted",
+  "oidc_sessions.user_id": "deleted",
   // NOTE: the verifier on #962. The operator's actions stay recorded, signed by the tombstone like the
   // rest of the person's work: no identity of theirs is left in the audit. Its payload is redacted too.
   "operator_audit.operator_id": "anonymized",
@@ -708,6 +711,8 @@ export async function eraseAccount(
   // NOTE: sign-in and credentials, the person's and their agents'.
   await tx.passkey.deleteMany({ where: { userId: personId } });
   await tx.forgeConnection.deleteMany({ where: { userId: personId } });
+  await tx.oidcIdentity.deleteMany({ where: { userId: personId } });
+  await tx.oidcSession.deleteMany({ where: { userId: personId } });
   await tx.webauthnChallenge.deleteMany({ where: { userId: personId } });
   await tx.twoFactorRecoveryCode.deleteMany({ where: { userId: personId } });
   await tx.twoFactorChallenge.deleteMany({ where: { userId: personId } });
