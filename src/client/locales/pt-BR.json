@@ -2332,6 +2332,7 @@
     "projectsNotLoaded": "Seus projetos não carregaram, e os nomes deles no texto não são reconhecidos. A tarefa vai para o projeto {{project}}.",
     "queued": "Tarefa salva neste aparelho. Ela é enviada quando a conexão voltar.",
     "submit": "Criar",
+    "submitAndContinue": "Criar e continuar",
     "suggestions": {
       "people": "Pessoas",
       "projects": "Projetos",

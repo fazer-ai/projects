@@ -1,4 +1,12 @@
-import { type FormEvent, useId, useMemo, useRef, useState } from "react";
+import {
+  type FormEvent,
+  type KeyboardEvent,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/client/components/Button";
 import {
@@ -25,6 +33,7 @@ import {
 import { useQuickAddSources } from "@/client/components/quickAdd/useQuickAddSources";
 import { useSignedInId } from "@/client/contexts/AuthContext";
 import { useMe } from "@/client/contexts/MeContext";
+import { isMacPlatform } from "@/client/lib/collab-embed";
 import { todayIn, wallTimeIn } from "@/client/lib/taskDates";
 import {
   fold,
@@ -80,6 +89,12 @@ interface Manual {
   projectId?: string | null;
 }
 
+// NOTE: read once: the platform does not change.
+const CONTINUE_KEYS =
+  typeof navigator !== "undefined" && isMacPlatform(navigator)
+    ? "⌘↵"
+    : "Ctrl+↵";
+
 export function QuickCapture({
   modal,
   onSubmit,
@@ -99,7 +114,10 @@ export function QuickCapture({
   const [manual, setManual] = useState<Manual>({});
   const [added, setAdded] = useState<string[]>([]);
   const [attempted, setAttempted] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"close" | "continue" | null>(null);
+  // NOTE: fazer-ai/projects#1527. The project of the task just created, where the next one starts, in
+  // place of the page's; `undefined` before the first. Not a pick by hand, so a # in the line wins.
+  const [last, setLast] = useState<QuickCaptureTarget | null | undefined>();
   const [pinned, setPinned] = useState<{ text: string; id: string }[]>([]);
   const [now, setNow] = useState(() => new Date());
   const sources = useQuickAddSources(modal.isOpen);
@@ -110,16 +128,29 @@ export function QuickCapture({
       ? (me?.user.id ?? signedInId ?? undefined)
       : undefined;
 
-  useOnModalOpen(modal, () => {
+  const clear = () => {
     setText("");
     setIgnored([]);
     setManual({});
     setAdded([]);
     setPinned([]);
     setAttempted(false);
-    setBusy(false);
+    setBusy(null);
     setNow(new Date());
+  };
+  useOnModalOpen(modal, () => {
+    clear();
+    setLast(undefined);
   });
+  const start = last === undefined ? target : last;
+
+  // NOTE: the line is disabled while its task is created, which drops the focus.
+  const wasBusy = useRef(false);
+  useEffect(() => {
+    if (wasBusy.current && busy === null)
+      formRef.current?.querySelector<HTMLElement>("[role=combobox]")?.focus();
+    wasBusy.current = busy !== null;
+  }, [busy]);
 
   const locale = i18n.language.toLowerCase().startsWith("pt") ? "pt" : "en";
   const today = todayIn(timezone, now);
@@ -170,7 +201,7 @@ export function QuickCapture({
   const projectId =
     manual.projectId !== undefined
       ? manual.projectId
-      : (draft.projectId ?? target?.id ?? null);
+      : (draft.projectId ?? start?.id ?? null);
   const assigneeIds = [...new Set([...draft.assigneeIds, ...added])];
   const detectedPeople = new Set(draft.assigneeIds);
 
@@ -300,21 +331,20 @@ export function QuickCapture({
               )
             : undefined;
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
+  const create = async (then: "close" | "continue") => {
     setAttempted(true);
     // NOTE: nothing is sent before the projects and people arrive: the line is read against them,
     // and what it reads shows in the chips before the person confirms it with the next Enter.
     if (problem || !onSubmit || busy || !sources.ready) return;
-    setBusy(true);
+    setBusy(then);
+    const projectTitle =
+      sources.projectOptions.find((option) => option.id === projectId)?.title ??
+      (projectId === start?.id ? (start?.title ?? null) : null);
     try {
       await onSubmit({
         title: draft.title,
         projectId,
-        projectTitle:
-          sources.projectOptions.find((option) => option.id === projectId)
-            ?.title ??
-          (projectId === target?.id ? (target?.title ?? null) : null),
+        projectTitle,
         date: date?.date ?? null,
         time: date?.time ?? null,
         startDate: date?.startDate ?? null,
@@ -323,10 +353,38 @@ export function QuickCapture({
         recurrence,
         assigneeIds,
       });
-      modal.close();
+      if (then === "close") {
+        modal.close();
+        return;
+      }
+      clear();
+      setLast(
+        projectId === null || projectId === sources.personalId
+          ? null
+          : { id: projectId, title: projectTitle ?? "" },
+      );
     } catch {
-      setBusy(false);
+      setBusy(null);
     }
+  };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    void create("close");
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLFormElement>) => {
+    if (
+      event.key !== "Enter" ||
+      !(event.metaKey || event.ctrlKey) ||
+      event.nativeEvent.isComposing ||
+      // NOTE: already used by the line's list, which picks its highlighted row.
+      event.defaultPrevented ||
+      // NOTE: the pickers are portaled, but their keys bubble here all the same.
+      !event.currentTarget.contains(event.target as Node)
+    )
+      return;
+    event.preventDefault();
+    // NOTE: a key held down would send the line it has just emptied.
+    if (!event.repeat) void create("continue");
   };
 
   const dateMatches = matchesOf("date", "time");
@@ -340,11 +398,11 @@ export function QuickCapture({
       modal={modal}
       title={t("quickCapture.title", "New task")}
       description={
-        target
+        start
           ? t(
               "quickCapture.descriptionProjectWords",
               "It goes to {{project}}. Write the date, the time or the repetition in plain words, # for another project and @ for a person.",
-              { project: target.title },
+              { project: start.title },
             )
           : t(
               "quickCapture.descriptionPersonalWords",
@@ -352,30 +410,52 @@ export function QuickCapture({
             )
       }
       unsavedChanges={text.trim() !== ""}
-      closeDisabled={busy}
+      closeDisabled={busy !== null}
       footer={({ requestClose }) => (
         <div className="flex justify-end gap-2">
           <Button
             variant="secondary"
             size="sm"
-            disabled={busy}
+            disabled={busy !== null}
             onClick={() => requestClose()}
           >
             {t("common.cancel", "Cancel")}
           </Button>
           <Button
+            variant="secondary"
+            size="sm"
+            loading={busy === "continue"}
+            disabled={!onSubmit || busy !== null || !sources.ready}
+            aria-keyshortcuts="Meta+Enter Control+Enter"
+            onClick={() => void create("continue")}
+          >
+            {t("quickCapture.submitAndContinue", "Create and continue")}
+            <kbd
+              aria-hidden
+              className="hidden font-sans text-text-muted sm:inline"
+            >
+              {CONTINUE_KEYS}
+            </kbd>
+          </Button>
+          <Button
             type="submit"
             form={formId}
             size="sm"
-            loading={busy || !sources.ready}
-            disabled={!onSubmit}
+            loading={busy === "close" || !sources.ready}
+            disabled={!onSubmit || busy !== null}
           >
             {t("quickCapture.submit", "Create")}
           </Button>
         </div>
       )}
     >
-      <form ref={formRef} id={formId} onSubmit={submit} noValidate>
+      <form
+        ref={formRef}
+        id={formId}
+        onSubmit={submit}
+        onKeyDown={onKeyDown}
+        noValidate
+      >
         <QuickAddInput
           value={text}
           onChange={edit}
@@ -402,7 +482,7 @@ export function QuickCapture({
             "Pay the DAS tomorrow at 10am #Finance",
           )}
           errorMessage={errorMessage}
-          disabled={busy}
+          disabled={busy !== null}
         />
         {/* NOTE: with no project list, a project named in the line stays in the title and the task goes
             to this page's project: said before it is created, never blocking the capture. */}
@@ -414,8 +494,7 @@ export function QuickCapture({
                   "quickCapture.projectsNotLoaded",
                   "Your projects did not load, so their names in the line are not recognized. The task goes to {{project}}.",
                   {
-                    project:
-                      target?.title ?? t("projects.personal", "Personal"),
+                    project: start?.title ?? t("projects.personal", "Personal"),
                   },
                 )}
               </p>
@@ -424,7 +503,7 @@ export function QuickCapture({
                 variant="secondary"
                 size="sm"
                 loading={!sources.ready}
-                disabled={busy}
+                disabled={busy !== null}
                 onClick={() => {
                   // NOTE: the button leaves with the notice, so the focus goes back to the line.
                   formRef.current
@@ -439,16 +518,18 @@ export function QuickCapture({
           )}
         </div>
         {/* NOTE: what the task will be created with, updated as the line is typed: a reading the
-            person disagrees with shows here before it becomes a task. */}
+            person disagrees with shows here before it becomes a task. While it is created nothing here
+            can be picked: the pick would miss this task and be cleared with it. */}
         <div
+          inert={busy !== null}
           aria-live="polite"
           className="mt-3 flex flex-wrap items-center gap-1.5"
         >
           <ProjectField
             projectId={projectId}
             fallbackTitle={
-              projectId !== null && projectId === target?.id
-                ? target.title
+              projectId !== null && projectId === start?.id
+                ? start.title
                 : undefined
             }
             sources={sources}

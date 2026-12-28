@@ -19,11 +19,13 @@ import "@/client/lib/i18n";
 import type {
   QuickCaptureSubmission,
   QuickCaptureSubmit,
+  QuickCaptureTarget,
 } from "@/client/components/QuickCapture";
 import { MeContext } from "@/client/contexts/MeContext";
 import {
   QuickCaptureProvider,
   useQuickCapture,
+  useQuickCaptureTarget,
 } from "@/client/contexts/QuickCaptureContext";
 import type { Me } from "@/client/lib/tasks";
 import { deferred, installFakeApi, reply } from "../utils/fakeApi";
@@ -40,7 +42,16 @@ function OpenButton() {
   );
 }
 
-function renderCapture(onSubmit?: QuickCaptureSubmit, me?: Me) {
+function Page({ target }: { target: QuickCaptureTarget | null }) {
+  useQuickCaptureTarget(target);
+  return null;
+}
+
+function renderCapture(
+  onSubmit?: QuickCaptureSubmit,
+  me?: Me,
+  target: QuickCaptureTarget | null = null,
+) {
   return render(
     <MeContext.Provider
       value={{
@@ -51,6 +62,7 @@ function renderCapture(onSubmit?: QuickCaptureSubmit, me?: Me) {
       }}
     >
       <QuickCaptureProvider onSubmit={onSubmit}>
+        <Page target={target} />
         <OpenButton />
       </QuickCaptureProvider>
     </MeContext.Provider>,
@@ -226,6 +238,173 @@ describe("QuickCapture", () => {
       }),
     ]);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  // NOTE: fazer-ai/projects#1527.
+  describe("create and continue", () => {
+    const TARGET = { id: "3", title: "Financeiro" };
+    const cmdEnter = (extra: object = {}) =>
+      act(async () => {
+        fireEvent.keyDown(input(), { key: "Enter", metaKey: true, ...extra });
+      });
+    const write = (value: string) =>
+      fireEvent.change(input(), { target: { value } });
+
+    async function opened(onSubmit?: QuickCaptureSubmit, target = false) {
+      const received: QuickCaptureSubmission[] = [];
+      renderCapture(
+        onSubmit ??
+          (async (submission) => {
+            received.push(submission);
+          }),
+        undefined,
+        target ? TARGET : null,
+      );
+      pressN();
+      await settle();
+      return received;
+    }
+
+    test("the shortcut creates, and the next task starts empty in the same project", async () => {
+      const received = await opened();
+      write("#financeiro @lucas Pay DAS every monday at 9am");
+      await cmdEnter();
+      expect(received).toHaveLength(1);
+      expect(received[0]).toMatchObject({
+        title: "Pay DAS",
+        projectId: "3",
+        assigneeIds: ["10"],
+      });
+      expect(input()).toHaveValue("");
+      expect(input()).toHaveFocus();
+      expect(
+        screen.getByRole("button", { name: "Project: Financeiro" }),
+      ).toBeInTheDocument();
+      expect(screen.getByText(/^It goes to Financeiro\./)).toBeInTheDocument();
+      write("Call the bank");
+      await cmdEnter({ metaKey: false, ctrlKey: true });
+      expect(received[1]).toEqual(
+        line("Call the bank", { projectId: "3", projectTitle: "Financeiro" }),
+      );
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+    });
+
+    test("the button does the same, and Enter then closes", async () => {
+      const received = await opened();
+      write("One #financeiro");
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole("button", { name: "Create and continue" }),
+        );
+      });
+      expect(input()).toHaveFocus();
+      write("Two");
+      await act(async () => {
+        fireEvent.submit(input());
+      });
+      expect(
+        received.map(({ title, projectId }) => [title, projectId]),
+      ).toEqual([
+        ["One", "3"],
+        ["Two", "3"],
+      ]);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      pressN();
+      await settle();
+      expect(
+        screen.getByRole("button", { name: "Project: Personal" }),
+      ).toBeInTheDocument();
+    });
+
+    test("a # in the next line wins over the kept project, Personal over the page's", async () => {
+      const received = await opened(undefined, true);
+      write("#personal One");
+      await cmdEnter();
+      write("Two");
+      await cmdEnter();
+      write("#financeiro Three");
+      await cmdEnter();
+      expect(received.map((task) => task.projectId)).toEqual(["1", null, "3"]);
+    });
+
+    test("words kept as text and a date picked by hand do not reach the next task", async () => {
+      const received = await opened();
+      write("Read tomorrow");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Keep “tomorrow” as text" }),
+      );
+      await cmdEnter();
+      write("Read tomorrow");
+      await cmdEnter();
+      expect(received.map(({ title, date }) => [title, date])).toEqual([
+        ["Read tomorrow", null],
+        ["Read", "2026-12-10"],
+      ]);
+    });
+
+    test("an empty line is refused in place, and a held key sends nothing", async () => {
+      const received = await opened();
+      await cmdEnter({ repeat: true });
+      expect(screen.queryByText("Write what needs to be done.")).toBeNull();
+      await cmdEnter();
+      expect(
+        screen.getByText("Write what needs to be done."),
+      ).toBeInTheDocument();
+      expect(received).toEqual([]);
+    });
+
+    test("a failure keeps the line and gives the focus back", async () => {
+      await opened(async () => {
+        throw new Error("no");
+      });
+      write("Pay DAS tomorrow");
+      await cmdEnter();
+      expect(input()).toHaveValue("Pay DAS tomorrow");
+      expect(input()).toHaveFocus();
+    });
+
+    test("the shortcut pressed again while the task is created makes one", async () => {
+      const gate = deferred<void>();
+      let calls = 0;
+      await opened(() => {
+        calls += 1;
+        return gate.promise;
+      });
+      write("Once");
+      await cmdEnter();
+      await cmdEnter();
+      expect(calls).toBe(1);
+      const chips = screen
+        .getByRole("button", { name: /^Project:/, hidden: true })
+        .closest("[aria-live]");
+      expect(chips).toHaveAttribute("inert");
+      // NOTE: in a browser the disabled line loses the focus to the dialog; happy-dom keeps it.
+      screen.getByRole("dialog").focus();
+      expect(input()).not.toHaveFocus();
+      await act(async () => gate.resolve());
+      expect(chips).not.toHaveAttribute("inert");
+      expect(input()).toHaveValue("");
+      expect(input()).toHaveFocus();
+    });
+
+    test("with the # list open it picks the highlighted project", async () => {
+      const received = await opened();
+      write("Pay #finan");
+      await cmdEnter();
+      expect(received).toEqual([]);
+      expect(input()).toHaveValue("Pay #Financeiro ");
+    });
+
+    // NOTE: fazer-ai/projects#1525.
+    test("a time from now in the next line counts from its own writing", async () => {
+      const received = await opened();
+      write("One in 30 minutes");
+      await cmdEnter();
+      setSystemTime(new Date("2026-12-09T13:20:00-03:00"));
+      write("Two in 30 minutes");
+      await cmdEnter();
+      expect(received[1]).toMatchObject({ title: "Two", time: "13:50" });
+    });
   });
 
   // NOTE: fazer-ai/projects#1525.

@@ -2283,6 +2283,7 @@
     "projectsNotLoaded": "Your projects did not load, so their names in the line are not recognized. The task goes to {{project}}.",
     "queued": "Task saved on this device. It is sent when the connection returns.",
     "submit": "Create",
+    "submitAndContinue": "Create and continue",
     "suggestions": {
       "people": "People",
       "projects": "Projects",
