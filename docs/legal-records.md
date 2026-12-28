@@ -21,7 +21,7 @@ No user agent, no path, no body. A request whose address cannot be resolved writ
 
 ## 2. When a record is written
 
-- At every sign-in, whatever the method (password, password and code, Google, passkey): `setAuthCookie` writes it, always, even when a second sign-in in the same second got the same token.
+- At every sign-in, whatever the method (password, password and code, Google, passkey): `setAuthCookie` writes it, always, keyed by the session's id, which is new at every sign-in.
 - At the first use of an IP by a credential in each clock hour (UTC). For a session that is any request it authenticates, the cookie-only routes (`/api/auth/me`, two-step, passkeys) and the browser's `/api/v1` alike, written where the session is read (`readSession`). For an API key or an OAuth grant it is a request on `/api/v1` or MCP, written where the principal is resolved. The rest of that hour writes nothing. A sign-in marks its session's pair, so the session's first request in the same hour writes nothing more.
 
 The dedupe lives in memory, per process: it costs one set lookup per request and holds at most one hour of (credential, IP) pairs. With more than one replica each may write the same pair once in the hour, which only adds a row. A restart forgets the hour, which adds at most one row per active pair.

@@ -60,10 +60,10 @@ export function accessAddress(
   return { ip, port };
 }
 
-// NOTE: a session is its token (hashed: the key lives in memory, but a token is a credential), an API
+// NOTE: a session is its id (`sessionId`, which an extension of the cookie keeps, fazer-ai/projects#1548), an API
 // key its id, an OAuth grant its client, agent, organization and resource. Two sessions of the same person are two credentials.
-export function sessionCredential(token: string): string {
-  return `session:${createHash("sha256").update(token).digest("hex").slice(0, 32)}`;
+export function sessionCredential(sessionId: string): string {
+  return `session:${createHash("sha256").update(sessionId).digest("hex").slice(0, 32)}`;
 }
 
 export function principalCredential(principal: Principal): string {
@@ -188,7 +188,7 @@ function sessionInput(
   userId: bigint,
   request: Request,
   server: unknown,
-  sessionToken: string,
+  sessionId: string,
 ): AccessRecordInput {
   const { ip, port } = accessAddress(request, server);
   return {
@@ -198,7 +198,7 @@ function sessionInput(
     ip,
     port,
     channel: "web",
-    credential: sessionCredential(sessionToken),
+    credential: sessionCredential(sessionId),
   };
 }
 
@@ -207,21 +207,19 @@ export function recordSessionAccess(
   userId: bigint,
   request: Request,
   server: unknown,
-  sessionToken: string,
+  sessionId: string,
 ): Promise<void> {
-  return recordAccess(sessionInput(userId, request, server, sessionToken));
+  return recordAccess(sessionInput(userId, request, server, sessionId));
 }
 
-// NOTE: a sign-in, written always: two sign-ins of one account by one method in the same second get
-// the same token (the JWT claims have second precision), so the pair alone would drop the second. It
-// marks the pair, so the new session's first request in the same hour writes no second row.
+// NOTE: a sign-in, written always, whatever the pair says. It marks the pair, so the new session's first request in the same hour writes no second row.
 export function recordSignIn(
   userId: bigint,
   request: Request,
   server: unknown,
-  sessionToken: string,
+  sessionId: string,
 ): Promise<void> {
-  return recordAccess(sessionInput(userId, request, server, sessionToken), {
+  return recordAccess(sessionInput(userId, request, server, sessionId), {
     always: true,
   });
 }

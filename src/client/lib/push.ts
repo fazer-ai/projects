@@ -165,10 +165,9 @@ async function drop(): Promise<boolean> {
 }
 
 // NOTE: on logout: the server forgets this browser's endpoint, so nothing is delivered to it even if
-// the browser's own unsubscribe fails or times out (Codex r10 on #758). The request leaves at once,
-// carrying the session cookie, before the logout that clears it, and without holding the logout back
-// (Codex r11 on #758): the session is a stateless token, so the request authenticates whenever the
-// server reads it. With no endpoint known yet (the browser has not answered the look), the browser's
+// the browser's own unsubscribe fails or times out (Codex r10 on #758). The request leaves at once, and
+// the one that ends the session on the server waits for it, since an ended session authenticates
+// nothing (fazer-ai/projects#1548). With no endpoint known yet (the browser has not answered the look), the browser's
 // drop alone ends it, and the push service's 404 or 410 removes the row on the next delivery.
 // Bounded and never throws.
 export function forgetBrowserPushOnServer(): Promise<void> {

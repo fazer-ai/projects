@@ -1189,6 +1189,10 @@ export const EXCLUDED_MODELS: Readonly<
     excluded: "secret",
     why: "a pending two-step sign-in (#633)",
   },
+  EndedSession: {
+    excluded: "secret",
+    why: "a browser session a sign-out ended (#1548)",
+  },
   PasswordFailure: {
     excluded: "operational",
     why: "a wrong password counted against an account or a typed address for a day (#1188), the instance's brute-force budget",

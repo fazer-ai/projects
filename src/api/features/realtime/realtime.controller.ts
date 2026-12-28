@@ -5,6 +5,7 @@ import {
   detachUser,
   registerUserSocket,
   socketOrganizationIds,
+  socketSessionIds,
   socketUserIds,
   TOPICS,
   tryAttachUser,
@@ -87,31 +88,39 @@ export async function sweepSuspendedSockets(): Promise<number> {
 // that revokes its session closes it only in the process that made it (`closeUserSockets`): a mailbox's proof
 // or a reset served by another replica reaches only that replica's sockets. So the same sweep reads the
 // people this process holds a socket for and closes the sockets whose session no longer holds: an account
-// gone, deactivated or no longer verified, or a password other than the one the session was signed under.
-// One read for all of them.
+// gone, deactivated or no longer verified, a password other than the one the session was signed under, or a
+// sign-out of that session (fazer-ai/projects#1548). One read of each for all of them.
 export async function sweepRevokedSessionSockets(): Promise<number> {
   const ids = socketUserIds();
   if (ids.length === 0) return 0;
-  const users = await prisma.user.findMany({
-    where: { id: { in: ids } },
-    select: {
-      id: true,
-      passwordHash: true,
-      deactivatedAt: true,
-      emailVerifiedAt: true,
-    },
-  });
+  const [users, endedRows] = await Promise.all([
+    prisma.user.findMany({
+      where: { id: { in: ids } },
+      select: {
+        id: true,
+        passwordHash: true,
+        deactivatedAt: true,
+        emailVerifiedAt: true,
+      },
+    }),
+    prisma.endedSession.findMany({
+      where: { jti: { in: socketSessionIds() } },
+      select: { jti: true },
+    }),
+  ]);
+  const ended = new Set(endedRows.map((row) => row.jti));
   const byId = new Map(users.map((user) => [user.id, user]));
   let closed = 0;
   for (const id of ids) {
     const user = byId.get(id);
     closed += closeUserSocketsWhere(
       id,
-      (pwd) =>
+      ({ pwd, sessionId }) =>
         !user ||
         user.deactivatedAt !== null ||
         user.emailVerifiedAt === null ||
-        !sessionPasswordMatches(pwd, user.passwordHash),
+        !sessionPasswordMatches(pwd, user.passwordHash) ||
+        (sessionId !== undefined && ended.has(sessionId)),
     );
   }
   return closed;
@@ -221,6 +230,7 @@ export const realtimeController = new Elysia({
       suspended,
       orgId,
       pwd: session?.pwd ?? null,
+      sessionId: session?.sessionId,
     };
   })
   .ws("/echo", {
@@ -271,6 +281,7 @@ export const realtimeController = new Elysia({
         (code, reason) => raw.close(code, reason),
         orgId,
         ws.data.pwd ?? undefined,
+        ws.data.sessionId,
       );
       ensureSuspensionSweep();
       // NOTE: the session was read at the upgrade, which may have been before a reset that then

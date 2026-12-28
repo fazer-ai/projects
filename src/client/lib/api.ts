@@ -23,6 +23,7 @@ import {
   ORGANIZATION_ERROR_HEADER,
   ORGANIZATION_ERROR_ID_HEADER,
 } from "@/shared/organization-slugs";
+import { PAGE_HIDDEN_HEADER } from "@/shared/page-hidden";
 
 // NOTE: `parseDate: false` disables Eden treaty's default JSON reviver that
 // auto-converts any string matching an ISO 8601 / RFC 1123 / dd-mm-yyyy regex
@@ -91,6 +92,9 @@ const requestHeaders = (): Record<string, string> => {
     [LIVE_ORIGIN_HEADER]: nextLiveOrigin(),
     ...(slug ? { [ORGANIZATION_HEADER]: slug } : {}),
     ...(pin ? { [ORGANIZATION_ID_HEADER]: pin } : {}),
+    ...(document.visibilityState === "hidden"
+      ? { [PAGE_HIDDEN_HEADER]: "1" }
+      : {}),
   };
 };
 

@@ -353,6 +353,9 @@ type UserSocket = {
   // password now (`sweepRevokedSessionSockets` in the controller), so a write another replica made closes
   // it too. `undefined` for a token with no claim.
   pwd?: string;
+  // NOTE: fazer-ai/projects#1548. The session that opened it, so a sign-out closes that session's sockets
+  // and leaves the person's other devices alone.
+  sessionId?: string;
 };
 
 // NOTE: on globalThis (`SocketState` above), so a reset served after a reload still closes a socket
@@ -365,10 +368,11 @@ export function registerUserSocket(
   close: (code: number, reason: string) => void,
   orgId: bigint | null = null,
   pwd?: string,
+  sessionId?: string,
 ): void {
   const key = userId.toString();
   const sockets = userSockets.get(key) ?? new Map();
-  sockets.set(socketId, { close, orgId, pwd });
+  sockets.set(socketId, { close, orgId, pwd, sessionId });
   userSockets.set(key, sockets);
 }
 
@@ -407,15 +411,24 @@ export function socketUserIds(): bigint[] {
   return [...userSockets.keys()].map((key) => BigInt(key));
 }
 
-// NOTE: fazer-ai/projects#1053. Closes, with SESSION_EXPIRED, the person's sockets whose `pwd` claim
-// `revoked` says no longer holds. Returns how many it closed.
+// NOTE: fazer-ai/projects#1548. The sessions this process holds a socket for, for the same sweep.
+export function socketSessionIds(): string[] {
+  const ids = new Set<string>();
+  for (const sockets of userSockets.values())
+    for (const { sessionId } of sockets.values())
+      if (sessionId) ids.add(sessionId);
+  return [...ids];
+}
+
+// NOTE: fazer-ai/projects#1053. Closes, with SESSION_EXPIRED, the person's sockets whose session (its
+// `pwd` claim, its id) `revoked` says no longer holds. Returns how many it closed.
 export function closeUserSocketsWhere(
   userId: bigint,
-  revoked: (pwd: string | undefined) => boolean,
+  revoked: (socket: Pick<UserSocket, "pwd" | "sessionId">) => boolean,
 ): number {
   const sockets = userSockets.get(userId.toString());
   if (!sockets) return 0;
-  const closers = [...sockets.values()].filter((s) => revoked(s.pwd));
+  const closers = [...sockets.values()].filter(revoked);
   for (const { close } of closers)
     close(WS_CLOSE.SESSION_EXPIRED, "session revoked");
   return closers.length;

@@ -1692,7 +1692,7 @@
           "Auth"
         ],
         "summary": "Consultar a sessão atual e a configuração de autenticação do app",
-        "description": "Consulta a sessão atual e a configuração de autenticação da instância. A rota está disponível sem autenticação.",
+        "description": "Consulta a sessão atual e a configuração de autenticação da instância. A rota está disponível sem autenticação. Estende a sessão, no máximo cerca de uma vez por dia: ela termina após 30 dias sem uso e no máximo 180 dias depois do login.",
         "security": [],
         "responses": {
           "200": {
@@ -3525,7 +3525,7 @@
           "Auth"
         ],
         "summary": "Sair da sessão",
-        "description": "Limpa o cookie de autenticação. A chamada é bem-sucedida mesmo sem sessão.",
+        "description": "Encerra a sessão atual, para que nenhuma cópia do cookie dela volte a valer, e limpa o cookie de autenticação; as outras sessões continuam. A chamada é bem-sucedida mesmo sem sessão. Uma resposta 503 indica que a sessão não foi encerrada: envie de novo.",
         "security": [],
         "responses": {
           "200": {

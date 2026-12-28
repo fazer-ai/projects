@@ -1692,7 +1692,7 @@
           "Auth"
         ],
         "summary": "Read the current session and the app's auth configuration",
-        "description": "Reads the current session and the instance's authentication configuration. The route is available without authentication.",
+        "description": "Reads the current session and the instance's authentication configuration. The route is available without authentication. Extends the session, at most about once a day: it ends after 30 days without use, and at most 180 days after the sign-in.",
         "security": [],
         "responses": {
           "200": {
@@ -3525,7 +3525,7 @@
           "Auth"
         ],
         "summary": "Log out",
-        "description": "Clears the auth cookie. Succeeds even with no session.",
+        "description": "Ends the current session, so no copy of its cookie signs in again, and clears the auth cookie; the other sessions stay. Succeeds even with no session. A 503 means the session was not ended: send it again.",
         "security": [],
         "responses": {
           "200": {

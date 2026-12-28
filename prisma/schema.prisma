@@ -138,6 +138,8 @@ model User {
   webauthnChallenges  WebauthnChallenge[]
   recoveryCodes       TwoFactorRecoveryCode[]
   twoFactorChallenges TwoFactorChallenge[]
+  // NOTE: fazer-ai/projects#1548, the sessions a sign-out ended.
+  endedSessions       EndedSession[]
 
   // NOTE: fazer-ai/projects#259, review requests.
   waitsToAnswer  TaskWait[] @relation("TaskWaitApprover")
@@ -2321,6 +2323,22 @@ model TwoFactorRecoveryCode {
 
   @@unique([userId, codeHash])
   @@map("two_factor_recovery_codes")
+}
+
+// NOTE: fazer-ai/projects#1548 (docs/auth.md, "How long a session lasts"). A browser session a sign-out
+// ended, by the id its token carries. The row outlives every copy of the cookie, and each sign-out
+// drops the ones past `expiresAt`.
+model EndedSession {
+  jti       String   @id
+  userId    BigInt   @map("user_id")
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@index([userId])
+  @@map("ended_sessions")
 }
 
 // NOTE: the per-account budget for second-factor guesses. One row per pending login (the pending

@@ -114,7 +114,7 @@ describe("the session cookie's name", () => {
 
     const line = lineFor(setCookie, "__Host-projects_session");
     expect(line).toBe(
-      `__Host-projects_session=${token}; Max-Age=604800; Path=/; HttpOnly; Secure; SameSite=Lax`,
+      `__Host-projects_session=${token}; Max-Age=2592000; Path=/; HttpOnly; Secure; SameSite=Lax`,
     );
     expect(attributes(line ?? "").some((a) => a.startsWith("domain"))).toBe(
       false,
@@ -127,7 +127,7 @@ describe("the session cookie's name", () => {
     const { token, setCookie } = await login();
 
     expect(lineFor(setCookie, LEGACY_COOKIE_NAME)).toBe(
-      `${LEGACY_COOKIE_NAME}=${token}; Max-Age=604800; Path=/; HttpOnly; Secure; SameSite=Lax`,
+      `${LEGACY_COOKIE_NAME}=${token}; Max-Age=2592000; Path=/; HttpOnly; Secure; SameSite=Lax`,
     );
   });
 
@@ -137,7 +137,7 @@ describe("the session cookie's name", () => {
 
     const line = lineFor(setCookie, "projects_session");
     expect(line).toBe(
-      `projects_session=${token}; Max-Age=604800; Path=/; HttpOnly; SameSite=Lax`,
+      `projects_session=${token}; Max-Age=2592000; Path=/; HttpOnly; SameSite=Lax`,
     );
     expect(setCookie.some((l) => l.startsWith("__Host-"))).toBe(false);
   });

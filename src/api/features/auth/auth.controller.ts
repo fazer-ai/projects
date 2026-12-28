@@ -72,7 +72,10 @@ import {
   NewOrganizationField,
   organizationInputRefusal,
 } from "@/api/features/organizations/organization-input";
-import { closeUserSockets } from "@/api/features/realtime/realtime.service";
+import {
+  closeUserSockets,
+  closeUserSocketsWhere,
+} from "@/api/features/realtime/realtime.service";
 import { authPlugin } from "@/api/lib/auth";
 import { inBackground } from "@/api/lib/background";
 import { RequestOrganizationError } from "@/api/lib/errors";
@@ -248,7 +251,7 @@ const baseAuthController = () =>
     .use(passwordPruneMiddleware)
     .get(
       "/me",
-      async ({ getAuthUser, request }) => {
+      async ({ getRenewedAuthUser, request }) => {
         // NOTE: an operator who runs `bun set-admin` while setup is pending used to stay on /setup
         // until a restart, and without Google that admin could not reach the reset that gives them
         // a password (Codex r14 on #642). While setup is pending, the flag is re-read from the
@@ -256,7 +259,7 @@ const baseAuthController = () =>
         await refreshSetupState().catch((error) => {
           logger.warn({ error }, "auth/me: setup state refresh failed");
         });
-        const user = await getAuthUser();
+        const user = await getRenewedAuthUser();
         // NOTE: `flow` tells the login and setup screens which Google client to load: the code
         // client when the server holds a client secret (fazer-ai/projects#239), the ID-token button
         // otherwise. The secret itself never leaves the server.
@@ -433,12 +436,12 @@ const baseAuthController = () =>
             ),
             docText(
               "openapi.auth.readTheCurrentSessionAndThe.description",
-              "Reads the current session and the instance's authentication configuration. The route is available without authentication.",
+              "Reads the current session and the instance's authentication configuration. The route is available without authentication. Extends the session, at most about once a day: it ends after 30 days without use, and at most 180 days after the sign-in.",
             ),
           ),
           security: [],
           // NOTE: doc-only, see the note on jsonResponse. The 503 is not this route's own logic
-          // failing: `getAuthUser()` throws ServiceUnavailableError when the session lookup hits a
+          // failing: `getRenewedAuthUser()` throws ServiceUnavailableError when the session lookup hits a
           // transient DB failure, so the client retries instead of reading a null user as a logout.
           responses: {
             200: jsonResponse(
@@ -1243,7 +1246,16 @@ const baseAuthController = () =>
     )
     .post(
       "/logout",
-      ({ clearAuthCookie }) => {
+      async ({ endSession, clearAuthCookie }) => {
+        // NOTE: fazer-ai/projects#1548. Recorded before the cookie goes, so a failure (503) keeps it and
+        // the sign-out can be sent again. The sockets it opened close here, and the sweep closes the
+        // ones another replica holds.
+        const ended = await endSession();
+        if (ended)
+          closeUserSocketsWhere(
+            ended.userId,
+            (socket) => socket.sessionId === ended.sessionId,
+          );
         clearAuthCookie();
         return { success: true };
       },
@@ -1253,7 +1265,7 @@ const baseAuthController = () =>
             docText("openapi.auth.logOut.summary", "Log out"),
             docText(
               "openapi.auth.logOut.description",
-              "Clears the auth cookie. Succeeds even with no session.",
+              "Ends the current session, so no copy of its cookie signs in again, and clears the auth cookie; the other sessions stay. Succeeds even with no session. A 503 means the session was not ended: send it again.",
             ),
           ),
           security: [],

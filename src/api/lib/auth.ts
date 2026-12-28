@@ -36,12 +36,16 @@ import {
 } from "@/api/lib/password-fingerprint";
 import prisma from "@/api/lib/prisma";
 import { resolveSessionOrganization } from "@/api/lib/request-organization";
-import { sessionClaimsOfRequest } from "@/api/lib/session-token";
+import {
+  sessionClaimsOf,
+  sessionClaimsOfRequest,
+} from "@/api/lib/session-token";
 import config from "@/config";
 import {
   DEFAULT_ORGANIZATION_ID,
   isOrganizationAdmin,
 } from "@/shared/organizations";
+import { PAGE_HIDDEN_HEADER } from "@/shared/page-hidden";
 
 // NOTE: Project-scoped cookie name. Browsers key cookies by host, NOT host+port,
 // so two template-derived apps on the same host (e.g. different localhost ports in
@@ -63,8 +67,27 @@ const HOST_COOKIE_NAME = `__Host-${COOKIE_BASE_NAME}`;
 // sign-in and sign-out consistent across both versions. The new name is written beside it with the
 // same token, and the next release (fazer-ai/projects#721) switches the reader to the new name.
 export const LEGACY_COOKIE_NAME = "projects_auth_token";
-const TOKEN_EXPIRY = "7d";
-const SESSION_MAX_AGE = 60 * 60 * 24 * 7;
+
+// NOTE: fazer-ai/projects#1548 (docs/auth.md, "How long a session lasts"). A session ends
+// SESSION_IDLE_S after its last extension and never past SESSION_MAX_S from the sign-in. Reading
+// `/auth/me` extends it, only when that moves the end by at least SESSION_RENEW_AFTER_S.
+const DAY_S = 24 * 60 * 60;
+const SESSION_IDLE_S = 30 * DAY_S;
+const SESSION_MAX_S = 180 * DAY_S;
+const SESSION_RENEW_AFTER_S = DAY_S;
+
+const nowInSeconds = () => Math.floor(Date.now() / 1000);
+
+function sessionExpiry(startedAt: number): number {
+  return Math.min(nowInSeconds() + SESSION_IDLE_S, startedAt + SESSION_MAX_S);
+}
+
+// NOTE: fazer-ai/projects#1548. When the record of an ended session may go: an extended copy of its
+// cookie can expire later than the one that signed out, but none past SESSION_IDLE_S from now. The day
+// covers an extension signed while the sign-out was being recorded.
+function endedSessionKeptUntil(): Date {
+  return new Date((nowInSeconds() + SESSION_IDLE_S + DAY_S) * 1000);
+}
 
 // NOTE: read at call time, not at import, so the name and the `Secure` flag always come from the
 // same `config.env` and can never disagree.
@@ -176,6 +199,12 @@ export interface JWTPayload {
   // Absent on a token minted without a method, which is never a recent sign-in.
   auth_method?: SignInMethod;
   auth_time?: number;
+  // NOTE: fazer-ai/projects#1548. The session's id, which every extension keeps, and when it began.
+  // Absent on a token from before them: see `sessionIdOf`, and its sign-in stands for the start.
+  jti?: string;
+  start?: number;
+  iat?: number;
+  exp?: number;
 }
 
 // NOTE: "password+code" is a password sign-in that also passed two-step verification; a plain
@@ -201,6 +230,8 @@ export interface AuthSession {
   user: AuthUser;
   pwd: string | null;
   signIn: { method: SignInMethod; at: Date } | null;
+  // NOTE: fazer-ai/projects#1548. The id a sign-out ends it by.
+  sessionId: string;
 }
 
 export interface AuthUser {
@@ -302,10 +333,20 @@ export const authPlugin = new Elysia({ name: "auth" })
     jwt({
       name: "jwt",
       secret: config.jwtSecret,
-      exp: TOKEN_EXPIRY,
     }),
   )
   .derive({ as: "global" }, ({ jwt, cookie, request, server }) => {
+    // NOTE: fazer-ai/projects#693. For one release the session is written under both names, so a
+    // replica of the previous release (rolling update, rollback) still recognizes a sign-in or an
+    // extension made here. The release after this one stops writing the legacy one.
+    const writeSessionCookies = (token: string, maxAge: number): void => {
+      for (const name of [sessionCookieName(), LEGACY_COOKIE_NAME])
+        cookie[name]?.set({
+          ...sessionCookieAttributes(),
+          value: token,
+          maxAge,
+        });
+    };
     const readSession = async (): Promise<AuthSession | null> => {
       // NOTE: A malformed, forged or expired token, or one whose subject is not an id, is a genuine
       // "not authenticated" → null (the caller treats it as logged out), and so is any cookie sent
@@ -336,7 +377,12 @@ export const authPlugin = new Elysia({ name: "auth" })
         | null;
       try {
         user = await prisma.user.findUnique({
-          where: { id: userId },
+          // NOTE: fazer-ai/projects#1548. A session a sign-out ended reads as no user, through a
+          // filter on the lookup this read already makes (a NOT EXISTS in the same query).
+          where: {
+            id: userId,
+            endedSessions: { none: { jti: claims.sessionId } },
+          },
           select: {
             ...PRINCIPAL_USER_SELECT,
             googleId: true,
@@ -353,7 +399,7 @@ export const authPlugin = new Elysia({ name: "auth" })
         throw new ServiceUnavailableError();
       }
       // NOTE: Re-read on every request on purpose: a deactivation takes effect on the next call,
-      // not when the cookie expires a week later. An AGENT row can never hold a session (it has no
+      // not when the cookie expires weeks later. An AGENT row can never hold a session (it has no
       // password and no Google identity), so a cookie naming one is treated as no session at all.
       if (!user || user.deactivatedAt || user.kind === "AGENT") return null;
       // NOTE: fazer-ai/projects#1032 (docs/auth.md, "Account verification"). A pending account signs in
@@ -370,7 +416,10 @@ export const authPlugin = new Elysia({ name: "auth" })
         cookie[sessionCookieName()]?.set({
           ...sessionCookieAttributes(),
           value: token,
-          maxAge: SESSION_MAX_AGE,
+          // NOTE: fazer-ai/projects#1548, the token's own end, never a new one.
+          ...(claims.expiresAt === null
+            ? {}
+            : { maxAge: claims.expiresAt - nowInSeconds() }),
         });
       }
       // NOTE: fazer-ai/projects#648. A session acts in organization 1 until the slug routes (S6);
@@ -379,8 +428,8 @@ export const authPlugin = new Elysia({ name: "auth" })
       // NOTE: fazer-ai/projects#820. The access record of the Marco Civil for every request a session
       // authenticates, the cookie-only routes (`/auth/me`, two-step, passkeys) and the browser's
       // `/api/v1` alike, once per session and IP in the hour, never awaited and never failing it.
-      if (typeof token === "string")
-        track(recordSessionAccess(user.id, request, server, token));
+      // NOTE: fazer-ai/projects#1548. Keyed by the session's id, so extending it is no new credential.
+      track(recordSessionAccess(user.id, request, server, claims.sessionId));
       const {
         deactivatedAt: _ignored,
         passwordHash: _hash,
@@ -395,6 +444,7 @@ export const authPlugin = new Elysia({ name: "auth" })
           method && typeof claims.authTime === "number"
             ? { method, at: new Date(claims.authTime * 1000) }
             : null,
+        sessionId: claims.sessionId,
       };
     };
     const readSessionUser = async (): Promise<AuthUser | null> =>
@@ -490,33 +540,89 @@ export const authPlugin = new Elysia({ name: "auth" })
                   select: { passwordHash: true },
                 })
               )?.passwordHash ?? null);
+        const jti = crypto.randomUUID();
+        const start = nowInSeconds();
+        const exp = sessionExpiry(start);
         const token = await jwt.sign({
           userId: user.id.toString(),
           email: user.email,
           role: user.role,
           pwd: passwordFingerprint(hash),
-          ...(method
-            ? { auth_method: method, auth_time: Math.floor(Date.now() / 1000) }
-            : {}),
+          ...(method ? { auth_method: method, auth_time: start } : {}),
+          jti,
+          start,
+          exp,
         });
 
-        cookie[sessionCookieName()]?.set({
-          ...sessionCookieAttributes(),
-          value: token,
-          maxAge: SESSION_MAX_AGE,
-        });
-        // NOTE: fazer-ai/projects#693. For one release the session is also written under the
-        // legacy name, so a replica of the previous release (rolling update, rollback) still
-        // recognizes a sign-in made here. The release after this one stops writing it.
-        cookie[LEGACY_COOKIE_NAME]?.set({
-          ...sessionCookieAttributes(),
-          value: token,
-          maxAge: SESSION_MAX_AGE,
-        });
+        writeSessionCookies(token, exp - start);
         // NOTE: fazer-ai/projects#820. Every sign-in is an access record of the Marco Civil.
-        track(recordSignIn(user.id, request, server, token));
+        track(recordSignIn(user.id, request, server, jti));
 
         return token;
+      },
+      // NOTE: fazer-ai/projects#1548. The session, extended when it is due: the same session (id,
+      // start, sign-in and password fingerprint), with a later end. Only `/auth/me` calls this, so no
+      // other answer, a cached file or the socket's upgrade carries a session cookie. A failure to
+      // extend never fails the read.
+      async getRenewedAuthUser(): Promise<AuthUser | null> {
+        const session = await readSession();
+        if (!session) return null;
+        // NOTE: a page nobody is looking at must not keep a session alive.
+        if (request.headers.has(PAGE_HIDDEN_HEADER)) return session.user;
+        const { token } = sessionTokenOf(cookie);
+        try {
+          const payload = (await jwt.verify(token as string)) as
+            | JWTPayload
+            | false;
+          if (!payload || typeof payload.exp !== "number") return session.user;
+          const start =
+            payload.start ?? payload.auth_time ?? payload.iat ?? nowInSeconds();
+          const exp = sessionExpiry(start);
+          if (exp - payload.exp < SESSION_RENEW_AFTER_S) return session.user;
+          const { iat: _iat, ...claims } = payload;
+          const extended = await jwt.sign({
+            ...claims,
+            jti: session.sessionId,
+            start,
+            exp,
+          });
+          writeSessionCookies(extended, exp - nowInSeconds());
+        } catch (error) {
+          logger.warn({ error }, "Extending the session failed");
+        }
+        return session.user;
+      },
+      // NOTE: fazer-ai/projects#1548. Ends the session the cookie names, so no copy of it, extended or
+      // not, signs in again; the person's other sessions are untouched. Null when the cookie names
+      // none. A failure to record is a 503, so the caller keeps the cookie and the sign-out is sent
+      // again (AuthContext keeps it pending) instead of reporting ended a session that is not.
+      async endSession(): Promise<{
+        userId: bigint;
+        sessionId: string;
+      } | null> {
+        const claims = await sessionClaimsOf(sessionTokenOf(cookie).token);
+        if (!claims) return null;
+        const { userId, sessionId } = claims;
+        try {
+          await prisma.$transaction([
+            prisma.endedSession.deleteMany({
+              where: { expiresAt: { lte: new Date() } },
+            }),
+            prisma.endedSession.createMany({
+              data: [
+                { jti: sessionId, userId, expiresAt: endedSessionKeptUntil() },
+              ],
+              skipDuplicates: true,
+            }),
+          ]);
+        } catch (error) {
+          // NOTE: P2003 is the account gone meanwhile: no session left to end.
+          if ((error as { code?: string }).code !== "P2003") {
+            logger.warn({ error }, "Ending the session failed");
+            throw new ServiceUnavailableError();
+          }
+        }
+        return { userId, sessionId };
       },
       clearAuthCookie() {
         expireCookie(cookie[sessionCookieName()]);

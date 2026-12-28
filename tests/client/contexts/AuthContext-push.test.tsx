@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, jest, test } from "bun:test";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { stubModule } from "@/tests/utils/stub-module";
 
@@ -135,13 +135,13 @@ describe("signing out", () => {
     });
     expect(await screen.findByText("nobody")).toBeInTheDocument();
     expect(unsubscribed).toBe(1);
-    // NOTE: the server is told first, while the session cookie is still there; nothing waits on it.
+    // NOTE: the server is told first, while the session still authenticates (#1548).
     expect(order[0]).toBe("forget https://fcm.googleapis.com/fcm/send/abc");
     expect(order).toContain("browser dropped");
-    expect(order).toContain("logout");
+    await waitFor(() => expect(order).toContain("logout"));
   });
 
-  test("a forget request that never answers does not hold the logout back (Codex r11 on #758)", async () => {
+  test("a forget request that never answers holds neither the page nor, past its limit, the end of the session (Codex r11 on #758)", async () => {
     forgetHangs = true;
     render(
       <ThemeProvider>
@@ -152,13 +152,20 @@ describe("signing out", () => {
     );
     expect(await screen.findByText("user 1")).toBeInTheDocument();
     await pushCarriesThisBrowser();
-    await act(async () => {
-      screen.getByRole("button", { name: "out" }).click();
-    });
-    expect(
-      await screen.findByText("nobody", {}, { timeout: 1000 }),
-    ).toBeInTheDocument();
-    expect(order).toContain("logout");
+    jest.useFakeTimers();
+    try {
+      await act(async () => {
+        screen.getByRole("button", { name: "out" }).click();
+      });
+      expect(screen.getByText("nobody")).toBeInTheDocument();
+      expect(order).not.toContain("logout");
+      await act(async () => {
+        jest.advanceTimersByTime(3000);
+      });
+      expect(order).toContain("logout");
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   // NOTE: the suspension notice takes the workspace's place, so nothing inside it (`PushOpener`) looks
@@ -180,9 +187,11 @@ describe("signing out", () => {
       screen.getByRole("button", { name: "out" }).click();
     });
     expect(await screen.findByText("nobody")).toBeInTheDocument();
-    expect(order).toEqual([
-      "forget https://fcm.googleapis.com/fcm/send/notice",
-      "logout",
-    ]);
+    await waitFor(() =>
+      expect(order).toEqual([
+        "forget https://fcm.googleapis.com/fcm/send/notice",
+        "logout",
+      ]),
+    );
   });
 });

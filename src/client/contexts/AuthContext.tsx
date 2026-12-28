@@ -53,6 +53,7 @@ import {
 import { clearTaskSnapshots } from "@/client/lib/taskMutations";
 import { resetUpdateStatus } from "@/client/lib/updateStatus";
 import type { ForgeDirectory } from "@/shared/forge-files";
+import { PAGE_HIDDEN_HEADER } from "@/shared/page-hidden";
 import type { ReferenceOrganization } from "@/shared/references";
 
 export interface User {
@@ -361,6 +362,11 @@ function lockWait(): AbortSignal {
 
 const LOGOUT_LOCK = SESSION_LOCK;
 
+// NOTE: fazer-ai/projects#1548, how old the last read of the session gets on an open page, and how often
+// that age is looked at.
+const SESSION_READ_EVERY_MS = 60 * 60 * 1000;
+const SESSION_READ_CHECK_MS = 10 * 60 * 1000;
+
 function logoutLocks(): LockManager | undefined {
   return typeof navigator === "undefined" ? undefined : navigator.locks;
 }
@@ -381,6 +387,11 @@ export async function signInExclusive<T>(
   // NOTE: this tab's own logout settles before the lock is asked for, never while holding it: one
   // queued behind this sign-in would wait for it forever (Codex r43 on #437).
   await localLogoutSettled();
+  // NOTE: fazer-ai/projects#1548. A sign-out the server has not recorded goes before the sign-in, whose
+  // cookie replaces the only one that names that session: signed in over it, the session could never be
+  // ended, and any other copy of its cookie would go on being extended.
+  if (logoutPending() && !(await sendLogout(true)))
+    throw new Error("The pending sign-out was not recorded");
   // NOTE: and the sign-in is cut past `SIGN_IN_WAIT_MS`, so one that hangs does not hold every tab's
   // logout and sign-in behind it (Codex r44 on #437).
   return underLogoutLock(async () => {
@@ -418,7 +429,11 @@ export function resetLogoutForTests(): void {
   logoutInFlight = null;
 }
 
-async function sendLogout(onlyIfPending = false): Promise<boolean> {
+// NOTE: `first` is what still needs the session, already bounded: the request that ends it waits for that.
+async function sendLogout(
+  onlyIfPending = false,
+  first?: Promise<void>,
+): Promise<boolean> {
   // NOTE: one at a time, so no answer is left unwatched: a retry while one is out waits for it, and
   // one out past `LOGOUT_WAIT_MS` is cut and settled before the next goes (Codex r39 on #437).
   for (;;) {
@@ -443,7 +458,7 @@ async function sendLogout(onlyIfPending = false): Promise<boolean> {
   const done = underLogoutLock(() =>
     onlyIfPending && !logoutPending()
       ? Promise.resolve(true)
-      : postLogout(controller, attempt),
+      : postLogout(controller, attempt, first),
   ).finally(() => {
     if (logoutInFlight?.done === done) logoutInFlight = null;
   });
@@ -463,6 +478,7 @@ function newLogoutAttempt(): string {
 async function postLogout(
   controller: AbortController,
   attempt: string,
+  first?: Promise<void>,
 ): Promise<boolean> {
   // NOTE: cut past `LOGOUT_WAIT_MS`, so the lock it holds is never held longer (Codex r41 on #437).
   const timer = setTimeout(() => controller.abort(), LOGOUT_WAIT_MS);
@@ -476,6 +492,7 @@ async function postLogout(
     else markLogoutPending(false);
   };
   try {
+    await first;
     const { error } = await api.api.auth.logout.post(undefined, {
       fetch: { signal },
     });
@@ -492,6 +509,23 @@ async function postLogout(
     return false;
   } finally {
     clearTimeout(timer);
+  }
+}
+
+// NOTE: fazer-ai/projects#1548. Whether this browser holds a session now, asked past the offline copy. Null
+// is no answer: no network, a refusal for now, a server restarting.
+async function signedInOnServer(): Promise<boolean | null> {
+  try {
+    const response = await fetch("/api/auth/me", {
+      cache: "no-store",
+      headers: document.hidden ? { [PAGE_HIDDEN_HEADER]: "1" } : {},
+      signal: AbortSignal.timeout(LOGOUT_WAIT_MS),
+    });
+    if (!response.ok) return null;
+    const answer = (await response.json()) as { user?: unknown } | null;
+    return Boolean(answer?.user);
+  } catch {
+    return null;
   }
 }
 
@@ -550,6 +584,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // NOTE: Codex r17 on #895. Every read of /auth/me is numbered when it is sent, and an answer older
   // than the last one applied does not count as live for the suspension, so it cannot lift a newer
   // read's suspension.
+  // NOTE: fazer-ai/projects#1548. When the server last extended the session for this page.
+  const sessionReadAt = useRef(0);
   const readSeq = useRef(0);
   const appliedSeq = useRef(0);
   const applyOrganizations = useCallback(
@@ -752,10 +788,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       const seq = ++readSeq.current;
       const sentAt = Date.now();
+      const inView = !document.hidden;
       try {
         const { data, error, response } = await api.api.auth.me.get();
         if (data && !error) {
           if (sessionGeneration.current !== generation) return true;
+          // NOTE: fazer-ai/projects#1548. Only a read the server answered to a page in view extended the
+          // session: one from the offline copy, or of a hidden page, leaves the next return to try again.
+          if (inView && !response?.headers.get(OFFLINE_CACHED_HEADER))
+            sessionReadAt.current = sentAt;
           report?.(
             !response?.headers.get(OFFLINE_CACHED_HEADER) &&
               data.user &&
@@ -846,6 +887,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     await fetchAuthState();
   }, [fetchAuthState]);
+
+  // NOTE: fazer-ai/projects#1548. The server extends the session on `/auth/me`, so an open page nobody
+  // reloads reads it again: on the way back to it, and while it stays in view, once the last read is over
+  // an hour old. A hidden page never does: a forgotten tab must not keep a session alive.
+  useEffect(() => {
+    if (!signedInId) return;
+    let reading = false;
+    const readWhenDue = async () => {
+      if (document.hidden || reading) return;
+      if (Date.now() - sessionReadAt.current < SESSION_READ_EVERY_MS) return;
+      reading = true;
+      await fetchAuthState();
+      reading = false;
+    };
+    const timer = setInterval(readWhenDue, SESSION_READ_CHECK_MS);
+    document.addEventListener("visibilitychange", readWhenDue);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", readWhenDue);
+    };
+  }, [signedInId, fetchAuthState]);
 
   const recheck = useCallback(async () => {
     let read: SuspensionRead = "inconclusive";
@@ -982,9 +1044,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     // NOTE: the socket refusing the session drops the offline copy too, as an HTTP 401 does in
     // `offlineCaching`, so a reload offline does not bring the session back (Codex r12 on #437).
+    let cancelled = false;
+    // NOTE: only the server's word drops the copy: without an answer it is asked again, since unsent
+    // writes exist mostly while the connection is down. `owner` is whose copy the question was about.
+    const settleOfflineCopy = async (owner: string | null) => {
+      while (!cancelled) {
+        const signedIn = await signedInOnServer();
+        if (cancelled) return;
+        if (signedIn) return void fetchAuthState();
+        if (signedIn === false) {
+          if (offlineUser() === owner) await clearOfflineData();
+          return;
+        }
+        await new Promise((settle) => setTimeout(settle, PROBE_INTERVAL_MS));
+      }
+    };
     const onUnauthorized = (event: Event) => {
+      // NOTE: fazer-ai/projects#1548. A sign-out closes the other tabs' sockets, and a suspended tab hears
+      // it late, when the person may be signed in again: the copy, with its unsent writes, is then the
+      // new session's, so it stays and this tab takes that session up.
       if ((event as CustomEvent<{ from?: string }>).detail?.from === "socket")
-        void clearOfflineData();
+        void settleOfflineCopy(offlineUser());
       // NOTE: a read of /auth/me already in flight (the Admin reads one on each section entered) may
       // have been answered before the session lapsed, and applying it would sign the person back in:
       // it is dropped, as a logout drops one (Codex r19 on #996).
@@ -992,9 +1072,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearUser();
     };
     window.addEventListener("auth:unauthorized", onUnauthorized);
-    return () =>
+    return () => {
+      cancelled = true;
       window.removeEventListener("auth:unauthorized", onUnauthorized);
-  }, [clearUser]);
+    };
+  }, [clearUser, fetchAuthState]);
 
   useEffect(() => {
     // NOTE: fazer-ai/projects#649. Removed from this page's organization: its offline copy goes, the
@@ -1124,6 +1206,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = (loggedInUser: User) => {
     markLogoutPending(false);
+    sessionReadAt.current = Date.now();
     suspensionLatch.current = false;
     pendingSuspensionDrop.current = false;
     claimOfflineUser(loggedInUser.id);
@@ -1161,9 +1244,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // NOTE: fazer-ai/projects#705. This browser's push subscription goes with the session, so the
     // next person on this device does not receive this one's pushes: the request that has the server
     // forget it leaves first, with the session's cookie, and the browser drops its own (Codex r1,
-    // r10 and r11 on #758). Neither holds the logout back.
-    void forgetBrowserPushOnServer();
-    const sent = sendLogout();
+    // r10 and r11 on #758). The page signs out without waiting for either; only the request that ends
+    // the session waits for the first, which the server refuses once the session ended (#1548).
+    const sent = sendLogout(false, forgetBrowserPushOnServer());
     await Promise.all([
       clearOfflineData(),
       dropBrowserPushSubscriptionForLogout(),

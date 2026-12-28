@@ -36,6 +36,8 @@ const GLOBAL_TABLES = [
   // organization's.
   "resume_command_templates",
   "signup_codes",
+  // NOTE: fazer-ai/projects#1548, the sessions a sign-out ended: how a person signs in.
+  "ended_sessions",
   "two_factor_challenges",
   "two_factor_recovery_codes",
   "users",

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { jwtVerify } from "jose";
 import { hasBearer } from "@/api/features/core/api-keys/api-keys.request";
 import { isListedCrossOrigin } from "@/api/lib/public-api-cors";
@@ -25,6 +26,20 @@ export interface SessionClaims {
   pwd: unknown;
   authMethod: unknown;
   authTime: unknown;
+  // NOTE: fazer-ai/projects#1548. What a sign-out records (`ended_sessions`) and what every extended
+  // copy of the cookie keeps.
+  sessionId: string;
+  // NOTE: seconds; null for a token with no expiry, which the app never signs.
+  expiresAt: number | null;
+}
+
+// NOTE: fazer-ai/projects#1548. A token from before sessions had an id is named by what it says: the
+// signed text (header and payload), never the signature, whose last character has spellings that
+// verify the same. So it can be signed out too, and two reads of it at once extend one session.
+export function sessionIdOf(jti: unknown, token: string): string {
+  if (typeof jti === "string" && jti) return jti;
+  const signed = token.slice(0, token.lastIndexOf("."));
+  return `token:${createHash("sha256").update(signed).digest("hex")}`;
 }
 
 export async function sessionClaimsOf(
@@ -43,6 +58,8 @@ export async function sessionClaimsOf(
       pwd: payload.pwd,
       authMethod: payload.auth_method,
       authTime: payload.auth_time,
+      sessionId: sessionIdOf(payload.jti, token),
+      expiresAt: typeof payload.exp === "number" ? payload.exp : null,
     };
   } catch {
     // NOTE: a non-numeric subject is a forged or legacy token shape, not a session.

@@ -17,7 +17,7 @@ import { sessionUserIdOfRequest } from "@/api/lib/session-token";
 //
 // The user row is not read here: a lookup per request on the hot path, before any budget is
 // consulted, is what the pre-verification limiter exists to avoid for keys. What this leaves out is
-// a person deactivated while their cookie is still valid (at most the cookie's 7 days): their
+// a person deactivated, or a session signed out, while the cookie is still valid (at most 30 days): their
 // requests are counted against their own budget and every one of them answers 401.
 //
 // Memoized per Request, like the API key's verification: `elysia-rate-limit` calls `skip` and
