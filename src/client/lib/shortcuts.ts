@@ -3,6 +3,7 @@ import {
   isEditableTarget,
   isInsideOverlay,
   ownsArrowKeys,
+  topmostModalDialog,
 } from "@/client/lib/keyboard";
 
 // Single-key shortcuts (`n`, `c`, `p`, `/`), registered by whatever is on screen and dispatched by
@@ -19,8 +20,8 @@ import {
 // And one decides WHICH registration answers:
 //   - a registration with a `scope` answers only for keys pressed inside it (or inside the dialog
 //     that contains it); one without answers only for keys pressed outside every dialog, menu and
-//     listbox, and outside the toasts while a modal dialog is open. The most recent registration
-//     wins inside each group, and scoped ones go first.
+//     listbox, and neither in the toasts nor with the focus nowhere while a modal dialog is open.
+//     The most recent registration wins inside each group, and scoped ones go first.
 
 export type ShortcutHandler = (event: KeyboardEvent) => void;
 
@@ -68,6 +69,10 @@ function pick(event: KeyboardEvent): ShortcutRegistration | null {
     }
   }
   if (isInsideOverlay(target) || isInToastsOverDialog(target)) return null;
+  // NOTE: what held the focus in a dialog can go away and leave it on <body> with the dialog still
+  // open; the page under it stays quiet all the same (fazer-ai/projects#686: `v` there closed the
+  // task panel).
+  if (target === document.body && topmostModalDialog() !== null) return null;
   for (let i = candidates.length - 1; i >= 0; i -= 1) {
     const candidate = candidates[i];
     if (candidate && !candidate.scope) return candidate;

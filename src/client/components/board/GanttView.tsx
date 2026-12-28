@@ -4,6 +4,7 @@ import {
   type KeyboardEvent,
   memo,
   type PointerEvent,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -97,6 +98,7 @@ export function GanttView({
   timezone,
   showProject,
   onEdit,
+  onEditingChange,
 }: {
   tasks: readonly Task[];
   scale: GanttScale;
@@ -104,6 +106,9 @@ export function GanttView({
   timezone: string;
   showProject: boolean;
   onEdit: (task: Task, edit: GanttEdit) => void;
+  // NOTE: true while a bar is held by the pointer or moved by the arrows and not yet confirmed: what
+  // would take the chart off the screen then drops the edit. A stable function, or it runs each render.
+  onEditingChange?: (editing: boolean) => void;
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n?.language ?? "pt-BR";
@@ -278,6 +283,18 @@ export function GanttView({
 
   const [drag, setDrag] = useState<Drag | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
+  // NOTE: only while the bar is on the chart: a task someone else completes or undates meanwhile takes
+  // its bar away, and nothing then ends the edit.
+  const editing = model.rows.some(
+    (row) =>
+      row.span !== null &&
+      (row.task.id === drag?.taskId || row.task.id === pending?.taskId),
+  );
+  useEffect(() => {
+    if (!editing) return;
+    onEditingChange?.(true);
+    return () => onEditingChange?.(false);
+  }, [editing, onEditingChange]);
   // NOTE: a pointer that moved a bar ends in a click too; that click must not open the task.
   const suppressClick = useRef(false);
 

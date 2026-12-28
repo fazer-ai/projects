@@ -144,13 +144,15 @@ function topmostOpenDialog(): Element | null {
 
 // NOTE: a popover is a Radix dialog too (`role="dialog"`, positioned inside the popper wrapper), but
 // it is not modal and traps nothing, and a help popover's box takes no focus by design: where the
-// focus is handed back, only a modal dialog counts (Codex r3 on #346).
+// focus is handed back, only a modal dialog counts (Codex r3 on #346). The card that reports a problem
+// says it is not modal, and the page behind it stays in use.
 export function topmostModalDialog(): HTMLElement | null {
   const open = Array.from(
     document.querySelectorAll<HTMLElement>(DIALOG_SELECTOR),
   ).filter(
     (dialog) =>
       dialog.getAttribute("data-state") !== "closed" &&
+      dialog.getAttribute("aria-modal") !== "false" &&
       !dialog.closest("[data-radix-popper-content-wrapper]"),
   );
   return open.at(-1) ?? null;

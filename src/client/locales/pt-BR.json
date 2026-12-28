@@ -662,7 +662,8 @@
       "gantt": "Gantt",
       "kanban": "Kanban",
       "label": "Layout",
-      "list": "Lista"
+      "list": "Lista",
+      "next": "Próximo layout"
     },
     "list": {
       "title": "Tarefas"

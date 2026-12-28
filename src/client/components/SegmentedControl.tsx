@@ -58,6 +58,7 @@ type SegmentedShared<T extends string> = {
 // is given, not the window's, so the control takes the whole line it sits on.
 export function SegmentedControl<T extends string>({
   hideLabels = false,
+  shortcut,
   ...props
 }: SegmentedShared<T> & {
   options: SegmentedOption<T>[];
@@ -66,8 +67,12 @@ export function SegmentedControl<T extends string>({
   // row of icons is already as narrow as the control gets, so it never condenses nor turns into a
   // menu.
   hideLabels?: boolean;
+  // NOTE: the single key that moves to the next option, with what it does ("next layout"). Shown in
+  // every option's tooltip, so it reads as the group's key and not as that option's. The caller
+  // registers the key (`useShortcut`); only the icon-only group shows it.
+  shortcut?: { key: string; label: string };
 }) {
-  if (hideLabels) return <IconOnlyGroup {...props} />;
+  if (hideLabels) return <IconOnlyGroup {...props} shortcut={shortcut} />;
   return <SegmentedView {...props} />;
 }
 
@@ -77,8 +82,12 @@ function IconOnlyGroup<T extends string>({
   onChange,
   className,
   fill: _fill,
+  shortcut,
   ...aria
-}: SegmentedShared<T> & { options: SegmentedOption<T>[] }) {
+}: SegmentedShared<T> & {
+  options: SegmentedOption<T>[];
+  shortcut?: { key: string; label: string };
+}) {
   const name = useId();
   return (
     <div
@@ -86,6 +95,7 @@ function IconOnlyGroup<T extends string>({
       aria-label={aria["aria-label"]}
       aria-labelledby={aria["aria-labelledby"]}
       aria-describedby={aria["aria-describedby"]}
+      aria-keyshortcuts={shortcut?.key}
       className={cn(
         "inline-flex w-fit max-w-full shrink-0 gap-0.5 rounded-md border border-border bg-bg-tertiary p-0.5",
         className,
@@ -95,7 +105,24 @@ function IconOnlyGroup<T extends string>({
         const selected = option.value === value;
         const Icon = option.icon;
         return (
-          <Tooltip key={option.value} content={option.label}>
+          <Tooltip
+            key={option.value}
+            content={
+              shortcut ? (
+                <span className="flex flex-col gap-1">
+                  {option.label}
+                  <span className="flex items-center gap-1.5 text-text-muted">
+                    <kbd className="rounded border border-border px-1 font-mono text-2xs">
+                      {shortcut.key.toUpperCase()}
+                    </kbd>
+                    {shortcut.label}
+                  </span>
+                </span>
+              ) : (
+                option.label
+              )
+            }
+          >
             <label
               data-clickable="true"
               className={cn(

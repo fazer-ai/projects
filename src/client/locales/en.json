@@ -651,7 +651,8 @@
       "gantt": "Gantt",
       "kanban": "Kanban",
       "label": "Layout",
-      "list": "List"
+      "list": "List",
+      "next": "Next layout"
     },
     "list": {
       "title": "Tasks"

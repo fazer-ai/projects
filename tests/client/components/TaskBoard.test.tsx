@@ -935,6 +935,51 @@ describe("TaskBoard", () => {
     ).toBe(true);
   });
 
+  // NOTE: fazer-ai/projects#686.
+  test("v goes to the next layout and writes it to the address, and two quick presses move two", async () => {
+    const router = renderBoard("/p/8?layout=list&q=a");
+    await screen.findByRole("radio", { name: "List" });
+    const layout = () =>
+      new URLSearchParams(router.state.location.search).get("layout");
+    const press = () => fireEvent.keyDown(document.body, { key: "v" });
+    press();
+    await waitFor(() => expect(layout()).toBe("kanban"));
+    expect(screen.getByRole("radio", { name: "Kanban" })).toBeChecked();
+    act(() => {
+      press();
+      press();
+    });
+    await waitFor(() => expect(layout()).toBe("list"));
+    expect(router.state.location.search).toContain("q=a");
+  });
+
+  test("v leaves the layout alone while typing, with a modifier or inside a dialog", async () => {
+    const router = renderBoard(
+      "/p/8?layout=list",
+      <div role="dialog" aria-label="Task">
+        <button type="button">Inside</button>
+      </div>,
+    );
+    await screen.findByRole("radio", { name: "List" });
+    fireEvent.keyDown(searchBox(), { key: "v" });
+    fireEvent.keyDown(document.body, { key: "v", metaKey: true });
+    fireEvent.keyDown(screen.getByRole("button", { name: "Inside" }), {
+      key: "v",
+    });
+    await act(async () => {});
+    expect(router.state.location.search).toBe("?layout=list");
+  });
+
+  test("the layout switch says its key", async () => {
+    renderBoard("/p/8?layout=list");
+    const group = await screen.findByRole("radiogroup", { name: "Layout" });
+    expect(group).toHaveAttribute("aria-keyshortcuts", "v");
+    fireEvent.focus(within(group).getByRole("radio", { name: "Kanban" }));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      /Kanban.*V.*Next layout/,
+    );
+  });
+
   test("a flat list says how many tasks it holds in a header over the list, not in the toolbar", async () => {
     renderBoard("/p/8?layout=list");
     await waitFor(() => expect(columnTitles("Tasks")).toHaveLength(4));

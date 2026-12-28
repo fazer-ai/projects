@@ -72,6 +72,7 @@ import { useDayHeading } from "@/client/hooks/useDayHeading";
 import { useDocumentTitle } from "@/client/hooks/useDocumentTitle";
 import { useLiveResource } from "@/client/hooks/useLiveResource";
 import { useProjectTitle } from "@/client/hooks/useProjectTitle";
+import { useShortcut } from "@/client/hooks/useShortcut";
 import { useToday } from "@/client/hooks/useToday";
 import { RowsReadAt } from "@/client/lib/commentCounts";
 import { type GanttEdit, ganttChange, taskSpan } from "@/client/lib/gantt";
@@ -83,6 +84,7 @@ import {
   applyDropToTask,
   applyReorder,
   BOARD_GROUP_BYS,
+  BOARD_LAYOUTS,
   type BoardDefaults,
   type BoardGroup,
   type BoardQuery,
@@ -1262,6 +1264,19 @@ function Board({
     const { layout, group } = parseBoardQuery(next, defaults, groupBys);
     update({ layout, group });
   };
+  // NOTE: fazer-ai/projects#686. `v` goes to the next layout. It reads the layout from
+  // `latestParamsRef` too, so two quick presses move two steps, and it is off while a card or a
+  // bar of the Gantt is being moved, which the switch would unmount.
+  const [ganttEditing, setGanttEditing] = useState(false);
+  useShortcut(
+    "v",
+    () => {
+      const now = parseBoardQuery(latestParamsRef.current, defaults, groupBys);
+      const next = BOARD_LAYOUTS.indexOf(now.layout) + 1;
+      switchLayout(BOARD_LAYOUTS[next % BOARD_LAYOUTS.length] ?? "list");
+    },
+    { enabled: drag.activeTaskId === null && !ganttEditing },
+  );
 
   const openSaveView = () =>
     saveView.open({
@@ -1349,6 +1364,10 @@ function Board({
           },
         ]}
         onChange={switchLayout}
+        shortcut={{
+          key: "v",
+          label: t("board.layout.next", "Next layout"),
+        }}
       />
       <ToolbarSearch value={draft} onChange={setDraft} />
       {!personal && (
@@ -1671,6 +1690,7 @@ function Board({
           timezone={timezone}
           showProject={showProject}
           onEdit={(task, edit) => void onGanttEdit(task, edit)}
+          onEditingChange={setGanttEditing}
         />
       </div>
     )

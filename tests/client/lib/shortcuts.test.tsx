@@ -131,6 +131,22 @@ describe("registerShortcut", () => {
     expect(fired).toEqual([]);
   });
 
+  // NOTE: fazer-ai/projects#686. What held the focus in the task panel can go away.
+  test("with the focus on the page's body, a page shortcut answers unless a modal dialog is open", () => {
+    const fired: string[] = [];
+    track(registerShortcut({ key: "v", handler: () => fired.push("v") }));
+    const { rerender } = render(<div role="dialog" data-state="open" />);
+    press(document.body, "v");
+    expect(fired).toEqual([]);
+    rerender(<div role="dialog" data-state="closed" />);
+    press(document.body, "v");
+    expect(fired).toEqual(["v"]);
+    // NOTE: the card that reports a problem, which leaves the page in use.
+    rerender(<section role="dialog" aria-modal="false" />);
+    press(document.body, "v");
+    expect(fired).toEqual(["v", "v"]);
+  });
+
   test("an arrow pressed on a control that moves with the arrows is left to it, unclaimed (Codex r1 on #299)", () => {
     const fired: string[] = [];
     track(

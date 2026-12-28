@@ -453,6 +453,29 @@ describe("the Gantt layout", () => {
     );
   });
 
+  // NOTE: fazer-ai/projects#686. The layout switch would unmount the chart and drop the edit.
+  test("v waits for a bar being moved, by the arrows or the pointer, and answers once it is let go", async () => {
+    renderBoard();
+    await waitFor(() => expect(bar("Gravar")).toBeInTheDocument());
+    const gantt = () => screen.getByRole("radio", { name: "Gantt" });
+    fireEvent.keyDown(bar("Gravar"), { key: "ArrowRight" });
+    fireEvent.keyDown(bar("Gravar"), { key: "v" });
+    expect(gantt()).toBeChecked();
+    fireEvent.keyDown(bar("Gravar"), { key: "Escape" });
+    fireEvent.pointerDown(bar("Gravar"), {
+      button: 0,
+      pointerId: 1,
+      clientX: 100,
+    });
+    fireEvent.keyDown(document.body, { key: "v" });
+    expect(gantt()).toBeChecked();
+    fireEvent.pointerUp(bar("Gravar"), { pointerId: 1, clientX: 100 });
+    fireEvent.keyDown(document.body, { key: "v" });
+    await waitFor(() =>
+      expect(screen.getByRole("radio", { name: "List" })).toBeChecked(),
+    );
+  });
+
   test("a subtask is nested right under its parent, and BLOCKS and PRECEDES are drawn as arrows between the bars", async () => {
     renderBoard();
     const rows = await waitFor(() =>
@@ -1150,6 +1173,25 @@ describe("the Gantt layout", () => {
     await waitFor(() =>
       expect(bar("Gravar").dataset.end).toBe(addDays(TODAY, 9)),
     );
+  });
+
+  test("v answers again once the bar being moved by the arrows is taken off the chart by someone else", async () => {
+    renderBoard();
+    await waitFor(() => expect(bar("Gravar")).toBeInTheDocument());
+    fireEvent.keyDown(bar("Gravar"), { key: "ArrowRight" });
+    server = server.map((t) =>
+      t.id === "2" ? { ...t, startAt: null, dueAt: null } : t,
+    );
+    await act(async () => {
+      await live();
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /^Gravar, / })).toBeNull(),
+    );
+    await waitFor(() => {
+      fireEvent.keyDown(document.body, { key: "v" });
+      expect(screen.getByRole("radio", { name: "List" })).toBeChecked();
+    });
   });
 
   test("a month the range cuts to a couple of days has no name in the header, which would be drawn over the next one's", async () => {
