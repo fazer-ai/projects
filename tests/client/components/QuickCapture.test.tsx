@@ -18,6 +18,7 @@ import {
 } from "@testing-library/react";
 import "@/client/lib/i18n";
 import type {
+  QuickCaptureListSubmit,
   QuickCaptureSubmission,
   QuickCaptureSubmit,
   QuickCaptureTarget,
@@ -52,6 +53,7 @@ function renderCapture(
   onSubmit?: QuickCaptureSubmit,
   me?: Me,
   target: QuickCaptureTarget | null = null,
+  onSubmitList?: QuickCaptureListSubmit,
 ) {
   return render(
     <MeContext.Provider
@@ -62,7 +64,7 @@ function renderCapture(
         meSettled: true,
       }}
     >
-      <QuickCaptureProvider onSubmit={onSubmit}>
+      <QuickCaptureProvider onSubmit={onSubmit} onSubmitList={onSubmitList}>
         <Page target={target} />
         <OpenButton />
       </QuickCaptureProvider>
@@ -825,13 +827,13 @@ describe("QuickCapture", () => {
       { id: "4", title: "Cliente X", color: "#aa0000" },
     ];
     let failures = 0;
-    async function opened() {
+    async function opened(labels = LABELS) {
       restore?.();
       restore = installFakeApi({
         "GET /api/v1/projects/tree": () => reply(200, { data: PROJECTS }),
         "GET /api/v1/people": () => reply(200, { data: [], total: 0 }),
         "GET /api/v1/labels": () =>
-          failures-- > 0 ? reply(500, {}) : reply(200, { data: LABELS }),
+          failures-- > 0 ? reply(500, {}) : reply(200, { data: labels }),
       }).restore;
       const received: QuickCaptureSubmission[] = [];
       renderCapture(async (submission) => {
@@ -914,6 +916,18 @@ describe("QuickCapture", () => {
       expect(field).toHaveValue("Review +2026 ");
       await send();
       expect(received).toEqual([line("Review", { labelIds: ["1"] })]);
+    });
+
+    test("a whole name with digits and no letters stays on the list until picked", async () => {
+      const received = await opened([
+        ...LABELS,
+        { id: "77", title: "2026-12", color: null },
+      ]);
+      const field = write("Review +2026-12");
+      expect(names()).toEqual(["2026-12"]);
+      fireEvent.keyDown(field, { key: "Enter" });
+      await send();
+      expect(received).toEqual([line("Review", { labelIds: ["77"] })]);
     });
 
     test("the field adds and removes, and gives the words of the line back", async () => {
@@ -1152,6 +1166,427 @@ describe("QuickCapture", () => {
       write("Notes");
       fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
       expect(screen.getByText("Discard changes?")).toBeInTheDocument();
+    });
+  });
+
+  // NOTE: fazer-ai/projects#1558.
+  describe("a pasted list", () => {
+    type Items = Parameters<QuickCaptureListSubmit>[0];
+    const paste = (text: string) =>
+      fireEvent.paste(input(), {
+        clipboardData: { getData: () => text },
+      });
+    const rows = () =>
+      screen.queryAllByRole("listitem").map((row) => row.textContent);
+    const button = (name: string | RegExp) =>
+      screen.getByRole("button", { name });
+    async function opened(
+      answers: ReturnType<QuickCaptureListSubmit>[] = [],
+      target: QuickCaptureTarget | null = null,
+    ) {
+      const sent: Items[] = [];
+      renderCapture(
+        async () => undefined,
+        undefined,
+        target,
+        async (items, onCreated) => {
+          sent.push(items);
+          const failed = (await answers.shift()) ?? null;
+          for (const { key } of items) {
+            if (key === failed?.key) break;
+            onCreated(key);
+          }
+          return failed;
+        },
+      );
+      pressN();
+      await settle();
+      return sent;
+    }
+    const press = (name: string | RegExp) =>
+      act(async () => {
+        fireEvent.click(button(name));
+      });
+    const submissions = (items: Items | undefined) =>
+      items?.map(({ submission }) => submission);
+
+    test("shows how each line was read, and creates them in order", async () => {
+      const sent = await opened();
+      expect(paste("- Buy milk tomorrow\n\n2. Call @lucas !3\n")).toBe(false);
+      expect(rows()).toEqual(["Buy milktomorrow", "CallHighLMLucas Moreira"]);
+      expect(
+        screen.getByRole("group", { name: "One task per line?" }),
+      ).toHaveFocus();
+      expect(screen.queryByRole("combobox")).toBeNull();
+      await press("Create 2 tasks");
+      expect(sent.map(submissions)).toEqual([
+        [
+          line("Buy milk", { date: "2026-12-10" }),
+          line("Call", { assigneeIds: ["10"], priority: 3 }),
+        ],
+      ]);
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    test("one line is the browser's own paste, and so is any without a list submit", async () => {
+      await opened();
+      expect(paste("\nBuy milk\n - \n")).toBe(true);
+      cleanup();
+      renderCapture(async () => undefined);
+      pressN();
+      expect(paste("One\nTwo")).toBe(true);
+    });
+
+    test("the fields fill in what a line leaves out, and people and labels add up", async () => {
+      const sent = await opened([], { id: "3", title: "Financeiro" });
+      fireEvent.change(input(), { target: { value: "First " } });
+      fireEvent.click(button(/^Date: /));
+      fireEvent.click(await screen.findByRole("button", { name: "tomorrow" }));
+      fireEvent.click(button(/^Priority: /));
+      fireEvent.click(await screen.findByRole("button", { name: /Low/ }));
+      const field = input() as HTMLInputElement;
+      field.setSelectionRange(6, 6);
+      paste("one\ntwo today !5\nthree #Personal");
+      expect(
+        screen.getByText("Lines that name no project go to Financeiro."),
+      ).toBeInTheDocument();
+      await press("Create 3 tasks");
+      const project = { projectId: "3", projectTitle: "Financeiro" };
+      expect(submissions(sent[0])).toEqual([
+        line("First one", { ...project, date: "2026-12-10", priority: 1 }),
+        line("two", { ...project, date: "2026-12-09", priority: 5 }),
+        line("three", {
+          projectId: "1",
+          projectTitle: "Personal",
+          date: "2026-12-10",
+          priority: 1,
+        }),
+      ]);
+    });
+
+    test("back and Escape leave the line as it was, and a single task takes the text", async () => {
+      await opened();
+      fireEvent.change(input(), { target: { value: "Buy now" } });
+      const field = input() as HTMLInputElement;
+      field.setSelectionRange(4, 4);
+      paste("- eggs\n- milk");
+      await press("Back");
+      expect(input()).toHaveValue("Buy now");
+      expect(input()).toHaveFocus();
+      expect(field.selectionStart).toBe(4);
+      paste("- eggs\n- milk");
+      fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
+      expect(rows()).toEqual([]);
+      expect(input()).toHaveValue("Buy now");
+      field.setSelectionRange(4, 4);
+      paste("eggs\r\n\r\nmilk ");
+      await press("A single task");
+      expect(input()).toHaveValue("Buy eggs milk now");
+      expect([field.selectionStart, field.selectionEnd]).toEqual([14, 14]);
+      expect(input()).toHaveFocus();
+    });
+
+    test("a line can be taken out, and the last one goes back to the line", async () => {
+      const sent = await opened();
+      paste("One\nTwo\nThree");
+      await press("Remove Two");
+      expect(rows()).toEqual(["One", "Three"]);
+      expect(button("Remove Three")).toHaveFocus();
+      await press("Remove Three");
+      expect(button("Remove One")).toHaveFocus();
+      expect(button("Create 1 task")).toBeEnabled();
+      await press("Remove One");
+      expect(input()).toHaveFocus();
+      expect(sent).toEqual([]);
+    });
+
+    test("a line that cannot be a task says why and holds the button until it leaves", async () => {
+      tree = [
+        ...PROJECTS,
+        { ...(PROJECTS[1] as (typeof PROJECTS)[number]), id: "4" },
+      ];
+      const sent = await opened();
+      paste(`tomorrow\n${"a".repeat(501)}\nPay #Financeiro\nFine`);
+      expect(screen.getByText(/Nothing is left for the title/)).toBeVisible();
+      expect(screen.getByText(/goes over 500 characters/)).toBeVisible();
+      expect(
+        screen.getByText(/More than one project is called #Financeiro/),
+      ).toBeVisible();
+      expect(button("Create 4 tasks")).toBeDisabled();
+      fireEvent.keyDown(document.activeElement as Element, { key: "Enter" });
+      expect(sent).toEqual([]);
+      await press("Remove tomorrow");
+      await press(/^Remove aaa/);
+      expect(button("Create 2 tasks")).toBeDisabled();
+      await press(/^Remove Pay/);
+      expect(button("Create 1 task")).toBeEnabled();
+    });
+
+    test("over 50 lines it says the limit and offers only the way back or a single task", async () => {
+      await opened();
+      const list = (count: number) =>
+        Array.from({ length: count }, (_, i) => `Task ${i}`).join("\n");
+      paste(list(51));
+      expect(
+        screen.getByText(/The list has 51 lines, and up to 50 tasks/),
+      ).toBeInTheDocument();
+      expect(rows()).toEqual([]);
+      expect(screen.queryByRole("button", { name: /^Create/ })).toBeNull();
+      expect(button("A single task")).toBeEnabled();
+      await press("Back");
+      paste(list(50));
+      expect(button("Create 50 tasks")).toBeEnabled();
+    });
+
+    test("a failure keeps what is left with its reason, and trying again sends the same keys", async () => {
+      const answers: ReturnType<QuickCaptureListSubmit>[] = [];
+      const sent = await opened(answers);
+      paste("One\nTwo\nThree");
+      // NOTE: the key is only known once sent, so the answer is made as the request goes out.
+      let failAt = (_: { key: string; error: string } | null) => {};
+      answers.push(
+        new Promise((resolve) => {
+          failAt = resolve;
+        }),
+      );
+      fireEvent.keyDown(document.activeElement as Element, { key: "Enter" });
+      expect(button("Back")).toBeDisabled();
+      expect(button("Remove One")).toBeDisabled();
+      const second = sent[0]?.[1]?.key ?? "";
+      await act(async () => failAt({ key: second, error: "No access here" }));
+      expect(rows()).toEqual(["TwoNo access here", "Three"]);
+      expect(
+        screen.queryByRole("button", { name: "A single task" }),
+      ).toBeNull();
+      expect(
+        screen.getByRole("group", { name: "One task per line?" }),
+      ).toHaveFocus();
+      await press("Create 2 tasks");
+      expect(sent[1]?.map(({ key }) => key)).toEqual(
+        sent[0]?.slice(1).map(({ key }) => key),
+      );
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    test("closing with a list asks first, before and after part of it was created", async () => {
+      const answers: ReturnType<QuickCaptureListSubmit>[] = [];
+      const sent = await opened(answers);
+      let failAt = (_: { key: string; error: string }) => {};
+      answers.push(
+        new Promise((resolve) => {
+          failAt = resolve;
+        }),
+      );
+      fireEvent.change(input(), { target: { value: "First " } });
+      (input() as HTMLInputElement).setSelectionRange(6, 6);
+      paste("one\nTwo\nThree");
+      fireEvent.click(button("Close"));
+      expect(screen.getByText("Discard changes?")).toBeInTheDocument();
+      await press("Keep editing");
+      await press("Create 3 tasks");
+      const second = sent[0]?.[1]?.key ?? "";
+      await act(async () => failAt({ key: second, error: "No access here" }));
+      expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+      fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
+      expect(screen.getByText("Discard changes?")).toBeInTheDocument();
+      await press("Keep editing");
+      expect(rows()).toEqual(["TwoNo access here", "Three"]);
+      await press("Cancel");
+      expect(screen.getByText("Discard changes?")).toBeInTheDocument();
+      await press("Keep editing");
+      await press("Remove Two");
+      await press("Remove Three");
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    test("a list pasted into an empty title is a draft too", async () => {
+      await opened();
+      paste("One\nTwo");
+      fireEvent.click(button("Close"));
+      expect(screen.getByText("Discard changes?")).toBeInTheDocument();
+    });
+
+    test("the project picked by hand is the one named for the lines", async () => {
+      const sent = await opened();
+      fireEvent.click(button(/^Project: /));
+      fireEvent.click(
+        await screen.findByRole("option", { name: "Financeiro" }),
+      );
+      await settle();
+      paste("One\nTwo #Personal");
+      expect(
+        screen.getByText("Lines that name no project go to Financeiro."),
+      ).toBeInTheDocument();
+      expect(rows()).toEqual(["One", "TwoPersonal"]);
+      await press("Create 2 tasks");
+      expect(submissions(sent[0])?.map(({ projectId }) => projectId)).toEqual([
+        "3",
+        "1",
+      ]);
+    });
+
+    test("the day picked by hand holds for a line with only a time or a repetition", async () => {
+      const sent = await opened();
+      fireEvent.click(button(/^Date: /));
+      fireEvent.click(await screen.findByRole("button", { name: "tomorrow" }));
+      paste(
+        "Call at 3pm\nWater every monday\nSwim every day at 8am\nPay today at 5pm",
+      );
+      await press("Create 4 tasks");
+      const day = { date: "2026-12-10" };
+      expect(submissions(sent[0])).toEqual([
+        line("Call", { ...day, time: "15:00" }),
+        line("Water", { ...day, recurrence: "FREQ=WEEKLY;BYDAY=MO" }),
+        line("Swim", { ...day, time: "08:00", recurrence: "FREQ=DAILY" }),
+        line("Pay", { date: "2026-12-09", time: "17:00" }),
+      ]);
+    });
+
+    test("a time read in a line goes on the range picked by hand, or on its only start", async () => {
+      const sent = await opened();
+      const pick = async (start: string, due: string, time = "") => {
+        fireEvent.click(button(/^Date: /));
+        fireEvent.change(await screen.findByLabelText("Start"), {
+          target: { value: start },
+        });
+        fireEvent.change(screen.getByLabelText("Due"), {
+          target: { value: due },
+        });
+        if (time)
+          fireEvent.change(screen.getByLabelText("Time: Due"), {
+            target: { value: time },
+          });
+        await press("Set");
+        paste("Trip at 3pm\nPack every day");
+        await press("Create 2 tasks");
+        return submissions(sent.pop())?.map((item) => [
+          item.startDate,
+          item.startTime,
+          item.date,
+          item.time,
+        ]);
+      };
+      expect(await pick("2026-12-20", "2026-12-22")).toEqual([
+        ["2026-12-20", "15:00", "2026-12-22", "15:00"],
+        ["2026-12-20", null, "2026-12-22", null],
+      ]);
+      pressN();
+      await settle();
+      expect(await pick("2026-12-20", "")).toEqual([
+        ["2026-12-20", "15:00", null, null],
+        ["2026-12-20", null, null, null],
+      ]);
+      pressN();
+      await settle();
+      expect(await pick("", "2026-12-20", "10:00")).toEqual([
+        [null, null, "2026-12-20", "15:00"],
+        [null, null, "2026-12-20", "10:00"],
+      ]);
+    });
+
+    test("people, labels and a repetition set by hand go to every line", async () => {
+      restore?.();
+      restore = installFakeApi({
+        "GET /api/v1/projects/tree": () => reply(200, { data: PROJECTS }),
+        "GET /api/v1/people": (call) =>
+          reply(200, {
+            data:
+              call.query.get("kind") === "AGENT"
+                ? []
+                : [PERSON("10", "lucas", "Lucas Moreira")],
+            total: 1,
+          }),
+        "GET /api/v1/labels": () =>
+          reply(200, {
+            data: [
+              { id: "2", title: "Casa", color: null },
+              { id: "3", title: "Cliente", color: null },
+            ],
+          }),
+      }).restore;
+      const sent = await opened();
+      fireEvent.click(button("Label"));
+      fireEvent.click(await screen.findByRole("option", { name: "Casa" }));
+      await settle();
+      fireEvent.click(button("Assign"));
+      fireEvent.click(await screen.findByRole("option", { name: /Lucas/ }));
+      await settle();
+      fireEvent.click(button(/^Repeat: /));
+      fireEvent.click(await screen.findByRole("button", { name: "every day" }));
+      await settle();
+      paste("one\ntwo +cliente every monday");
+      await press("Create 2 tasks");
+      expect(submissions(sent[0])).toEqual([
+        line("one", {
+          date: "2026-12-09",
+          recurrence: "FREQ=DAILY",
+          assigneeIds: ["10"],
+          labelIds: ["2"],
+        }),
+        line("two", {
+          date: "2026-12-14",
+          recurrence: "FREQ=WEEKLY;BYDAY=MO",
+          assigneeIds: ["10"],
+          labelIds: ["3", "2"],
+        }),
+      ]);
+    });
+
+    test("nothing is sent before the lists arrive, and a project that could not be checked holds its line", async () => {
+      type Reply = ReturnType<typeof reply>;
+      let answer = (_: Reply) => {};
+      const slow = new Promise<Reply>((resolve) => {
+        answer = resolve;
+      });
+      restore?.();
+      restore = installFakeApi({
+        "GET /api/v1/projects/tree": () => slow,
+        "GET /api/v1/people": () => reply(200, { data: [], total: 0 }),
+      }).restore;
+      const sent = await opened();
+      paste("One\nPay #Nowhere");
+      fireEvent.keyDown(document.activeElement as Element, { key: "Enter" });
+      await settle();
+      expect(sent).toEqual([]);
+      await act(async () => answer(reply(500, {})));
+      await screen.findByText(/#Nowhere could not be checked/);
+      expect(button("Create 2 tasks")).toBeDisabled();
+    });
+
+    test("a description over the limit goes back to its field instead of sending", async () => {
+      const sent = await opened();
+      fireEvent.click(button("Add description"));
+      fireEvent.change(screen.getByRole("textbox", { name: "Description" }), {
+        target: { value: "a".repeat(50_001) },
+      });
+      paste("One\nTwo");
+      await press("Create 2 tasks");
+      expect(sent).toEqual([]);
+      expect(
+        screen.getByRole("textbox", { name: "Description" }),
+      ).toBeInvalid();
+    });
+
+    test("words kept as text stay so in their line, and the description goes to every task", async () => {
+      const sent = await opened();
+      fireEvent.change(input(), { target: { value: "Plan tomorrow" } });
+      fireEvent.click(button(/^Keep .*tomorrow.* as text$/));
+      fireEvent.click(button("Add description"));
+      fireEvent.change(screen.getByRole("textbox", { name: "Description" }), {
+        target: { value: "Notes" },
+      });
+      const field = input() as HTMLInputElement;
+      field.setSelectionRange(0, 0);
+      paste("Call today\n");
+      paste("Call today\nReview ");
+      expect(
+        screen.getByText(/Each task takes the description you wrote/),
+      ).toBeInTheDocument();
+      await press("Create 2 tasks");
+      expect(submissions(sent[0])).toEqual([
+        line("Call", { date: "2026-12-09", description: "Notes" }),
+        line("Review Plan tomorrow", { description: "Notes" }),
+      ]);
     });
   });
 

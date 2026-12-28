@@ -1,9 +1,14 @@
 import { useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import type { QuickCaptureSubmit } from "@/client/components/QuickCapture";
+import type {
+  QuickCaptureListSubmit,
+  QuickCaptureSubmission,
+  QuickCaptureSubmit,
+} from "@/client/components/QuickCapture";
 import { useToast } from "@/client/components/Toast";
 import { useTasksLive } from "@/client/contexts/TasksLiveContext";
 import {
+  type PersonWithoutAccess,
   peopleWithoutAccess,
   withoutAccessSentence,
 } from "@/client/lib/noAccess";
@@ -12,6 +17,29 @@ import { addDays, todayIn, zonedIso } from "@/client/lib/taskDates";
 import { useOpenTask } from "@/client/lib/taskLinks";
 import { createTask, newKey } from "@/client/lib/tasks";
 import { errorMessage, formatPlainDate } from "@/client/lib/utils";
+
+function taskInput(submission: QuickCaptureSubmission) {
+  const { title, projectId, date, timezone, recurrence } = submission;
+  // NOTE: fazer-ai/projects#1075. A day alone goes as `YYYY-MM-DD`, which the API keeps as a
+  // whole day; a day with a time is that instant on the person's wall clock.
+  const moment = (day: string | null, time: string | null) =>
+    day === null || time === null ? day : zonedIso(day, time, timezone);
+  const startAt = moment(submission.startDate, submission.startTime);
+  const dueAt = submission.dueInstant ?? moment(date, submission.time);
+  return {
+    title,
+    ...(startAt && { startAt }),
+    ...(dueAt && { dueAt }),
+    ...(projectId && { projectId }),
+    ...(submission.assigneeIds.length > 0 && {
+      assigneeIds: submission.assigneeIds,
+    }),
+    ...(submission.labelIds.length > 0 && { labelIds: submission.labelIds }),
+    ...(submission.description && { description: submission.description }),
+    ...(recurrence && { recurrence }),
+    ...(submission.priority && { priority: submission.priority }),
+  };
+}
 
 // What the quick capture does with its line: `POST /tasks` with the project it names (or none: the
 // API puts a person's task in their own personal project), the date, the assignees and the
@@ -46,38 +74,13 @@ export function useQuickCaptureSubmit(): QuickCaptureSubmit {
   );
   return useCallback(
     async (submission) => {
-      const { title, projectId, date, timezone, recurrence } = submission;
+      const { projectId, date, timezone } = submission;
       const actionId = JSON.stringify(submission);
       const last = lastRef.current;
       const key = last && last.actionId === actionId ? last.key : newKey();
       lastRef.current = { key, actionId };
-      // NOTE: fazer-ai/projects#1075. A day alone goes as `YYYY-MM-DD`, which the API keeps as a
-      // whole day; a day with a time is that instant on the person's wall clock.
-      const moment = (day: string | null, time: string | null) =>
-        day === null || time === null ? day : zonedIso(day, time, timezone);
-      const startAt = moment(submission.startDate, submission.startTime);
-      const dueAt = submission.dueInstant ?? moment(date, submission.time);
       try {
-        const task = await createTask(
-          {
-            title,
-            ...(startAt && { startAt }),
-            ...(dueAt && { dueAt }),
-            ...(projectId && { projectId }),
-            ...(submission.assigneeIds.length > 0 && {
-              assigneeIds: submission.assigneeIds,
-            }),
-            ...(submission.labelIds.length > 0 && {
-              labelIds: submission.labelIds,
-            }),
-            ...(submission.description && {
-              description: submission.description,
-            }),
-            ...(recurrence && { recurrence }),
-            ...(submission.priority && { priority: submission.priority }),
-          },
-          key,
-        );
+        const task = await createTask(taskInput(submission), key);
         // NOTE: cleared on success, unlike a failure: a genuinely NEW capture of the exact same
         // line typed again afterward (a real, separate task, not a retry) must mint its own fresh
         // key rather than reusing this one and being folded into the ledger's replay of the
@@ -140,6 +143,81 @@ export function useQuickCaptureSubmit(): QuickCaptureSubmit {
         );
         throw err;
       }
+    },
+    [t, i18n, showToast, invalidate],
+  );
+}
+
+// A pasted list (fazer-ai/projects#1558): one request per line, in the order of the list, and one notice
+// for them all.
+export function useQuickCaptureListSubmit(): QuickCaptureListSubmit {
+  const { t, i18n } = useTranslation();
+  const { showToast } = useToast();
+  const { invalidate } = useTasksLive();
+  return useCallback(
+    async (items, onCreated) => {
+      let created = 0;
+      let queued = 0;
+      let failed: { key: string; error: string } | null = null;
+      const left = new Map<string, PersonWithoutAccess>();
+      for (const { key, submission } of items) {
+        try {
+          const task = await createTask(taskInput(submission), key);
+          if (isQueuedResult(task)) queued++;
+          else {
+            created++;
+            for (const person of peopleWithoutAccess(task))
+              left.set(person.id, person);
+          }
+          onCreated(key);
+        } catch (err) {
+          failed = {
+            key,
+            error: errorMessage(
+              t,
+              err,
+              t("quickCapture.failed", "Could not create the task"),
+            ),
+          };
+          break;
+        }
+      }
+      const names = new Intl.ListFormat(i18n.language, {
+        type: "conjunction",
+      }).format([...left.values()].map(({ name, handle }) => name ?? handle));
+      const told = [
+        created > 0 &&
+          t("quickCapture.list.created", {
+            count: created,
+            defaultValue_one: "{{count}} task created.",
+            defaultValue_other: "{{count}} tasks created.",
+          }),
+        queued > 0 &&
+          t("quickCapture.list.queued", {
+            count: queued,
+            defaultValue_one:
+              "{{count}} task saved on this device. It is sent when the connection returns.",
+            defaultValue_other:
+              "{{count}} tasks saved on this device. They are sent when the connection returns.",
+          }),
+        left.size > 0 &&
+          t("quickCapture.list.noAccess", {
+            count: left.size,
+            names,
+            defaultValue_one:
+              "{{names}} has no access to some of these tasks and is not notified about them.",
+            defaultValue_other:
+              "{{names}} have no access to some of these tasks and are not notified about them.",
+          }),
+      ].filter(Boolean);
+      if (told.length > 0) {
+        showToast(told.join(" "), created > 0 ? "success" : "info", {
+          stack: true,
+        });
+        void invalidate();
+      }
+      if (failed) showToast(failed.error, "error");
+      return failed;
     },
     [t, i18n, showToast, invalidate],
   );

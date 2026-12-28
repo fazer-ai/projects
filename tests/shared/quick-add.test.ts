@@ -2309,6 +2309,15 @@ describe("parseQuickAdd: priority", () => {
 });
 
 describe("quickAddProblem", () => {
+  test("a hyphen joined to its word stays, and a loose one at the ends leaves the title", () => {
+    const title = (text: string) => read(text).title;
+    expect(title("-10% de desconto amanhã")).toBe("-10% de desconto");
+    expect(title("amanhã - -5 graus -")).toBe("-5 graus");
+    expect(title("- Comprar pão")).toBe("Comprar pão");
+    expect(title("amanhã: --help")).toBe("--help");
+    expect(title("- , -")).toBe("");
+  });
+
   test("a title past the limit is too long", () => {
     expect(quickAddProblem({ title: "x".repeat(TASK_TITLE_MAX_LENGTH) })).toBe(
       null,

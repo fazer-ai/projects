@@ -1832,6 +1832,12 @@ function extractPriorities(
 const PLUS =
   /(?<![^\s(])\+(?=[\p{L}\p{N}_.-]*\p{L})[\p{L}\p{N}_]+(?:[.-][\p{L}\p{N}_]+)*/gu;
 
+// NOTE: "+2" is a count, also for who has a label "2": a name with a digit and no letter ("2026-12",
+// "24/7") is read only once picked. `name` comes folded.
+export function readsOnlyWhenPicked(name: string): boolean {
+  return /\p{N}/u.test(name) && !/\p{L}/u.test(name);
+}
+
 // NOTE: fazer-ai/projects#1552. `+` and the whole name of a label, the longest one that is there:
 // "+urgentes" and "+casa.pdf" are not the label "Urgente" nor "Casa".
 function extractLabels(
@@ -1851,8 +1857,7 @@ function extractLabels(
     .filter(
       ({ name }) =>
         name.length > 0 &&
-        // NOTE: "+2" is a count, also for who has a label "2".
-        (/\p{L}/u.test(name) || !/\p{N}/u.test(name) || picked.has(`+${name}`)),
+        (!readsOnlyWhenPicked(name) || picked.has(`+${name}`)),
     );
   for (const match of folded.matchAll(/(?<![^\s(])\+(?=\S)/gu)) {
     const at = match.index + 1;
@@ -1925,11 +1930,14 @@ function stripSpans(text: string, spans: Hit[], locale: QuickAddLocale) {
   }
   out += text.slice(cursor);
   // NOTE: a "!" that starts a word is no end of a sentence: "remover o !important" keeps its space.
-  return out
-    .replace(/\s{2,}/g, " ")
-    .replace(/\s+([,;:.?]|!(?!!*[\p{L}\p{N}]))/gu, "$1")
-    .replace(/^[\s,;:-]+|[\s,;:-]+$/g, "")
-    .trim();
+  return (
+    out
+      .replace(/\s{2,}/g, " ")
+      .replace(/\s+([,;:.?]|!(?!!*[\p{L}\p{N}]))/gu, "$1")
+      // NOTE: a hyphen joined to its word is the word's own ("-10%").
+      .replace(/^(?:[\s,;:]|-+(?=[\s,;:]))+|[\s,;:-]+$/g, "")
+      .trim()
+  );
 }
 
 // The first occurrence of a rule on or after `from`, for anchoring a recurrence written without a

@@ -106,7 +106,7 @@ export function noteCommentWithoutAccess<T extends { id: string }>(
   return comment;
 }
 
-// Everyone the answer names, assigned or mentioned, each once: for a toast, which has one sentence.
+// NOTE: everyone the answer names, assigned or mentioned, each once: for a toast, which has one sentence.
 export function peopleWithoutAccess(answer: object): PersonWithoutAccess[] {
   return namedIn(answer);
 }

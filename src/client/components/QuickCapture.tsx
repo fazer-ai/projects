@@ -3,6 +3,7 @@ import {
   type KeyboardEvent,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -14,6 +15,10 @@ import {
   type ModalController,
   useOnModalOpen,
 } from "@/client/components/Modal";
+import {
+  PastedListPreview,
+  type PastedRow,
+} from "@/client/components/quickAdd/PastedListPreview";
 import {
   AddDescriptionButton,
   AssigneesField,
@@ -44,15 +49,24 @@ import {
 import { useSignedInId } from "@/client/contexts/AuthContext";
 import { useMe } from "@/client/contexts/MeContext";
 import { isMacPlatform } from "@/client/lib/collab-embed";
+import { CAPTURES_ESCAPE_ATTR } from "@/client/lib/keyboard";
 import { isoIn, todayIn, wallTimeIn } from "@/client/lib/taskDates";
+import { newKey } from "@/client/lib/tasks";
+import {
+  PASTED_LIST_MAX,
+  type PastedLine,
+  splitPastedList,
+} from "@/shared/pasted-list";
 import {
   fold,
   parseQuickAdd,
   priorityMarks,
+  type QuickAddDraft,
   type QuickAddKind,
   type QuickAddMatch,
   type QuickAddRange,
   quickAddProblem,
+  readsOnlyWhenPicked,
   SELF_ALIASES,
   shiftRejections,
   standingPins,
@@ -97,6 +111,13 @@ export type QuickCaptureSubmit = (
   submission: QuickCaptureSubmission,
 ) => Promise<void>;
 
+// Creates a pasted list in order, telling of each task made, and stops at the first that fails, saying
+// why. The key goes with the line, so asking again never makes the same task twice.
+export type QuickCaptureListSubmit = (
+  items: readonly { key: string; submission: QuickCaptureSubmission }[],
+  onCreated: (key: string) => void,
+) => Promise<{ key: string; error: string } | null>;
+
 // NOTE: the project a capture goes to instead of the personal one: the one the current page shows.
 export interface QuickCaptureTarget {
   id: string;
@@ -119,11 +140,14 @@ const DESCRIPTION_KEYS = IS_MAC ? "⇧↵" : "Shift+↵";
 export function QuickCapture({
   modal,
   onSubmit,
+  onSubmitList,
   target = null,
 }: {
   modal: ModalController;
   target?: QuickCaptureTarget | null;
   onSubmit?: QuickCaptureSubmit;
+  // Without it a pasted list goes into the line, as the browser pastes it.
+  onSubmitList?: QuickCaptureListSubmit;
 }) {
   const { t, i18n } = useTranslation();
   const { timezone, me } = useMe();
@@ -140,7 +164,27 @@ export function QuickCapture({
   const [description, setDescription] = useState<string | null>(null);
   const descriptionRef = useRef<HTMLTextAreaElement>(null);
   const [attempted, setAttempted] = useState(false);
-  const [busy, setBusy] = useState<"close" | "continue" | null>(null);
+  const [busy, setBusy] = useState<"close" | "continue" | "list" | null>(null);
+  // NOTE: fazer-ai/projects#1558. A pasted list being asked about, in place of the form, which stays
+  // mounted under it with its line and its caret.
+  const [pasted, setPasted] = useState<{
+    lines: (PastedLine & { key: string })[];
+    single: { text: string; caret: number };
+    started: boolean;
+    failed: { key: string; error: string } | null;
+  } | null>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
+  const caretOnReturn = useRef<number | null>(null);
+  // NOTE: the × pressed leaves with its line, so the focus goes to the one that takes its place.
+  const rowOnRemoval = useRef<number | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: after the line left the screen
+  useLayoutEffect(() => {
+    const row = rowOnRemoval.current;
+    rowOnRemoval.current = null;
+    if (row === null || !previewRef.current) return;
+    const buttons = previewRef.current.querySelectorAll("button");
+    buttons[Math.min(row, buttons.length - 1)]?.focus();
+  }, [pasted]);
   // NOTE: fazer-ai/projects#1527. The project of the task just created, where the next one starts, in
   // place of the page's; `undefined` before the first. Not a pick by hand, so a # in the line wins.
   const [last, setLast] = useState<QuickCaptureTarget | null | undefined>();
@@ -164,6 +208,7 @@ export function QuickCapture({
     setPinned([]);
     setPinnedLabels([]);
     setDescription(null);
+    setPasted(null);
     setAttempted(false);
     setBusy(null);
     setNow(new Date());
@@ -177,10 +222,27 @@ export function QuickCapture({
   // NOTE: the line is disabled while its task is created, which drops the focus.
   const wasBusy = useRef(false);
   useEffect(() => {
-    if (wasBusy.current && busy === null)
-      formRef.current?.querySelector<HTMLElement>("[role=combobox]")?.focus();
+    if (wasBusy.current && busy === null) {
+      if (previewRef.current) previewRef.current.focus({ preventScroll: true });
+      else
+        formRef.current?.querySelector<HTMLElement>("[role=combobox]")?.focus();
+    }
     wasBusy.current = busy !== null;
   }, [busy]);
+  const asking = pasted !== null;
+  const wasAsking = useRef(false);
+  useLayoutEffect(() => {
+    if (asking) previewRef.current?.focus({ preventScroll: true });
+    else if (wasAsking.current) {
+      const line =
+        formRef.current?.querySelector<HTMLInputElement>("[role=combobox]");
+      line?.focus();
+      if (caretOnReturn.current !== null)
+        line?.setSelectionRange(caretOnReturn.current, caretOnReturn.current);
+      caretOnReturn.current = null;
+    }
+    wasAsking.current = asking;
+  }, [asking]);
 
   const locale = i18n.language.toLowerCase().startsWith("pt") ? "pt" : "en";
   const today = todayIn(timezone, now);
@@ -203,26 +265,30 @@ export function QuickCapture({
   if (!sources.ready || sources.projectsFailed) unchecked.add("project");
   if (!sources.ready || sources.peopleFailed) unchecked.add("assignee");
   if (!sources.ready || sources.labelsFailed) unchecked.add("label");
-  const draft = parseQuickAdd(text, {
-    today,
-    now: wallTimeIn(now, timezone),
-    later: (minutes) => {
-      const at = new Date(now.getTime() + minutes * 60_000);
-      return { date: todayIn(timezone, at), time: wallTimeIn(at, timezone) };
-    },
-    locale,
-    projects: sources.projects,
-    people: sources.people,
-    priorities,
-    unchecked,
-    ignored,
-    skip,
-    pinnedProjects: pinned,
-    labels: sources.labels,
-    pinnedLabels,
-    selfId,
-    repeats: manual.recurrence != null,
-  });
+  const read = (
+    raw: string,
+    as: { ignored: QuickAddRange[]; skip?: ReadonlySet<QuickAddKind> },
+  ) =>
+    parseQuickAdd(raw, {
+      today,
+      now: wallTimeIn(now, timezone),
+      later: (minutes) => {
+        const at = new Date(now.getTime() + minutes * 60_000);
+        return { date: todayIn(timezone, at), time: wallTimeIn(at, timezone) };
+      },
+      locale,
+      projects: sources.projects,
+      people: sources.people,
+      priorities,
+      unchecked,
+      pinnedProjects: pinned,
+      labels: sources.labels,
+      pinnedLabels,
+      selfId,
+      repeats: manual.recurrence != null,
+      ...as,
+    });
+  const draft = read(text, { ignored, skip });
 
   const recurrence =
     manual.recurrence !== undefined ? manual.recurrence : draft.recurrence;
@@ -287,11 +353,11 @@ export function QuickCapture({
       }));
     }
     if (query.sigil === "+") {
-      // NOTE: a whole name is read already, and its chip says it: Enter creates the task. One made only of
-      // digits is read once picked, so it stays on the list.
+      // NOTE: a whole name is read already, and its chip says it: Enter creates the task. One with no
+      // letters ("2026-12") is read once picked, so it stays on the list.
       const q = fold(query.text);
       if (
-        !/^\d+$/.test(q) &&
+        !readsOnlyWhenPicked(q) &&
         sources.labels.some(({ title }) => q === fold(title))
       )
         return [];
@@ -436,6 +502,218 @@ export function QuickCapture({
     descriptionRef.current?.focus();
   };
 
+  const projectTitleOf = (id: string | null) =>
+    sources.projectOptions.find((option) => option.id === id)?.title ??
+    (id !== null && id === start?.id ? start.title : null);
+  const submissionOf = (
+    { title, minutesFromNow }: QuickAddDraft,
+    fields: {
+      projectId: string | null;
+      date: QuickAddDateValue | null;
+      recurrence: string | null;
+      priority: number;
+      assigneeIds: string[];
+      labelIds: string[];
+    },
+  ): QuickCaptureSubmission => ({
+    ...fields,
+    title,
+    projectTitle: projectTitleOf(fields.projectId),
+    date: fields.date?.date ?? null,
+    time: fields.date?.time ?? null,
+    startDate: fields.date?.startDate ?? null,
+    startTime: fields.date?.startTime ?? null,
+    ...(minutesFromNow !== null && {
+      dueInstant: isoIn(
+        new Date(now.getTime() + minutesFromNow * 60_000),
+        timezone,
+      ),
+    }),
+    timezone,
+    description: description?.trim() ? description : null,
+  });
+
+  // NOTE: the other way around from the line: here the fields were set before the list, so they fill in
+  // what each line leaves out.
+  const overLimit = asking && pasted.lines.length > PASTED_LIST_MAX;
+  const listProjectId =
+    manual.projectId !== undefined ? manual.projectId : (start?.id ?? null);
+  // NOTE: a time or a repetition with no day of its own reads as the next one it fits; the day picked by
+  // hand goes in its place, as it does in the line.
+  const onPickedDay = (reading: QuickAddDraft): QuickAddDateValue | null => {
+    const picked = manual.date ?? null;
+    const own = reading.date
+      ? {
+          date: reading.date,
+          time: reading.time,
+          startDate: reading.startDate,
+          startTime: reading.startTime,
+        }
+      : null;
+    if (!own || !picked) return own ?? picked;
+    if (reading.matches.some(({ kind }) => kind === "date")) return own;
+    if (own.time === null) return picked;
+    if (picked.date === null) return { ...picked, startTime: own.time };
+    // NOTE: a start on the same day could fall after the time read, so only an earlier day keeps it.
+    const from =
+      picked.startDate !== null && picked.startDate < picked.date
+        ? picked.startDate
+        : null;
+    return {
+      date: picked.date,
+      time: own.time,
+      startDate: from,
+      startTime: from && (picked.startTime ?? own.time),
+    };
+  };
+  const items =
+    !asking || overLimit
+      ? []
+      : pasted.lines.map((line) => {
+          const reading = read(line.text, { ignored: line.ignored });
+          const repeat = reading.recurrence ?? manual.recurrence ?? null;
+          let when = onPickedDay(reading);
+          if (repeat !== null && when === null)
+            when = {
+              date: today,
+              time: null,
+              startDate: null,
+              startTime: null,
+            };
+          const fields = {
+            projectId: reading.projectId ?? listProjectId,
+            date: when,
+            recurrence: repeat,
+            priority: reading.priority ?? manual.priority ?? 0,
+            assigneeIds: [...new Set([...reading.assigneeIds, ...added])],
+            labelIds: [...new Set([...reading.labelIds, ...addedLabels])],
+          };
+          const tag = reading.unresolvedTag;
+          const issue = quickAddProblem(reading);
+          const blocked =
+            issue === "empty"
+              ? t(
+                  "quickCapture.list.empty",
+                  "Nothing is left for the title. Take this line out.",
+                )
+              : issue === "tooLong"
+                ? t(
+                    "quickCapture.list.tooLong",
+                    "The title goes over {{max}} characters. Take this line out.",
+                    { max: TASK_TITLE_MAX_LENGTH },
+                  )
+                : tag?.shared
+                  ? t(
+                      "quickCapture.list.sharedProject",
+                      "More than one project is called {{tag}}. Take this line out and create the task on its own.",
+                      { tag: tag.text },
+                    )
+                  : tag && sources.projectsFailed
+                    ? t(
+                        "quickCapture.list.projectsFailed",
+                        "Your projects did not load, so {{tag}} could not be checked. Go back and retry, or take this line out.",
+                        { tag: tag.text },
+                      )
+                    : undefined;
+          return {
+            key: line.key,
+            blocked,
+            submission: submissionOf(reading, fields),
+            row: {
+              ...fields,
+              key: line.key,
+              title: reading.title || line.text.trim(),
+              // NOTE: the project every line goes to is said once, above the list.
+              projectId:
+                fields.projectId === listProjectId
+                  ? null
+                  : (fields.projectId ?? sources.personalId),
+              error:
+                blocked ??
+                (pasted.failed?.key === line.key
+                  ? pasted.failed.error
+                  : undefined),
+            } satisfies PastedRow,
+          };
+        });
+  const paste = (raw: string, from: number, to: number) => {
+    if (!onSubmitList) return false;
+    const list = splitPastedList(text, from, to, raw, ignored);
+    if (!list) return false;
+    setNow(new Date());
+    setPasted({
+      lines: list.lines.map((line) => ({ ...line, key: newKey() })),
+      single: list.single,
+      started: false,
+      failed: null,
+    });
+    return true;
+  };
+  const backToLine = () => {
+    if (!busy) setPasted(null);
+  };
+  const asOneTask = () => {
+    if (!pasted) return;
+    edit(pasted.single.text);
+    caretOnReturn.current = pasted.single.caret;
+    setPasted(null);
+  };
+  const takeOut = (key: string) => {
+    if (!pasted) return;
+    const lines = pasted.lines.filter((line) => line.key !== key);
+    if (lines.length === 0 && pasted.started) {
+      modal.close();
+      return;
+    }
+    rowOnRemoval.current = pasted.lines.findIndex((line) => line.key === key);
+    setPasted(lines.length > 0 ? { ...pasted, lines } : null);
+  };
+  const canCreateList =
+    items.length > 0 && items.every(({ blocked }) => !blocked);
+  const createList = async () => {
+    if (!canCreateList || !onSubmitList || busy || !sources.ready) return;
+    if (descriptionError) {
+      backToLine();
+      return;
+    }
+    setBusy("list");
+    setPasted((current) => current && { ...current, failed: null });
+    const failed = await onSubmitList(
+      items.map(({ key, submission }) => ({ key, submission })),
+      (key) =>
+        setPasted(
+          (current) =>
+            current && {
+              ...current,
+              started: true,
+              lines: current.lines.filter((line) => line.key !== key),
+            },
+        ),
+    );
+    if (!failed) {
+      modal.close();
+      return;
+    }
+    setPasted((current) => current && { ...current, failed });
+    setBusy(null);
+  };
+  const onPreviewKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape" && !pasted?.started) {
+      event.preventDefault();
+      backToLine();
+      return;
+    }
+    // NOTE: Enter on the list itself, where the focus starts; on a button it is that button's.
+    if (
+      event.key === "Enter" &&
+      !event.repeat &&
+      (event.target === previewRef.current || event.metaKey || event.ctrlKey)
+    ) {
+      event.preventDefault();
+      void createList();
+    }
+  };
+
   const create = async (then: "close" | "continue") => {
     setAttempted(true);
     // NOTE: nothing is sent before the projects and people arrive: the line is read against them,
@@ -446,31 +724,17 @@ export function QuickCapture({
       return;
     }
     setBusy(then);
-    const projectTitle =
-      sources.projectOptions.find((option) => option.id === projectId)?.title ??
-      (projectId === start?.id ? (start?.title ?? null) : null);
+    const submission = submissionOf(draft, {
+      projectId,
+      date,
+      recurrence,
+      priority,
+      assigneeIds,
+      labelIds,
+    });
+    const { projectTitle } = submission;
     try {
-      await onSubmit({
-        title: draft.title,
-        projectId,
-        projectTitle,
-        date: date?.date ?? null,
-        time: date?.time ?? null,
-        startDate: date?.startDate ?? null,
-        startTime: date?.startTime ?? null,
-        ...(draft.minutesFromNow !== null && {
-          dueInstant: isoIn(
-            new Date(now.getTime() + draft.minutesFromNow * 60_000),
-            timezone,
-          ),
-        }),
-        timezone,
-        recurrence,
-        priority,
-        assigneeIds,
-        labelIds,
-        description: description?.trim() ? description : null,
-      });
+      await onSubmit(submission);
       if (then === "close") {
         modal.close();
         return;
@@ -518,6 +782,12 @@ export function QuickCapture({
     if (!event.repeat) void create("continue");
   };
 
+  // NOTE: once a line became a task, the title typed before the paste is spent and the lines left are
+  // nowhere else: there is no line to go back to, and leaving is closing, which asks.
+  const escapeGoesBack = pasted?.started
+    ? {}
+    : { [CAPTURES_ESCAPE_ATTR]: "true" };
+
   const dateMatches = matchesOf("date", "time");
   const recurrenceMatches = matchesOf("recurrence");
   const projectMatches = matchesOf("project");
@@ -528,61 +798,166 @@ export function QuickCapture({
   return (
     <Modal
       modal={modal}
-      title={t("quickCapture.title", "New task")}
-      description={
-        start
-          ? t(
-              "quickCapture.descriptionProjectWords",
-              "It goes to {{project}}. Write the date, the time or the repetition in plain words, # for another project, @ for a person, ! for the priority and + for a label.",
-              { project: start.title },
-            )
-          : t(
-              "quickCapture.descriptionPersonalWords",
-              "It goes to your Personal project. Write the date, the time or the repetition in plain words, # for a project, @ for a person, ! for the priority and + for a label.",
-            )
+      title={
+        asking
+          ? t("quickCapture.list.title", "One task per line?")
+          : t("quickCapture.title", "New task")
       }
-      unsavedChanges={text.trim() !== "" || Boolean(description?.trim())}
+      description={
+        asking
+          ? overLimit
+            ? t(
+                "quickCapture.list.overLimit",
+                "The list has {{count}} lines, and up to {{max}} tasks can be created at a time.",
+                { count: pasted.lines.length, max: PASTED_LIST_MAX },
+              )
+            : [
+                t(
+                  "quickCapture.list.destination",
+                  "Lines that name no project go to {{project}}.",
+                  {
+                    project:
+                      projectTitleOf(listProjectId) ??
+                      t("projects.personal", "Personal"),
+                  },
+                ),
+                description?.trim()
+                  ? t(
+                      "quickCapture.list.withDescription",
+                      "Each task takes the description you wrote.",
+                    )
+                  : "",
+              ]
+                .filter(Boolean)
+                .join(" ")
+          : start
+            ? t(
+                "quickCapture.descriptionProjectWords",
+                "It goes to {{project}}. Write the date, the time or the repetition in plain words, # for another project, @ for a person, ! for the priority and + for a label.",
+                { project: start.title },
+              )
+            : t(
+                "quickCapture.descriptionPersonalWords",
+                "It goes to your Personal project. Write the date, the time or the repetition in plain words, # for a project, @ for a person, ! for the priority and + for a label.",
+              )
+      }
+      unsavedChanges={
+        asking || text.trim() !== "" || Boolean(description?.trim())
+      }
       closeDisabled={busy !== null}
-      footer={({ requestClose }) => (
-        <div className="flex justify-end gap-2">
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={busy !== null}
-            onClick={() => requestClose()}
+      footer={({ requestClose }) =>
+        asking ? (
+          // biome-ignore lint/a11y/useSemanticElements: the dialog's actions, not a <fieldset> of form controls
+          <div
+            role="group"
+            aria-label={t(
+              "quickCapture.list.actions",
+              "What to do with the list",
+            )}
+            {...escapeGoesBack}
+            onKeyDown={onPreviewKeyDown}
+            className="flex flex-wrap justify-end gap-2"
           >
-            {t("common.cancel", "Cancel")}
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            loading={busy === "continue"}
-            disabled={!onSubmit || busy !== null || !sources.ready}
-            aria-keyshortcuts="Meta+Enter Control+Enter"
-            onClick={() => void create("continue")}
-          >
-            {t("quickCapture.submitAndContinue", "Create and continue")}
-            <kbd
-              aria-hidden
-              className="hidden font-sans text-text-muted sm:inline"
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={busy !== null}
+              onClick={pasted.started ? () => requestClose() : backToLine}
             >
-              {CONTINUE_KEYS}
-            </kbd>
-          </Button>
-          <Button
-            type="submit"
-            form={formId}
-            size="sm"
-            loading={busy === "close" || !sources.ready}
-            disabled={!onSubmit || busy !== null}
-          >
-            {t("quickCapture.submit", "Create")}
-          </Button>
+              {pasted.started
+                ? t("common.cancel", "Cancel")
+                : t("quickCapture.list.back", "Back")}
+            </Button>
+            {!pasted.started && (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={busy !== null}
+                onClick={asOneTask}
+              >
+                {t("quickCapture.list.single", "A single task")}
+              </Button>
+            )}
+            {!overLimit && (
+              <Button
+                size="sm"
+                loading={busy === "list" || !sources.ready}
+                disabled={!canCreateList || busy !== null}
+                onClick={() => void createList()}
+              >
+                {t("quickCapture.list.create", {
+                  count: items.length,
+                  defaultValue_one: "Create {{count}} task",
+                  defaultValue_other: "Create {{count}} tasks",
+                })}
+              </Button>
+            )}
+          </div>
+        ) : (
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={busy !== null}
+              onClick={() => requestClose()}
+            >
+              {t("common.cancel", "Cancel")}
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={busy === "continue"}
+              disabled={!onSubmit || busy !== null || !sources.ready}
+              aria-keyshortcuts="Meta+Enter Control+Enter"
+              onClick={() => void create("continue")}
+            >
+              {t("quickCapture.submitAndContinue", "Create and continue")}
+              <kbd
+                aria-hidden
+                className="hidden font-sans text-text-muted sm:inline"
+              >
+                {CONTINUE_KEYS}
+              </kbd>
+            </Button>
+            <Button
+              type="submit"
+              form={formId}
+              size="sm"
+              loading={busy === "close" || !sources.ready}
+              disabled={!onSubmit || busy !== null}
+            >
+              {t("quickCapture.submit", "Create")}
+            </Button>
+          </div>
+        )
+      }
+    >
+      {asking && (
+        // biome-ignore lint/a11y/useSemanticElements: a <fieldset> groups form controls, and this is a list with its question
+        <div
+          ref={previewRef}
+          role="group"
+          aria-label={t("quickCapture.list.title", "One task per line?")}
+          tabIndex={-1}
+          {...escapeGoesBack}
+          onKeyDown={onPreviewKeyDown}
+          className="focus:outline-none"
+        >
+          {!overLimit && (
+            <PastedListPreview
+              rows={items.map(({ row }) => row)}
+              sources={sources}
+              today={today}
+              locale={i18n.language}
+              onRemove={takeOut}
+              disabled={busy !== null}
+            />
+          )}
         </div>
       )}
-    >
       <form
         ref={formRef}
+        hidden={asking}
         id={formId}
         onSubmit={submit}
         onKeyDown={onKeyDown}
@@ -593,6 +968,7 @@ export function QuickCapture({
           onChange={edit}
           matches={draft.matches}
           onReject={(match) => reject([match])}
+          onPasteText={paste}
           suggest={suggest}
           onPick={(suggestion, query) => {
             // NOTE: a pick is the person's latest word on that field: for a project or a

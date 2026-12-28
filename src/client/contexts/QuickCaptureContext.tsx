@@ -11,6 +11,7 @@ import {
 import { useModalController } from "@/client/components/Modal";
 import {
   QuickCapture,
+  type QuickCaptureListSubmit,
   type QuickCaptureSubmit,
   type QuickCaptureTarget,
 } from "@/client/components/QuickCapture";
@@ -35,9 +36,11 @@ const QuickCaptureTargetContext = createContext<
 export function QuickCaptureProvider({
   children,
   onSubmit,
+  onSubmitList,
 }: {
   children: ReactNode;
   onSubmit?: QuickCaptureSubmit;
+  onSubmitList?: QuickCaptureListSubmit;
 }) {
   const modal = useModalController();
   const [target, setTarget] = useState<QuickCaptureTarget | null>(null);
@@ -64,7 +67,12 @@ export function QuickCaptureProvider({
       <QuickCaptureTargetContext.Provider value={setTarget}>
         {children}
       </QuickCaptureTargetContext.Provider>
-      <QuickCapture modal={modal} onSubmit={onSubmit} target={destination} />
+      <QuickCapture
+        modal={modal}
+        onSubmit={onSubmit}
+        onSubmitList={onSubmitList}
+        target={destination}
+      />
     </QuickCaptureContext.Provider>
   );
 }

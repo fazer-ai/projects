@@ -192,6 +192,31 @@ function DayAndTime({
   );
 }
 
+// "Tomorrow 10:00", "Monday to Friday" or "Starts Monday"; null when no day is set.
+export function useDateValueLabel(
+  today: string,
+  locale: string,
+): (value: QuickAddDateValue) => string | null {
+  const { t } = useTranslation();
+  const dayWord = useDayWord();
+  const moment = (day: string, time: string | null) =>
+    [dayWord(relativeDay(day, today, locale)), time].filter(Boolean).join(" ");
+  return ({ date, time, startDate, startTime }) => {
+    const starts = startDate !== null ? moment(startDate, startTime) : null;
+    const ends = date !== null ? moment(date, time) : null;
+    return starts !== null && ends !== null
+      ? t("quickCapture.fields.range", "{{start}} to {{due}}", {
+          start: starts,
+          due: ends,
+        })
+      : starts !== null
+        ? t("quickCapture.fields.startsOn", "Starts {{start}}", {
+            start: starts,
+          })
+        : ends;
+  };
+}
+
 export function DateField({
   value,
   today,
@@ -216,22 +241,9 @@ export function DateField({
   const [due, setDue] = useState<DatePart>(NO_DATE);
   const [reversed, setReversed] = useState(false);
   const reversedId = useId();
-  const moment = (day: string, time: string | null) =>
-    [dayWord(relativeDay(day, today, locale)), time].filter(Boolean).join(" ");
-  const starts =
-    value?.startDate != null ? moment(value.startDate, value.startTime) : null;
-  const ends = value?.date != null ? moment(value.date, value.time) : null;
+  const dateLabel = useDateValueLabel(today, locale);
   const label =
-    starts !== null && ends !== null
-      ? t("quickCapture.fields.range", "{{start}} to {{due}}", {
-          start: starts,
-          due: ends,
-        })
-      : starts !== null
-        ? t("quickCapture.fields.startsOn", "Starts {{start}}", {
-            start: starts,
-          })
-        : (ends ?? t("quickCapture.fields.date", "Date"));
+    (value && dateLabel(value)) ?? t("quickCapture.fields.date", "Date");
   const nextWeek = addDays(today, 7);
   const quick = [today, addDays(today, 1), nextWeek].map((day) => ({
     day,

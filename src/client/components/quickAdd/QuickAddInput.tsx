@@ -82,6 +82,7 @@ export function QuickAddInput({
   onReject,
   suggest,
   onPick,
+  onPasteText,
   label,
   placeholder,
   errorMessage,
@@ -95,6 +96,8 @@ export function QuickAddInput({
   suggest: (query: QuickAddQuery) => QuickAddSuggestion[];
   // Told which row a completion inserted, so the caller keeps that row and not a name match.
   onPick?: (suggestion: QuickAddSuggestion, query: QuickAddQuery) => void;
+  // Told of a paste before it lands, with the selection it would replace; true keeps it out of the line.
+  onPasteText?: (text: string, start: number, end: number) => boolean;
   label: string;
   placeholder: string;
   errorMessage?: string;
@@ -272,6 +275,17 @@ export function QuickAddInput({
                     ? event.target.selectionStart
                     : null,
                 );
+              }}
+              onPaste={(event) => {
+                const { selectionStart, selectionEnd } = event.currentTarget;
+                if (
+                  onPasteText?.(
+                    event.clipboardData.getData("text/plain"),
+                    selectionStart ?? value.length,
+                    selectionEnd ?? value.length,
+                  )
+                )
+                  event.preventDefault();
               }}
               onKeyDown={onKeyDown}
               onKeyUp={syncCaret}

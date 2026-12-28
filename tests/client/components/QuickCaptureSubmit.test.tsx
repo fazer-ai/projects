@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   act,
   cleanup,
@@ -10,11 +10,21 @@ import {
 } from "@testing-library/react";
 import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import type {
+  QuickCaptureListSubmit,
   QuickCaptureSubmission,
   QuickCaptureSubmit,
 } from "@/client/components/QuickCapture";
 import { ToastProvider } from "@/client/components/Toast";
-import { useQuickCaptureSubmit } from "@/client/components/tasks/useQuickCaptureSubmit";
+import {
+  useQuickCaptureListSubmit,
+  useQuickCaptureSubmit,
+} from "@/client/components/tasks/useQuickCaptureSubmit";
+import {
+  clearOfflineData,
+  setAnswerStoreForTests,
+  setOfflineUser,
+} from "@/client/lib/offlineCache";
+import { resetOfflineQueueForTests } from "@/client/lib/offlineQueue";
 import { backgroundLocationOf } from "@/client/lib/taskLinks";
 import { installFakeApi, reply } from "../utils/fakeApi";
 import { makeTask } from "../utils/taskFixture";
@@ -27,6 +37,7 @@ afterEach(() => {
 });
 
 let submit: QuickCaptureSubmit | null = null;
+let submitList: QuickCaptureListSubmit | null = null;
 
 function line(
   title: string,
@@ -51,6 +62,7 @@ function line(
 }
 function Probe() {
   submit = useQuickCaptureSubmit();
+  submitList = useQuickCaptureListSubmit();
   return null;
 }
 
@@ -336,5 +348,142 @@ describe("the quick capture's submit", () => {
     fireEvent.click(screen.getByRole("button", { name: "go" }));
     fireEvent.click(screen.getByRole("button", { name: /^(Open|Abrir)$/ }));
     expect(seenBackground).toBe("/entrada");
+  });
+});
+
+// NOTE: fazer-ai/projects#1558.
+describe("the pasted list's submit", () => {
+  const items = ["One", "Two", "Three"].map((title) => ({
+    key: `key-${title}`,
+    submission: line(title, { date: "2026-12-10" }),
+  }));
+
+  test("creates in order under each line's key, with one notice that names who has no access", async () => {
+    const ana = { id: "7", handle: "ana", name: "Ana", as: ["mentioned"] };
+    const api = installFakeApi({
+      "POST /api/v1/tasks": () =>
+        reply(201, { ...makeTask({ id: "20" }), withoutAccess: [ana] }),
+    });
+    restore = api.restore;
+    mount();
+    const created: string[] = [];
+    let failed: unknown;
+    await act(async () => {
+      failed = await submitList?.(items, (key) => created.push(key));
+    });
+    expect(failed).toBeNull();
+    expect(created).toEqual(["key-One", "key-Two", "key-Three"]);
+    expect(
+      api.writes().map((c) => [c.body, c.headers["idempotency-key"]]),
+    ).toEqual([
+      [{ title: "One", dueAt: "2026-12-10" }, "key-One"],
+      [{ title: "Two", dueAt: "2026-12-10" }, "key-Two"],
+      [{ title: "Three", dueAt: "2026-12-10" }, "key-Three"],
+    ]);
+    expect(
+      screen.getAllByText(
+        "3 tasks created. Ana has no access to some of these tasks and is not notified about them.",
+      ),
+    ).toHaveLength(1);
+  });
+
+  test("stops at the first that fails and says how many were made", async () => {
+    let calls = 0;
+    const api = installFakeApi({
+      "POST /api/v1/tasks": () =>
+        ++calls === 2
+          ? reply(500, {})
+          : reply(201, makeTask({ id: String(calls) })),
+    });
+    restore = api.restore;
+    mount();
+    const created: string[] = [];
+    let failed: { key: string; error: string } | null | undefined;
+    await act(async () => {
+      failed = await submitList?.(items, (key) => created.push(key));
+    });
+    expect(calls).toBe(2);
+    expect(created).toEqual(["key-One"]);
+    expect(failed?.key).toBe("key-Two");
+    expect(screen.getByText("1 task created.")).toBeInTheDocument();
+    expect(failed?.error).toStartWith("Something went wrong on the server.");
+    expect(
+      screen.getByText("Something went wrong on the server."),
+    ).toBeInTheDocument();
+  });
+
+  describe("with no connection", () => {
+    const goTo = (url: string) =>
+      (
+        window as unknown as { happyDOM: { setURL(url: string): void } }
+      ).happyDOM.setURL(url);
+    beforeEach(async () => {
+      goTo("http://localhost/");
+      await clearOfflineData();
+      // NOTE: what a create offline is built from: whose it is, where it goes, and a status to show it with.
+      const kept = (body: unknown) => ({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(body),
+        savedAt: Date.now(),
+      });
+      const store = new Map<string, unknown>([
+        ["GET /api/v1/me ", kept({ user: { id: "7", handle: "ana" } })],
+        [
+          "GET /api/v1/statuses?all=true ",
+          kept({
+            data: [
+              { id: "1", name: "To do", category: "TODO", isDefault: true },
+            ],
+          }),
+        ],
+        [
+          "GET /api/v1/projects/tree?includeArchived=false ",
+          kept({
+            data: [
+              { id: "1", title: "Personal", kind: "PERSONAL", children: [] },
+            ],
+          }),
+        ],
+      ]);
+      setAnswerStoreForTests({
+        get: async (_user, key) => store.get(key) as never,
+        put: async (_user, key, value) => {
+          store.set(key, value);
+        },
+        drop: async () => store.clear(),
+        list: async (_user, prefix) =>
+          [...store].filter(([key]) => key.startsWith(prefix)) as never,
+        remove: async (_user, key) => {
+          store.delete(key);
+        },
+      });
+      await setOfflineUser("7");
+    });
+    afterEach(async () => {
+      resetOfflineQueueForTests();
+      setAnswerStoreForTests(null);
+      await setOfflineUser(null);
+      goTo("about:blank");
+    });
+
+    test("they wait on the device, and one notice says so", async () => {
+      restore = installFakeApi({
+        "POST /api/v1/tasks": () => {
+          throw new TypeError("Failed to fetch");
+        },
+      }).restore;
+      mount();
+      const created: string[] = [];
+      let failed: unknown;
+      await act(async () => {
+        failed = await submitList?.(items, (key) => created.push(key));
+      });
+      expect(failed).toBeNull();
+      expect(created).toEqual(["key-One", "key-Two", "key-Three"]);
+      const said = document.body.textContent ?? "";
+      expect(said).toContain("3 tasks saved on this device.");
+      expect(said).not.toContain("created");
+    });
   });
 });

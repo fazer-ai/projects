@@ -11,7 +11,10 @@ import { PasskeyOffer } from "@/client/components/PasskeyOffer";
 import { ProjectActionsProvider } from "@/client/components/projects/ProjectActions";
 import { ProjectTree } from "@/client/components/projects/ProjectTree";
 import { Sidebar, type SidebarSections } from "@/client/components/Sidebar";
-import { useQuickCaptureSubmit } from "@/client/components/tasks/useQuickCaptureSubmit";
+import {
+  useQuickCaptureListSubmit,
+  useQuickCaptureSubmit,
+} from "@/client/components/tasks/useQuickCaptureSubmit";
 import { UpdateBanner } from "@/client/components/UpdateBanner";
 import { PageTrailProvider } from "@/client/contexts/PageTrailContext";
 import { ProjectTreeProvider } from "@/client/contexts/ProjectTreeContext";
@@ -34,11 +37,15 @@ export function Layout({ children }: LayoutProps) {
   const { t } = useTranslation();
   useSidebarShortcut();
   const submitCapture = useQuickCaptureSubmit();
+  const submitCaptureList = useQuickCaptureListSubmit();
 
   // NOTE: The project tree is part of the shell: the sidebar lists it and every project screen
   // reads it, so it is fetched once here, for a signed-in user only.
   return (
-    <QuickCaptureProvider onSubmit={submitCapture}>
+    <QuickCaptureProvider
+      onSubmit={submitCapture}
+      onSubmitList={submitCaptureList}
+    >
       <ProjectTreeProvider>
         <SavedViewsProvider>
           <ProjectActionsProvider>
