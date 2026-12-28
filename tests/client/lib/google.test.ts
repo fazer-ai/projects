@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 import { loadGsiScript } from "@/client/lib/google";
 
 // NOTE: fazer-ai/projects#1063. A script tag whose load failed never fires again, so the retry of the
@@ -14,6 +14,9 @@ describe("loadGsiScript", () => {
     appended.length = 0;
     for (const tag of document.querySelectorAll("script")) tag.remove();
   });
+  // NOTE: the spy outlives the file otherwise, and the next one to watch the head gets this one with
+  // its calls.
+  afterAll(() => append.mockRestore());
 
   test("a load that failed removes its tag, and the next load appends a fresh one", async () => {
     append.mockImplementation(function (this: HTMLHeadElement, node) {
