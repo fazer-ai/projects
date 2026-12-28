@@ -934,7 +934,7 @@
         "summary": "List the report destinations (operator)"
       },
       "listTheReportsAdminInbox": {
-        "candidatesFor": "The number of a report. Lists only the reports it can be marked a duplicate of, which leaves out itself and the reports that follow it.",
+        "candidatesFor": "The number of a report. Lists only the reports it can be marked a duplicate of, which leaves out itself, the reports that follow it and those closed as not a bug, or that follow one closed so.",
         "description": "Lists reports across organizations by page number, newest first. The list can focus on reports with new replies from the reporter. Requires the instance operator's session.",
         "newReply": "Use `newReply=true` to include only reports whose reporter wrote since the operator last opened them.",
         "open": "`true` lists only the reports still waiting on an outcome: `new`, `triaged` and `accepted`. `status` wins over it.",

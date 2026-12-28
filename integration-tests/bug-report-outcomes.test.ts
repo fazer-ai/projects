@@ -799,6 +799,52 @@ describeIntegration("the outcomes of a bug report", () => {
     expect(stayed.markedVersion).toBe("2.3.0");
   });
 
+  // NOTE: fazer-ai/projects#1540.
+  test("the picker offers exactly the reports the save takes as the original", async () => {
+    const open = await report(ana, "Open one");
+    const fixed = await report(ana, "Fixed root");
+    const fixedToo = await report(bia, "Resolved with the fixed root");
+    await patch(fixedToo, { status: "duplicate", duplicateOf: fixed });
+    await patch(fixed, { status: "resolved" });
+    const notBug = await report(ana, "Closed as not a bug after all");
+    const leftBehind = await report(bia, "Resolved with it before that");
+    await patch(leftBehind, { status: "duplicate", duplicateOf: notBug });
+    await patch(notBug, { status: "resolved" });
+    await patch(notBug, { status: "not_a_bug" });
+    // NOTE: a link left on another outcome is ignored by the save, and by the list too.
+    const stray = await report(bia, "Stray link");
+    await prisma.bugReport.update({
+      where: { id: BigInt(stray) },
+      data: { status: "ACCEPTED", duplicateOfId: BigInt(notBug) },
+    });
+    expect(
+      await prisma.bugReport.findUniqueOrThrow({
+        where: { id: BigInt(leftBehind) },
+        select: { status: true, duplicateOfId: true },
+      }),
+    ).toEqual({ status: "RESOLVED", duplicateOfId: BigInt(notBug) });
+
+    const others = [open, fixed, fixedToo, notBug, leftBehind, stray];
+    const taken: string[] = [];
+    const offered: string[] = [];
+    for (const other of others) {
+      const self = await report(ana, `Repeats ${other}`);
+      const list = (await (
+        await api(`/api/admin/bug-reports?candidatesFor=${self}&q=${other}`, {
+          headers: { cookie: admin },
+        })
+      ).json()) as { reports: { id: string }[] };
+      if (list.reports.some((r) => r.id === other)) offered.push(other);
+      const saved = await patch(self, {
+        status: "duplicate",
+        duplicateOf: other,
+      });
+      if (saved.status === 200) taken.push(other);
+    }
+    expect(taken).toEqual([open, fixed, fixedToo, stray]);
+    expect(offered).toEqual(taken);
+  });
+
   // NOTE: fazer-ai/projects#1103, the Duplicate picker lists every report but this one, searched by number or text.
   test("the candidates for an original leave the report out and search by number or text", async () => {
     const self = await report(ana, "Export hangs on save");

@@ -534,7 +534,7 @@ export const adminBugReportsController = new Elysia({
             maxLength: 30,
             description: docText(
               "openapi.bugReports.listTheReportsAdminInbox.candidatesFor",
-              "The number of a report. Lists only the reports it can be marked a duplicate of, which leaves out itself and the reports that follow it.",
+              "The number of a report. Lists only the reports it can be marked a duplicate of, which leaves out itself, the reports that follow it and those closed as not a bug, or that follow one closed so.",
             ),
           }),
         ),

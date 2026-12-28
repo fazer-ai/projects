@@ -56078,7 +56078,7 @@
             "required": false,
             "schema": {
               "maxLength": 30,
-              "description": "The number of a report. Lists only the reports it can be marked a duplicate of, which leaves out itself and the reports that follow it.",
+              "description": "The number of a report. Lists only the reports it can be marked a duplicate of, which leaves out itself, the reports that follow it and those closed as not a bug, or that follow one closed so.",
               "type": "string"
             }
           },

@@ -56078,7 +56078,7 @@
             "required": false,
             "schema": {
               "maxLength": 30,
-              "description": "O número de um relato. Lista só os relatos dos quais ele pode ser marcado como duplicado, o que deixa de fora ele mesmo e os que o acompanham.",
+              "description": "O número de um relato. Lista só os relatos dos quais ele pode ser marcado como duplicado, o que deixa de fora ele mesmo, os que o acompanham e os fechados como \"não é bug\", ou que acompanham um fechado assim.",
               "type": "string"
             }
           },

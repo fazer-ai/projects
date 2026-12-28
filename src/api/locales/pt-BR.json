@@ -934,7 +934,7 @@
         "summary": "Listar os destinos de relatos (operador)"
       },
       "listTheReportsAdminInbox": {
-        "candidatesFor": "O número de um relato. Lista só os relatos dos quais ele pode ser marcado como duplicado, o que deixa de fora ele mesmo e os que o acompanham.",
+        "candidatesFor": "O número de um relato. Lista só os relatos dos quais ele pode ser marcado como duplicado, o que deixa de fora ele mesmo, os que o acompanham e os fechados como \"não é bug\", ou que acompanham um fechado assim.",
         "description": "Lista os relatos de todas as organizações por número de página, do mais novo para o mais antigo. A lista pode mostrar apenas relatos com novas respostas de quem os enviou. Exige a sessão do operador da instância.",
         "newReply": "Use `newReply=true` para incluir apenas relatos em que a pessoa que os enviou escreveu desde a última vez que o operador os abriu.",
         "open": "`true` lista só os relatos que ainda esperam um desfecho: `new`, `triaged` e `accepted`. `status` vale mais que ele.",

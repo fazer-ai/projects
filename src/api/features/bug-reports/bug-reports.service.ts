@@ -1093,9 +1093,17 @@ function candidatesWhere(
   if (id === null) return {};
   return {
     id: { not: id },
-    // NOTE: nor one closed as not a bug, which the save refuses (duplicateTarget).
+    // NOTE: the save's own rule (duplicateTarget): nor one closed as not a bug, nor one that follows a report
+    // closed so. Only a follower's link counts.
     status: { not: "NOT_A_BUG" },
-    OR: [{ duplicateOfId: null }, { duplicateOfId: { not: id } }],
+    OR: [
+      { status: { notIn: FOLLOWING } },
+      { duplicateOfId: null },
+      {
+        duplicateOfId: { not: id },
+        duplicateOf: { status: { not: "NOT_A_BUG" } },
+      },
+    ],
   };
 }
 
