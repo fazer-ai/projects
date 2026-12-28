@@ -31,6 +31,7 @@ import { QueuedMark } from "@/client/components/offline/QueuedWrites";
 import { Popover } from "@/client/components/Popover";
 import { usePortalContainer } from "@/client/components/PortalContainer";
 import { Tooltip } from "@/client/components/Tooltip";
+import { LabelDot } from "@/client/components/tasks/LabelDot";
 import {
   RowAgentSession,
   RowSessionMenuBody,
@@ -387,13 +388,7 @@ function LabelChip({ label }: { label: RowTask["labels"][number] }) {
       data-label
       className="inline-flex max-w-32 shrink-0 items-center gap-1 rounded-full bg-bg-hover px-2 py-0.5 text-xs"
     >
-      {label.color && (
-        <span
-          aria-hidden="true"
-          className="h-2 w-2 shrink-0 rounded-full"
-          style={{ backgroundColor: label.color }}
-        />
-      )}
+      <LabelDot color={label.color} />
       <span className="truncate">{label.title}</span>
     </span>
   );

@@ -232,6 +232,7 @@ describe("the quick capture on a project page", () => {
         recurrence: null,
         priority: 0,
         assigneeIds: [],
+        labelIds: [],
       }),
     );
     expect(api.writes().map((call) => call.body)).toEqual([

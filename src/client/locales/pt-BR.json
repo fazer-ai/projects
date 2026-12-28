@@ -2316,8 +2316,8 @@
     "createdPersonal": "Tarefa criada em Pessoal",
     "createdToday": "Tarefa criada para hoje",
     "createdTomorrow": "Tarefa criada para amanhã",
-    "descriptionPersonalWords": "Vai para o seu projeto Pessoal. Escreva a data, o horário ou a repetição com palavras, # para um projeto, @ para uma pessoa e ! para a prioridade.",
-    "descriptionProjectWords": "Vai para {{project}}. Escreva a data, o horário ou a repetição com palavras, # para outro projeto, @ para uma pessoa e ! para a prioridade.",
+    "descriptionPersonalWords": "Vai para o seu projeto Pessoal. Escreva a data, o horário ou a repetição com palavras, # para um projeto, @ para uma pessoa, ! para a prioridade e + para uma etiqueta.",
+    "descriptionProjectWords": "Vai para {{project}}. Escreva a data, o horário ou a repetição com palavras, # para outro projeto, @ para uma pessoa, ! para a prioridade e + para uma etiqueta.",
     "errors": {
       "empty": "Escreva o que precisa ser feito.",
       "projectsFailed": "Seus projetos não carregaram, então não deu para conferir {{tag}}. Tente de novo ou tire o # para deixar no título.",
@@ -2331,6 +2331,7 @@
       "date": "Data",
       "dateLabel": "Data: {{value}}",
       "keepAsText": "Manter {{text}} como texto",
+      "keepLabelAsText": "Manter {{label}} como texto",
       "keepPersonAsText": "Manter {{name}} como texto",
       "noDate": "Sem data",
       "noRepeat": "Não repete",
@@ -2345,7 +2346,7 @@
       "timeOf": "Horário: {{date}}",
       "unassign": "Remover {{name}}"
     },
-    "hint": "Datas, horários e repetições escritos com palavras são lidos enquanto você digita, assim como # para um projeto, @ para uma pessoa e ! para uma prioridade. Backspace logo depois de um trecho destacado o mantém como texto.",
+    "hint": "Datas, horários e repetições escritos com palavras são lidos enquanto você digita, assim como # para um projeto, @ para uma pessoa, ! para uma prioridade e + para uma etiqueta. Backspace logo depois de um trecho destacado o mantém como texto.",
     "label": "Título da tarefa",
     "open": "Abrir",
     "placeholderWords": "Pagar o DAS amanhã às 10h #Financeiro",

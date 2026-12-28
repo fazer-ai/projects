@@ -16,7 +16,7 @@ import { cn } from "@/client/lib/utils";
 import { fold, type QuickAddMatch } from "@/shared/quick-add";
 
 // The quick add's line (fazer-ai/projects#1075): a plain input with what the parser read
-// highlighted behind its own letters, `#`/`@`/`!` completion, and Backspace right after a highlight
+// highlighted behind its own letters, `#`/`@`/`!`/`+` completion, and Backspace right after a highlight
 // turning that piece back into title text.
 // NOTE: the highlight is a mirror under a transparent input, with the same font, padding and border,
 // scrolled with it: an input cannot style ranges of its own text, and a contenteditable would give
@@ -24,7 +24,7 @@ import { fold, type QuickAddMatch } from "@/shared/quick-add";
 
 export interface QuickAddSuggestion {
   id: string;
-  // What replaces the `#query`, `@query` or `!query` being typed, sigil included.
+  // What replaces the `#query`, `@query`, `!query` or `+query` being typed, sigil included.
   insert: string;
   label: string;
   hint?: string;
@@ -34,7 +34,7 @@ export interface QuickAddSuggestion {
 }
 
 export interface QuickAddQuery {
-  sigil: "#" | "@" | "!";
+  sigil: "#" | "@" | "!" | "+";
   // Index of the sigil.
   start: number;
   // The caret.
@@ -42,8 +42,8 @@ export interface QuickAddQuery {
   text: string;
 }
 
-// NOTE: the `#` or `@` word the caret sits at the end of. Both may hold spaces (project titles and
-// people's names do), so each runs from the last sigil that starts a word.
+// NOTE: the `#`, `@` or `+` word the caret sits at the end of. They may hold spaces (project titles,
+// people's names and labels do), so each runs from the last sigil that starts a word.
 export function queryAt(text: string, caret: number): QuickAddQuery | null {
   const before = text.slice(0, caret);
   // NOTE: up to four words, so a person is found by their full name ("@Lídia Nog"); a trailing
@@ -60,6 +60,13 @@ export function queryAt(text: string, caret: number): QuickAddQuery | null {
   const bang = /(?<![^\s(])!((?:\p{L}+(?: \p{L}*)?)?)$/u.exec(before);
   if (bang) {
     return { sigil: "!", start: bang.index, end: caret, text: bang[1] ?? "" };
+  }
+  // NOTE: before the `#` for the same reason.
+  const plus = /(?<![^\s(])\+((?:[^\s+#@!][^+#@\n]{0,99})?)$/u.exec(before);
+  if (plus) {
+    return /\s{2}|\s$/u.test(plus[1] ?? "")
+      ? null
+      : { sigil: "+", start: plus.index, end: caret, text: plus[1] ?? "" };
   }
   const hash = /(?<![\p{L}\p{N}_#&])#((?:\p{L}[^#@\n]{0,40})?)$/u.exec(before);
   if (hash && !/\s{2}|\s$/u.test(hash[1] ?? "")) {
@@ -96,6 +103,8 @@ export function QuickAddInput({
   const { t } = useTranslation();
   const inputRef = useRef<HTMLInputElement>(null);
   const mirrorRef = useRef<HTMLDivElement>(null);
+  // Where the caret goes once the text a pick wrote is on screen.
+  const caretAfterPick = useRef<number | null>(null);
   const listId = useId();
   const hintId = useId();
   const [caret, setCaret] = useState<number | null>(null);
@@ -132,6 +141,17 @@ export function QuickAddInput({
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: the mirror follows every new value.
   useLayoutEffect(syncScroll, [value, matches]);
+  // NOTE: in the same commit as the text, and not in the next frame: a letter typed in between would
+  // land first and the caret would jump back over it.
+  const placeCaret = () => {
+    const at = caretAfterPick.current;
+    if (at === null) return;
+    caretAfterPick.current = null;
+    inputRef.current?.setSelectionRange(at, at);
+    syncCaret();
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the text a pick wrote.
+  useLayoutEffect(placeCaret, [value]);
   // NOTE: typing makes the first option active again, so a list the arrows scrolled goes back to it.
   // After the render and not in the handler: the options that come in above would push it down.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the list goes back on every new value.
@@ -145,16 +165,11 @@ export function QuickAddInput({
     const next = `${value.slice(0, query.start)}${suggestion.insert} ${value
       .slice(query.end)
       .replace(/^\s+/, "")}`;
-    const at = query.start + suggestion.insert.length + 1;
+    caretAfterPick.current = query.start + suggestion.insert.length + 1;
     onChange(next);
     onPick?.(suggestion, query);
     setActive(0);
-    requestAnimationFrame(() => {
-      const input = inputRef.current;
-      if (!input) return;
-      input.setSelectionRange(at, at);
-      syncCaret();
-    });
+    if (next === value) placeCaret();
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -280,7 +295,7 @@ export function QuickAddInput({
         <p id={hintId} className="sr-only">
           {t(
             "quickCapture.hint",
-            "Dates, times and repetitions written in plain words are read as you type, and so are # for a project, @ for a person and ! for a priority. Backspace right after a highlighted part keeps it as text.",
+            "Dates, times and repetitions written in plain words are read as you type, and so are # for a project, @ for a person, ! for a priority and + for a label. Backspace right after a highlighted part keeps it as text.",
           )}
         </p>
       </div>
@@ -305,7 +320,9 @@ export function QuickAddInput({
                 ? t("quickCapture.suggestions.projects", "Projects")
                 : query?.sigil === "!"
                   ? t("task.fields.priority", "Priority")
-                  : t("quickCapture.suggestions.people", "People")
+                  : query?.sigil === "+"
+                    ? t("task.labels.pick", "Labels")
+                    : t("quickCapture.suggestions.people", "People")
             }
             className={cn(
               POPOVER_MAX_HEIGHT,

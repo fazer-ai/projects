@@ -2267,8 +2267,8 @@
     "createdPersonal": "Task created in Personal",
     "createdToday": "Task created for today",
     "createdTomorrow": "Task created for tomorrow",
-    "descriptionPersonalWords": "It goes to your Personal project. Write the date, the time or the repetition in plain words, # for a project, @ for a person and ! for the priority.",
-    "descriptionProjectWords": "It goes to {{project}}. Write the date, the time or the repetition in plain words, # for another project, @ for a person and ! for the priority.",
+    "descriptionPersonalWords": "It goes to your Personal project. Write the date, the time or the repetition in plain words, # for a project, @ for a person, ! for the priority and + for a label.",
+    "descriptionProjectWords": "It goes to {{project}}. Write the date, the time or the repetition in plain words, # for another project, @ for a person, ! for the priority and + for a label.",
     "errors": {
       "empty": "Write what needs to be done.",
       "projectsFailed": "Your projects did not load, so {{tag}} could not be checked. Retry, or take the # out to leave it in the title.",
@@ -2282,6 +2282,7 @@
       "date": "Date",
       "dateLabel": "Date: {{value}}",
       "keepAsText": "Keep {{text}} as text",
+      "keepLabelAsText": "Keep {{label}} as text",
       "keepPersonAsText": "Keep {{name}} as text",
       "noDate": "No date",
       "noRepeat": "Does not repeat",
@@ -2296,7 +2297,7 @@
       "timeOf": "Time: {{date}}",
       "unassign": "Remove {{name}}"
     },
-    "hint": "Dates, times and repetitions written in plain words are read as you type, and so are # for a project, @ for a person and ! for a priority. Backspace right after a highlighted part keeps it as text.",
+    "hint": "Dates, times and repetitions written in plain words are read as you type, and so are # for a project, @ for a person, ! for a priority and + for a label. Backspace right after a highlighted part keeps it as text.",
     "label": "Task title",
     "open": "Open",
     "placeholderWords": "Pay the DAS tomorrow at 10am #Finance",

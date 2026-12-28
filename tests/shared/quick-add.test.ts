@@ -2089,13 +2089,22 @@ describe("parseQuickAdd: priority", () => {
   test("a time written with @ after a closing daily keeps the repetition", () => {
     for (const [mark, time] of [
       ["@3pm", "15:00"],
+      ["@3:30 pm", "15:30"],
       ["@15:00", "15:00"],
       ["@3pm !3", "15:00"],
       ["@3pm-4pm", "15:00"],
-    ])
-      expect(
-        readEn(`Standup daily ${mark}`, { priorities: levels(en) }),
-      ).toMatchObject({ recurrence: "FREQ=DAILY", time });
+      ["@3-4pm", null],
+    ]) {
+      const line = `Standup daily ${mark}`;
+      const recurrence = "FREQ=DAILY";
+      const priorities = levels(en);
+      expect(readEn(line, { priorities })).toMatchObject({ recurrence, time });
+      // NOTE: with the people not loaded, the same words may also be a handle.
+      const unchecked = new Set(["assignee"] as const);
+      expect(readEn(line, { priorities, unchecked })).toMatchObject({
+        recurrence,
+      });
+    }
     for (const rest of ["@3pm-ish", "3pm"])
       expect(readEn(`Standup daily ${rest}`)).toMatchObject({
         recurrence: null,
@@ -2193,5 +2202,108 @@ describe("quickAddProblem", () => {
     expect(
       quickAddProblem({ title: "x".repeat(TASK_TITLE_MAX_LENGTH + 1) }),
     ).toBe("tooLong");
+  });
+});
+
+// NOTE: fazer-ai/projects#1552.
+describe("parseQuickAdd: labels", () => {
+  const labels = [
+    "Urgente",
+    "Cliente",
+    "Cliente X",
+    "Reunião",
+    "C++",
+    "Casa",
+    "2",
+    "55",
+    "Acao",
+    "Ação",
+    "Yahoo !1",
+    "🔥",
+  ].map((title) => ({ id: title, title }));
+  const read = (text: string, extra: Partial<QuickAddContext> = {}) =>
+    parseQuickAdd(
+      text,
+      ctx("pt", {
+        labels,
+        priorities: [{ value: 1, name: "Baixa" }],
+        projects: [{ id: "90", title: "Financeiro" }],
+        ...extra,
+      }),
+    );
+
+  test.each<[string, string, string[]]>([
+    ["Pagar +urgente", "Pagar", ["Urgente"]],
+    ["+URGENTE Pagar", "Pagar", ["Urgente"]],
+    ["Pagar +reuniao o DAS", "Pagar o DAS", ["Reunião"]],
+    ["Ligar +cliente x", "Ligar", ["Cliente X"]],
+    ["Ligar +cliente  x hoje cedo", "Ligar cedo", ["Cliente X"]],
+    ["Ligar +cliente xavier", "Ligar xavier", ["Cliente"]],
+    ["Ligar +cliente, sem falta", "Ligar, sem falta", ["Cliente"]],
+    ["Ligar (+casa)", "Ligar ()", ["Casa"]],
+    ["Pagar +urgente +casa", "Pagar", ["Urgente", "Casa"]],
+    ["Pagar +urgente +Urgente", "Pagar", ["Urgente"]],
+    ["Estudar +c++ hoje", "Estudar", ["C++"]],
+    ["Apagar +🔥", "Apagar", ["🔥"]],
+    ["Fazer +ação", "Fazer", ["Ação"]],
+    ["Fazer +acao", "Fazer", ["Acao"]],
+    ["Buscar em +yahoo !1", "Buscar em", ["Yahoo !1"]],
+    ["Revisar plano a +casa", "Revisar plano a", ["Casa"]],
+  ])("%s", (text, title, labelIds) => {
+    expect(read(text)).toMatchObject({ title, labelIds, priority: null });
+  });
+
+  test.each([
+    "Estudar C++",
+    "Somar a+b",
+    "Somar a+casa",
+    "Ligar +55 11 99999-0000",
+    "Mesa para +2 pessoas",
+    "Listar +urgentes",
+    "Abrir +casa.pdf",
+    "Abrir +casa-nova",
+    "Somar +casa+b",
+    "Escrever para ana+casa@site.example",
+    "Escrever para +casa@site.example",
+    "Pagar + urgente",
+    "Pagar ++urgente",
+    "Pagar urgente",
+    "Arrumar a casa",
+    "Rever +sexta",
+    "Rever +financeiro",
+  ])("%s is all title", (text) => {
+    expect(read(text)).toMatchObject({
+      title: text,
+      labelIds: [],
+      date: null,
+      projectId: null,
+      matches: [],
+    });
+  });
+
+  test("a name made of digits is read only where it was picked", () => {
+    expect(
+      read("Mesa +2 pessoas", { pinnedLabels: [{ text: "+2" }] }),
+    ).toMatchObject({ title: "Mesa pessoas", labelIds: ["2"] });
+  });
+
+  test("put back to text, it stays whole in the title", () => {
+    expect(
+      read("Ligar +cliente x", { ignored: [{ start: 6, end: 16 }] }),
+    ).toMatchObject({ title: "Ligar +cliente x", labelIds: [] });
+  });
+
+  test("it does not end a closing daily, read or not loaded yet", () => {
+    const en = { labels: [{ id: "1", title: "Team" }] };
+    expect(readEn("Standup daily +team", en)).toMatchObject({
+      title: "Standup",
+      recurrence: "FREQ=DAILY",
+    });
+    expect(
+      readEn("Standup daily +team", { unchecked: new Set(["label"] as const) }),
+    ).toMatchObject({ title: "Standup +team", recurrence: "FREQ=DAILY" });
+    expect(readEn("Rename daily +other", en)).toMatchObject({
+      recurrence: null,
+    });
   });
 });

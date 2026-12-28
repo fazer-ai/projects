@@ -20,7 +20,13 @@ import { TASK_TITLE_MAX_LENGTH } from "@/shared/text-limits";
 export type QuickAddLocale = "pt" | "en";
 
 export type QuickAddKind =
-  "date" | "time" | "recurrence" | "project" | "assignee" | "priority";
+  | "date"
+  | "time"
+  | "recurrence"
+  | "project"
+  | "assignee"
+  | "priority"
+  | "label";
 
 export interface QuickAddMatch {
   kind: QuickAddKind;
@@ -30,7 +36,7 @@ export interface QuickAddMatch {
   end: number;
   // The span as typed, accents and case kept.
   text: string;
-  // The project or person a `project` or `assignee` span names.
+  // The project, person or label a `project`, `assignee` or `label` span names.
   id?: string;
 }
 
@@ -55,6 +61,13 @@ export interface QuickAddPerson {
 export interface QuickAddPriority {
   value: number;
   name: string;
+}
+
+// A label of the organization, reached only by `+`: its name is often an ordinary word ("urgente",
+// "casa").
+export interface QuickAddLabel {
+  id: string;
+  title: string;
 }
 
 export interface QuickAddRange {
@@ -105,8 +118,9 @@ export interface QuickAddContext {
   projects?: readonly QuickAddProject[];
   people?: readonly QuickAddPerson[];
   priorities?: readonly QuickAddPriority[];
+  labels?: readonly QuickAddLabel[];
   // The lists that have not loaded, or failed to: a mark that names nobody may still name someone.
-  unchecked?: ReadonlySet<"project" | "assignee">;
+  unchecked?: ReadonlySet<"project" | "assignee" | "label">;
   // Ranges of the text the person rejected, as in a link removed in a document editor: nothing
   // that touches the range is read while it stands, a shorter reading inside it included. The
   // caller moves them with each edit and drops one whose words were edited (`shiftRejections`),
@@ -118,6 +132,8 @@ export interface QuickAddContext {
   // projects can share a title, and a title the `#` reader cannot read ("2027 Planning") still
   // resolves to the row the person chose.
   pinnedProjects?: readonly { text: string; id: string }[];
+  // The `+Label` texts chosen from the completion list: the only way to a name made of digits.
+  pinnedLabels?: readonly { text: string }[];
   // Whoever is writing the line: `@eu` and `@me` assign them, unless someone has that handle.
   selfId?: string;
   // The person picked a repetition by hand: like one read from the line, it leaves no range.
@@ -142,6 +158,7 @@ export interface QuickAddDraft {
   projectId: string | null;
   priority: number | null;
   assigneeIds: string[];
+  labelIds: string[];
   // The hits that survived, in the order they appear.
   matches: QuickAddMatch[];
   // The first `#Title` two projects share (`shared`: the caller asks which instead of guessing),
@@ -152,7 +169,7 @@ export interface QuickAddDraft {
 
 interface Hit extends QuickAddMatch {
   // NOTE: read from the plain words of the line (a project or person by name), not marked with `#`,
-  // `@` or a pick. Every hit leaves the title, as a highlight the person can keep as text; a plain
+  // `@`, `+` or a pick. Every hit leaves the title, as a highlight the person can keep as text; a plain
   // one only yields to a marked one where the two overlap.
   plain: boolean;
   date?: string;
@@ -1477,7 +1494,8 @@ function extractRecurrences(
   });
 }
 
-// NOTE: fazer-ai/projects#1539. Nothing after `at` but marks that name a level, a project or a person:
+// NOTE: fazer-ai/projects#1539. Nothing after `at` but marks that name a level, a project, a person or
+// a label:
 // "Rename daily !important" and "Close daily #123" go on with words of the title.
 function onlyMarksAfter(
   folded: string,
@@ -1487,8 +1505,12 @@ function onlyMarksAfter(
   const rest = folded.slice(at);
   if (rest.trim() === "") return true;
   const start = at + (/^\s+/.exec(rest)?.[0].length ?? 0);
-  const end = marks.find((mark) => mark.start === start)?.end;
-  if (end === undefined) return false;
+  // NOTE: the longest one: with no people loaded, "@15:00" is also a handle "@15".
+  const end = Math.max(
+    0,
+    ...marks.filter((mark) => mark.start === start).map((mark) => mark.end),
+  );
+  if (end === 0) return false;
   const pause = /^[.,;:!?)]+(?=\s|$)/.exec(folded.slice(end))?.[0].length ?? 0;
   return onlyMarksAfter(folded, end + pause, marks);
 }
@@ -1752,6 +1774,65 @@ function extractPriorities(
   );
 }
 
+// A `+` that starts a word with a letter in it. "+2 pessoas" and a phone number are the title's.
+const PLUS =
+  /(?<![^\s(])\+(?=[\p{L}\p{N}_.-]*\p{L})[\p{L}\p{N}_]+(?:[.-][\p{L}\p{N}_]+)*/gu;
+
+// NOTE: fazer-ai/projects#1552. `+` and the whole name of a label, the longest one that is there:
+// "+urgentes" and "+casa.pdf" are not the label "Urgente" nor "Casa".
+function extractLabels(
+  text: string,
+  folded: string,
+  labels: readonly QuickAddLabel[],
+  pinned: readonly { text: string }[],
+): Hit[] {
+  const hits: Hit[] = [];
+  const picked = new Set(pinned.map((pin) => fold(pin.text)));
+  const titled = labels
+    .map((label) => ({
+      id: label.id,
+      title: label.title.trim().replace(/\s+/g, " "),
+    }))
+    .map((label) => ({ ...label, name: fold(label.title) }))
+    .filter(
+      ({ name }) =>
+        name.length > 0 &&
+        // NOTE: "+2" is a count, also for who has a label "2".
+        (/\p{L}/u.test(name) || !/\p{N}/u.test(name) || picked.has(`+${name}`)),
+    );
+  for (const match of folded.matchAll(/(?<![^\s(])\+(?=\S)/gu)) {
+    const at = match.index + 1;
+    let best: { id: string; length: number; exact: boolean } | null = null;
+    for (const { id, title, name } of titled) {
+      const length = matchedLength(folded, at, name);
+      if (length === null) continue;
+      if (
+        /^(?:[\p{L}\p{N}_+#@]|[.,:/'’-][\p{L}\p{N}])/u.test(
+          folded.slice(at + length),
+        )
+      )
+        continue;
+      // NOTE: two labels may differ only by an accent: the one written wins.
+      const exact =
+        text
+          .slice(at, at + length)
+          .replace(/\s+/g, " ")
+          .toLowerCase() === title.toLowerCase();
+      if (
+        !best ||
+        length > best.length ||
+        (length === best.length && exact && !best.exact)
+      )
+        best = { id, length, exact };
+    }
+    if (best)
+      hits.push(
+        hitOf("label", text, match.index, at + best.length, { id: best.id }),
+      );
+  }
+  return hits;
+}
+
 // Every place the line marks a level, the one read and any after it.
 export function priorityMarks(
   text: string,
@@ -1774,8 +1855,12 @@ function stripSpans(text: string, spans: Hit[], locale: QuickAddLocale) {
     const between = text.slice(cursor, span.start);
     // NOTE: a connector left hanging where the span came out of the sentence ("reunião às", "pay
     // rent on") goes with it; a connector in the middle of the title is the person's. Nothing leads to a
-    // priority, so the word before one stays, with a span right after it too ("Fix log in !4 today").
-    held = span.kind === "priority" || (held && between.trim() === "");
+    // priority or a label, so the word before one stays, with a span right after it too ("Fix log in !4
+    // today").
+    held =
+      span.kind === "priority" ||
+      span.kind === "label" ||
+      (held && between.trim() === "");
     out += between;
     if (!held)
       out = out.replace(
@@ -1908,23 +1993,30 @@ export function parseQuickAdd(
     context.selfId,
   );
   const priorityHits = extractPriorities(raw, folded, context.priorities ?? []);
+  const labelHits = extractLabels(
+    raw,
+    folded,
+    context.labels ?? [],
+    context.pinnedLabels ?? [],
+  );
   const timeHits = extractTimes(raw, folded, locale);
   // NOTE: a mark whose field was set by hand, or put back to text, still closes the line: changing the priority
   // does not end a repetition.
   const marks: QuickAddRange[] = [
-    ...[...projectHits, ...personHits, ...priorityHits].filter(
+    ...[...projectHits, ...personHits, ...priorityHits, ...labelHits].filter(
       (hit) => !hit.plain,
     ),
     ...[...sharedAt].map(([start, end]) => ({ start, end })),
     ...(context.unchecked?.has("project") ? rangesOf(raw, TAG) : []),
     ...(context.unchecked?.has("assignee") ? rangesOf(folded, HANDLE) : []),
-    // NOTE: "daily @3pm": an "at", then a time or the hours it goes between ("@9h-10h").
-    ...timeHits
-      .filter((hit) => raw[hit.start - 1] === "@")
-      .map((hit) => ({
-        start: hit.start - 1,
-        end: hit.end + (/^-\d\S*/.exec(folded.slice(hit.end))?.[0].length ?? 0),
-      })),
+    ...(context.unchecked?.has("label") ? rangesOf(raw, PLUS) : []),
+    // NOTE: "daily @3pm": an "at", then a time or the hours it goes between ("@9h-10h", "@3-4pm").
+    ...timeHits.flatMap((hit) => {
+      const lead = /(?<!\S)@(?:\d{1,2}-)?$/.exec(folded.slice(0, hit.start));
+      const end =
+        hit.end + (/^-\d\S*/.exec(folded.slice(hit.end))?.[0].length ?? 0);
+      return lead ? [{ start: lead.index, end }] : [];
+    }),
   ];
   const all: Hit[] = [
     ...fromNow.hits,
@@ -1937,10 +2029,12 @@ export function parseQuickAdd(
     ...(skip.has("project") ? [] : projectHits),
     ...(skip.has("assignee") ? [] : personHits),
     ...(skip.has("priority") ? [] : priorityHits),
+    ...labelHits,
   ];
   const rejected = context.ignored ?? [];
   const marked = (hit: Hit) =>
-    !hit.plain && ["project", "assignee", "priority"].includes(hit.kind);
+    !hit.plain &&
+    ["project", "assignee", "priority", "label"].includes(hit.kind);
   // NOTE: nothing is read inside an address, a `#` or an `@` of it included.
   const addresses = rangesOf(raw, ADDRESS);
   // NOTE: nor inside a whole `#Title`: one two projects share, before the person says which, and any
@@ -1977,7 +2071,8 @@ export function parseQuickAdd(
         ),
     );
   // NOTE: a mark that names nobody takes the path glued to it: "@acme/finance" is a package's name.
-  const unknown = [...tags, ...handles]
+  // NOTE: "+sexta" with no such label is no Friday, and "+financeiro" not the project.
+  const unknown = [...tags, ...handles, ...rangesOf(raw, PLUS)]
     .filter((mark) => !explicit.some((hit) => overlaps(hit, mark)))
     .map(({ start, end }) => ({
       start,
@@ -2030,7 +2125,7 @@ export function parseQuickAdd(
   const range = refined.find((hit) => hit.kind === "date");
   if (range?.startDate !== undefined) seen.add("time");
   const kept = refined.filter((hit) => {
-    if (hit.kind === "assignee") return true;
+    if (hit.kind === "assignee" || hit.kind === "label") return true;
     if (hit.kind === "project") return hit === project;
     if (seen.has(hit.kind)) return false;
     seen.add(hit.kind);
@@ -2048,11 +2143,12 @@ export function parseQuickAdd(
     // NOTE: a time alone is today, unless it already passed: at 20:00 nobody means 15:00 today.
     date = time <= now ? plusDays(today, 1) : today;
   }
-  const assigneeIds = [
-    ...new Set(
-      kept.filter((hit) => hit.kind === "assignee").map((hit) => hit.id ?? ""),
-    ),
-  ].filter(Boolean);
+  const idsOf = (kind: QuickAddKind) =>
+    [
+      ...new Set(
+        kept.filter((hit) => hit.kind === kind).map((hit) => hit.id ?? ""),
+      ),
+    ].filter(Boolean);
   // NOTE: a first day whose last one was no day keeps its words: "Migrate from Dec 10 to 3rd-party
   // auth" would be left as "Migrate from to 3rd-party auth" (fazer-ai/projects#1516).
   const day = first("date");
@@ -2104,7 +2200,8 @@ export function parseQuickAdd(
     projectId: first("project")?.id ?? null,
     priority: first("priority")?.priority ?? null,
     unresolvedTag,
-    assigneeIds,
+    assigneeIds: idsOf("assignee"),
+    labelIds: idsOf("label"),
     matches: kept.map(({ kind, start, end, text, id }) => ({
       kind,
       start,

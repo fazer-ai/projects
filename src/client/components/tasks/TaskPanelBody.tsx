@@ -53,6 +53,7 @@ import { Skeleton } from "@/client/components/Skeleton";
 import { Tabs } from "@/client/components/Tabs";
 import { useToast } from "@/client/components/Toast";
 import { AttachmentViewerProvider } from "@/client/components/tasks/AttachmentViewer";
+import { LabelDot } from "@/client/components/tasks/LabelDot";
 import {
   MergedNotice,
   useMergedRedirect,
@@ -1959,17 +1960,6 @@ function AssigneesField({
   );
 }
 
-function LabelDot({ color }: { color: string | null }) {
-  if (!color) return null;
-  return (
-    <span
-      aria-hidden="true"
-      className="h-2 w-2 shrink-0 rounded-full"
-      style={{ backgroundColor: color }}
-    />
-  );
-}
-
 function LabelsField({
   task,
   onPatch,
@@ -2013,7 +2003,7 @@ function LabelsField({
       .map((label) => ({
         id: label.id,
         label: label.title,
-        leading: <LabelDot color={label.color} />,
+        leading: <LabelDot color={label.color} inList />,
       }));
   };
   return (

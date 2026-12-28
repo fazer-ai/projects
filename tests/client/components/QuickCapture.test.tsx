@@ -14,6 +14,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import "@/client/lib/i18n";
 import type {
@@ -140,6 +141,7 @@ function line(
     recurrence: null,
     priority: 0,
     assigneeIds: [],
+    labelIds: [],
     ...extra,
   };
 }
@@ -810,6 +812,181 @@ describe("QuickCapture", () => {
         ["One", 5],
         ["Two", 0],
       ]);
+    });
+  });
+
+  // NOTE: fazer-ai/projects#1552.
+  describe("labels", () => {
+    const LABELS = [
+      { id: "1", title: "2026", color: null },
+      { id: "2", title: "Casa", color: "#00aa00" },
+      { id: "3", title: "Cliente", color: null },
+      { id: "4", title: "Cliente X", color: "#aa0000" },
+    ];
+    let failures = 0;
+    async function opened() {
+      restore?.();
+      restore = installFakeApi({
+        "GET /api/v1/projects/tree": () => reply(200, { data: PROJECTS }),
+        "GET /api/v1/people": () => reply(200, { data: [], total: 0 }),
+        "GET /api/v1/labels": () =>
+          failures-- > 0 ? reply(500, {}) : reply(200, { data: LABELS }),
+      }).restore;
+      const received: QuickCaptureSubmission[] = [];
+      renderCapture(async (submission) => {
+        received.push(submission);
+      });
+      pressN();
+      await settle();
+      return received;
+    }
+    afterEach(() => {
+      failures = 0;
+    });
+    const write = (value: string) => {
+      const field = input() as HTMLInputElement;
+      fireEvent.change(field, { target: { value } });
+      field.setSelectionRange(value.length, value.length);
+      fireEvent.select(field);
+      return field;
+    };
+    const names = () =>
+      screen.queryAllByRole("option").map((option) => option.textContent);
+    const send = () =>
+      act(async () => {
+        fireEvent.submit(input());
+      });
+    const fromField = async (name: string) => {
+      fireEvent.click(screen.getByRole("button", { name: "Label" }));
+      fireEvent.click(await screen.findByRole("option", { name }));
+      await settle();
+      fireEvent.click(screen.getByRole("button", { name: "Label" }));
+    };
+
+    test("+ lists the labels, a pick completes the line, and one on the task is not offered again", async () => {
+      const received = await opened();
+      const field = write("Call #Financeiro +");
+      expect(screen.getByRole("listbox", { name: "Labels" })).toBeVisible();
+      expect(names()).toEqual(["2026", "Casa", "Cliente", "Cliente X"]);
+      write("Call #Financeiro +ca");
+      expect(names()).toEqual(["Casa"]);
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect(field).toHaveValue("Call #Financeiro +Casa ");
+      write("Call #Financeiro +Casa +c");
+      expect(names()).toEqual(["Cliente", "Cliente X"]);
+      write("Call #Financeiro +Casa +cliente");
+      expect(names()).toEqual([]);
+      write("Call #Financeiro +Casa +cliente ");
+      expect(names()).toEqual([]);
+      write("Call #Financeiro +Casa +cliente x");
+      await send();
+      expect(received).toEqual([
+        line("Call", {
+          labelIds: ["2", "4"],
+          projectId: "3",
+          projectTitle: "Financeiro",
+        }),
+      ]);
+    });
+
+    test("the caret is after the pick at once, before the next letter", async () => {
+      await opened();
+      const field = write("Call +ca today");
+      field.setSelectionRange(8, 8);
+      fireEvent.select(field);
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect([field.value, field.selectionStart]).toEqual([
+        "Call +Casa today",
+        11,
+      ]);
+    });
+
+    test("a name made of digits is a count typed by hand, and the label once picked", async () => {
+      const received = await opened();
+      const field = write("Review +2026");
+      expect(document.querySelectorAll("mark")).toHaveLength(0);
+      write("Review +26");
+      expect(names()).toEqual([]);
+      write("Review +20");
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect(field).toHaveValue("Review +2026 ");
+      await send();
+      expect(received).toEqual([line("Review", { labelIds: ["1"] })]);
+    });
+
+    test("the field adds and removes, and gives the words of the line back", async () => {
+      const received = await opened();
+      write("Call +casa +cliente");
+      await fromField("Cliente X");
+      await fromField("Casa");
+      expect(
+        screen.queryByRole("button", { name: "Keep Casa as text" }),
+      ).toBeNull();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Keep Cliente as text" }),
+      );
+      await fromField("Casa");
+      fireEvent.click(screen.getByRole("button", { name: "Remove Casa" }));
+      await send();
+      expect(received).toEqual([
+        line("Call +casa +cliente", { labelIds: ["4"] }),
+      ]);
+    });
+
+    test("the field finds a label by part of its name, accents and case aside", async () => {
+      await opened();
+      fireEvent.click(screen.getByRole("button", { name: "Label" }));
+      await screen.findByRole("option", { name: "Casa" });
+      fireEvent.change(screen.getByRole("combobox", { name: "Labels" }), {
+        target: { value: "CLIÉNTE" },
+      });
+      await waitFor(() => expect(names()).toEqual(["Cliente", "Cliente X"]));
+    });
+
+    test("with no list, a +word that closes the line keeps its repetition", async () => {
+      failures = 1;
+      const received = await opened();
+      write("Standup daily +team");
+      await send();
+      expect(received).toMatchObject([
+        { title: "Standup +team", recurrence: "FREQ=DAILY" },
+      ]);
+    });
+
+    test("Backspace gives it back, and the next task starts with none", async () => {
+      const received = await opened();
+      const field = write("One +casa");
+      fireEvent.keyDown(field, { key: "Backspace" });
+      await fromField("Cliente");
+      await act(async () => {
+        fireEvent.keyDown(field, { key: "Enter", metaKey: true });
+      });
+      write("Two");
+      await send();
+      expect(received).toEqual([
+        line("One +casa", { labelIds: ["3"] }),
+        line("Two"),
+      ]);
+    });
+
+    test("with no list, the word stays in the title, and the field asks for the list again", async () => {
+      failures = 1;
+      const received = await opened();
+      write("Call +casa");
+      await act(async () => {
+        fireEvent.keyDown(input(), { key: "Enter", metaKey: true });
+      });
+      expect(received).toEqual([line("Call +casa")]);
+      failures = 1;
+      cleanup();
+      const again = await opened();
+      write("Call");
+      await fromField("Casa");
+      expect(
+        screen.getByRole("button", { name: "Remove Casa" }),
+      ).toBeInTheDocument();
+      await send();
+      expect(again).toEqual([line("Call", { labelIds: ["2"] })]);
     });
   });
 

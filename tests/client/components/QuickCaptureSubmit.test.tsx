@@ -44,6 +44,7 @@ function line(
     recurrence: null,
     priority: 0,
     assigneeIds: [],
+    labelIds: [],
     ...extra,
   };
 }
@@ -79,6 +80,7 @@ describe("the quick capture's submit", () => {
           assigneeIds: ["7"],
           recurrence: "FREQ=WEEKLY;BYDAY=TH",
           priority: 4,
+          labelIds: ["8", "9"],
         }),
       ),
     );
@@ -91,6 +93,7 @@ describe("the quick capture's submit", () => {
         assigneeIds: ["7"],
         recurrence: "FREQ=WEEKLY;BYDAY=TH",
         priority: 4,
+        labelIds: ["8", "9"],
       },
     ]);
     expect(api.writes()[0]?.headers["idempotency-key"]).toBeTruthy();

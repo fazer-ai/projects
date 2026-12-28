@@ -19,6 +19,7 @@ import {
   Avatar,
   agentOf,
   DateField,
+  LabelsField,
   OptionGlyph,
   PRIORITY_LEVELS,
   PriorityField,
@@ -33,6 +34,7 @@ import {
   rankByQuery,
 } from "@/client/components/quickAdd/QuickAddInput";
 import { useQuickAddSources } from "@/client/components/quickAdd/useQuickAddSources";
+import { LabelDot } from "@/client/components/tasks/LabelDot";
 import {
   PriorityIcon,
   usePriorityLabel,
@@ -79,6 +81,7 @@ export interface QuickCaptureSubmission {
   // 0 is none.
   priority: number;
   assigneeIds: string[];
+  labelIds: string[];
 }
 
 // NOTE: resolves once the task exists; rejects to keep the form open with the text intact (the
@@ -126,12 +129,14 @@ export function QuickCapture({
   const [ignored, setIgnored] = useState<QuickAddRange[]>([]);
   const [manual, setManual] = useState<Manual>({});
   const [added, setAdded] = useState<string[]>([]);
+  const [addedLabels, setAddedLabels] = useState<string[]>([]);
   const [attempted, setAttempted] = useState(false);
   const [busy, setBusy] = useState<"close" | "continue" | null>(null);
   // NOTE: fazer-ai/projects#1527. The project of the task just created, where the next one starts, in
   // place of the page's; `undefined` before the first. Not a pick by hand, so a # in the line wins.
   const [last, setLast] = useState<QuickCaptureTarget | null | undefined>();
   const [pinned, setPinned] = useState<{ text: string; id: string }[]>([]);
+  const [pinnedLabels, setPinnedLabels] = useState<{ text: string }[]>([]);
   const [now, setNow] = useState(() => new Date());
   const sources = useQuickAddSources(modal.isOpen);
   // NOTE: `@eu`/`@me` are read only once the people list has said no one owns those handles: before
@@ -146,7 +151,9 @@ export function QuickCapture({
     setIgnored([]);
     setManual({});
     setAdded([]);
+    setAddedLabels([]);
     setPinned([]);
+    setPinnedLabels([]);
     setAttempted(false);
     setBusy(null);
     setNow(new Date());
@@ -182,9 +189,10 @@ export function QuickCapture({
     value,
     name: priorityLabel(value),
   }));
-  const unchecked = new Set<"project" | "assignee">();
+  const unchecked = new Set<"project" | "assignee" | "label">();
   if (!sources.ready || sources.projectsFailed) unchecked.add("project");
   if (!sources.ready || sources.peopleFailed) unchecked.add("assignee");
+  if (!sources.ready || sources.labelsFailed) unchecked.add("label");
   const draft = parseQuickAdd(text, {
     today,
     now: wallTimeIn(now, timezone),
@@ -200,6 +208,8 @@ export function QuickCapture({
     ignored,
     skip,
     pinnedProjects: pinned,
+    labels: sources.labels,
+    pinnedLabels,
     selfId,
     repeats: manual.recurrence != null,
   });
@@ -228,6 +238,7 @@ export function QuickCapture({
   const priority = manual.priority ?? draft.priority ?? 0;
   const assigneeIds = [...new Set([...draft.assigneeIds, ...added])];
   const detectedPeople = new Set(draft.assigneeIds);
+  const labelIds = [...new Set([...draft.labelIds, ...addedLabels])];
 
   // NOTE: a rejection holds that stretch of the line, like a link removed in a document editor:
   // editing its own letters (or retyping the words) reads them again.
@@ -239,6 +250,7 @@ export function QuickCapture({
   const edit = (next: string) => {
     setIgnored((current) => shiftRejections(text, next, current));
     setPinned((current) => standingPins(next, current));
+    setPinnedLabels((current) => standingPins(next, current));
     // NOTE: "in 30 minutes" counts from the writing, not from the dialog's opening.
     setNow(new Date());
     setText(next);
@@ -263,6 +275,27 @@ export function QuickCapture({
         hint: option.path.length > 0 ? option.path.join(" / ") : undefined,
         leading: <OptionGlyph option={option} />,
       }));
+    }
+    if (query.sigil === "+") {
+      // NOTE: a whole name is read already, and its chip says it: Enter creates the task.
+      const q = fold(query.text);
+      if (sources.labels.some(({ title }) => q === fold(title))) return [];
+      const rows = sources.labels.filter(({ id }) => !labelIds.includes(id));
+      return (
+        // NOTE: "+2" is most often a count, so it offers only the names that start with it.
+        rankByQuery(
+          /^\d+$/.test(q)
+            ? rows.filter(({ title }) => fold(title).startsWith(q))
+            : rows,
+          q,
+          ({ title }) => [title],
+        ).map((label) => ({
+          id: label.id,
+          insert: `+${label.title}`,
+          label: label.title,
+          leading: <LabelDot color={label.color} inList />,
+        }))
+      );
     }
     if (query.sigil === "!") {
       const rows = PRIORITY_LEVELS.map((value) => ({
@@ -405,6 +438,7 @@ export function QuickCapture({
         recurrence,
         priority,
         assigneeIds,
+        labelIds,
       });
       if (then === "close") {
         modal.close();
@@ -455,12 +489,12 @@ export function QuickCapture({
         start
           ? t(
               "quickCapture.descriptionProjectWords",
-              "It goes to {{project}}. Write the date, the time or the repetition in plain words, # for another project, @ for a person and ! for the priority.",
+              "It goes to {{project}}. Write the date, the time or the repetition in plain words, # for another project, @ for a person, ! for the priority and + for a label.",
               { project: start.title },
             )
           : t(
               "quickCapture.descriptionPersonalWords",
-              "It goes to your Personal project. Write the date, the time or the repetition in plain words, # for a project, @ for a person and ! for the priority.",
+              "It goes to your Personal project. Write the date, the time or the repetition in plain words, # for a project, @ for a person, ! for the priority and + for a label.",
             )
       }
       unsavedChanges={text.trim() !== ""}
@@ -522,18 +556,23 @@ export function QuickCapture({
             if (query.sigil === "!") {
               setManual(({ priority: _, ...rest }) => rest);
               // NOTE: the first mark of the line is the one read, so any before the pick go back to text. Only the
-              // marks: a project tagged there may have a "!" in its name ("#Yahoo!").
+              // marks: a project or a label there may have a "!" in its name ("#Yahoo!").
               reject(
                 priorityMarks(text.slice(0, query.start), priorities)
                   .filter(
                     ({ start }) =>
-                      !matchesOf("project").some(
+                      !matchesOf("project", "label").some(
                         (match) => match.start <= start && start < match.end,
                       ),
                   )
                   .map(({ start }) => ({ start, end: start + 1 })),
               );
             }
+            if (query.sigil === "+")
+              setPinnedLabels((current) => [
+                ...current,
+                { text: suggestion.insert },
+              ]);
             if (query.sigil !== "#") return;
             setManual(({ projectId: _, ...rest }) => rest);
             // NOTE: the latest pick of a text replaces an earlier one, so re-picking a shared
@@ -677,6 +716,18 @@ export function QuickCapture({
                 );
               }
               setAdded(ids.filter((id) => !draft.assigneeIds.includes(id)));
+            }}
+          />
+          <LabelsField
+            labelIds={labelIds}
+            labels={sources.labels}
+            load={sources.loadLabels}
+            detected={new Set(draft.labelIds)}
+            onChange={(ids) => {
+              reject(
+                matchesOf("label").filter((m) => !ids.includes(m.id ?? "")),
+              );
+              setAddedLabels(ids.filter((id) => !draft.labelIds.includes(id)));
             }}
           />
         </div>

@@ -2,6 +2,7 @@ import {
   CalendarDays,
   FolderOpen,
   Repeat,
+  Tag,
   UserRound,
   UserRoundPlus,
   X,
@@ -20,6 +21,7 @@ import { usePortalContainer } from "@/client/components/PortalContainer";
 import { ProjectGlyph } from "@/client/components/projects/ProjectGlyph";
 import type { QuickAddSources } from "@/client/components/quickAdd/useQuickAddSources";
 import * as PopoverPrimitive from "@/client/components/RadixPopover";
+import { LabelDot } from "@/client/components/tasks/LabelDot";
 import {
   filterProjectOptions,
   type ProjectOption,
@@ -39,8 +41,9 @@ import { POPOVER_MAX_HEIGHT } from "@/client/lib/popoverHeight";
 import { describeRecurrence } from "@/client/lib/recurrenceText";
 import { useScrollToTabbedControl } from "@/client/lib/tabScroll";
 import { addDays, relativeDay } from "@/client/lib/taskDates";
+import type { Label } from "@/client/lib/tasks";
 import { cn } from "@/client/lib/utils";
-import { RANGE_END_TIME, RANGE_START_TIME } from "@/shared/quick-add";
+import { fold, RANGE_END_TIME, RANGE_START_TIME } from "@/shared/quick-add";
 
 // The quick add's fields under the line (fazer-ai/projects#1075): each shows what the task will be
 // created with, whether the line said it or a picker did, and opens a picker to set it by hand. A
@@ -615,7 +618,7 @@ export function AssigneesField({
       {people.map((person) => (
         <span
           key={person.id}
-          className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-md bg-accent-soft py-0.5 pr-0.5 pl-1.5 text-xs text-text-primary"
+          className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-md border border-transparent bg-accent-soft py-0.5 pr-0.5 pl-1.5 text-xs text-text-primary"
         >
           <Avatar person={person} />
           <span className="truncate">{person.name ?? person.handle}</span>
@@ -656,6 +659,84 @@ export function AssigneesField({
             select
               ? [...assigneeIds, option.id]
               : assigneeIds.filter((id) => id !== option.id),
+          );
+        }}
+      />
+    </>
+  );
+}
+
+export function LabelsField({
+  labelIds,
+  labels,
+  load,
+  onChange,
+  detected,
+}: {
+  labelIds: readonly string[];
+  labels: readonly Label[];
+  // The list for the picker: it may be asked for again when it did not load.
+  load: () => Promise<Label[]>;
+  onChange: (labelIds: string[]) => void;
+  // The ids read from the line, whose words go back to the title once taken out.
+  detected: ReadonlySet<string>;
+}) {
+  const { t } = useTranslation();
+  const chosen = labelIds
+    .map((id) => labels.find((label) => label.id === id))
+    .filter((label): label is Label => label !== undefined);
+  const options = async (query: string): Promise<PickerOption[]> => {
+    const q = fold(query).trim();
+    return (await load())
+      .filter((label) => fold(label.title).includes(q))
+      .map((label) => ({
+        id: label.id,
+        label: label.title,
+        leading: <LabelDot color={label.color} inList />,
+      }));
+  };
+  return (
+    <>
+      {chosen.map((label) => (
+        <span
+          key={label.id}
+          className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-md border border-transparent bg-accent-soft py-0.5 pr-0.5 pl-2 text-xs text-text-primary"
+        >
+          <LabelDot color={label.color} />
+          <span className="truncate">{label.title}</span>
+          <ClearButton
+            label={
+              detected.has(label.id)
+                ? t(
+                    "quickCapture.fields.keepLabelAsText",
+                    "Keep {{label}} as text",
+                    { label: label.title },
+                  )
+                : t("task.labels.remove", "Remove {{label}}", {
+                    label: label.title,
+                  })
+            }
+            onClear={() => onChange(labelIds.filter((id) => id !== label.id))}
+          />
+        </span>
+      ))}
+      <PickerPopover
+        title={t("task.labels.pick", "Labels")}
+        trigger={
+          <ChipTrigger
+            icon={<Tag className="h-3.5 w-3.5" aria-hidden="true" />}
+            set={false}
+          >
+            {t("task.labels.add", "Label")}
+          </ChipTrigger>
+        }
+        selectedIds={new Set(labelIds)}
+        load={options}
+        onToggle={async (option, select) => {
+          onChange(
+            select
+              ? [...labelIds, option.id]
+              : labelIds.filter((id) => id !== option.id),
           );
         }}
       />

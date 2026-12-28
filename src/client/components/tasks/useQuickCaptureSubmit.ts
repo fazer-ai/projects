@@ -67,6 +67,9 @@ export function useQuickCaptureSubmit(): QuickCaptureSubmit {
             ...(submission.assigneeIds.length > 0 && {
               assigneeIds: submission.assigneeIds,
             }),
+            ...(submission.labelIds.length > 0 && {
+              labelIds: submission.labelIds,
+            }),
             ...(recurrence && { recurrence }),
             ...(submission.priority && { priority: submission.priority }),
           },

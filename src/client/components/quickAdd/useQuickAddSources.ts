@@ -5,7 +5,7 @@ import {
 } from "@/client/components/tasks/MoveTaskDialog";
 import { useProjectTitle } from "@/client/hooks/useProjectTitle";
 import { listPeople, type Person } from "@/client/lib/people";
-import { fetchProjectTree } from "@/client/lib/tasks";
+import { fetchLabels, fetchProjectTree, type Label } from "@/client/lib/tasks";
 import type { QuickAddPerson, QuickAddProject } from "@/shared/quick-add";
 
 export interface QuickAddSources {
@@ -15,12 +15,15 @@ export interface QuickAddSources {
   projectOptions: ProjectOption[];
   personById: ReadonlyMap<string, Person>;
   personalId: string | null;
-  // Both lookups settled (a failure counts): until then a `#Project` in the line may not resolve.
+  labels: Label[];
+  // The lookups settled (a failure counts): until then a `#Project` in the line may not resolve.
   ready: boolean;
   // The project tree did not load: an unknown `#Tag` may be a real project, so it is not text.
   projectsFailed: boolean;
   // The people list did not load: a free-looking `@me` may be someone's handle.
   peopleFailed: boolean;
+  // The label list did not load: every `+word` stays in the title.
+  labelsFailed: boolean;
 }
 
 const EMPTY: QuickAddSources = {
@@ -29,17 +32,21 @@ const EMPTY: QuickAddSources = {
   projectOptions: [],
   personById: new Map(),
   personalId: null,
+  labels: [],
   ready: false,
   projectsFailed: false,
   peopleFailed: false,
+  labelsFailed: false,
 };
 
-// The projects and people the quick add reads names against, loaded each time the modal opens.
+// The projects, people and labels the quick add reads names against, loaded each time the modal opens.
 // NOTE: a failed load leaves that list empty rather than blocking the capture: the line still
 // becomes a task, only without the names it could not check (the offline cache usually answers).
-export function useQuickAddSources(
-  open: boolean,
-): QuickAddSources & { retry: () => void } {
+export function useQuickAddSources(open: boolean): QuickAddSources & {
+  retry: () => void;
+  // The labels for their picker, asked for again when they did not load.
+  loadLabels: () => Promise<Label[]>;
+} {
   const titleOf = useProjectTitle();
   const [sources, setSources] = useState<QuickAddSources>(EMPTY);
   const [attempt, setAttempt] = useState(0);
@@ -52,49 +59,63 @@ export function useQuickAddSources(
     // NOTE: on opening, not on closing: the line is still drawn while the modal fades out.
     if (open) setSources(EMPTY);
   }, [open]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new attempt loads both lists again
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new attempt loads the lists again
   useEffect(() => {
     if (!open) return;
     let live = true;
-    void Promise.allSettled([fetchProjectTree(), listPeople()]).then(
-      ([tree, people]) => {
-        if (!live) return;
-        const options =
-          tree.status === "fulfilled"
-            ? projectOptions(tree.value, titleOf)
-            : [];
-        const rows = people.status === "fulfilled" ? people.value : [];
-        setSources((current) => ({
-          projects: options.map((option) => ({
-            id: option.id,
-            title: option.title,
-            personal: option.inbox,
-          })),
-          people: rows.map((person) => ({
-            id: person.id,
-            handle: person.handle,
-            name: person.name ?? person.handle,
-            agent: person.kind === "AGENT",
-          })),
-          projectOptions: options,
-          personById: new Map(rows.map((person) => [person.id, person])),
-          personalId: options.find((option) => option.inbox)?.id ?? null,
-          ready: true,
-          projectsFailed: tree.status === "rejected",
-          peopleFailed: people.status === "rejected",
-          // NOTE: a retry that loses the people keeps the ones it had, already read in the line.
-          ...(people.status === "rejected" &&
-            current.personById.size > 0 && {
-              people: current.people,
-              personById: current.personById,
-              peopleFailed: false,
-            }),
-        }));
-      },
-    );
+    void Promise.allSettled([
+      fetchProjectTree(),
+      listPeople(),
+      fetchLabels(),
+    ]).then(([tree, people, labels]) => {
+      if (!live) return;
+      const options =
+        tree.status === "fulfilled" ? projectOptions(tree.value, titleOf) : [];
+      const rows = people.status === "fulfilled" ? people.value : [];
+      setSources((current) => ({
+        projects: options.map((option) => ({
+          id: option.id,
+          title: option.title,
+          personal: option.inbox,
+        })),
+        people: rows.map((person) => ({
+          id: person.id,
+          handle: person.handle,
+          name: person.name ?? person.handle,
+          agent: person.kind === "AGENT",
+        })),
+        projectOptions: options,
+        personById: new Map(rows.map((person) => [person.id, person])),
+        personalId: options.find((option) => option.inbox)?.id ?? null,
+        labels: labels.status === "fulfilled" ? labels.value : current.labels,
+        ready: true,
+        projectsFailed: tree.status === "rejected",
+        peopleFailed: people.status === "rejected",
+        labelsFailed:
+          labels.status === "rejected" && current.labels.length === 0,
+        // NOTE: a retry that loses the people keeps the ones it had, already read in the line.
+        ...(people.status === "rejected" &&
+          current.personById.size > 0 && {
+            people: current.people,
+            personById: current.personById,
+            peopleFailed: false,
+          }),
+      }));
+    });
     return () => {
       live = false;
     };
   }, [open, titleOf, attempt]);
-  return { ...sources, retry };
+  const { labels, labelsFailed } = sources;
+  const loadLabels = useCallback(async () => {
+    if (!labelsFailed) return labels;
+    const loaded = await fetchLabels();
+    setSources((current) => ({
+      ...current,
+      labels: loaded,
+      labelsFailed: false,
+    }));
+    return loaded;
+  }, [labels, labelsFailed]);
+  return { ...sources, retry, loadLabels };
 }
