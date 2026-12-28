@@ -704,6 +704,32 @@ function extractTimes(
   return hits;
 }
 
+const SPELLED: Record<QuickAddLocale, readonly string[]> = {
+  pt: "um|dois|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|quatorze|quinze|dezesseis|dezessete|dezoito|dezenove".split(
+    "|",
+  ),
+  en: "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen".split(
+    "|",
+  ),
+};
+const SPELLED_TENS: Record<QuickAddLocale, readonly string[]> = {
+  pt: ["vinte", "trinta", "quarenta", "cinquenta"],
+  en: ["twenty", "thirty", "forty", "fifty"],
+};
+
+// "vinte e cinco" is 25; 0 for what is no number of minutes ("quinze vinte").
+function spelledMinutes(locale: QuickAddLocale, said: string): number {
+  const [first = "", second] = said
+    .replace(/catorze/, "quatorze")
+    .split(/(?:\s+e\s+|[\s-]+)/);
+  const tens = (SPELLED_TENS[locale].indexOf(first) + 1) * 10;
+  if (tens === 0)
+    return second === undefined ? SPELLED[locale].indexOf(first) + 1 : 0;
+  if (second === undefined) return tens + 10;
+  const unit = SPELLED[locale].indexOf(second) + 1;
+  return unit > 0 && unit < 10 ? tens + 10 + unit : 0;
+}
+
 // "em 2 horas", "daqui a 30 min", "em 1h30" / "in 2 hours", "in half an hour": an instant counted from
 // now. The same words are also how long something takes ("em 30 minutos de esteira"): those come back
 // as `lengths`, whose own "2h" is no clock time either (fazer-ai/projects#1525).
@@ -755,13 +781,19 @@ function extractFromNow(
     `^\\s+(?:(?:${and}\\s+)?(?:\\d|${words}\\s*${min}${E})|${and}\\s+${word}${E}|${words}(?!-?[\\p{L}\\p{N}_]|\\s+[\\p{L}\\p{N}])|${linked}(?![\\p{L}\\p{N}_-]))`,
     "u",
   );
+  // NOTE: fazer-ai/projects#1555. The ones above that say how many: with their unit, before a pause, or
+  // before a word that links to the rest.
+  const spelled = new RegExp(
+    `^\\s+(?:${and}\\s+)?(?:(${words})(?:\\s*${min}${E}|(?=\\s*(?:$|[,.;:!?)])|\\s+[-–—#@!+(]))|(?=${linked}(?![\\p{L}\\p{N}_-]))(${words})${E})`,
+    "u",
+  );
   // "in 25 minute blocks", "in 2 hour shifts": a singular after more than one describes the next word.
   const describes = pt
     ? null
     : /(?:(?!1\s)(?<!\d)\d+|two|three|four|five)\s+(?:hour|minute)$/;
   // "de 2 em 2 horas", "de meia em meia hora", "de 30 min em 30 min": every so often, not in that long.
   const everySo = re(
-    `${B}de\\s+(?:meia|${n}(?:\\s*(?:(${hour})(?:\\s*(?:e\\s+)?(?:(meia)|(\\d{1,2})\\s*(?:${min}|m)?))?|(${min})))?)\\s+$`,
+    `${B}de\\s+(?:meia|${n}(?:\\s*(?:(${hour})(?:\\s*(?:e\\s+)?(?:(meia)|(\\d{1,2})\\s*(?:${min}|m)?|(${words})(?:\\s*${min})?))?|(${min})))?)\\s+$`,
   );
   const hits: Hit[] = [];
   const lengths: QuickAddRange[] = [];
@@ -771,9 +803,9 @@ function extractFromNow(
     ),
   )) {
     const start = match.index;
-    const end = start + match[0].length;
+    let end = start + match[0].length;
     const [, daqui, isHalf, minutes, hours, glued, andHalf, more, bare] = match;
-    const total = isHalf
+    let total = isHalf
       ? 30
       : minutes !== undefined
         ? countOf(lexicon, minutes)
@@ -784,17 +816,39 @@ function extractFromNow(
               : 30
             : Number(glued ?? more ?? bare ?? 0));
     if (total < 1) continue;
-    const rest = folded.slice(end);
-    const hourAlone =
-      hours !== undefined && !(glued ?? andHalf ?? more ?? bare);
+    let rest = folded.slice(end);
+    let hourAlone = hours !== undefined && !(glued ?? andHalf ?? more ?? bare);
+    const said = hourAlone ? spelled.exec(rest) : null;
+    const extra = said ? spelledMinutes(locale, said[1] ?? said[2] ?? "") : 0;
+    // NOTE: "in an hour twenty minute blocks": the singular describes the next word here too.
+    if (
+      said &&
+      extra > 0 &&
+      !/^\s+e\s+(?:pouc|tant)/.test(rest.slice(said[0].length)) &&
+      !(
+        extra > 1 &&
+        said[0].endsWith("minute") &&
+        /^\s+\p{L}/u.test(rest.slice(said[0].length))
+      )
+    ) {
+      total += extra;
+      end += said[0].length;
+      rest = folded.slice(end);
+      hourAlone = false;
+    }
     const before = pt && !daqui ? everySo.exec(folded.slice(0, start)) : null;
     // NOTE: fazer-ai/projects#1534. Two amounts that differ repeat nothing: "reunião de 15h em 10 minutos"
     // is at 15h. The first one with no unit of its own ("de 2 em 2 horas") says no time either way.
-    const [, first, inHours, andHalfHour, andMinutes, inMinutes] = before ?? [];
+    const [, first, inHours, andHalfHour, andMinutes, andWords, inMinutes] =
+      before ?? [];
     const differs =
       (inHours ?? inMinutes) !== undefined &&
       countOf(lexicon, first ?? "") * (inHours ? 60 : 1) +
-        (andHalfHour ? 30 : Number(andMinutes ?? 0)) !==
+        (andHalfHour
+          ? 30
+          : andWords
+            ? spelledMinutes(locale, andWords)
+            : Number(andMinutes ?? 0)) !==
         total;
     const every = differs ? null : before;
     // NOTE: a few hours are how long it is ("pausa de 1h30 em 2 horas"), not a clock time before dawn.

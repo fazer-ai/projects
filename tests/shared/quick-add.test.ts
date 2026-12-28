@@ -1057,12 +1057,12 @@ describe("parseQuickAdd: hours and minutes from now", () => {
     });
   });
 
-  test("spelled minutes stay as text before a tag or a person, and count nothing before a noun", () => {
+  test("spelled minutes add up before a tag or a person, and count nothing before a noun", () => {
     expect(readEn("Call in an hour twenty #finance", at)).toMatchObject({
-      time: null,
+      time: "11:35",
     });
     expect(read("Ligar em uma hora quinze @ana", at)).toMatchObject({
-      time: null,
+      time: "11:30",
     });
     expect(readEn("In 2 hours twenty-five clients call", at)).toMatchObject({
       title: "twenty-five clients call",
@@ -1070,21 +1070,29 @@ describe("parseQuickAdd: hours and minutes from now", () => {
     });
   });
 
-  // NOTE: fazer-ai/projects#1534.
-  test("spelled minutes stay as text before a word that links them to the rest", () => {
+  // NOTE: fazer-ai/projects#1534 and #1555.
+  test("spelled minutes add up before a word that links them to the rest", () => {
     for (const link of [
       ...["com", "para", "pra", "pro", "pras", "pros", "sobre"],
       ...["no", "na", "nos", "nas", "em", "ao", "aos", "e"],
     ]) {
-      const title = `Ligar em uma hora quinze ${link} Ana`;
-      expect(read(title, at)).toEqual({ ...none, title });
+      expect(read(`Ligar em uma hora quinze ${link} Ana`, at)).toEqual({
+        ...none,
+        title: `Ligar ${link} Ana`,
+        date: "2026-12-09",
+        time: "11:30",
+      });
     }
     for (const link of [
       ...["with", "to", "for", "about", "on", "at", "in"],
       ...["from", "by", "and"],
     ]) {
-      const title = `Call in an hour twenty-five ${link} Ana`;
-      expect(readEn(title, at)).toEqual({ ...none, title });
+      expect(readEn(`Call in an hour twenty-five ${link} Ana`, at)).toEqual({
+        ...none,
+        title: `Call ${link} Ana`,
+        date: "2026-12-09",
+        time: "11:40",
+      });
     }
   });
 
@@ -1117,14 +1125,119 @@ describe("parseQuickAdd: hours and minutes from now", () => {
       });
   });
 
-  test("minutes in words stay as text before a counted noun", () => {
+  test("a count after the linking word is not the minutes'", () => {
+    for (const rest of ["para um cliente", "sobre 2 contratos"])
+      expect(read(`Ligar em uma hora quinze ${rest}`, at)).toMatchObject({
+        title: `Ligar ${rest}`,
+        time: "11:30",
+      });
+    expect(readEn("Call in an hour twenty with two clients", at)).toMatchObject(
+      { title: "Call with two clients", time: "11:35" },
+    );
+  });
+
+  // NOTE: fazer-ai/projects#1555.
+  test.each([
+    ["Ligar em uma hora quinze", "Ligar", "11:30"],
+    ["Ligar em uma hora e quinze", "Ligar", "11:30"],
+    ["Ligar em uma hora e cinco", "Ligar", "11:20"],
+    ["Ligar em uma hora catorze", "Ligar", "11:29"],
+    ["Ligar em uma hora doze minutos", "Ligar", "11:27"],
+    ["Ligar em uma hora e três minutos", "Ligar", "11:18"],
+    ["Ligar em uma hora e dezenove minutos", "Ligar", "11:34"],
+    ["Ligar daqui a duas horas e vinte e cinco minutos", "Ligar", "12:40"],
+    ["Ligar em uma hora cinquenta e nove", "Ligar", "12:14"],
+    ["Ligar em uma hora quinze - urgente", "Ligar - urgente", "11:30"],
+    ["Ligar em 2h quinze", "Ligar", "12:30"],
+    ["Em uma hora quinze minutos ligar", "ligar", "11:30"],
+    ["Ligar em uma hora quinze minutos 2 vezes", "Ligar 2 vezes", "11:30"],
+    ["Ligar em 1h30 quinze", "Ligar quinze", "11:45"],
+  ])("%s adds the minutes", (text, title, time) => {
+    expect(read(text, at)).toEqual({
+      ...none,
+      title,
+      date: "2026-12-09",
+      time,
+    });
+  });
+
+  // NOTE: the review of the PR read "dezesseis com" as "dez", and "sixteen with" as "six".
+  test("every spelled number is read whole, before a linking word, a pause or its unit", () => {
+    const units = {
+      pt: "um dois três quatro cinco seis sete oito nove dez onze doze treze quatorze quinze dezesseis dezessete dezoito dezenove",
+      en: "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen",
+    };
+    const said = (locale: "pt" | "en", minutes: number) => {
+      const words = units[locale].split(" ");
+      if (minutes < 20) return words[minutes - 1] as string;
+      const tens = (
+        locale === "pt"
+          ? ["vinte", "trinta", "quarenta", "cinquenta"]
+          : ["twenty", "thirty", "forty", "fifty"]
+      )[Math.floor(minutes / 10) - 2] as string;
+      const unit = words[(minutes % 10) - 1];
+      if (unit === undefined) return tens;
+      return `${tens}${locale === "pt" ? " e " : "-"}${unit}`;
+    };
+    for (let minutes = 1; minutes < 60; minutes++) {
+      const time = `${11 + Math.floor((15 + minutes) / 60)}:${String((15 + minutes) % 60).padStart(2, "0")}`;
+      for (const [text, title] of [
+        [`Ligar em uma hora ${said("pt", minutes)} minutos`, "Ligar"],
+        [`Ligar em uma hora e ${said("pt", minutes)}`, "Ligar"],
+        ...(minutes < 10
+          ? []
+          : [
+              [
+                `Ligar em uma hora ${said("pt", minutes)} com Ana`,
+                "Ligar com Ana",
+              ],
+            ]),
+      ] as [string, string][])
+        expect([text, read(text, at)]).toMatchObject([text, { title, time }]);
+      for (const [text, title] of [
+        [`Call in an hour ${said("en", minutes)} minutes`, "Call"],
+        [`Call in an hour and ${said("en", minutes)}`, "Call"],
+        ...(minutes < 10
+          ? []
+          : [
+              [
+                `Call in an hour ${said("en", minutes)} with Ana`,
+                "Call with Ana",
+              ],
+            ]),
+      ] as [string, string][])
+        expect([text, readEn(text, at)]).toMatchObject([text, { title, time }]);
+    }
+  });
+
+  test("an interval said in words stays one, and two that differ do not", () => {
     for (const title of [
-      "Ligar em uma hora quinze para um cliente",
-      "Ligar em uma hora quinze sobre 2 contratos",
+      "Remédio de uma hora e quinze em uma hora e quinze",
+      "Remédio de duas horas e vinte minutos em duas horas e vinte minutos",
+      "Remédio de 1h15 em uma hora quinze",
     ])
       expect(read(title, at)).toEqual({ ...none, title });
-    const title = "Call in an hour twenty with two clients";
-    expect(readEn(title, at)).toEqual({ ...none, title });
+    expect(
+      read("Pausa de uma hora e quinze em duas horas e vinte", at),
+    ).toMatchObject({ title: "Pausa de uma hora e quinze", time: "12:35" });
+  });
+
+  test.each([
+    ["Call in an hour twenty", "Call", "11:35"],
+    ["Call in an hour and twelve", "Call", "11:27"],
+    ["Call in an hour and fifteen minutes", "Call", "11:30"],
+    ["Call in an hour twenty-five minutes", "Call", "11:40"],
+    ["Call in an hour twenty five.", "Call.", "11:40"],
+    ["Call in an hour and one minute", "Call", "11:16"],
+    ["Call in an hour twenty minute", "Call", "11:35"],
+    ["In an hour and one minute call", "call", "11:16"],
+  ])("%s adds the minutes", (text, title, time) => {
+    expect(readEn(text, at)).toEqual({
+      ...none,
+      title,
+      date: "2026-12-09",
+      time,
+    });
   });
 
   // NOTE: fazer-ai/projects#1539.
@@ -1150,22 +1263,37 @@ describe("parseQuickAdd: hours and minutes from now", () => {
       });
   });
 
-  test("spelled minutes stay as text before more linking words", () => {
+  test("spelled minutes add up before more linking words", () => {
     for (const rest of [
-      "vinte para um cliente",
       ...["por vídeo", "pelo Zoom", "pela sala nova", "sem falta"],
-      ...["antes do voo", "depois do almoço", "via Zoom"],
-      ...["e poucos minutos", "e poucos com Ana"].map((end) => `vinte ${end}`),
+      ...["via Zoom", "para um cliente"],
+    ])
+      expect(read(`Ligar em uma hora vinte ${rest}`, at)).toMatchObject({
+        title: `Ligar ${rest}`,
+        time: "11:35",
+      });
+    for (const rest of ["via Zoom", "without Ana", "over Zoom"])
+      expect(readEn(`Call in an hour twenty ${rest}`, at)).toMatchObject({
+        title: `Call ${rest}`,
+        time: "11:35",
+      });
+  });
+
+  test("a loose number of minutes, one counted from something else and one that is no number stay as text", () => {
+    for (const rest of [
+      ...["vinte e poucos minutos", "vinte e poucos com Ana"],
+      ...["vinte e tantos minutos", "quinze antes do voo"],
+      ...["quinze depois do almoço", "quinze minutos de esteira"],
+      ...["quinze vinte", "vinte trinta", "vinte e doze", "e doze pessoas"],
     ]) {
-      const minutes = rest.startsWith("vinte") ? rest : `quinze ${rest}`;
-      const title = `Ligar em uma hora ${minutes}`;
+      const title = `Ligar em uma hora ${rest}`;
       expect(read(title, at)).toEqual({ ...none, title });
     }
     for (const rest of [
-      ...["via Zoom", "before lunch", "after lunch"],
-      ...["without Ana", "over Zoom"],
+      ...["twenty before lunch", "twenty after lunch"],
+      ...["twenty minute blocks"],
     ]) {
-      const title = `Call in an hour twenty ${rest}`;
+      const title = `Call in an hour ${rest}`;
       expect(readEn(title, at)).toEqual({ ...none, title });
     }
   });
@@ -1225,24 +1353,16 @@ describe("parseQuickAdd: hours and minutes from now", () => {
     "Remédio de 2 em 2 horas",
     "Remédio de 2 em 2h",
     "Remédio de 8h em 8h",
-    "Ligar em uma hora e três minutos",
-    "Ligar em uma hora e vinte e cinco minutos",
-    "Ligar em uma hora doze minutos",
     "Remédio de meia em meia hora",
     "Remédio de 2 horas em 2 horas",
     "Alongar de 30 min em 30 min",
-    "Ligar em uma hora e quinze minutos",
     "Jantar em 2h e 30 pessoas",
     "Chegar em 2 horas antes do voo",
     "Ligar em 0 minutos",
     "Ligar em 1000 minutos",
-    "Ligar em uma hora quinze",
-    "Ligar em uma hora quinze - urgente",
     "Preparar em 1 hora-aula",
     "Remédio de 1 hora em 60 minutos",
     "Remédio de 8 em 12 horas",
-    "Ligar em uma hora vinte e cinco, sem falta",
-    "Ligar em uma hora e quinze minutos ou em uma hora e vinte minutos",
     "Remédio de 2 em 2 horas ou de 3 em 3 horas",
   ])("%s has no date", (text) => {
     expect(read(text, at)).toEqual({ ...none, title: text });
@@ -1253,15 +1373,9 @@ describe("parseQuickAdd: hours and minutes from now", () => {
     "Ship in 30 minutes or less",
     "Check-in 2 hours early",
     "Log in 10 minutes before the meeting",
-    "Call in an hour and fifteen minutes",
-    "Call in an hour and twelve minutes",
-    "Call in an hour and twelve",
-    "Call in an hour twenty",
     "Study in 2 hour-long sessions",
     "Discuss in an hour-long meeting",
-    "Call in an hour twenty-five.",
     "Call in an hour and half",
-    "Call in an hour twenty-five minutes",
     "Study in 25 minute blocks",
     "Run in 2 hour shifts",
     "Run in two hour shifts",
