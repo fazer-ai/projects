@@ -92,11 +92,10 @@ export function ForgotPasswordPage() {
 
   const requestCode = async (): Promise<boolean> => {
     try {
-      const options: { headers?: Record<string, string> } = {};
-      const answer = await api.api.auth.password.forgot.post(
-        { email },
-        options,
-      );
+      const post = (headers?: Record<string, string>) =>
+        api.api.auth.password.forgot.post({ email }, { headers });
+      let answer: Awaited<ReturnType<typeof post>> | null = null;
+      answer ??= await post();
       const { data, error: apiError } = answer;
       if (apiError) {
         setError(errorText(apiError.value) ?? genericError);

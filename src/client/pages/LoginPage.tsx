@@ -355,11 +355,13 @@ export function LoginPage() {
   // until the code step replaces the email field. The answer is the same whether or not the address
   // has an account (the server's rule), so the step says "if".
   const requestCode = async (address: string) => {
-    const options: { headers?: Record<string, string> } = {};
-    const answer = await api.api.auth.code.post(
-      { email: address, inviteToken: signup.inviteToken ?? undefined },
-      options,
-    );
+    const post = (headers?: Record<string, string>) =>
+      api.api.auth.code.post(
+        { email: address, inviteToken: signup.inviteToken ?? undefined },
+        { headers },
+      );
+    let answer: Awaited<ReturnType<typeof post>> | null = null;
+    answer ??= await post();
     const { data, error: apiError } = answer;
     // NOTE: Codex r1 on #1029. Through the status-aware formatter, never a cast: a proxy's JSON object
     // as `error` would reach React as a child.
@@ -384,7 +386,7 @@ export function LoginPage() {
     try {
       const message = await requestCode(address);
       if (!mountedRef.current) return;
-      if (message) {
+      if (message !== null) {
         setError(message);
         return;
       }
@@ -480,18 +482,18 @@ export function LoginPage() {
     try {
       // NOTE: under the lock every logout takes, like a Google sign-in, so a logout still on its way
       // from another tab cannot clear the cookie this sets (Codex r1 on #642).
-      const { data, error: apiError } = await signInExclusive(
-        async (signal) => {
+      const post = (headers?: Record<string, string>) =>
+        signInExclusive(async (signal) => {
           const answer = await api.api.auth.login.post(
             { email, password },
-            {
-              fetch: { signal },
-            },
+            { fetch: { signal }, headers },
           );
           if (!answer.error && answer.data?.user) login(answer.data.user);
           return answer;
-        },
-      );
+        });
+      let answer: Awaited<ReturnType<typeof post>> | null = null;
+      answer ??= await post();
+      const { data, error: apiError } = answer;
       if (apiError) {
         setError(
           (apiError.value as ApiErrorPayload)?.error ||

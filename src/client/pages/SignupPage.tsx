@@ -160,11 +160,10 @@ export function SignupPage() {
 
   const requestCode = async (): Promise<boolean> => {
     try {
-      const options: { headers?: Record<string, string> } = {};
-      const answer = await api.api.auth.signup.start.post(
-        { email, inviteToken },
-        options,
-      );
+      const post = (headers?: Record<string, string>) =>
+        api.api.auth.signup.start.post({ email, inviteToken }, { headers });
+      let answer: Awaited<ReturnType<typeof post>> | null = null;
+      answer ??= await post();
       const { data, error: apiError } = answer;
       if (apiError) {
         setError(errorText(apiError.value) ?? genericError);
@@ -247,8 +246,8 @@ export function SignupPage() {
     setLoading(true);
     try {
       // NOTE: under the lock every logout takes, like the login screen's sign-ins (Codex r1 on #642).
-      const { data, error: apiError } = await signInExclusive(
-        async (signal) => {
+      const post = (headers?: Record<string, string>) =>
+        signInExclusive(async (signal) => {
           const answer = await api.api.auth.signup.post(
             {
               email,
@@ -256,17 +255,17 @@ export function SignupPage() {
               password,
               inviteToken,
             },
-            {
-              fetch: { signal },
-            },
+            { fetch: { signal }, headers },
           );
           if (!answer.error && answer.data && "user" in answer.data) {
             const created = answer.data.user;
             if (created) login(created);
           }
           return answer;
-        },
-      );
+        });
+      let answer: Awaited<ReturnType<typeof post>> | null = null;
+      answer ??= await post();
+      const { data, error: apiError } = answer;
       if (apiError) {
         if (apiError.status === 400 && candidate !== null) {
           setCodeError(
