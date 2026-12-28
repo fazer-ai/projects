@@ -1,7 +1,7 @@
 import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 import { cn } from "@/client/lib/utils";
 
-type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
+type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "inverse";
 type ButtonSize = "sm" | "md" | "lg";
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -21,6 +21,10 @@ const variantStyles: Record<ButtonVariant, string> = {
     "bg-transparent text-text-secondary hover:bg-bg-hover hover:text-text-primary border border-transparent",
   danger:
     "bg-error-soft text-error hover:bg-error hover:text-bg-primary border border-transparent",
+  // NOTE: the page's text color as the fill, like a "Sign in with Apple" button: dark on the light
+  // theme and light on the dark one.
+  inverse:
+    "bg-text-primary text-bg-primary hover:opacity-90 border border-transparent",
 };
 
 // NOTE: heights come from the spacing scale, so they follow the density
