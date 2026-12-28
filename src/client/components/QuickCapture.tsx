@@ -136,6 +136,10 @@ export function QuickCapture({
   const draft = parseQuickAdd(text, {
     today,
     now: wallTimeIn(now, timezone),
+    later: (minutes) => {
+      const at = new Date(now.getTime() + minutes * 60_000);
+      return { date: todayIn(timezone, at), time: wallTimeIn(at, timezone) };
+    },
     locale,
     projects: sources.projects,
     people: sources.people,
@@ -180,6 +184,8 @@ export function QuickCapture({
   const edit = (next: string) => {
     setIgnored((current) => shiftRejections(text, next, current));
     setPinned((current) => standingPins(next, current));
+    // NOTE: "in 30 minutes" counts from the writing, not from the dialog's opening.
+    setNow(new Date());
     setText(next);
   };
   const matchesOf = (...kinds: QuickAddKind[]) =>

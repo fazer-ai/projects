@@ -92,6 +92,9 @@ export interface QuickAddContext {
   today: string;
   // Their wall clock, `HH:MM`: a time alone that already passed today means tomorrow.
   now: string;
+  // The person's calendar and clock this many real minutes from now: across a clock change, that is not
+  // `now` plus the minutes, which is what is used without it.
+  later?: (minutes: number) => { date: string; time: string };
   locale: QuickAddLocale;
   projects?: readonly QuickAddProject[];
   people?: readonly QuickAddPerson[];
@@ -146,6 +149,9 @@ interface Hit extends QuickAddMatch {
   startTime?: string;
   recurrence?: string;
   id?: string;
+  // Hours or minutes counted from now, on a `date` hit with its `time`: "daqui a 2 horas" is always
+  // that, and "em 2 horas" only when nothing else in the line says when.
+  fromNow?: "always" | "alone";
 }
 
 // NOTE: one folded character per original code point, and a code point whose folded form has a
@@ -664,6 +670,85 @@ function extractTimes(
     }
   }
   return hits;
+}
+
+// "em 2 horas", "daqui a 30 min", "em 1h30" / "in 2 hours", "in half an hour": an instant counted from
+// now. The same words are also how long something takes ("em 30 minutos de esteira"): those come back
+// as `lengths`, whose own "2h" is no clock time either (fazer-ai/projects#1525).
+function extractFromNow(
+  text: string,
+  folded: string,
+  { today, now, later, locale }: QuickAddContext,
+): { hits: Hit[]; lengths: QuickAddRange[] } {
+  const lexicon = LEXICONS[locale];
+  const pt = locale === "pt";
+  const n = `(${lexicon.numberAlternation})`;
+  const and = pt ? "e" : "and";
+  const min = "(?:minutos?|minutes?|mins?)";
+  const hour = pt ? "(?:horas?|hs?)" : "(?:hours?|hrs?|h)";
+  const half = pt ? "meia\\s+hora" : "half\\s+an?\\s+hour";
+  const prefix = pt
+    ? "(?:(daqui)\\s+(?:a\\s+)?|(?:em|dentro\\s+de)\\s+)"
+    : "()in\\s+";
+  const minutesAfter = [
+    pt ? "(\\s+e\\s+meia)" : "(\\s+and\\s+a\\s+half)",
+    `\\s+(?:${and}\\s+)?(\\d{1,2})\\s*(?:${min}|m)`,
+    // NOTE: "2 horas e 30", with nothing after it: "2 horas e 30 pessoas" is not half past.
+    `\\s+${and}\\s+(\\d{1,2})(?=\\s*(?:$|[,.;:!?)]))`,
+  ].join("|");
+  // What follows a length of time, or one counted from something else ("2 hours before the flight").
+  const length = pt
+    ? /^\s+(?:de\s+(?!novo(?![\p{L}\p{N}_]))|(?:ou\s+menos|antes|depois)(?![\p{L}\p{N}_]))/u
+    : /^\s+(?:of|or\s+less|before|after)(?![\p{L}\p{N}_])/u;
+  // Minutes after the hour in a way not read here ("uma hora e quinze minutos"): the hour alone would
+  // be early.
+  const unreadMinutes = pt
+    ? /^\s+(?:e\s+)?(?:\d|(?:um|dois|cinco|dez|quinze|vinte|trinta|quarenta|cinquenta)(?![\p{L}\p{N}_]))/u
+    : /^\s+(?:and\s+)?(?:\d|(?:one|two|five|ten|fifteen|twenty|thirty|forty|fifty)(?![\p{L}\p{N}_]))/u;
+  // "de 2 em 2 horas", "de meia em meia hora", "de 30 min em 30 min": every so often, not in that long.
+  const everySo = re(`${B}de\\s+(?:meia|${n}(?:\\s*(?:${hour}|${min}))?)\\s+$`);
+  const hits: Hit[] = [];
+  const lengths: QuickAddRange[] = [];
+  for (const match of folded.matchAll(
+    re(
+      `(?<!-)${B}${prefix}(?:(${half})|${n}\\s*${min}|${n}\\s*(?:h(\\d{2})(?:\\s*(?:${min}|m))?|${hour}(?:${minutesAfter})?))${E}`,
+    ),
+  )) {
+    const start = match.index;
+    const end = start + match[0].length;
+    const [, daqui, isHalf, minutes, hours, glued, andHalf, more, bare] = match;
+    const total = isHalf
+      ? 30
+      : minutes !== undefined
+        ? countOf(lexicon, minutes)
+        : countOf(lexicon, hours ?? "") * 60 +
+          (andHalf ? 30 : Number(glued ?? more ?? bare ?? 0));
+    if (total < 1) continue;
+    const rest = folded.slice(end);
+    const hourAlone =
+      hours !== undefined && !(glued ?? andHalf ?? more ?? bare);
+    if (
+      (!daqui &&
+        (length.test(rest) || (pt && everySo.test(folded.slice(0, start))))) ||
+      (hourAlone && unreadMinutes.test(rest))
+    ) {
+      lengths.push({ start, end });
+      continue;
+    }
+    const wall = new Date(`${today}T${now}:00Z`);
+    wall.setUTCMinutes(wall.getUTCMinutes() + total);
+    const at = later?.(total) ?? {
+      date: iso(wall),
+      time: `${pad(wall.getUTCHours())}:${pad(wall.getUTCMinutes())}`,
+    };
+    hits.push(
+      hitOf("date", text, start, end, {
+        ...at,
+        fromNow: daqui ? "always" : "alone",
+      }),
+    );
+  }
+  return { hits, lengths };
 }
 
 // What an end of a range with no time of its own gets when the other has one: the panel's default
@@ -1686,7 +1771,12 @@ export function parseQuickAdd(
     context.pinnedProjects ?? [],
     sharedAt,
   );
+  const fromNow =
+    skip.has("date") || skip.has("time")
+      ? { hits: [], lengths: [] }
+      : extractFromNow(raw, folded, context);
   const all: Hit[] = [
+    ...fromNow.hits,
     ...(skip.has("recurrence") ? [] : extractRecurrences(raw, folded, locale)),
     ...(skip.has("date") ? [] : extractDates(raw, folded, today, locale)),
     ...(skip.has("date") ? [] : extractRanges(raw, folded, context)),
@@ -1741,12 +1831,33 @@ export function parseQuickAdd(
       start,
       end: end + (/^\/\S*/.exec(folded.slice(end))?.[0].length ?? 0),
     }));
-  const candidates = allowed.filter(
+  const readable = allowed.filter(
     (hit) =>
       marked(hit) ||
       (!explicit.some((mark) => overlaps(hit, mark)) &&
         !unknown.some((mark) => cuts(hit, mark))),
   );
+  // NOTE: beside a date, a time or a repetition, hours are how long it takes ("revisar em 2 horas
+  // amanhã"), and the other one says when.
+  const said = readable.filter(
+    (hit) =>
+      hit.fromNow ||
+      ![...fromNow.hits, ...fromNow.lengths].some(
+        (range) => range.start <= hit.start && hit.end <= range.end,
+      ),
+  );
+  const saysWhen = (hit: Hit) =>
+    ["date", "time", "recurrence"].includes(hit.kind);
+  const others = said.filter((hit) => !hit.fromNow);
+  const candidates = said.some((hit) => hit.fromNow === "always")
+    ? said.filter(
+        (hit) =>
+          hit.fromNow === "always" || !["date", "time"].includes(hit.kind),
+      )
+    : // NOTE: the ones that stand: the "Friday" of a project called "Friday Review" says no day.
+      context.repeats || refine(others).some(saysWhen)
+      ? others
+      : said;
   // NOTE: a repetition starts on one day and has no range of its own: "todo dia de 10/12 a 15/12" is
   // read as it was, the first date alone. One that is only a word of a `#tag` repeats nothing.
   const noRange = refine(
@@ -1796,8 +1907,8 @@ export function parseQuickAdd(
   const hour = first("time");
   const sameRun =
     day && hour && /^\s+$/.test(raw.slice(day.end, hour.start)) ? [hour] : [];
-  const said = day ? [day, ...sameRun] : [];
-  const joinAt = said.at(-1)?.end ?? 0;
+  const dayWords = day ? [day, ...sameRun] : [];
+  const joinAt = dayWords.at(-1)?.end ?? 0;
   const join = FRAME_JOINS[locale].exec(folded.slice(joinAt))?.[0];
   // NOTE: what follows the joining word has to stay too: "from tomorrow to 5pm" loses its hour.
   const framed =
@@ -1807,7 +1918,7 @@ export function parseQuickAdd(
     !kept.some((hit) => hit.start === joinAt + join.length);
   const title = stripSpans(
     raw,
-    framed ? kept.filter((hit) => !said.includes(hit)) : kept,
+    framed ? kept.filter((hit) => !dayWords.includes(hit)) : kept,
     locale,
   );
   // NOTE: a tag counts as read only when one project hit spans all of it.

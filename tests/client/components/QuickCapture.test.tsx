@@ -29,6 +29,7 @@ import type { Me } from "@/client/lib/tasks";
 import { deferred, installFakeApi, reply } from "../utils/fakeApi";
 
 const ZONE = "America/Sao_Paulo";
+let zone: string = ZONE;
 
 function OpenButton() {
   const quickCapture = useQuickCapture();
@@ -44,7 +45,7 @@ function renderCapture(onSubmit?: QuickCaptureSubmit, me?: Me) {
     <MeContext.Provider
       value={{
         me,
-        timezone: ZONE,
+        timezone: zone,
         refresh: async () => undefined,
         meSettled: true,
       }}
@@ -103,6 +104,7 @@ beforeEach(() => {
   restore = api.restore;
 });
 afterEach(() => {
+  zone = ZONE;
   setSystemTime();
   restore?.();
   restore = null;
@@ -224,6 +226,31 @@ describe("QuickCapture", () => {
       }),
     ]);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  // NOTE: fazer-ai/projects#1525.
+  test("minutes from now count from the writing, not from the dialog's opening", async () => {
+    renderCapture();
+    pressN();
+    await settle();
+    setSystemTime(new Date("2026-12-09T13:20:00-03:00"));
+    fireEvent.change(input(), { target: { value: "Call in 30 minutes" } });
+    expect(
+      screen.getByRole("button", { name: "Date: today 13:50" }),
+    ).toBeInTheDocument();
+  });
+
+  test("hours from now are real hours across a clock change", async () => {
+    // NOTE: 22:00 in New York, on the eve of the clocks going back at 02:00.
+    zone = "America/New_York";
+    setSystemTime(new Date("2026-10-31T22:00:00-04:00"));
+    renderCapture();
+    pressN();
+    await settle();
+    fireEvent.change(input(), { target: { value: "Call in 10 hours" } });
+    expect(
+      screen.getByRole("button", { name: "Date: tomorrow 07:00" }),
+    ).toBeInTheDocument();
   });
 
   // NOTE: fazer-ai/projects#1501.

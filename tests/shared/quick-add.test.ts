@@ -979,6 +979,173 @@ describe("parseQuickAdd: times in Portuguese", () => {
   });
 });
 
+// NOTE: fazer-ai/projects#1525.
+describe("parseQuickAdd: hours and minutes from now", () => {
+  const at = { now: "10:15" };
+
+  test.each([
+    ["Ligar em 2 horas", "12:15"],
+    ["Ligar em 2h", "12:15"],
+    ["Ligar daqui a 30 minutos", "10:45"],
+    ["Ligar daqui 30 min", "10:45"],
+    ["Ligar dentro de uma hora", "11:15"],
+    ["Ligar em meia hora", "10:45"],
+    ["Ligar em 1h30", "11:45"],
+    ["Ligar em 1h30min", "11:45"],
+    ["Ligar em 1 hora e meia", "11:45"],
+    ["Ligar em 1 hora e 20 minutos", "11:35"],
+    ["Ligar em 1 hora 20 minutos", "11:35"],
+    ["Ligar em 1h 20min", "11:35"],
+    ["Ligar em 1h 20m", "11:35"],
+    ["Ligar em 2 horas e 30", "12:45"],
+  ])("%s", (text, time) => {
+    expect(read(text, at)).toEqual({
+      ...none,
+      title: "Ligar",
+      date: "2026-12-09",
+      time,
+    });
+  });
+
+  test.each([
+    ["Call in 2 hours", "12:15"],
+    ["Call in 2 hrs", "12:15"],
+    ["Call in 2h", "12:15"],
+    ["Call in 45 minutes", "11:00"],
+    ["Call in 45 min", "11:00"],
+    ["Call in half an hour", "10:45"],
+    ["Call in an hour and a half", "11:45"],
+    ["Call in 1h30", "11:45"],
+    ["Call in 1 hour and 20 minutes", "11:35"],
+    ["Call in 1h 30m", "11:45"],
+  ])("%s", (text, time) => {
+    expect(readEn(text, at)).toEqual({
+      ...none,
+      title: "Call",
+      date: "2026-12-09",
+      time,
+    });
+  });
+
+  test("past midnight, the date is the next day's", () => {
+    expect(readEn("Call in 20 hours", at)).toEqual({
+      ...none,
+      title: "Call",
+      date: "2026-12-10",
+      time: "06:15",
+    });
+  });
+
+  test('the words around it stay, "de novo" included', () => {
+    expect(read("Ligar em 30 min de novo", at)).toMatchObject({
+      title: "Ligar de novo",
+      time: "10:45",
+    });
+  });
+
+  test("the first one is read and the second stays", () => {
+    expect(read("Ligar em 2h e em 3h", at)).toMatchObject({
+      title: "Ligar e em 3h",
+      time: "12:15",
+    });
+  });
+
+  // NOTE: how long it takes, not when.
+  test.each([
+    "Correr em 30 minutos de esteira",
+    "Correr em 1 hora e meia de esteira",
+    "Correr em 1 hora 30 minutos de esteira",
+    "Estudar em 2h de aula",
+    "Pizza em 30 min ou menos",
+    "Remédio de 2 em 2 horas",
+    "Remédio de 2 em 2h",
+    "Remédio de meia em meia hora",
+    "Remédio de 2 horas em 2 horas",
+    "Alongar de 30 min em 30 min",
+    "Ligar em uma hora e quinze minutos",
+    "Jantar em 2h e 30 pessoas",
+    "Chegar em 2 horas antes do voo",
+    "Ligar em 0 minutos",
+    "Ligar em 1000 minutos",
+  ])("%s has no date", (text) => {
+    expect(read(text, at)).toEqual({ ...none, title: text });
+  });
+
+  test.each([
+    "Summarize in 2 hours of work",
+    "Ship in 30 minutes or less",
+    "Check-in 2 hours early",
+    "Log in 10 minutes before the meeting",
+    "Call in an hour and fifteen minutes",
+  ])("%s has no date", (text) => {
+    expect(readEn(text, at)).toEqual({ ...none, title: text });
+  });
+
+  test.each([
+    ["Revisar em 2 horas amanhã", "Revisar em 2 horas", "2026-12-10", null],
+    ["Revisar em 2h amanhã", "Revisar em 2h", "2026-12-10", null],
+    ["Revisar amanhã em 2 horas", "Revisar em 2 horas", "2026-12-10", null],
+    ["Revisar em 30 min às 15h", "Revisar em 30 min", "2026-12-09", "15:00"],
+  ])("beside a day or an hour, %s says how long", (text, title, date, time) => {
+    expect(read(text, at)).toEqual({ ...none, title, date, time });
+  });
+
+  // NOTE: "daqui a" is never how long something takes.
+  test.each([
+    ["Ligar hoje daqui a 2 horas", "Ligar hoje", "12:15"],
+    [
+      "Ligar daqui a 30 minutos sobre a reunião de amanhã",
+      "Ligar sobre a reunião de amanhã",
+      "10:45",
+    ],
+  ])("%s counts from now all the same", (text, title, time) => {
+    const date = "2026-12-09";
+    expect(read(text, at)).toEqual({ ...none, title, date, time });
+  });
+
+  test("a repetition starts at the time that daqui a gives", () => {
+    expect(read("Alongar daqui a 2 horas todo dia", at)).toEqual({
+      title: "Alongar",
+      date: "2026-12-09",
+      time: "12:15",
+      recurrence: "FREQ=DAILY",
+    });
+  });
+
+  test("a day that is only a word of a project's name says no day", () => {
+    const projects = [{ id: "9", title: "Friday Review" }];
+    const draft = parseQuickAdd(
+      "Call in 2 hours Friday Review",
+      ctx("en", { ...at, projects }),
+    );
+    expect(draft).toMatchObject({ time: "12:15", projectId: "9" });
+  });
+
+  test("beside a repetition, written or picked by hand, it says how long", () => {
+    expect(read("Alongar em 10 minutos todo dia", at)).toMatchObject({
+      title: "Alongar em 10 minutos",
+      time: null,
+      recurrence: "FREQ=DAILY",
+    });
+    expect(read("Alongar em 10 minutos", { ...at, repeats: true })).toEqual({
+      ...none,
+      title: "Alongar em 10 minutos",
+    });
+  });
+
+  test("kept as text, or with the date set by hand, nothing of it is read", () => {
+    const title = "Ligar em 2h";
+    expect(read(title, { ...at, ignored: [{ start: 6, end: 11 }] })).toEqual({
+      ...none,
+      title,
+    });
+    expect(read(title, { ...at, skip: new Set(["date", "time"]) })).toEqual({
+      ...none,
+      title,
+    });
+  });
+});
+
 describe("parseQuickAdd: recurrences in Portuguese", () => {
   test.each([
     [
