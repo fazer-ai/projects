@@ -273,10 +273,45 @@ describe("Tabs", () => {
     list.scrollLeft = 0;
 
     rerender(<Tabs items={FOUR} value="fourth" onChange={() => undefined} />);
-    expect(list.scrollLeft).toBe(300);
+    expect(list.scrollLeft).toBe(276);
 
     rerender(<Tabs items={FOUR} value="second" onChange={() => undefined} />);
-    expect(list.scrollLeft).toBe(100);
+    expect(list.scrollLeft).toBe(76);
+  });
+
+  // NOTE: fazer-ai/projects#1300. An edge with tabs past it fades 24px of the row.
+  test("the chosen tab stops short of an edge that fades, on both sides", () => {
+    const { rerender } = render(
+      <Tabs items={FOUR} value="first" onChange={() => undefined} />,
+    );
+    const list = screen.getByRole("tablist");
+    layOut(list);
+    Object.defineProperty(list, "clientWidth", {
+      configurable: true,
+      value: 250,
+    });
+    list.scrollLeft = 0;
+
+    rerender(<Tabs items={FOUR} value="third" onChange={() => undefined} />);
+    expect(list.scrollLeft).toBe(74);
+    list.scrollLeft = 150;
+    rerender(<Tabs items={FOUR} value="second" onChange={() => undefined} />);
+    expect(list.scrollLeft).toBe(76);
+    rerender(<Tabs items={FOUR} value="first" onChange={() => undefined} />);
+    expect(list.scrollLeft).toBe(0);
+    rerender(<Tabs items={FOUR} value="fourth" onChange={() => undefined} />);
+    expect(list.scrollLeft).toBe(150);
+  });
+
+  test("a chosen tab wider than the row shows its start", () => {
+    const { rerender } = render(
+      <Tabs items={FOUR} value="first" onChange={() => undefined} />,
+    );
+    const list = screen.getByRole("tablist");
+    layOut(list);
+    list.scrollLeft = 0;
+    rerender(<Tabs items={FOUR} value="third" onChange={() => undefined} />);
+    expect(list.scrollLeft).toBe(176);
   });
 
   test("a tablist without icons names its reason and renders as tabs", () => {

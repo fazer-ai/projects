@@ -258,7 +258,7 @@ function SegmentedView<T extends string>({
       const Icon = option.icon;
       const showLabel = mode === "full" || isSelected;
       const Segment = live ? "label" : "span";
-      return (
+      const segment = (
         // NOTE: #311. The radio covers its whole segment, transparent, instead
         // of being an sr-only pixel: a hit test aimed at the radio (Playwright's
         // `check()`) used to land on the icon painted over that pixel and was
@@ -294,6 +294,19 @@ function SegmentedView<T extends string>({
             </span>
           )}
         </Segment>
+      );
+      // NOTE: fazer-ai/projects#1300. The name an icon alone does not show. Around every segment, the chosen
+      // one's turned off, so a choice never replaces the radio that has the focus.
+      return live && mode === "condensed" ? (
+        <Tooltip
+          key={option.value}
+          content={option.label}
+          disabled={isSelected}
+        >
+          {segment}
+        </Tooltip>
+      ) : (
+        segment
       );
     });
   }

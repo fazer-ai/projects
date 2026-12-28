@@ -15,6 +15,7 @@ import {
   menuContentCls,
   menuItemCls,
 } from "@/client/components/projects/ProjectMenu";
+import { isShown } from "@/client/hooks/useTriggerShown";
 import {
   MY_TASKS_PATHS,
   MY_TASKS_SCOPES,
@@ -229,6 +230,7 @@ export function ScopeTabs({
 
 // NOTE: the menu's links open another scope, which is another page: the switch there is a new
 // element, so the history state asks it to take the focus back, as a menu hands it to its trigger.
+// The current scope asks too: the choice closes an open search, and the tabs that fit again hide the button.
 const FOCUS_STATE = { focusScopeMenu: true };
 
 function ScopeMenu({
@@ -259,16 +261,16 @@ function ScopeMenu({
     if (!refocus) return;
     const button = trigger.current;
     const nav = button?.closest("nav");
-    if (!button || nav?.contains(document.activeElement)) return;
-    if (
-      handled.current &&
-      document.activeElement &&
-      document.activeElement !== document.body
-    )
-      return;
+    // NOTE: fazer-ai/projects#1300. A tab hidden with the focus on it keeps it until the browser notices, and
+    // then the document has it: only one still drawn counts.
+    const focused = document.activeElement;
+    const drawn = !!focused && isShown(focused);
+    if (!button || (drawn && nav?.contains(focused))) return;
+    if (handled.current && drawn && focused !== document.body) return;
     handled.current = true;
-    button.focus();
-    if (document.activeElement !== button)
+    // NOTE: the button too may hold the focus once hidden, where the tabs came back to fit.
+    if (isShown(button)) button.focus();
+    if (!isShown(button) || document.activeElement !== button)
       nav?.querySelector<HTMLElement>("a[aria-current=page]")?.focus();
   }, [refocus, always]);
   const active = tabs.find((tab) => tab.key === current);
@@ -287,8 +289,15 @@ function ScopeMenu({
           )}
         >
           <ScopeIcon tab={active} />
-          <span className="min-w-0 truncate">{active?.short}</span>
-          <TabCount count={active?.count} />
+          {/* NOTE: fazer-ai/projects#1300. The name shrinks first. What does not fit beside it, the count and
+              then the name itself, wraps to a second line this box does not show, rather than push the
+              arrow out. The empty first item is what lets the name wrap. */}
+          <span className="flex h-lh min-w-0 flex-wrap content-start items-center overflow-hidden before:h-lh before:w-0 before:content-['']">
+            <span className="min-w-6 flex-[1_1_0] truncate text-left">
+              {active?.short}
+            </span>
+            <TabCount count={active?.count} />
+          </span>
           <ChevronDown
             aria-hidden="true"
             className="h-3.5 w-3.5 shrink-0 text-text-muted transition-transform group-data-[state=open]:rotate-180"
@@ -300,6 +309,17 @@ function ScopeMenu({
           align="start"
           sideOffset={6}
           className={menuContentCls}
+          // NOTE: fazer-ai/projects#1300. With the pointer, an open search closes as the menu opens, so the
+          // tabs may be back, and the button hidden, before the menu closes and hands it the focus.
+          onCloseAutoFocus={(event) => {
+            const button = trigger.current;
+            if (!button?.isConnected || isShown(button)) return;
+            event.preventDefault();
+            button
+              .closest("nav")
+              ?.querySelector<HTMLElement>("a[aria-current=page]")
+              ?.focus();
+          }}
         >
           {tabs.map((tab) => {
             const isCurrent = tab.key === current;
@@ -307,7 +327,7 @@ function ScopeMenu({
               <DropdownMenuPrimitive.Item key={tab.key} asChild>
                 <Link
                   to={{ pathname: tab.to, search }}
-                  state={isCurrent ? undefined : FOCUS_STATE}
+                  state={FOCUS_STATE}
                   aria-current={isCurrent ? "page" : undefined}
                   className={cn(menuItemCls, "justify-between")}
                 >

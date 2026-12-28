@@ -5,7 +5,8 @@ import {
   useState,
 } from "react";
 
-const FADE_PX = 24;
+// NOTE: whoever scrolls something into the row's view leaves this much past it, or it stops under the fade.
+export const FADE_PX = 24;
 
 // NOTE: a row that scrolls sideways hides what is past its edges with nothing to say so. This
 // fades the edge that has more content behind it (both, in the middle of the row; none, when it

@@ -1,7 +1,14 @@
 /// <reference lib="dom" />
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { CalendarCheck2, ListChecks } from "lucide-react";
 import { MemoryRouter } from "react-router";
 import {
@@ -135,6 +142,119 @@ describe("ScopeTabs", () => {
           delete (HTMLElement.prototype as unknown as Record<string, unknown>)[
             key
           ];
+      }
+    }
+  });
+
+  // NOTE: fazer-ai/projects#1300. After a choice in the menu the new page draws its tabs, focuses the
+  // current one, and only then finds they do not fit: a browser leaves the focus on the hidden tab
+  // until the next frame, and then on the document.
+  test("a focused tab that gets hidden hands the focus to the menu's button, and the button hands it back", async () => {
+    const callbacks: ((entries: unknown[]) => void)[] = [];
+    const ambient = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      constructor(callback: (entries: unknown[]) => void) {
+        callbacks.push(callback);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    const proto = HTMLElement.prototype;
+    const { focus } = proto;
+    const own = (key: string) => Object.getOwnPropertyDescriptor(proto, key);
+    const saved = ["scrollWidth", "clientWidth", "checkVisibility"].map(
+      (key) => [key, own(key)] as const,
+    );
+    let room = 1000;
+    // NOTE: happy-dom reads no stylesheet: what the classes hide is told here.
+    const drawn = (el: Element) => !el.closest(".hidden, .sm\\:hidden");
+    const stub = (key: string, descriptor: PropertyDescriptor) =>
+      Object.defineProperty(proto, key, { configurable: true, ...descriptor });
+    stub("scrollWidth", { get: () => 400 });
+    stub("clientWidth", { get: () => room });
+    stub("checkVisibility", {
+      value(this: HTMLElement) {
+        return drawn(this);
+      },
+    });
+    proto.focus = function (this: HTMLElement) {
+      if (drawn(this)) focus.call(this);
+    };
+    try {
+      render(
+        <MemoryRouter
+          initialEntries={[
+            { pathname: "/today", state: { focusScopeMenu: true } },
+          ]}
+        >
+          <ScopeTabs tabs={TABS} current="today" />
+        </MemoryRouter>,
+      );
+      expect(document.activeElement?.getAttribute("aria-current")).toBe("page");
+      room = 300;
+      act(() => {
+        for (const callback of callbacks) callback([]);
+      });
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: /Today \(3\)/ }),
+      );
+      // NOTE: and back: the button, hidden with the focus on it, hands it to the current tab.
+      room = 1000;
+      act(() => {
+        for (const callback of callbacks) callback([]);
+      });
+      expect(document.activeElement?.getAttribute("aria-current")).toBe("page");
+
+      // NOTE: the current scope chosen again in the menu, with nothing asking for the focus before.
+      cleanup();
+      callbacks.length = 0;
+      room = 300;
+      render(
+        <MemoryRouter initialEntries={["/today"]}>
+          <ScopeTabs tabs={TABS} current="today" />
+        </MemoryRouter>,
+      );
+      const button = screen.getByRole("button", { name: /Today \(3\)/ });
+      fireEvent.pointerDown(button, { button: 0, ctrlKey: false });
+      fireEvent.click(screen.getByRole("menuitem", { name: /Today/ }));
+      room = 1000;
+      act(() => {
+        for (const callback of callbacks) callback([]);
+      });
+      expect(document.activeElement?.getAttribute("aria-current")).toBe("page");
+      expect(document.activeElement?.closest("nav")).not.toBeNull();
+
+      // NOTE: the tabs back while the menu is open, twice, as the second choice changes no state.
+      for (const _ of [1, 2]) {
+        room = 300;
+        act(() => {
+          for (const callback of callbacks) callback([]);
+        });
+        const again = screen.getByRole("button", { name: /Today \(3\)/ });
+        fireEvent.pointerDown(again, { button: 0, ctrlKey: false });
+        room = 1000;
+        act(() => {
+          for (const callback of callbacks) callback([]);
+        });
+        fireEvent.click(screen.getByRole("menuitem", { name: /Today/ }));
+        await waitFor(() =>
+          expect(
+            document.activeElement
+              ?.closest("nav")
+              ?.contains(document.activeElement),
+          ).toBe(true),
+        );
+        expect(document.activeElement?.getAttribute("aria-current")).toBe(
+          "page",
+        );
+      }
+    } finally {
+      proto.focus = focus;
+      globalThis.ResizeObserver = ambient;
+      for (const [key, original] of saved) {
+        if (original) Object.defineProperty(proto, key, original);
+        else delete (proto as unknown as Record<string, unknown>)[key];
       }
     }
   });

@@ -2004,7 +2004,16 @@ describeIntegration("no control is painted over on the app's pages", () => {
                     return [...bar.querySelectorAll("button, a, input")].every(
                       (el) => {
                         const r = el.getBoundingClientRect();
-                        return r.width === 0 || r.right <= edge + 1;
+                        if (r.width === 0) return true;
+                        // NOTE: fazer-ai/projects#1300. And no control's icon past its own edge: the
+                        // count pushed the scope button's arrow over the layout toggle.
+                        const inside = [
+                          ...el.querySelectorAll(":scope > svg"),
+                        ].every(
+                          (icon) =>
+                            icon.getBoundingClientRect().right <= r.right + 1,
+                        );
+                        return inside && r.right <= edge + 1;
                       },
                     );
                   },
@@ -2022,6 +2031,77 @@ describeIntegration("no control is painted over on the app's pages", () => {
           await page.close();
         }
         expect(past).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    },
+    120_000,
+  );
+  // NOTE: fazer-ai/projects#1300. The test above opens the search and then resizes the window, which
+  // measures the tabs again by itself. Here the window keeps its width, so only the search opening
+  // and closing can.
+  test.skipIf(!browserInstalled)(
+    "opening and closing a toolbar's search turns the scope tabs into the menu and back, with the window at one width",
+    async () => {
+      const cookieValue = await modalSession();
+      const context = await browser.newContext({
+        viewport: { width: 640, height: 700 },
+      });
+      try {
+        await context.addCookies([
+          { name: "projects_auth_token", value: cookieValue, url: origin },
+        ]);
+        await context.route(
+          (url) => url.origin !== new URL(origin).origin,
+          (route) => route.abort(),
+        );
+        const page = await context.newPage();
+        await page.addInitScript(() => {
+          localStorage.setItem("@app:language", "pt-BR");
+          localStorage.setItem("@app:density", "comfortable");
+        });
+        await page.goto(`${origin}/org/pessoas/ana`);
+        const bar = page.getByRole("toolbar").first();
+        const tab = bar.locator("nav a[aria-current=page]");
+        const menu = bar.locator("nav button[aria-haspopup=menu]");
+        const search = bar.getByRole("button", { name: "Filtrar esta lista" });
+        await search.waitFor({ timeout: 15_000 });
+        // NOTE: the narrowest window whose toolbar holds the tabs, which leaves no room for the field.
+        let width = 640;
+        for (; width <= 1280; width += 10) {
+          await page.setViewportSize({ width, height: 700 });
+          await page.waitForTimeout(100);
+          if (await tab.isVisible()) break;
+        }
+        expect(await tab.isVisible()).toBe(true);
+        // NOTE: more than once, since a change nobody observes is still measured now and then, when
+        // something else in the row changes size in the same frame.
+        for (let round = 0; round < 6; round += 1) {
+          await search.click();
+          await menu.waitFor({ state: "visible", timeout: 3_000 });
+          expect(await tab.isVisible()).toBe(false);
+          await page.keyboard.press("Escape");
+          await tab.waitFor({ state: "visible", timeout: 3_000 });
+          expect(await menu.isVisible()).toBe(false);
+        }
+        // NOTE: on a phone with the search open the button has room for its icon and arrow alone: its
+        // name goes whole, never cut to a sliver of its first letter.
+        await page.setViewportSize({ width: 400, height: 700 });
+        await search.click();
+        await page.waitForTimeout(300);
+        const name = await menu.evaluate((button) => {
+          const box = button.querySelector(".truncate")?.parentElement;
+          const text = button.querySelector(".truncate");
+          if (!box || !text) return null;
+          return {
+            shown:
+              text.getBoundingClientRect().top <
+              box.getBoundingClientRect().bottom - 1,
+            width: box.getBoundingClientRect().width,
+          };
+        });
+        expect(name?.width).toBeLessThan(24);
+        expect(name?.shown).toBe(false);
       } finally {
         await context.close();
       }
@@ -2062,8 +2142,11 @@ describeIntegration("no control is painted over on the app's pages", () => {
           .first()
           .waitFor({ state: "attached", timeout: 15_000 });
         const wide = await labels();
-        await page.setViewportSize({ width: 300, height: 900 });
+        await page.setViewportSize({ width: 260, height: 900 });
         await page.waitForTimeout(300);
+        // NOTE: fazer-ai/projects#1300. It did condense, or the return below would prove nothing (at
+        // 300px these labels still fit).
+        expect(await labels()).toBeLessThan(wide);
         await page.setViewportSize({ width: 1280, height: 900 });
         await page.waitForTimeout(300);
         expect(await labels()).toBe(wide);

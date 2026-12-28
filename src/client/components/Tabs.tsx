@@ -6,7 +6,7 @@ import {
   useLayoutEffect,
   useRef,
 } from "react";
-import { useEdgeFade } from "@/client/hooks/useEdgeFade";
+import { FADE_PX, useEdgeFade } from "@/client/hooks/useEdgeFade";
 import { cn } from "@/client/lib/utils";
 
 interface TabItemBase {
@@ -122,11 +122,15 @@ function TabsView({
       tab.offsetParent === list
         ? tab.offsetLeft
         : tab.offsetLeft - list.offsetLeft;
-    const right = left + tab.offsetWidth;
-    if (left < list.scrollLeft) list.scrollLeft = left;
-    else if (right > list.scrollLeft + list.clientWidth)
-      list.scrollLeft = right - list.clientWidth;
-  }, [selectedIndex]);
+    // NOTE: fazer-ai/projects#1300. An edge fades while a tab is past it, so the chosen one stops short of the
+    // fade. One too wide for the room between the two shows its start.
+    const from = left - (selectedIndex > 0 ? FADE_PX : 0);
+    const to =
+      left + tab.offsetWidth + (selectedIndex < tabs.length - 1 ? FADE_PX : 0);
+    if (from < list.scrollLeft) list.scrollLeft = from;
+    else if (to > list.scrollLeft + list.clientWidth)
+      list.scrollLeft = Math.min(from, to - list.clientWidth);
+  }, [selectedIndex, tabs.length]);
   useLayoutEffect(reveal, [reveal]);
   const fade = useEdgeFade(listRef, tabs.length, reveal);
 

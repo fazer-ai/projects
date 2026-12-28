@@ -11,6 +11,7 @@ import {
   within,
 } from "@testing-library/react";
 import { Archive, Bell, Inbox } from "lucide-react";
+import { useState } from "react";
 import {
   IconlessSegmentedControl,
   SegmentedControl,
@@ -75,6 +76,7 @@ function renderControl(onChange: (value: string) => void = () => {}) {
       options={OPTIONS}
       onChange={onChange}
     />,
+    { wrapper: TooltipPrimitive.Provider },
   );
 }
 
@@ -107,6 +109,39 @@ describe("SegmentedControl", () => {
     expect(nameOf("Unread")?.classList.contains("sr-only")).toBe(true);
     expect(nameOf("Archived")?.classList.contains("sr-only")).toBe(true);
     expect(group).toHaveTextContent("4");
+  });
+
+  // NOTE: fazer-ai/projects#1300.
+  test("a condensed option says its name in a tooltip, and the chosen one, which shows it, does not", async () => {
+    room = 450;
+    renderControl();
+    const radio = (name: RegExp) => screen.getByRole("radio", { name });
+    act(() => radio(/^All/).focus());
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    act(() => radio(/^Unread/).focus());
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Unread");
+  });
+
+  test("a condensed choice keeps the same radio, and the focus on it", () => {
+    room = 450;
+    function Chosen() {
+      const [value, setValue] = useState("all");
+      return (
+        <SegmentedControl
+          aria-label="Show"
+          value={value}
+          options={OPTIONS}
+          onChange={setValue}
+        />
+      );
+    }
+    render(<Chosen />, { wrapper: TooltipPrimitive.Provider });
+    const unread = screen.getByRole("radio", { name: /^Unread/ });
+    act(() => unread.focus());
+    fireEvent.click(unread);
+    expect(unread).toBeChecked();
+    expect(unread.isConnected).toBe(true);
+    expect(unread).toHaveFocus();
   });
 
   test("where even that does not fit, a button shows the chosen option and opens the others as a menu with a check on the chosen one", () => {
@@ -188,6 +223,7 @@ describe("SegmentedControl", () => {
           options={OPTIONS}
           onChange={() => {}}
         />,
+        { wrapper: TooltipPrimitive.Provider },
       );
       room = 450;
       act(() => {
@@ -238,6 +274,7 @@ describe("SegmentedControl", () => {
           options={OPTIONS}
           onChange={() => {}}
         />,
+        { wrapper: TooltipPrimitive.Provider },
       );
       fireEvent.pointerDown(
         screen.getByRole("button", { name: "Show All 19" }),
