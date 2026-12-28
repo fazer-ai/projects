@@ -23,6 +23,7 @@ import {
   useModalController,
 } from "@/client/components/Modal";
 import {
+  FillerDash,
   PagedListBar,
   PagedListBoundary,
   PageFillerRows,
@@ -177,8 +178,58 @@ export function AdminOrganizations() {
     });
   };
 
+  const statusOf = (organization: AdminOrganization) =>
+    organization.suspension ? (
+      // NOTE: the full width, so a long word in the reason breaks at the row's edge and does not widen it.
+      <div className="flex w-full flex-col gap-1">
+        <Badge variant="warning" className="self-start">
+          {t("organizations.suspended.badge", "Suspended")}
+        </Badge>
+        <span className="text-xs break-all text-text-secondary">
+          {organization.suspension.by
+            ? t("admin.organizations.suspendedBy", "By {{who}}", {
+                who:
+                  organization.suspension.by.name ??
+                  organization.suspension.by.email ??
+                  "",
+              })
+            : null}{" "}
+          <TimeCell value={organization.suspension.at} />
+        </span>
+        {organization.suspension.reason && (
+          <span className="text-xs break-words text-text-muted">
+            {organization.suspension.reason}
+          </span>
+        )}
+      </div>
+    ) : (
+      <Badge variant="success">
+        {t("admin.organizations.active", "Active")}
+      </Badge>
+    );
+  const actionOf = (organization: AdminOrganization) =>
+    organization.suspension ? (
+      <Button
+        variant="secondary"
+        size="sm"
+        onClick={() => requestReactivate(organization)}
+      >
+        <ShieldCheck aria-hidden="true" />
+        {t("admin.organizations.reactivate", "Reactivate")}
+      </Button>
+    ) : organization.id === "1" ? null : (
+      <Button
+        variant="danger"
+        size="sm"
+        onClick={() => suspendModal.open(organization)}
+      >
+        <ShieldBan aria-hidden="true" />
+        {t("admin.organizations.suspend", "Suspend")}
+      </Button>
+    );
+
   return (
-    <Card ref={sectionRef} className="@container">
+    <Card ref={sectionRef} className="@container/organizations">
       <h2 className="font-semibold text-text-primary">
         {t("admin.organizations.title", "Organizations")}
       </h2>
@@ -260,7 +311,53 @@ export function AdminOrganizations() {
           />
         }
       >
-        <div className="relative overflow-x-auto">
+        {/* NOTE: fazer-ai/projects#1301, as in Users. The table needs 160 spacing steps (640 px compact, 768 px
+            comfortable): below 48rem of the card's own width, never the window's, the organizations are
+            a list, so nothing scrolls sideways and the action stays in view. The one this width hides
+            measures 0 and is left out of the page's fit. */}
+        <ul className="flex flex-col @min-[48rem]/organizations:hidden">
+          {organizations.map((organization) => (
+            <li
+              key={organization.id}
+              data-page-row
+              className="flex items-start justify-between gap-3 border-t border-border/50 py-3 text-sm first:border-t-0 first:pt-0"
+            >
+              <div className="flex min-w-0 flex-col items-start gap-2">
+                <div className="wrap-anywhere">
+                  <span className="block text-text-primary">
+                    {organization.name}
+                  </span>
+                  <span className="block text-xs text-text-muted">
+                    /{organization.slug}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-muted">
+                  <span>
+                    {t("admin.organizations.members", "Members")}{" "}
+                    {organization.members}
+                  </span>
+                  <span className="flex min-w-0 gap-1">
+                    {t("admin.createdAt", "Created")}
+                    <TimeCell value={organization.createdAt} />
+                  </span>
+                </div>
+                {statusOf(organization)}
+              </div>
+              {actionOf(organization)}
+            </li>
+          ))}
+          <PageFillerRows
+            as="li"
+            className="flex-col items-start justify-center gap-2 border-t"
+            fields={
+              <>
+                <FillerDash />
+                <FillerDash />
+              </>
+            }
+          />
+        </ul>
+        <div className="relative hidden overflow-x-auto @min-[48rem]/organizations:block">
           {/* NOTE: fixed columns, so a page of other names never moves them. */}
           <table className="w-full min-w-160 table-fixed text-sm">
             <colgroup>
@@ -310,60 +407,8 @@ export function AdminOrganizations() {
                   <td className="px-2 py-3 text-text-secondary">
                     <TimeCell value={organization.createdAt} />
                   </td>
-                  <td className="px-2 py-3">
-                    {organization.suspension ? (
-                      <div className="flex flex-col gap-1">
-                        <Badge variant="warning" className="self-start">
-                          {t("organizations.suspended.badge", "Suspended")}
-                        </Badge>
-                        <span className="text-xs break-all text-text-secondary">
-                          {organization.suspension.by
-                            ? t(
-                                "admin.organizations.suspendedBy",
-                                "By {{who}}",
-                                {
-                                  who:
-                                    organization.suspension.by.name ??
-                                    organization.suspension.by.email ??
-                                    "",
-                                },
-                              )
-                            : null}{" "}
-                          <TimeCell value={organization.suspension.at} />
-                        </span>
-                        {organization.suspension.reason && (
-                          <span className="text-xs break-words text-text-muted">
-                            {organization.suspension.reason}
-                          </span>
-                        )}
-                      </div>
-                    ) : (
-                      <Badge variant="success">
-                        {t("admin.organizations.active", "Active")}
-                      </Badge>
-                    )}
-                  </td>
-                  <td className="px-2 py-3">
-                    {organization.suspension ? (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => requestReactivate(organization)}
-                      >
-                        <ShieldCheck aria-hidden="true" />
-                        {t("admin.organizations.reactivate", "Reactivate")}
-                      </Button>
-                    ) : organization.id === "1" ? null : (
-                      <Button
-                        variant="danger"
-                        size="sm"
-                        onClick={() => suspendModal.open(organization)}
-                      >
-                        <ShieldBan aria-hidden="true" />
-                        {t("admin.organizations.suspend", "Suspend")}
-                      </Button>
-                    )}
-                  </td>
+                  <td className="px-2 py-3">{statusOf(organization)}</td>
+                  <td className="px-2 py-3">{actionOf(organization)}</td>
                 </tr>
               ))}
               <PageFillerRows as="tr" columns={5} />

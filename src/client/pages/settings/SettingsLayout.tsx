@@ -212,7 +212,11 @@ export function SettingsLayout() {
             </header>
           ) : (
             <header>
-              <h1 className="text-2xl font-semibold text-text-primary">
+              <h1
+                tabIndex={-1}
+                data-sections-title=""
+                className="text-2xl font-semibold text-text-primary focus:outline-none"
+              >
                 {title}
               </h1>
               <p className="mt-1 text-sm text-text-muted">

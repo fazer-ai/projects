@@ -274,7 +274,13 @@ export function AdminLayout({
             </header>
           ) : (
             <header className="flex flex-col gap-1">
-              <h1 className="text-2xl font-bold text-text-primary">{title}</h1>
+              <h1
+                tabIndex={-1}
+                data-sections-title=""
+                className="text-2xl font-bold text-text-primary focus:outline-none"
+              >
+                {title}
+              </h1>
               {/* NOTE: fazer-ai/docs#49. Installing, updating and backing up the instance are in the
                   self-hosted guide, in the interface's language. */}
               <p className="text-sm text-text-secondary">

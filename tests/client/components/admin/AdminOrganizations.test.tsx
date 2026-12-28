@@ -62,6 +62,15 @@ function page(rows: ReturnType<typeof organization>[]) {
   };
 }
 
+// NOTE: fazer-ai/projects#1301. The list and the table are both on the page, one hidden by the card's width,
+// which happy-dom does not measure: a row is read in the table.
+const inTable = { ignore: "ul[class*=organizations] *" };
+const row = {
+  getByText: (text: string) => screen.getByText(text, inTable),
+  queryByText: (text: string) => screen.queryByText(text, inTable),
+  findByText: (text: string) => screen.findByText(text, inTable),
+};
+
 function mount() {
   render(
     <ToastProvider>
@@ -100,8 +109,8 @@ describe("AdminOrganizations", () => {
       told.push((event as CustomEvent).detail?.organizationId);
     window.addEventListener("organization:suspended", listen);
     mount();
-    const acme = (await screen.findByText("Acme")).closest("tr") as HTMLElement;
-    const casa = screen.getByText("Casa").closest("tr") as HTMLElement;
+    const acme = (await row.findByText("Acme")).closest("tr") as HTMLElement;
+    const casa = row.getByText("Casa").closest("tr") as HTMLElement;
     expect(within(casa).queryByRole("button", { name: /Suspend/ })).toBeNull();
 
     fireEvent.click(within(acme).getByRole("button", { name: /Suspend/ }));
@@ -127,7 +136,7 @@ describe("AdminOrganizations", () => {
         ],
       ]),
     );
-    const after = (await screen.findByText("spam pelo convite")).closest(
+    const after = (await row.findByText("spam pelo convite")).closest(
       "tr",
     ) as HTMLElement;
     expect(within(after).getByText("Suspended")).toBeInTheDocument();
@@ -151,7 +160,7 @@ describe("AdminOrganizations", () => {
     });
     restore = fake.restore;
     mount();
-    const acme = (await screen.findByText("Acme")).closest("tr") as HTMLElement;
+    const acme = (await row.findByText("Acme")).closest("tr") as HTMLElement;
     fireEvent.click(within(acme).getByRole("button", { name: /Reactivate/ }));
     const dialog = await screen.findByRole("dialog");
     expect(fake.writes()).toEqual([]);
@@ -165,12 +174,34 @@ describe("AdminOrganizations", () => {
         ["DELETE", "/api/admin/organizations/7/suspension"],
       ]),
     );
-    const row = (await screen.findByText("Active")).closest(
-      "tr",
-    ) as HTMLElement;
+    const back = (await row.findByText("Active")).closest("tr") as HTMLElement;
     expect(
-      within(row).getByRole("button", { name: /Suspend/ }),
+      within(back).getByRole("button", { name: /Suspend/ }),
     ).toBeInTheDocument();
+  });
+
+  // NOTE: fazer-ai/projects#1301. What a card too narrow for the table shows instead of it.
+  test("the list has every value of the table's row, and its button suspends", async () => {
+    const fake = installFakeApi({
+      "GET /api/admin/organizations": () =>
+        page([
+          organization("7", "Acme", true),
+          organization("8", "Beta", false),
+        ]),
+    });
+    restore = fake.restore;
+    mount();
+    await row.findByText("Acme");
+    const items = document.querySelectorAll<HTMLElement>("li[data-page-row]");
+    const cells = document.querySelectorAll<HTMLElement>("tr[data-page-row]");
+    expect(items).toHaveLength(2);
+    for (const [index, item] of [...items].entries())
+      for (const cell of cells[index]?.querySelectorAll("td") ?? [])
+        expect(item.textContent).toContain(cell.textContent ?? "");
+    fireEvent.click(
+      within(items[1] as HTMLElement).getByRole("button", { name: /Suspend/ }),
+    );
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Beta");
   });
 
   // NOTE: Codex r1 on #895. A reactivation whose answer is lost on the way (the connection dropped
@@ -190,7 +221,7 @@ describe("AdminOrganizations", () => {
     });
     restore = fake.restore;
     mount();
-    const acme = (await screen.findByText("Acme")).closest("tr") as HTMLElement;
+    const acme = (await row.findByText("Acme")).closest("tr") as HTMLElement;
     fireEvent.click(within(acme).getByRole("button", { name: /Reactivate/ }));
     const dialog = await screen.findByRole("dialog");
     await act(async () => {
@@ -206,7 +237,7 @@ describe("AdminOrganizations", () => {
         fake.calls.filter((c) => c.method === "GET").length,
       ).toBeGreaterThanOrEqual(2),
     );
-    expect(await screen.findByText("Active")).toBeInTheDocument();
+    expect(await row.findByText("Active")).toBeInTheDocument();
   });
 
   // NOTE: Codex r6 on #895. A suspension whose answer is lost may have committed: the list is read again
@@ -231,7 +262,7 @@ describe("AdminOrganizations", () => {
       told.push((event as CustomEvent).detail?.organizationId);
     window.addEventListener("organization:suspended", listen);
     mount();
-    const acme = (await screen.findByText("Acme")).closest("tr") as HTMLElement;
+    const acme = (await row.findByText("Acme")).closest("tr") as HTMLElement;
     fireEvent.click(within(acme).getByRole("button", { name: /Suspend/ }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByRole("textbox"), {
@@ -244,9 +275,9 @@ describe("AdminOrganizations", () => {
       await within(dialog).findByText("Could not suspend the organization"),
     ).toBeInTheDocument();
     await waitFor(() =>
-      expect(
-        screen.getByText("Acme").closest("tr")?.textContent ?? "",
-      ).toContain("Suspended"),
+      expect(row.getByText("Acme").closest("tr")?.textContent ?? "").toContain(
+        "Suspended",
+      ),
     );
     // NOTE: Codex r20 on #895. The suspension did commit: the device is told, as on a success.
     await waitFor(() => expect(told).toEqual(["7"]));
@@ -275,7 +306,7 @@ describe("AdminOrganizations", () => {
       told.push((event as CustomEvent).detail?.organizationId);
     window.addEventListener("organization:suspended", listen);
     mount();
-    await screen.findByText("Acme");
+    await row.findByText("Acme");
     window.removeEventListener("organization:suspended", listen);
     expect(told).toEqual(["7"]);
   });
@@ -309,19 +340,19 @@ describe("AdminOrganizations", () => {
       told.push((event as CustomEvent).detail?.organizationId);
     window.addEventListener("organization:suspended", listen);
     mount();
-    await screen.findByText("Acme");
+    await row.findByText("Acme");
     expect(told).toEqual(["7"]);
     fireEvent.click(screen.getByRole("button", { name: "Page 2" }));
-    await screen.findByText("Beta");
+    await row.findByText("Beta");
     fireEvent.click(screen.getByRole("button", { name: "Page 1" }));
-    await screen.findByText("Acme");
+    await row.findByText("Acme");
     expect(told).toEqual(["7"]);
     members = [{ id: "7", suspended: true }];
     fireEvent.click(screen.getByRole("button", { name: "Page 2" }));
-    await screen.findByText("Beta");
+    await row.findByText("Beta");
     members = [{ id: "7", suspended: false }];
     fireEvent.click(screen.getByRole("button", { name: "Page 1" }));
-    await screen.findByText("Acme");
+    await row.findByText("Acme");
     await waitFor(() => expect(told).toEqual(["7", "7"]));
     window.removeEventListener("organization:suspended", listen);
   });
@@ -361,7 +392,7 @@ describe("AdminOrganizations", () => {
     });
     restore = fake.restore;
     mount();
-    await screen.findByText("Acme");
+    await row.findByText("Acme");
     expect(screen.getByText("1 to 20 of 21")).toBeInTheDocument();
     // NOTE: one bar, at the top of the table, beside the search.
     const bars = screen.getAllByRole("navigation", {
@@ -377,12 +408,12 @@ describe("AdminOrganizations", () => {
       bar.parentElement?.parentElement?.contains(screen.getByRole("textbox")),
     ).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Page 2" }));
-    expect(await screen.findByText("Beta")).toBeInTheDocument();
-    expect(screen.queryByText("Acme")).toBeNull();
+    expect(await row.findByText("Beta")).toBeInTheDocument();
+    expect(row.queryByText("Acme")).toBeNull();
     expect(screen.getByText("21 to 21 of 21")).toBeInTheDocument();
     shrunk = true;
     fireEvent.click(screen.getByRole("button", { name: "Page 1" }));
-    expect(await screen.findByText("Acme")).toBeInTheDocument();
+    expect(await row.findByText("Acme")).toBeInTheDocument();
     expect(screen.getByText("1 to 20 of 20")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Page 2" })).toBeNull();
     expect(
@@ -407,7 +438,7 @@ describe("AdminOrganizations", () => {
     });
     restore = fake.restore;
     mount();
-    const acme = (await screen.findByText("Acme")).closest("tr") as HTMLElement;
+    const acme = (await row.findByText("Acme")).closest("tr") as HTMLElement;
     fireEvent.click(within(acme).getByRole("button", { name: /Suspend/ }));
     let dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByRole("textbox"), {
@@ -417,7 +448,7 @@ describe("AdminOrganizations", () => {
       fireEvent.click(within(dialog).getByRole("button", { name: "Suspend" }));
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    const beta = screen.getByText("Beta").closest("tr") as HTMLElement;
+    const beta = row.getByText("Beta").closest("tr") as HTMLElement;
     fireEvent.click(within(beta).getByRole("button", { name: /Suspend/ }));
     dialog = await screen.findByRole("dialog");
     expect(

@@ -26,6 +26,7 @@ Gabriel approved the pattern on 07/12/2026 for every such screen. The references
 
 - **Named when there are two or more.** A screen with one group shows no group name in either layout. `SectionsLayout` drops it on its own, so a screen whose groups thin out (a switch turned off) never shows a lone title.
 - **Grouped by what the person comes to do**, in the order they reach for it, with the first section of the first group being the one the root opens on a wide screen. Settings: Account (Profile, Security), Preferences (Preferences, Notifications), Organization (Organization, Usage, Export and import) and Tools (Agents, Reports, About). Admin: Accounts (Users, Organizations, Agents and keys), Reported problems (Reported problems, Report destinations) and Instance (MCP clients, Limits, Scheduled deletions, Community Pro in the Cloud).
+- **The focus never falls to the document** (fazer-ai/projects#1301). A section picked from a list still shown on a window that widened leaves it on the section's link in the column, and going back from a section with no link in the list leaves it on the screen's title, which carries `data-sections-title` and `tabIndex={-1}`.
 - **A section that is off drops out of its group** (the reports with `BUG_REPORTS_ENABLED=false`, Agents and keys for a member of the organization), and a group left empty drops out. The screen filters before it builds the groups, in its `*_GROUPS` and `*_SECTIONS` lists, with the labels' magic comments above them ([`docs/i18n.md`](i18n.md)).
 
 ## Marks
@@ -34,7 +35,7 @@ A count (`count`, with `countLabel` for a screen reader, which hears the words o
 
 ## Content that depends on the width
 
-The content beside the column is narrower than the window suggests, so a section that switches its own layout by width reads its own box, never the viewport. The Admin's users are the example: the table needs 180 spacing steps (720 px compact, 864 px comfortable), so it shows from 54rem of its card (`@container/users`), and below that the card lists the users, each with both of the table's dates under their columns' names. A laptop at 1366 px beside the column gets the list and 1920 px gets the table, with no card scrolling sideways. The agents and keys do the same from 55rem of their card.
+The content beside the column is narrower than the window suggests, so a section that switches its own layout by width reads its own box, never the viewport. The Admin's users are the example: the table needs 180 spacing steps (720 px compact, 864 px comfortable), so it shows from 54rem of its card (`@container/users`), and below that the card lists the users, each with both of the table's dates under their columns' names. A laptop at 1366 px beside the column gets the list and 1920 px gets the table, with no card scrolling sideways. The agents and keys do the same from 55rem of their card. The organizations do the same below 48rem, and a problem report stacks below 44rem of the list (fazer-ai/projects#1301).
 
 ## Tests
 

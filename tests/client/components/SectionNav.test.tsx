@@ -70,13 +70,20 @@ function Screen({ groups }: { groups: SectionGroup[] }) {
   );
 }
 
-function FocusScreen() {
+function FocusScreen({ hides }: { hides?: string }) {
   const { pathname } = useLocation();
-  const active = activeSection(TWO_GROUPS, pathname);
+  // NOTE: `hides` has no link except while it is open, as Agents and keys for a member.
+  const groups = TWO_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter(
+      (item) => item.to !== hides || sectionPath(pathname) === hides,
+    ),
+  }));
+  const active = activeSection(groups, pathname);
   return (
     <SectionsLayout
       navLabel="Sections"
-      groups={TWO_GROUPS}
+      groups={groups}
       atRoot={sectionPath(pathname) === "/x"}
       active={active}
       header={({ detail }) =>
@@ -87,7 +94,9 @@ function FocusScreen() {
             title={active?.label ?? ""}
           />
         ) : (
-          <h1>Root</h1>
+          <h1 tabIndex={-1} data-sections-title="">
+            Root
+          </h1>
         )
       }
     >
@@ -288,6 +297,97 @@ describe("SectionNav", () => {
     expect(document.activeElement?.tagName).toBe("H1");
     fireEvent.click(screen.getByRole("link", { name: "Back" }));
     expect(document.activeElement?.getAttribute("href")).toBe("/x/b");
+  });
+
+  // NOTE: fazer-ai/projects#1301.
+  test("a list still shown after the window widened leaves the focus on the column's link", () => {
+    const observers: (() => void)[] = [];
+    const real = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      constructor(callback: () => void) {
+        observers.push(callback);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    try {
+      restoreWidth = setSectionsWidth(390);
+      render(
+        <MemoryRouter initialEntries={["/x"]}>
+          <FocusScreen />
+        </MemoryRouter>,
+      );
+      restoreWidth();
+      restoreWidth = setSectionsWidth(1024);
+      act(() => {
+        for (const read of observers) read();
+      });
+      const link = screen.getByRole("link", { name: "Beta" });
+      link.focus();
+      fireEvent.click(link);
+      expect(link.isConnected).toBe(false);
+      expect(document.activeElement).toBe(
+        document.querySelector('[data-section-rail] [data-section-to="/x/b"]'),
+      );
+    } finally {
+      globalThis.ResizeObserver = real;
+    }
+  });
+
+  test("the root that opens its first section by itself takes no focus", () => {
+    restoreWidth = setSectionsWidth(1024);
+    renderLayout("/x", TWO_GROUPS);
+    expect(screen.getByTestId("where").textContent).toBe("/x/a");
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  test("back from a section with no link in the list, the focus is on the screen's title", () => {
+    restoreWidth = setSectionsWidth(390);
+    render(
+      <MemoryRouter initialEntries={["/x/b"]}>
+        <FocusScreen hides="/x/b" />
+      </MemoryRouter>,
+    );
+    const back = screen.getByRole("link", { name: "Back" });
+    back.focus();
+    fireEvent.click(back);
+    expect(screen.queryByRole("link", { name: "Beta" })).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: "Root" }),
+    );
+  });
+
+  test("the column watches its groups, one that comes later included", () => {
+    let watched: Element[] = [];
+    const real = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      mine: Element[] = [];
+      observe(element: Element) {
+        this.mine.push(element);
+        watched.push(element);
+      }
+      unobserve() {}
+      disconnect() {
+        watched = watched.filter((element) => !this.mine.includes(element));
+      }
+    } as unknown as typeof ResizeObserver;
+    try {
+      restoreWidth = setSectionsWidth(1024);
+      const at = (groups: SectionGroup[]) => (
+        <MemoryRouter initialEntries={["/x/a"]}>
+          <Screen groups={groups} />
+        </MemoryRouter>
+      );
+      const { rerender } = render(at(ONE_GROUP));
+      rerender(at(TWO_GROUPS));
+      const rail = document.querySelector("[data-section-rail]");
+      expect(rail?.children).toHaveLength(2);
+      for (const group of rail?.children ?? [])
+        expect(watched).toContain(group);
+    } finally {
+      globalThis.ResizeObserver = real;
+    }
   });
 
   test("wide, nothing takes the focus when a section opens", () => {

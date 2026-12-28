@@ -386,7 +386,9 @@ export function AdminBugReportsPage() {
           />
         }
       >
-        <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-bg-primary">
+        {/* NOTE: fazer-ai/projects#1301. Below 44rem of the list's own width, never the window's, a report's
+            two fixed columns leave its text too little room, and the row stacks. */}
+        <ul className="@container/reports divide-y divide-border overflow-hidden rounded-lg border border-border bg-bg-primary">
           {reports.items.map((report) => (
             <li key={report.id} data-page-row>
               <ReportRow
@@ -401,13 +403,13 @@ export function AdminBugReportsPage() {
             className="gap-3 border-b border-border/40 px-3"
             fields={
               <>
-                <span className="w-44 shrink-0 pl-4">
+                <span className="hidden w-44 shrink-0 pl-4 @min-[44rem]/reports:block">
                   <FillerDash className="text-xs" />
                 </span>
                 <span className="min-w-0 flex-1">
                   <FillerDash className="text-sm" />
                 </span>
-                <span className="w-40 shrink-0 text-right">
+                <span className="hidden w-40 shrink-0 text-right @min-[44rem]/reports:block">
                   <FillerDash className="text-xs" />
                 </span>
               </>
@@ -461,9 +463,9 @@ function ReportRow({
     <button
       type="button"
       onClick={onOpen}
-      className="flex w-full flex-col gap-1 px-3 py-2 text-left hover:bg-bg-hover sm:flex-row sm:items-start sm:gap-3"
+      className="flex w-full flex-col gap-1 px-3 py-2 text-left hover:bg-bg-hover @min-[44rem]/reports:flex-row @min-[44rem]/reports:items-start @min-[44rem]/reports:gap-3"
     >
-      <div className="flex shrink-0 items-center gap-2 sm:w-44 sm:pt-0.5">
+      <div className="flex shrink-0 items-center gap-2 @min-[44rem]/reports:w-44 @min-[44rem]/reports:pt-0.5">
         <span
           className={cn("size-2 shrink-0 rounded-full", {
             "bg-accent-solid": activity.newReply,
@@ -472,11 +474,11 @@ function ReportRow({
           aria-hidden="true"
         />
         <BugReportStatusBadge status={server.status} />
-        <span className="ml-auto text-xs whitespace-nowrap text-text-muted sm:hidden">
+        <span className="ml-auto text-xs whitespace-nowrap text-text-muted @min-[44rem]/reports:hidden">
           {formatRelativeTime(activity.lastActivityAt, language)}
         </span>
       </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5 pl-4 sm:pl-0">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5 pl-4 @min-[44rem]/reports:pl-0">
         <p className="line-clamp-2 text-sm break-words text-text-primary">
           {activity.newReply && (
             <span className="sr-only">
@@ -490,9 +492,9 @@ function ReportRow({
         </p>
         <p className="truncate text-xs text-text-muted">{meta.join(" · ")}</p>
       </div>
-      {/* NOTE: a fixed width from `sm`, like the status column, so the description column keeps its
+      {/* NOTE: a fixed width when side by side, like the status column, so the description column keeps its
           width from one page to the next whatever the counts and the relative time read (#684). */}
-      <div className="flex shrink-0 items-center gap-3 pl-4 text-xs text-text-muted sm:w-40 sm:justify-end sm:pt-0.5 sm:pl-0">
+      <div className="flex shrink-0 items-center gap-3 pl-4 text-xs text-text-muted @min-[44rem]/reports:w-40 @min-[44rem]/reports:justify-end @min-[44rem]/reports:pt-0.5 @min-[44rem]/reports:pl-0">
         {report.attachments.length > 0 && (
           <span className="inline-flex items-center gap-0.5">
             <Paperclip className="size-3" aria-hidden="true" />
@@ -517,7 +519,7 @@ function ReportRow({
         )}
         <time
           dateTime={activity.lastActivityAt}
-          className="hidden whitespace-nowrap sm:inline"
+          className="hidden whitespace-nowrap @min-[44rem]/reports:inline"
         >
           <span className="sr-only">
             {formatDateTime(activity.lastActivityAt, language)}

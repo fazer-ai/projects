@@ -143,7 +143,12 @@ function SectionRail({
   // NOTE: Codex r4 on #1265. The column scrolls on its own once capped, so the active link is
   // brought into it (and only it: the page and the focus stay where they are) on arrival, on
   // history navigation and when the room changes.
+  // NOTE: fazer-ai/projects#1301. A link or a group that comes or goes (Agents and keys, once the session
+  // confirms a promotion) moves the active link without the column's box changing size, so the groups
+  // are watched too, and watched again when one comes or goes.
   const activeTo = active?.to;
+  const groupIds = groups.map((group) => group.id).join();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the groups on screen are what is watched.
   useLayoutEffect(() => {
     const rail = ref.current;
     if (!rail || !activeTo) return;
@@ -161,8 +166,9 @@ function SectionRail({
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(show);
     observer.observe(rail);
+    for (const group of rail.children) observer.observe(group);
     return () => observer.disconnect();
-  }, [activeTo]);
+  }, [activeTo, groupIds]);
   return (
     <nav
       ref={ref}
@@ -363,26 +369,42 @@ export function SectionsLayout({
   // leaves the scroll alone.
   const shown = atRoot ? "" : (active?.to ?? "");
   const lastShown = useRef(shown);
+  const lastIndex = useRef(showIndex);
   // NOTE: on a narrow screen the link that was used unmounts with the list (or the way back with the
   // section), so the focus goes where the person arrived: the section's title, or the list's link to
-  // the section they left. Neither exists where the screen is wide, whose column stays mounted and
-  // keeps its focus.
+  // the section they left. Where the screen is wide the column stays mounted and keeps its focus.
+  // NOTE: fazer-ai/projects#1301. Two ways leave no such place: the list still shown after the window
+  // widened, whose section opens beside the column, and a section with no link in the list. The focus
+  // then goes to the section's link in the column, or to the screen's title over the list. The root
+  // that opens its first section by itself was no list: nobody was there, and the focus stays put.
   useEffect(() => {
     const left = lastShown.current;
+    const fromIndex = lastIndex.current;
+    lastIndex.current = showIndex;
     if (left === shown) return;
     lastShown.current = shown;
     scrollerOf(box.current)?.scrollTo({ top: 0 });
+    const lost =
+      !document.activeElement || document.activeElement === document.body;
     const target = shown
-      ? box.current?.querySelector<HTMLElement>("[data-section-title]")
-      : [
+      ? (box.current?.querySelector<HTMLElement>("[data-section-title]") ??
+        (lost && fromIndex
+          ? box.current?.querySelector<HTMLElement>(
+              `[data-section-rail] [data-section-to="${CSS.escape(shown)}"]`,
+            )
+          : null))
+      : ([
           ...(box.current?.querySelectorAll<HTMLElement>(
             "nav[data-section-index] a",
           ) ?? []),
-        ].find((link) => link.dataset.sectionTo === left);
+        ].find((link) => link.dataset.sectionTo === left) ??
+        (lost && showIndex
+          ? box.current?.querySelector<HTMLElement>("[data-sections-title]")
+          : null));
     // NOTE: a section's title is at the top just scrolled to. The list's link may sit below a short
     // screen's fold, so it scrolls into view with the focus.
     target?.focus({ preventScroll: !!shown });
-  }, [shown]);
+  }, [shown, showIndex]);
   return (
     <div ref={box} data-sections="" className="flex flex-col gap-6">
       {redirect && <Navigate to={first.href ?? first.to} replace />}
