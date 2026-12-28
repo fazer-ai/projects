@@ -1417,7 +1417,13 @@ function describeFrames(frames: ModalFrame[]): string {
 }
 
 type ModalRecording = {
-  frames: { t: number; top: number; height: number; gone: boolean }[];
+  frames: {
+    t: number;
+    read: number;
+    top: number;
+    height: number;
+    gone: boolean;
+  }[];
   events: { t: number; type: string }[];
   running: boolean;
 };
@@ -1426,7 +1432,9 @@ type ModalRecording = {
 // does not scale them), and the time of every pointer, click and key event, until the dialog is gone
 // or the recording is stopped. A frame is timed when its requestAnimationFrame runs, before it is
 // painted, and read when the message posted from there arrives, after: a frame timed before an
-// event was decided before it, even when the event is handled before the message arrives.
+// event was decided before it, even when the event is handled before the message arrives. What the
+// event changed can already be in what such a frame reads, on a slow machine: `read` says when that
+// was.
 async function startModalRecording(page: Page): Promise<void> {
   await page.evaluate(() => {
     const w = window as unknown as { __rec: ModalRecording };
@@ -1450,14 +1458,16 @@ async function startModalRecording(page: Page): Promise<void> {
       if (!rec.running) return;
       const dialog = document.querySelector<HTMLElement>("[role='dialog']");
       const t = message.data;
+      const read = performance.now();
       if (!dialog) {
-        rec.frames.push({ t, top: 0, height: 0, gone: true });
+        rec.frames.push({ t, read, top: 0, height: 0, gone: true });
         rec.running = false;
         return;
       }
       const style = getComputedStyle(dialog);
       rec.frames.push({
         t,
+        read,
         top: Math.round(Number.parseFloat(style.top) * 10) / 10,
         height: Math.round(Number.parseFloat(style.height) * 10) / 10,
         gone: false,
@@ -6034,7 +6044,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
                     const mark =
                       f.t < (acted?.t ?? 0)
                         ? "s"
-                        : f.t < (lifted ?? Infinity)
+                        : f.read < (lifted ?? Infinity)
                           ? "p"
                           : "r";
                     return `${mark}${f.top}+${f.height}`;
@@ -6065,13 +6075,14 @@ describeIntegration("no control is painted over on the app's pages", () => {
               }
               // NOTE: what has to hold still: from the action to the end for a close (the backdrop's
               // pointerdown is outside the dialog, so for it from the click that closes it), and from
-              // the press to the release for a press that does not close.
+              // the press to the release for a press that does not close (a frame timed before the
+              // release and read after it already has the released height).
               const from =
                 name === "the backdrop clicked"
                   ? (at("click", grew) ?? 0)
                   : acted.t;
               const still = shown.filter(
-                (f) => f.t > from && (closes || f.t < (lifted ?? Infinity)),
+                (f) => f.t > from && (closes || f.read < (lifted ?? Infinity)),
               );
               // NOTE: a press inside freezes the box at the frame painted before it. The backdrop's
               // click closes through a React update that may commit a frame later, so the slide can
