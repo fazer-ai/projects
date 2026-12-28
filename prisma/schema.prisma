@@ -47,6 +47,9 @@ model User {
   // proves no mailbox. Proving the address (Google, a code, a reset by code) drops that password and the
   // passkeys and second step added under it.
   passwordUnproven          Boolean   @default(false) @map("password_unproven")
+  // NOTE: fazer-ai/projects#859 (docs/saas.md, section 3.8). How many organizations the person may own, when
+  // the operator set a number for them; null is the plans' own limit.
+  organizationLimit         Int?      @map("organization_limit")
   // NOTE: two-step verification (TOTP). Both secrets are encryptJson ciphertext, never the base32
   // value: a TOTP secret is a credential. `totp_secret` and `totp_enabled_at` are set together when
   // an enrollment is confirmed; `totp_pending_secret` holds the secret shown on screen until a code

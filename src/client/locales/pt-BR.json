@@ -140,6 +140,17 @@
     "noPendingUsers": "Nenhuma conta aguarda verificação.",
     "noUsers": "Nenhum usuário encontrado",
     "noUsersForSearch": "Nenhum usuário corresponde a esta busca.",
+    "organizationLimit": {
+      "byDefault": "Limite de organizações: {{limit}} (padrão)",
+      "default": "{{limit}} (padrão)",
+      "exception": "Limite de organizações: {{limit}}",
+      "failed": "Não foi possível mudar o limite",
+      "field": "Organizações",
+      "help": "De quantas organizações essa pessoa pode ser dona. Se você reduzir o limite, ela mantém as que já tem e só pode se tornar dona de outras quando estiver abaixo do limite.",
+      "saved": "Limite alterado",
+      "short": "Limite: {{limit}}",
+      "title": "Limite de organizações"
+    },
     "organizations": {
       "active": "Ativa",
       "empty": "Nenhuma organização encontrada para esta busca.",

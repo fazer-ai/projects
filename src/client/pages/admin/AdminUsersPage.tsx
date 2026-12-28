@@ -27,6 +27,10 @@ import {
 } from "@/client/components";
 import { Avatar } from "@/client/components/Avatar";
 import {
+  type LimitedPerson,
+  UserOrganizationLimitModal,
+} from "@/client/components/admin/UserOrganizationLimit";
+import {
   FillerDash,
   PagedListBar,
   PagedListBoundary,
@@ -96,6 +100,9 @@ export function AdminUsersPage() {
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const confirmRole = useModalController<ConfirmPayload>();
   const confirmPending = useModalController<ConfirmPayload>();
+  // NOTE: fazer-ai/projects#859. Null with no plans: no limit, so no exception to offer.
+  const organizationLimitModal = useModalController<LimitedPerson>();
+  const organizationLimitDefault = stats?.organizationLimit ?? null;
 
   // NOTE: `quiet` keeps the cards on screen while they are read again (the window's focus).
   const fetchStats = useCallback(async (quiet = false) => {
@@ -384,6 +391,34 @@ export function AdminUsersPage() {
       )}
     </span>
   );
+  // NOTE: fazer-ai/projects#859. The number in force, which the tooltip tells apart from an exception.
+  const organizationLimitOf = (user: AdminUser, byDefault: number) => {
+    const limit = user.organizationLimit ?? byDefault;
+    const label =
+      user.organizationLimit == null
+        ? t(
+            "admin.organizationLimit.byDefault",
+            "Organization limit: {{limit}} (default)",
+            { limit },
+          )
+        : t(
+            "admin.organizationLimit.exception",
+            "Organization limit: {{limit}}",
+            { limit },
+          );
+    return (
+      <Tooltip content={label}>
+        <button
+          type="button"
+          onClick={() => organizationLimitModal.open(user)}
+          aria-label={label}
+          className="rounded border border-border bg-bg-tertiary px-2 py-1 text-xs font-medium whitespace-nowrap text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary"
+        >
+          {t("admin.organizationLimit.short", "Limit: {{limit}}", { limit })}
+        </button>
+      </Tooltip>
+    );
+  };
   const actionsOf = (user: AdminUser) => {
     const disabled = user.id === currentUser?.id && user.role === "ADMIN";
     const isAdmin = user.role === "ADMIN";
@@ -423,38 +458,42 @@ export function AdminUsersPage() {
             </button>
           </span>
         ) : (
-          <Tooltip content={tooltip}>
-            <button
-              type="button"
-              onClick={() => {
-                if (disabled) return;
-                requestToggleRole(user);
-              }}
-              aria-disabled={disabled || undefined}
-              className={cn(
-                "inline-flex items-center gap-1 rounded border border-border px-2 py-1 text-xs font-medium whitespace-nowrap transition-colors",
-                {
-                  "bg-bg-tertiary text-text-secondary hover:bg-bg-hover hover:text-text-primary":
-                    !disabled,
-                  "cursor-not-allowed bg-bg-tertiary text-text-muted opacity-50":
-                    disabled,
-                },
-              )}
-              aria-label={tooltip}
-            >
-              {isAdmin ? (
-                <>
-                  <ShieldOff className="h-3 w-3" aria-hidden="true" />
-                  {t("admin.demote", "Demote")}
-                </>
-              ) : (
-                <>
-                  <Shield className="h-3 w-3" aria-hidden="true" />
-                  {t("admin.promote", "Promote")}
-                </>
-              )}
-            </button>
-          </Tooltip>
+          <span className="flex items-center gap-1">
+            <Tooltip content={tooltip}>
+              <button
+                type="button"
+                onClick={() => {
+                  if (disabled) return;
+                  requestToggleRole(user);
+                }}
+                aria-disabled={disabled || undefined}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded border border-border px-2 py-1 text-xs font-medium whitespace-nowrap transition-colors",
+                  {
+                    "bg-bg-tertiary text-text-secondary hover:bg-bg-hover hover:text-text-primary":
+                      !disabled,
+                    "cursor-not-allowed bg-bg-tertiary text-text-muted opacity-50":
+                      disabled,
+                  },
+                )}
+                aria-label={tooltip}
+              >
+                {isAdmin ? (
+                  <>
+                    <ShieldOff className="h-3 w-3" aria-hidden="true" />
+                    {t("admin.demote", "Demote")}
+                  </>
+                ) : (
+                  <>
+                    <Shield className="h-3 w-3" aria-hidden="true" />
+                    {t("admin.promote", "Promote")}
+                  </>
+                )}
+              </button>
+            </Tooltip>
+            {organizationLimitDefault !== null &&
+              organizationLimitOf(user, organizationLimitDefault)}
+          </span>
         )}
       </>
     );
@@ -729,6 +768,18 @@ export function AdminUsersPage() {
       {/* NOTE: rendered unconditionally — see docs/modals.md (enforced by lint). */}
       <ConfirmDialog modal={confirmRole} />
       <ConfirmDialog modal={confirmPending} />
+      <UserOrganizationLimitModal
+        modal={organizationLimitModal}
+        byDefault={organizationLimitDefault ?? 0}
+        onSaved={(userId, organizationLimit) => {
+          users.setItems((prev) =>
+            prev.map((u) =>
+              u.id === userId ? { ...u, organizationLimit } : u,
+            ),
+          );
+          void users.reload();
+        }}
+      />
     </div>
   );
 }

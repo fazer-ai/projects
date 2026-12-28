@@ -567,3 +567,149 @@ describe("AdminUsersPage: the list a narrow card shows", () => {
     ).toHaveAttribute("aria-disabled", "true");
   });
 });
+
+// NOTE: fazer-ai/projects#859 (docs/saas.md, section 3.8). The operator's exception to how many
+// organizations a person may own.
+describe("AdminUsersPage: the organization limit", () => {
+  function mounted(byDefault: number | null, refuse = false) {
+    let limit: number | null = null;
+    const fake = installFakeApi({
+      "GET /api/admin/stats": () => ({
+        stats: {
+          totalUsers: 3,
+          admins: 1,
+          activeToday: 0,
+          organizationLimit: byDefault,
+        },
+      }),
+      "GET /api/admin/users": () => ({
+        users: [
+          { ...person("2", "ana@example.com", null), organizationLimit: limit },
+          { ...person("3", "bia@example.com", null), organizationLimit: 25 },
+          {
+            ...person("4", "nova@example.com", null),
+            organizationLimit: null,
+            pending: true,
+          },
+        ],
+        total: 3,
+        page: 1,
+        pageSize: 20,
+        totalPages: 1,
+      }),
+      "PATCH /api/admin/users/:id/organization-limit": ({ body }) => {
+        if (refuse) return reply(404, { error: "User not found" });
+        limit = (body as { limit: number | null }).limit;
+        return { id: "2", organizationLimit: limit };
+      },
+    });
+    restore = fake.restore;
+    render(
+      <ToastProvider>
+        <TooltipPrimitive.Provider>
+          <MemoryRouter>
+            <AdminUsersPage />
+          </MemoryRouter>
+        </TooltipPrimitive.Provider>
+      </ToastProvider>,
+    );
+    return fake;
+  }
+  const limitButton = async (email: string, name: string) => {
+    const row = (await inTable().findByText(email)).closest("tr");
+    return within(row as HTMLElement).findByRole("button", { name });
+  };
+  const save = () => screen.getByRole("button", { name: "Save" });
+  const type = (value: string) =>
+    fireEvent.change(screen.getByLabelText("Organizations"), {
+      target: { value },
+    });
+
+  test("gives one person a number of their own, and empty is the default again", async () => {
+    const fake = mounted(10);
+    expect(
+      await limitButton("bia@example.com", "Organization limit: 25"),
+    ).toHaveTextContent("Limit: 25");
+    fireEvent.click(
+      await limitButton("ana@example.com", "Organization limit: 10 (default)"),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("ana@example.com")).toBeInTheDocument();
+    const field = screen.getByLabelText("Organizations");
+    expect(field).toHaveValue(null);
+    expect(field).toHaveAttribute("placeholder", "10 (default)");
+    expect(save()).toBeDisabled();
+    for (const wrong of ["0", "1001", "1.5", "-1"]) {
+      type(wrong);
+      expect(save()).toBeDisabled();
+      expect(field).toHaveAttribute("aria-invalid", "true");
+    }
+    type("1000");
+    expect(save()).toBeEnabled();
+    type("12");
+    await act(async () => fireEvent.click(save()));
+    fireEvent.click(
+      await limitButton("ana@example.com", "Organization limit: 12"),
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText("Organizations")).toHaveValue(12),
+    );
+    type("7");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(
+      await limitButton("ana@example.com", "Organization limit: 12"),
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText("Organizations")).toHaveValue(12),
+    );
+    type("");
+    await act(async () => fireEvent.click(save()));
+    await limitButton("ana@example.com", "Organization limit: 10 (default)");
+    expect(fake.writes().map(({ path, body }) => [path, body])).toEqual([
+      ["/api/admin/users/2/organization-limit", { limit: 12 }],
+      ["/api/admin/users/2/organization-limit", { limit: null }],
+    ]);
+  });
+
+  test("a refusal comes in a toast, with the number still typed", async () => {
+    mounted(10, true);
+    fireEvent.click(
+      await limitButton("ana@example.com", "Organization limit: 10 (default)"),
+    );
+    await screen.findByRole("dialog");
+    type("12");
+    await act(async () => fireEvent.click(save()));
+    const told = await screen.findByText("User not found");
+    expect(screen.getByRole("dialog").contains(told)).toBe(false);
+    expect(screen.getByLabelText("Organizations")).toHaveValue(12);
+    expect(save()).toBeEnabled();
+  });
+
+  test("a pending account has no limit to change, and with no plans nobody has", async () => {
+    mounted(10);
+    await limitButton("ana@example.com", "Organization limit: 10 (default)");
+    const pending = (await inTable().findByText("nova@example.com")).closest(
+      "tr",
+    );
+    expect(
+      within(pending as HTMLElement).queryByRole("button", {
+        name: /Organization limit/,
+      }),
+    ).toBeNull();
+    cleanup();
+    restore?.();
+    const fake = mounted(null);
+    await inTable().findByText("bia@example.com");
+    await waitFor(() =>
+      expect(fake.calls.some(({ path }) => path === "/api/admin/stats")).toBe(
+        true,
+      ),
+    );
+    await act(async () => {});
+    expect(
+      screen.queryAllByRole("button", { name: /Organization limit/ }),
+    ).toEqual([]);
+  });
+});

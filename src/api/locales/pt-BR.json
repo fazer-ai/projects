@@ -425,6 +425,8 @@
     "organizationDeletionNotScheduled": "A exclusão desta organização não está agendada",
     "organizationDeletionReason": "Informe o motivo do agendamento da exclusão",
     "organizationDeletionUnavailable": "Não é possível excluir esta organização por aqui",
+    "organizationLimit": "Você chegou ao limite de organizações que pode ter. Se precisar de mais, fale com o suporte.",
+    "organizationLimitOther": "Essa pessoa já chegou ao limite de organizações das quais pode ser dona.",
     "organizationMismatch": "A requisição indica duas organizações diferentes",
     "organizationMoved": "Este endereço agora é de outra organização. Abra o app de novo.",
     "organizationNameRequired": "A organização precisa de um nome",
@@ -645,6 +647,7 @@
       "noSuchOrganizationOrganizationNotFound": "A organização não existe (`organization_not_found`).",
       "notSuspendedNotSuspended": "A organização não está suspensa (`not_suspended`).",
       "organization1DefaultOrganizationOrOne": "A organização 1 (`default_organization`), ou uma organização já suspensa (`already_suspended`).",
+      "organizationLimit": "De quantas organizações a pessoa pode ser dona, ou null para o padrão.",
       "organizationsSearch": "Busca pelo nome ou slug da organização, sem distinguir maiúsculas de minúsculas.",
       "reactivateASuspendedOrganization": {
         "description": "Encerra a suspensão de uma organização para que suas credenciais existentes voltem a funcionar na próxima requisição. Exige a sessão do operador da instância.",
@@ -661,12 +664,17 @@
         "description": "Apaga uma conta pendente, que não guardava nada além da própria linha: o endereço pode se cadastrar de novo. 404 quando a pessoa não existe, 409 quando a conta não está pendente (uma conta verificada nunca é apagada aqui).",
         "summary": "Recusar uma conta pendente"
       },
+      "setAUsersOrganizationLimit": {
+        "description": "Aumenta ou reduz o limite de uma pessoa. Reduzir não tira nenhuma organização que ela já tem. Disponível com `PLANS_ENABLED=true`, e 404 sem ele.",
+        "summary": "Definir de quantas organizações um usuário pode ser dono"
+      },
       "suspendAnOrganization": {
         "description": "Suspende o acesso por todas as credenciais da organização até a reativação. As credenciais são preservadas e nenhum dado é excluído. Exige a sessão do operador da instância.",
         "summary": "Suspender uma organização"
       },
       "suspensionReason": "Motivo interno obrigatório da suspensão, visível apenas para o operador.",
       "theInstanceSLimits": "Cada `variable` identifica a configuração do valor. `storage.allowedBytes` é o limite de uma organização, e `storage.storedBytes` é o total da instância. Um valor nulo em `allowedBytes` ou `requestBudget.perMinute` indica ausência de limite. A cota de requisições se aplica por pessoa em cada organização, e o `url` de um link legal é nulo quando não está configurado.",
+      "userOrganizationLimit": "Retorna `{ id, organizationLimit }`, com null para o padrão.",
       "usersSearch": "Busca pelo endereço de e-mail, sem distinguir maiúsculas de minúsculas.",
       "verifiedUser": "Retorna `{ user }` com a conta verificada.",
       "verifyPendingConflict": "Conflito quando a conta já saiu da situação pendente ou quando o plano da organização está sem vagas (`seat_limit`).",

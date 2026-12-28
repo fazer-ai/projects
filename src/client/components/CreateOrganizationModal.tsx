@@ -7,6 +7,7 @@ import {
   NewOrganizationFields,
   useNewOrganizationForm,
 } from "@/client/components/NewOrganizationFields";
+import { useToast } from "@/client/components/Toast";
 import { api } from "@/client/lib/api";
 import { appHref } from "@/client/lib/pageOrganization";
 import { afterHistorySettles } from "@/client/lib/unsavedGuard";
@@ -28,6 +29,7 @@ export function CreateOrganizationModal({
   modal: ModalController<void>;
 }) {
   const { t } = useTranslation();
+  const { showToast } = useToast();
   const confirmLeave = useConfirmLeave();
   const confirmLeaveRef = useRef(confirmLeave);
   confirmLeaveRef.current = confirmLeave;
@@ -90,7 +92,13 @@ export function CreateOrganizationModal({
           error,
           t("organizations.createFailed", "Could not create the organization."),
         );
+        // NOTE: fazer-ai/projects#859. The limit of organizations is no fault of the address typed.
         if (
+          (error?.value as { code?: unknown } | undefined)?.code ===
+          "organization_limit"
+        )
+          showToast(message, "error");
+        else if (
           error?.status === 422 &&
           (organization.slugTouched || organization.trimmedName === "")
         )
@@ -124,7 +132,7 @@ export function CreateOrganizationModal({
       unsavedChanges={(isDirty || submitting) && created === null}
       footer={({ requestClose }) =>
         created ? (
-          <>
+          <div className="flex items-center justify-end gap-2">
             <p role="status" className="mr-auto text-sm text-text-secondary">
               {t("organizations.created", "Organization {{name}} created", {
                 name: created.name,
@@ -133,9 +141,9 @@ export function CreateOrganizationModal({
             <Button type="button" onClick={() => openCreated(created.slug)}>
               {t("organizations.open", "Open organization")}
             </Button>
-          </>
+          </div>
         ) : (
-          <>
+          <div className="flex items-center justify-end gap-2">
             {formError && (
               <p role="alert" className="mr-auto text-sm text-error">
                 {formError}
@@ -156,7 +164,7 @@ export function CreateOrganizationModal({
             >
               {t("organizations.create", "Create organization")}
             </Button>
-          </>
+          </div>
         )
       }
     >

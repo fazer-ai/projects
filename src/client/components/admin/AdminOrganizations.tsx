@@ -530,7 +530,7 @@ function SuspendOrganizationModal({
       // the reason typed; the close after a success is programmatic and passes the guard.
       unsavedChanges={!blank}
       footer={({ requestClose }) => (
-        <>
+        <div className="flex items-center justify-end gap-2">
           {formError && (
             <p role="alert" className="mr-auto text-sm text-error">
               {formError}
@@ -548,7 +548,7 @@ function SuspendOrganizationModal({
           >
             {t("admin.organizations.suspend", "Suspend")}
           </Button>
-        </>
+        </div>
       )}
     >
       <form id={formId} onSubmit={handleSubmit} noValidate>

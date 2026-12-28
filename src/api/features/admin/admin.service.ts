@@ -7,6 +7,8 @@ import {
   AVATAR_SELECT,
   avatarUrlOf,
 } from "@/api/features/core/principals/avatar";
+import { setOrganizationLimit } from "@/api/features/plans/organization-limit";
+import { defaultOrganizationLimit } from "@/api/features/plans/plans";
 import { takeSeat } from "@/api/features/plans/seats";
 import { instanceTransaction } from "@/api/lib/cross-org";
 import { offsetPage, readPageSize } from "@/api/lib/offset-page";
@@ -38,6 +40,8 @@ const ADMIN_USER_SELECT = {
   deactivatedAt: true,
   // NOTE: fazer-ai/projects#1032. Read only to say `pending` (docs/auth.md, "Account verification").
   emailVerifiedAt: true,
+  // NOTE: fazer-ai/projects#859. The operator's exception; null is the default (`getAdminStats`).
+  organizationLimit: true,
   ...AVATAR_SELECT,
 } as const;
 
@@ -182,7 +186,13 @@ export async function getAdminStats() {
     prisma.user.count({ where: { ...HUMANS, role: "ADMIN" } }),
   ]);
 
-  return { totalUsers, adminCount };
+  // NOTE: fazer-ai/projects#859. How many organizations a person with no exception may own; null when there
+  // is no limit, and then the screen offers no exception.
+  return {
+    totalUsers,
+    adminCount,
+    organizationLimit: defaultOrganizationLimit(),
+  };
 }
 
 // NOTE: `ORGANIZATIONS_MODE=single` (fazer-ai/projects#646): the instance role and the role in
@@ -292,4 +302,14 @@ export async function getInstanceLimits() {
       storedBytes: Number(stored._sum.storageBytes ?? 0n),
     },
   };
+}
+
+// NOTE: fazer-ai/projects#859. `tx` is the MCP's idempotency ledger, as in `verifyPendingUser`.
+export async function updateOrganizationLimit(
+  userId: bigint,
+  limit: number | null,
+  tx?: Prisma.TransactionClient,
+) {
+  if (tx) return setOrganizationLimit(tx, userId, limit);
+  return prisma.$transaction((own) => setOrganizationLimit(own, userId, limit));
 }

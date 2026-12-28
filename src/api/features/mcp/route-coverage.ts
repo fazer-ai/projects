@@ -180,6 +180,9 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   "DELETE /api/admin/users/:id/pending": {
     tool: "operator_pending_account_reject",
   },
+  "PATCH /api/admin/users/:id/organization-limit": {
+    tool: "operator_user_organization_limit_set",
+  },
   "GET /api/admin/deletions": { none: OVERSIGHT },
   "POST /api/admin/deletions/organizations": { none: OVERSIGHT },
   "GET /api/admin/deletions/organizations/:slug": { none: OVERSIGHT },

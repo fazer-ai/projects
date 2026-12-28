@@ -46,12 +46,14 @@ function Probe() {
 function renderSidebar(initialPath = "/") {
   return render(
     <TooltipPrimitive.Provider>
-      <MemoryRouter initialEntries={[initialPath]}>
-        <SidebarProvider>
-          <Probe />
-          <Sidebar />
-        </SidebarProvider>
-      </MemoryRouter>
+      <ToastProvider>
+        <MemoryRouter initialEntries={[initialPath]}>
+          <SidebarProvider>
+            <Probe />
+            <Sidebar />
+          </SidebarProvider>
+        </MemoryRouter>
+      </ToastProvider>
     </TooltipPrimitive.Provider>,
   );
 }
@@ -102,13 +104,15 @@ describe("Sidebar", () => {
     try {
       render(
         <TooltipPrimitive.Provider>
-          <MemoryRouter>
-            <SidebarProvider>
-              <TasksLiveProvider enabled socket={null}>
-                <Sidebar />
-              </TasksLiveProvider>
-            </SidebarProvider>
-          </MemoryRouter>
+          <ToastProvider>
+            <MemoryRouter>
+              <SidebarProvider>
+                <TasksLiveProvider enabled socket={null}>
+                  <Sidebar />
+                </TasksLiveProvider>
+              </SidebarProvider>
+            </MemoryRouter>
+          </ToastProvider>
         </TooltipPrimitive.Provider>,
       );
       await act(async () => {});
@@ -263,15 +267,17 @@ describe("Sidebar", () => {
     test("takes the page's live regions out of the accessibility tree while open", () => {
       render(
         <TooltipPrimitive.Provider>
-          <MemoryRouter>
-            <SidebarProvider>
-              <Probe />
-              <Sidebar />
-              <p data-testid="page-live" aria-live="polite">
-                3 tasks
-              </p>
-            </SidebarProvider>
-          </MemoryRouter>
+          <ToastProvider>
+            <MemoryRouter>
+              <SidebarProvider>
+                <Probe />
+                <Sidebar />
+                <p data-testid="page-live" aria-live="polite">
+                  3 tasks
+                </p>
+              </SidebarProvider>
+            </MemoryRouter>
+          </ToastProvider>
         </TooltipPrimitive.Provider>,
       );
       const live = screen.getByTestId("page-live");
@@ -397,15 +403,17 @@ describe("Sidebar", () => {
         mockUser.role = "ADMIN";
         render(
           <TooltipPrimitive.Provider>
-            <MemoryRouter>
-              <SidebarProvider>
-                <Probe />
-                <main id="main-content" tabIndex={-1}>
-                  <OpenMenu />
-                </main>
-                <Sidebar />
-              </SidebarProvider>
-            </MemoryRouter>
+            <ToastProvider>
+              <MemoryRouter>
+                <SidebarProvider>
+                  <Probe />
+                  <main id="main-content" tabIndex={-1}>
+                    <OpenMenu />
+                  </main>
+                  <Sidebar />
+                </SidebarProvider>
+              </MemoryRouter>
+            </ToastProvider>
           </TooltipPrimitive.Provider>,
         );
         const opener = screen.getByRole("button", { name: "Open menu" });

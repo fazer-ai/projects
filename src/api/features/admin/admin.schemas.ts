@@ -19,6 +19,8 @@ export const AdminUserSchema = t.Object({
   // NOTE: fazer-ai/projects#1032. Waiting for an administrator's verification (docs/auth.md, "Account verification").
   pending: t.Boolean(),
   avatarUrl: t.Nullable(t.String()),
+  // NOTE: fazer-ai/projects#859. How many organizations the person may own, when the operator set it.
+  organizationLimit: t.Nullable(Type.Integer()),
 });
 
 export const AdminOrganizationSchema = t.Object({

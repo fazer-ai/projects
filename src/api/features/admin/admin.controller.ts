@@ -3,6 +3,7 @@ import {
   AdminOrganizationsPageSchema,
   AdminUsersPageSchema,
 } from "@/api/features/admin/admin.schemas";
+import { OrganizationLimitTargetError } from "@/api/features/plans/organization-limit";
 import { SeatLimitError } from "@/api/features/plans/seats";
 import { authPlugin } from "@/api/lib/auth";
 import { translate } from "@/api/lib/i18n";
@@ -16,6 +17,7 @@ import {
 } from "@/api/lib/openapi";
 import { PAGE_QUERY, pageQueryDocs } from "@/api/lib/page-query";
 import { ID_PATTERN, parseId } from "@/shared/ids";
+import { ORGANIZATION_LIMIT_MAX } from "@/shared/organization-limit";
 import { LastOwnerError } from "@/shared/organizations";
 import {
   ADMIN_USERS_PAGE_SIZE,
@@ -30,6 +32,7 @@ import {
   PendingAccountError,
   rejectPendingUser,
   UnprovenAddressError,
+  updateOrganizationLimit,
   updateUserRole,
   verifyPendingUser,
 } from "./admin.service";
@@ -580,5 +583,60 @@ export const adminController = new Elysia({
           },
         ),
       },
+    },
+  )
+  // NOTE: fazer-ai/projects#859 (docs/saas.md, section 3.8). The operator's exception to how many organizations
+  // one person may own. 404 with no plans: there is no limit to make an exception to.
+  .patch(
+    "/users/:id/organization-limit",
+    async ({ params, body, set }) => {
+      const id = parseId(params.id);
+      try {
+        if (id === null) throw new OrganizationLimitTargetError();
+        const { after } = await updateOrganizationLimit(id, body.limit);
+        return { id: id.toString(), organizationLimit: after };
+      } catch (error) {
+        if (!(error instanceof OrganizationLimitTargetError)) throw error;
+        set.status = 404;
+        return { error: translate("errors.userNotFound", "User not found") };
+      }
+    },
+    {
+      params: t.Object({ id: t.String({ pattern: ID_PATTERN }) }),
+      body: t.Object({
+        limit: t.Union(
+          [
+            t.Integer({ minimum: 1, maximum: ORGANIZATION_LIMIT_MAX }),
+            t.Null(),
+          ],
+          {
+            description: docText(
+              "openapi.admin.organizationLimit",
+              "How many organizations the person may own, or null for the default.",
+            ),
+          },
+        ),
+      }),
+      detail: {
+        ...sessionDoc(
+          docText(
+            "openapi.admin.setAUsersOrganizationLimit.summary",
+            "Set how many organizations a user may own",
+          ),
+          docText(
+            "openapi.admin.setAUsersOrganizationLimit.description",
+            "Raises or lowers the limit for one person. Lowering it removes no organization they already own. Available with `PLANS_ENABLED=true`, and 404 without it.",
+          ),
+        ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.admin.userOrganizationLimit",
+              "Returns `{ id, organizationLimit }`, with null for the default.",
+            ),
+          ),
+        }),
+      },
+      response: errors(401, 403, 404, 422, 503),
     },
   );

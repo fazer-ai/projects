@@ -282,6 +282,7 @@ fazer-ai/projects#1345. An organization writes rules for every agent that works 
 | `operator_pending_accounts_list` | admin | the instance operator's: the accounts waiting for verification | `GET /admin/users?pending=true` |
 | `operator_pending_account_verify` | admin, confirm | the instance operator's: verify a pending account, which is created then and signs in | `POST /admin/users/:id/verify` |
 | `operator_pending_account_reject` | admin, confirm | the instance operator's: refuse a pending account, deleting its row | `DELETE /admin/users/:id/pending` |
+| `operator_user_organization_limit_set` | admin | the instance operator's: how many organizations one person may own, or null for the default (`saas.md`, section 3.8) | `PATCH /admin/users/:id/organization-limit` |
 
 ### Which route has a tool
 
@@ -2145,6 +2146,18 @@ The account is created then, with its default agent and its membership, and sign
 ```
 
 The row is deleted and the address may sign up again, so the tool runs only with `confirm: true`. A verified account is never deleted here: it is a `conflict`.
+
+### `operator_user_organization_limit_set`
+
+```json
+{ "name": "operator_user_organization_limit_set", "arguments": { "userId": "42", "limit": 20 } }
+```
+
+```json
+{ "before": { "id": "42", "organizationLimit": null }, "after": { "id": "42", "organizationLimit": 20 } }
+```
+
+`limit` goes from 1 to 1000, and `null` is the default again (fazer-ai/projects#859). Lowering it removes nothing: the person keeps the organizations they own. It is a `not_found` for an agent, a pending account and an instance with no plans.
 
 ## Adding a tool
 

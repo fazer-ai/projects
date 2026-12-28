@@ -81,3 +81,8 @@ export function invalidateEntitlements(_orgId?: bigint): void {}
 export function requestBudgetConfigured(): boolean {
   return config.limits.agentRequestsPerMinPerPerson !== null;
 }
+
+// NOTE: without plans a person may own any number of organizations (fazer-ai/projects#859).
+export function defaultOrganizationLimit(): number | null {
+  return null;
+}

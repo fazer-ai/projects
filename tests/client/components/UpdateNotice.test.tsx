@@ -61,6 +61,7 @@ await stubModule("@/client/lib/api", {
 });
 
 const { UpdateBanner } = await import("@/client/components/UpdateBanner");
+const { ToastProvider } = await import("@/client/components/Toast");
 const { Sidebar } = await import("@/client/components/Sidebar");
 const { SidebarProvider } = await import("@/client/contexts/SidebarContext");
 const { resetUpdateStatus, useUpdateStatus } = await import(
@@ -94,12 +95,14 @@ afterEach(() => {
 function renderShell() {
   return render(
     <TooltipPrimitive.Provider>
-      <MemoryRouter>
-        <SidebarProvider>
-          <UpdateBanner />
-          <Sidebar />
-        </SidebarProvider>
-      </MemoryRouter>
+      <ToastProvider>
+        <MemoryRouter>
+          <SidebarProvider>
+            <UpdateBanner />
+            <Sidebar />
+          </SidebarProvider>
+        </MemoryRouter>
+      </ToastProvider>
     </TooltipPrimitive.Provider>,
   );
 }

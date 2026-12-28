@@ -189,6 +189,7 @@ const OPERATOR_TOOLS = [
   "operator_pending_accounts_list",
   "operator_pending_account_verify",
   "operator_pending_account_reject",
+  "operator_user_organization_limit_set",
 ];
 const DAY_MS = 24 * 60 * 60 * 1000;
 

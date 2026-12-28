@@ -661,6 +661,11 @@ export const COLUMN_MAP: readonly ColumnMapping[] = [
         why: "the instance operator role, not the organization's (orgRole is)",
       },
       lastLoginAt: { excluded: "operational", why: "session bookkeeping" },
+      // NOTE: fazer-ai/projects#859. The operator's exception to a limit of this instance.
+      organizationLimit: {
+        excluded: "operational",
+        why: "how many organizations the person may own here",
+      },
       emailVerifiedAt: {
         excluded: "identity",
         why: "whether the account's address was proven (#1032), the account's, not the work's",

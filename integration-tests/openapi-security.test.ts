@@ -84,6 +84,9 @@ function sampleOf(schema: Schema | undefined): unknown {
       if (schema.format === "email") return "sample@example.com";
       if (schema.format === "date-time")
         return new Date(Date.UTC(2099, 0, 1)).toISOString();
+      // NOTE: a number the body also takes written as text, the form Elysia publishes for it
+      // (fazer-ai/projects#859).
+      if (schema.format === "integer") return "1";
       return "ab".padEnd(schema.minLength ?? 2, "b");
     }
     case "integer":

@@ -1,4 +1,5 @@
 import { ValidationError } from "elysia";
+import { OrganizationLimitError } from "@/api/features/plans/organization-limit";
 import { SeatLimitError } from "@/api/features/plans/seats";
 import { reportError } from "@/api/lib/error-reporting";
 import {
@@ -111,6 +112,26 @@ export function handleApiError({
           { status: 409 },
         )
       : new Response(message, { status: 409 });
+  }
+
+  // NOTE: fazer-ai/projects#859 (docs/saas.md, section 3.8). The person already owns as many organizations
+  // as they may. The refusal of a promotion says nothing of how many or which.
+  if (error instanceof OrganizationLimitError) {
+    const message = error.self
+      ? translate(
+          "errors.organizationLimit",
+          "You've reached the limit on how many organizations you can own. If you need more, contact support.",
+        )
+      : translate(
+          "errors.organizationLimitOther",
+          "This person has already reached the limit on how many organizations they can own.",
+        );
+    return isApi
+      ? Response.json(
+          { error: message, code: "organization_limit" },
+          { status: 422 },
+        )
+      : new Response(message, { status: 422 });
   }
 
   // NOTE: fazer-ai/projects#957 (docs/pagination.md). A page size past the ceiling.

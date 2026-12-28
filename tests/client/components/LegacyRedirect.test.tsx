@@ -5,10 +5,10 @@ import {
   act,
   cleanup,
   fireEvent,
-  render,
+  render as renderBare,
   screen,
 } from "@testing-library/react";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { stubModule } from "@/tests/utils/stub-module";
 
@@ -59,6 +59,10 @@ await stubModule("react-i18next", {
 });
 
 const { LegacyRedirect } = await import("@/client/components/OrganizationGate");
+const { ToastProvider } = await import("@/client/components/Toast");
+
+// NOTE: the app's toasts wrap every route, and the creation dialog says a refusal in one.
+const render = (ui: ReactElement) => renderBare(ui, { wrapper: ToastProvider });
 
 function LoginProbe() {
   const location = useLocation();

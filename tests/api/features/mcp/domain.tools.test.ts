@@ -223,6 +223,7 @@ describe("the domain tools", () => {
       "operator_organization_reactivate",
       "operator_pending_account_verify",
       "operator_pending_account_reject",
+      "operator_user_organization_limit_set",
     ]);
     for (const tool of writes) {
       const error = errorOf(await call(tool.name, {}, ["read"]));

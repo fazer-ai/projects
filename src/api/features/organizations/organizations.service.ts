@@ -12,6 +12,7 @@ import {
   ownerOf,
 } from "@/api/features/core/principals/avatar";
 import { defaultOrganizationName } from "@/api/features/organizations/organization-input";
+import { takeOwnership } from "@/api/features/plans/organization-limit";
 import {
   afterMembershipChange,
   afterOrganizationCommitted,
@@ -255,6 +256,8 @@ export async function updateMemberRole(
     if (!current) throw new MemberNotFoundError();
     if ((current === "owner" || role === "owner") && actorRole !== "owner")
       throw new OrganizationForbiddenError("not_owner");
+    if (role === "owner" && current !== "owner")
+      await takeOwnership(tx, userId, { self: false });
     try {
       await changeMemberRole(tx, principal.orgId, userId, role);
     } catch (error) {
@@ -417,6 +420,7 @@ export async function createOrganizationFor(
       const orgId = await reserveOrganizationId(prisma);
       const created = await runInOrganization(orgId, userId, () =>
         prisma.$transaction(async (tx) => {
+          await takeOwnership(tx, userId, { self: true });
           const organization = await createOwnedOrganization(tx, {
             orgId,
             ownerId: userId,

@@ -96,6 +96,8 @@ describeIntegration(
         ["POST", "/admin/users/999999/verify", {}],
         ["DELETE", "/admin/users/999999/pending"],
         ["PATCH", `/admin/users/${mia.id}/role`, { role: "USER" }],
+        // NOTE: fazer-ai/projects#859.
+        ["PATCH", `/admin/users/${mia.id}/organization-limit`, { limit: 20 }],
         ["GET", "/admin/deletions"],
         [
           "POST",

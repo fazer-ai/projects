@@ -3,6 +3,7 @@ import {
   getUsers,
   PendingAccountError,
   rejectPendingUser,
+  updateOrganizationLimit,
   verifyPendingUser,
 } from "@/api/features/admin/admin.service";
 import {
@@ -20,11 +21,13 @@ import {
   McpToolError,
   writeClient,
 } from "@/api/features/mcp/tools/define";
+import { OrganizationLimitTargetError } from "@/api/features/plans/organization-limit";
 import { closeOrganizationSockets } from "@/api/features/realtime/realtime.service";
 import type { Principal } from "@/api/lib/auth";
 import { translate } from "@/api/lib/i18n";
 import logger from "@/api/lib/logger";
 import { background } from "@/api/lib/shutdown";
+import { ORGANIZATION_LIMIT_MAX } from "@/shared/organization-limit";
 import {
   ADMIN_USERS_PAGE_SIZE,
   ORGANIZATIONS_PAGE_SIZE,
@@ -303,6 +306,44 @@ const OPERATOR_PENDING_ACCOUNT_REJECT = defineTool({
   },
 });
 
+// NOTE: fazer-ai/projects#859 (docs/saas.md, section 3.8).
+const OPERATOR_USER_ORGANIZATION_LIMIT_SET = defineTool({
+  name: "operator_user_organization_limit_set",
+  description: `Instance operator only. Set how many organizations one person may own (1 to ${ORGANIZATION_LIMIT_MAX}), or null for the default. Lowering it removes no organization they already own. Not found for no such person, an agent, a pending account, or an instance with no plans. Returns { before, after }. Same as PATCH /api/admin/users/:id/organization-limit.`,
+  mode: "write",
+  scope: "admin",
+  operatorOnly: true,
+  instanceWide: true,
+  input: Type.Object({
+    userId: IdArg("The person's id."),
+    limit: Type.Union([
+      Type.Integer({ minimum: 1, maximum: ORGANIZATION_LIMIT_MAX }),
+      Type.Null(),
+    ]),
+  }),
+  handler: async (args, context) => {
+    const id = userIdOf(args.userId);
+    try {
+      const { before, after } = await updateOrganizationLimit(
+        id,
+        args.limit,
+        writeClient(context),
+      );
+      return {
+        before: { id: id.toString(), organizationLimit: before },
+        after: { id: id.toString(), organizationLimit: after },
+      };
+    } catch (error) {
+      if (error instanceof OrganizationLimitTargetError)
+        throw new McpToolError(
+          "not_found",
+          translate("errors.userNotFound", "User not found"),
+        );
+      throw error;
+    }
+  },
+});
+
 export const OPERATOR_TOOLS = [
   OPERATOR_ORGANIZATIONS_LIST,
   OPERATOR_ORGANIZATION_SUSPEND,
@@ -310,4 +351,5 @@ export const OPERATOR_TOOLS = [
   OPERATOR_PENDING_ACCOUNTS_LIST,
   OPERATOR_PENDING_ACCOUNT_VERIFY,
   OPERATOR_PENDING_ACCOUNT_REJECT,
+  OPERATOR_USER_ORGANIZATION_LIMIT_SET,
 ];

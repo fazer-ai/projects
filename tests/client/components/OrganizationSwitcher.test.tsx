@@ -41,6 +41,7 @@ await stubModule("react-i18next", {
 });
 
 const { NavGuardProvider } = await import("@/client/components/NavGuard");
+const { ToastProvider } = await import("@/client/components/Toast");
 const { useUnsavedChanges } = await import("@/client/components/Modal");
 
 // NOTE: a page form left unsaved under the switcher, as Settings → Profile with an edit typed.
@@ -56,14 +57,16 @@ const ANA = { id: "7", slug: "ana", name: "Organização de Ana", role: "owner" 
 
 function renderSwitcher({ dirtyPage = false } = {}) {
   return render(
-    <TooltipPrimitive.Provider>
-      <MemoryRouter initialEntries={["/"]}>
-        <NavGuardProvider>
-          {dirtyPage && <DirtyPageForm />}
-          <OrganizationSwitcher />
-        </NavGuardProvider>
-      </MemoryRouter>
-    </TooltipPrimitive.Provider>,
+    <ToastProvider>
+      <TooltipPrimitive.Provider>
+        <MemoryRouter initialEntries={["/"]}>
+          <NavGuardProvider>
+            {dirtyPage && <DirtyPageForm />}
+            <OrganizationSwitcher />
+          </NavGuardProvider>
+        </MemoryRouter>
+      </TooltipPrimitive.Provider>
+    </ToastProvider>,
   );
 }
 
@@ -323,6 +326,32 @@ describe("OrganizationSwitcher", () => {
       await screen.findByText("This address is already in use"),
     ).toBeDefined();
     expect(api.writes()[0]?.body).toEqual({ name: "Acme", slug: "acme" });
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  // NOTE: fazer-ai/projects#859. The person's limit is no fault of the address, typed or not.
+  test("at the limit of organizations the reason comes in a toast, and the form stays as typed", async () => {
+    authState = {
+      organization: { id: ANA.id, slug: ANA.slug },
+      organizations: [ANA],
+      organizationCreation: true,
+    };
+    const api = installFakeApi({
+      "POST /api/v1/organizations": () =>
+        reply(422, { error: "No more", code: "organization_limit" }),
+    });
+    restoreApi = api.restore;
+    renderSwitcher();
+    openMenu();
+    fireEvent.click(await screen.findByText("New organization"));
+    const address = await screen.findByRole("textbox", { name: /Address/ });
+    fireEvent.change(address, { target: { value: "acme" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Create organization" }),
+    );
+    const told = await screen.findByText("No more");
+    expect(screen.getByRole("dialog").contains(told)).toBe(false);
+    expect(address).toHaveValue("acme");
     expect(assign).not.toHaveBeenCalled();
   });
 });

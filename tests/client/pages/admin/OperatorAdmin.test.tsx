@@ -66,6 +66,7 @@ await stubModule("@/client/lib/adminBugReportSummary", {
 });
 
 const { useUnsavedChanges } = await import("@/client/components/Modal");
+const { ToastProvider } = await import("@/client/components/Toast");
 const { NavGuardProvider } = await import("@/client/components/NavGuard");
 const { LegacyRedirect } = await import("@/client/components/OrganizationGate");
 const { OperatorAdmin } = await import("@/client/pages/admin/OperatorAdmin");
@@ -83,15 +84,17 @@ afterEach(() => {
 
 function renderAt(path: string) {
   return render(
-    <MemoryRouter initialEntries={[path]}>
-      <Routes>
-        <Route path="/admin" element={<OperatorAdmin />}>
-          <Route path="users" element={<p>Users section</p>} />
-        </Route>
-        <Route path="/login" element={<p>Sign in</p>} />
-        <Route path="*" element={<LegacyRedirect />} />
-      </Routes>
-    </MemoryRouter>,
+    <ToastProvider>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/admin" element={<OperatorAdmin />}>
+            <Route path="users" element={<p>Users section</p>} />
+          </Route>
+          <Route path="/login" element={<p>Sign in</p>} />
+          <Route path="*" element={<LegacyRedirect />} />
+        </Routes>
+      </MemoryRouter>
+    </ToastProvider>,
   );
 }
 
@@ -154,15 +157,17 @@ test("Logout asks before dropping a section's unsaved draft", async () => {
   }
   try {
     render(
-      <MemoryRouter initialEntries={["/admin/deletions"]}>
-        <NavGuardProvider>
-          <Routes>
-            <Route path="/admin" element={<OperatorAdmin />}>
-              <Route path="deletions" element={<Draft />} />
-            </Route>
-          </Routes>
-        </NavGuardProvider>
-      </MemoryRouter>,
+      <ToastProvider>
+        <MemoryRouter initialEntries={["/admin/deletions"]}>
+          <NavGuardProvider>
+            <Routes>
+              <Route path="/admin" element={<OperatorAdmin />}>
+                <Route path="deletions" element={<Draft />} />
+              </Route>
+            </Routes>
+          </NavGuardProvider>
+        </MemoryRouter>
+      </ToastProvider>,
     );
     fireEvent.click(screen.getByRole("button", { name: "Logout" }));
     expect(signedOut).toBe(0);

@@ -136,6 +136,17 @@
     "noPendingUsers": "No account is waiting for verification.",
     "noUsers": "No users found",
     "noUsersForSearch": "No user matches this search.",
+    "organizationLimit": {
+      "byDefault": "Organization limit: {{limit}} (default)",
+      "default": "{{limit}} (default)",
+      "exception": "Organization limit: {{limit}}",
+      "failed": "Could not change the limit",
+      "field": "Organizations",
+      "help": "How many organizations this person can own. If you lower the limit, they keep the ones they already own and can only take ownership of more once they're below the limit.",
+      "saved": "Limit changed",
+      "short": "Limit: {{limit}}",
+      "title": "Organization limit"
+    },
     "organizations": {
       "active": "Active",
       "empty": "No organization matches this search.",

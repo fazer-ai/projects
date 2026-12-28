@@ -24,6 +24,7 @@ export const API_ROUTE_PATTERNS: readonly string[] = [
   "/api/admin/organizations/:id/suspension",
   "/api/admin/stats",
   "/api/admin/users",
+  "/api/admin/users/:id/organization-limit",
   "/api/admin/users/:id/pending",
   "/api/admin/users/:id/role",
   "/api/admin/users/:id/verify",

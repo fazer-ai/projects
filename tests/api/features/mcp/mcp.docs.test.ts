@@ -186,6 +186,7 @@ const ISSUE_TOOLS = [
   "operator_pending_accounts_list",
   "operator_pending_account_verify",
   "operator_pending_account_reject",
+  "operator_user_organization_limit_set",
 ];
 
 const doc = await Bun.file("docs/mcp.md").text();

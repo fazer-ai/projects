@@ -25,6 +25,7 @@ await stubModule("@/client/contexts/ThemeContext", {
   ThemeProvider: ({ children }: { children: ReactNode }) => children,
 });
 
+const { ToastProvider } = await import("@/client/components/Toast");
 const { Sidebar } = await import("@/client/components/Sidebar");
 const { SidebarProvider, useSidebar } = await import(
   "@/client/contexts/SidebarContext"
@@ -44,12 +45,14 @@ function renderWith(
   localStorage.setItem("@app:sidebar-collapsed", String(collapsed));
   return render(
     <TooltipPrimitive.Provider>
-      <MemoryRouter>
-        <SidebarProvider>
-          <DrawerOpener />
-          <Sidebar sections={sections} />
-        </SidebarProvider>
-      </MemoryRouter>
+      <ToastProvider>
+        <MemoryRouter>
+          <SidebarProvider>
+            <DrawerOpener />
+            <Sidebar sections={sections} />
+          </SidebarProvider>
+        </MemoryRouter>
+      </ToastProvider>
     </TooltipPrimitive.Provider>,
   );
 }
