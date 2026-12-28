@@ -34,7 +34,7 @@ import { useQuickAddSources } from "@/client/components/quickAdd/useQuickAddSour
 import { useSignedInId } from "@/client/contexts/AuthContext";
 import { useMe } from "@/client/contexts/MeContext";
 import { isMacPlatform } from "@/client/lib/collab-embed";
-import { todayIn, wallTimeIn } from "@/client/lib/taskDates";
+import { isoIn, todayIn, wallTimeIn } from "@/client/lib/taskDates";
 import {
   fold,
   parseQuickAdd,
@@ -65,6 +65,8 @@ export interface QuickCaptureSubmission {
   // NOTE: the start; its time and the due date's are both set or both null.
   startDate: string | null;
   startTime: string | null;
+  // The exact due instant, when the line counts it from now ("in 2 hours"); wins over date and time.
+  dueInstant?: string;
   timezone: string;
   recurrence: string | null;
   assigneeIds: string[];
@@ -349,6 +351,12 @@ export function QuickCapture({
         time: date?.time ?? null,
         startDate: date?.startDate ?? null,
         startTime: date?.startTime ?? null,
+        ...(draft.minutesFromNow !== null && {
+          dueInstant: isoIn(
+            new Date(now.getTime() + draft.minutesFromNow * 60_000),
+            timezone,
+          ),
+        }),
         timezone,
         recurrence,
         assigneeIds,

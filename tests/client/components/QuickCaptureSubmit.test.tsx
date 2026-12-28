@@ -96,6 +96,27 @@ describe("the quick capture's submit", () => {
     ).toHaveLength(3);
   });
 
+  // NOTE: fazer-ai/projects#1529. 01:00 happens twice that night, and the wall clock alone is the first.
+  test("a due date counted from now goes as its own instant", async () => {
+    const api = installFakeApi({
+      "POST /api/v1/tasks": () => reply(201, makeTask({ id: "20" })),
+    });
+    restore = api.restore;
+    mount();
+    const dueInstant = "2026-11-01T01:00:00-05:00";
+    await act(async () =>
+      submit?.(
+        line("Call", {
+          date: "2026-11-01",
+          time: "01:00",
+          timezone: "America/New_York",
+          dueInstant,
+        }),
+      ),
+    );
+    expect(api.writes()[0]?.body).toEqual({ title: "Call", dueAt: dueInstant });
+  });
+
   // NOTE: fazer-ai/projects#1501.
   test("a range goes as the start and the due date, whole days or instants", async () => {
     const api = installFakeApi({

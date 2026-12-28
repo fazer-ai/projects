@@ -432,6 +432,25 @@ describe("QuickCapture", () => {
     ).toBeInTheDocument();
   });
 
+  test("the hour that repeats when clocks go back is sent as the later one", async () => {
+    zone = "America/New_York";
+    setSystemTime(new Date("2026-10-31T23:00:20-04:00"));
+    const received: QuickCaptureSubmission[] = [];
+    renderCapture(async (submission) => {
+      received.push(submission);
+    });
+    pressN();
+    await settle();
+    fireEvent.change(input(), { target: { value: "Call in 3 hours" } });
+    await act(async () => {
+      fireEvent.submit(input());
+    });
+    expect(received[0]).toMatchObject({
+      time: "01:00",
+      dueInstant: "2026-11-01T01:00:00-05:00",
+    });
+  });
+
   // NOTE: fazer-ai/projects#1501.
   test("a range shows both days, and the picker changes, refuses and clears each", async () => {
     const received: QuickCaptureSubmission[] = [];

@@ -56,7 +56,7 @@ export function useQuickCaptureSubmit(): QuickCaptureSubmit {
       const moment = (day: string | null, time: string | null) =>
         day === null || time === null ? day : zonedIso(day, time, timezone);
       const startAt = moment(submission.startDate, submission.startTime);
-      const dueAt = moment(date, submission.time);
+      const dueAt = submission.dueInstant ?? moment(date, submission.time);
       try {
         const task = await createTask(
           {

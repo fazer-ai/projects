@@ -1018,6 +1018,9 @@ describe("parseQuickAdd: hours and minutes from now", () => {
     ["Call in 1h30", "11:45"],
     ["Call in 1 hour and 20 minutes", "11:35"],
     ["Call in 1h 30m", "11:45"],
+    ["Call in an hour and a quarter", "11:30"],
+    ["Call in 25 minute", "10:40"],
+    ["Call in 1 hour", "11:15"],
   ])("%s", (text, time) => {
     expect(readEn(text, at)).toEqual({
       ...none,
@@ -1043,6 +1046,30 @@ describe("parseQuickAdd: hours and minutes from now", () => {
     });
   });
 
+  test("a word after one hour, or a number with no minutes, is only what comes next", () => {
+    expect(readEn("In 1 hour call Ana", at)).toMatchObject({
+      title: "call Ana",
+      time: "11:15",
+    });
+    expect(readEn("In 2 hours two clients call", at)).toMatchObject({
+      title: "two clients call",
+      time: "12:15",
+    });
+  });
+
+  test("spelled minutes stay as text before a tag or a person, and count nothing before a noun", () => {
+    expect(readEn("Call in an hour twenty #finance", at)).toMatchObject({
+      time: null,
+    });
+    expect(read("Ligar em uma hora quinze @ana", at)).toMatchObject({
+      time: null,
+    });
+    expect(readEn("In 2 hours twenty-five clients call", at)).toMatchObject({
+      title: "twenty-five clients call",
+      time: "12:15",
+    });
+  });
+
   test("the first one is read and the second stays", () => {
     expect(read("Ligar em 2h e em 3h", at)).toMatchObject({
       title: "Ligar e em 3h",
@@ -1059,6 +1086,10 @@ describe("parseQuickAdd: hours and minutes from now", () => {
     "Pizza em 30 min ou menos",
     "Remédio de 2 em 2 horas",
     "Remédio de 2 em 2h",
+    "Remédio de 8h em 8h",
+    "Ligar em uma hora e três minutos",
+    "Ligar em uma hora e vinte e cinco minutos",
+    "Ligar em uma hora doze minutos",
     "Remédio de meia em meia hora",
     "Remédio de 2 horas em 2 horas",
     "Alongar de 30 min em 30 min",
@@ -1067,6 +1098,12 @@ describe("parseQuickAdd: hours and minutes from now", () => {
     "Chegar em 2 horas antes do voo",
     "Ligar em 0 minutos",
     "Ligar em 1000 minutos",
+    "Ligar em uma hora quinze",
+    "Ligar em uma hora quinze - urgente",
+    "Preparar em 1 hora-aula",
+    "Ligar em uma hora vinte e cinco, sem falta",
+    "Ligar em uma hora e quinze minutos ou em uma hora e vinte minutos",
+    "Remédio de 2 em 2 horas ou de 3 em 3 horas",
   ])("%s has no date", (text) => {
     expect(read(text, at)).toEqual({ ...none, title: text });
   });
@@ -1077,6 +1114,17 @@ describe("parseQuickAdd: hours and minutes from now", () => {
     "Check-in 2 hours early",
     "Log in 10 minutes before the meeting",
     "Call in an hour and fifteen minutes",
+    "Call in an hour and twelve minutes",
+    "Call in an hour and twelve",
+    "Call in an hour twenty",
+    "Study in 2 hour-long sessions",
+    "Discuss in an hour-long meeting",
+    "Call in an hour twenty-five.",
+    "Call in an hour and half",
+    "Call in an hour twenty-five minutes",
+    "Study in 25 minute blocks",
+    "Run in 2 hour shifts",
+    "Run in two hour shifts",
   ])("%s has no date", (text) => {
     expect(readEn(text, at)).toEqual({ ...none, title: text });
   });

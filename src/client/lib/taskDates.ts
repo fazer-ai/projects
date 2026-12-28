@@ -119,8 +119,12 @@ export function zonedIso(date: string, time: string, timeZone: string): string {
     offsetMinutes(timeZone, candidateStd) !== offsetPrev
       ? candidateDst
       : candidateStd;
-  const offset = offsetMinutes(timeZone, utcMs);
-  const instant = new Date(utcMs);
+  return isoIn(new Date(utcMs), timeZone);
+}
+
+// An instant, to the minute, written on the wall clock of `timeZone` with its offset.
+export function isoIn(instant: Date, timeZone: string): string {
+  const offset = offsetMinutes(timeZone, instant.getTime());
   return `${calendarDateIn(instant, timeZone)}T${wallTimeIn(instant, timeZone)}:00${formatOffset(offset)}`;
 }
 

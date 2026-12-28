@@ -121,6 +121,9 @@ export interface QuickAddDraft {
   date: string | null;
   // `HH:MM`, on the person's wall clock; with no time the date is a whole day.
   time: string | null;
+  // How many real minutes from now `date` and `time` are, when the line counts them ("in 2 hours"). The
+  // wall clock alone does not say which, in the hour that repeats when clocks go back.
+  minutesFromNow: number | null;
   // The first day of a range ("de amanhã até sexta"), whose last one is `date`. A task keeps one
   // "whole day" for both, so the two times are both set or both null.
   startDate: string | null;
@@ -152,6 +155,7 @@ interface Hit extends QuickAddMatch {
   // Hours or minutes counted from now, on a `date` hit with its `time`: "daqui a 2 horas" is always
   // that, and "em 2 horas" only when nothing else in the line says when.
   fromNow?: "always" | "alone";
+  minutes?: number;
 }
 
 // NOTE: one folded character per original code point, and a code point whose folded form has a
@@ -691,20 +695,30 @@ function extractFromNow(
     ? "(?:(daqui)\\s+(?:a\\s+)?|(?:em|dentro\\s+de)\\s+)"
     : "()in\\s+";
   const minutesAfter = [
-    pt ? "(\\s+e\\s+meia)" : "(\\s+and\\s+a\\s+half)",
+    pt ? "(\\s+e\\s+meia)" : "(\\s+and\\s+a\\s+(?:half|quarter))",
     `\\s+(?:${and}\\s+)?(\\d{1,2})\\s*(?:${min}|m)`,
     // NOTE: "2 horas e 30", with nothing after it: "2 horas e 30 pessoas" is not half past.
     `\\s+${and}\\s+(\\d{1,2})(?=\\s*(?:$|[,.;:!?)]))`,
   ].join("|");
   // What follows a length of time, or one counted from something else ("2 hours before the flight").
   const length = pt
-    ? /^\s+(?:de\s+(?!novo(?![\p{L}\p{N}_]))|(?:ou\s+menos|antes|depois)(?![\p{L}\p{N}_]))/u
-    : /^\s+(?:of|or\s+less|before|after)(?![\p{L}\p{N}_])/u;
-  // Minutes after the hour in a way not read here ("uma hora e quinze minutos"): the hour alone would
-  // be early.
-  const unreadMinutes = pt
-    ? /^\s+(?:e\s+)?(?:\d|(?:um|dois|cinco|dez|quinze|vinte|trinta|quarenta|cinquenta)(?![\p{L}\p{N}_]))/u
-    : /^\s+(?:and\s+)?(?:\d|(?:one|two|five|ten|fifteen|twenty|thirty|forty|fifty)(?![\p{L}\p{N}_]))/u;
+    ? /^(?:-\p{L}|\s+(?:de\s+(?!novo(?![\p{L}\p{N}_]))|(?:ou\s+menos|antes|depois)(?![\p{L}\p{N}_])))/u
+    : /^(?:-\p{L}|\s+(?:of|or\s+less|before|after)(?![\p{L}\p{N}_]))/u;
+  // Minutes after the hour in a way not read here ("uma hora e doze minutos"): the hour alone would be
+  // early.
+  const word = pt
+    ? "(?:um|dois|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|quatorze|catorze|quinze|dezesseis|dezessete|dezoito|dezenove|vinte|trinta|quarenta|cinquenta)"
+    : "(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|half|quarter)";
+  // NOTE: no `g`: tested once a match, and with it a hit would move where the next test starts.
+  const words = `${word}(?:[\\s-]+(?:e\\s+)?${word})?`;
+  const unreadMinutes = new RegExp(
+    `^\\s+(?:(?:${and}\\s+)?(?:\\d|${words}\\s*${min}${E})|${and}\\s+${word}${E}|${words}(?!-?[\\p{L}\\p{N}_]|\\s+[\\p{L}\\p{N}]))`,
+    "u",
+  );
+  // "in 25 minute blocks", "in 2 hour shifts": a singular after more than one describes the next word.
+  const describes = pt
+    ? null
+    : /(?:(?!1\s)(?<!\d)\d+|two|three|four|five)\s+(?:hour|minute)$/;
   // "de 2 em 2 horas", "de meia em meia hora", "de 30 min em 30 min": every so often, not in that long.
   const everySo = re(`${B}de\\s+(?:meia|${n}(?:\\s*(?:${hour}|${min}))?)\\s+$`);
   const hits: Hit[] = [];
@@ -722,17 +736,24 @@ function extractFromNow(
       : minutes !== undefined
         ? countOf(lexicon, minutes)
         : countOf(lexicon, hours ?? "") * 60 +
-          (andHalf ? 30 : Number(glued ?? more ?? bare ?? 0));
+          (andHalf
+            ? andHalf.endsWith("quarter")
+              ? 15
+              : 30
+            : Number(glued ?? more ?? bare ?? 0));
     if (total < 1) continue;
     const rest = folded.slice(end);
     const hourAlone =
       hours !== undefined && !(glued ?? andHalf ?? more ?? bare);
+    const every = pt && !daqui ? everySo.exec(folded.slice(0, start)) : null;
     if (
-      (!daqui &&
-        (length.test(rest) || (pt && everySo.test(folded.slice(0, start))))) ||
-      (hourAlone && unreadMinutes.test(rest))
+      every ||
+      (!daqui && length.test(rest)) ||
+      (hourAlone && unreadMinutes.test(rest)) ||
+      (describes?.test(match[0]) && /^\s+[\p{L}]/u.test(rest))
     ) {
-      lengths.push({ start, end });
+      // NOTE: from the "de" of "de 8h em 8h", whose first "8h" is no clock time either.
+      lengths.push({ start: every?.index ?? start, end });
       continue;
     }
     const wall = new Date(`${today}T${now}:00Z`);
@@ -745,6 +766,7 @@ function extractFromNow(
       hitOf("date", text, start, end, {
         ...at,
         fromNow: daqui ? "always" : "alone",
+        minutes: total,
       }),
     );
   }
@@ -1945,6 +1967,7 @@ export function parseQuickAdd(
     title,
     date,
     time,
+    minutesFromNow: first("date")?.minutes ?? null,
     startDate: first("date")?.startDate ?? null,
     startTime: first("date")?.startTime ?? null,
     recurrence,
