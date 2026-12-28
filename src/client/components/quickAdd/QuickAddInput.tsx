@@ -16,7 +16,7 @@ import { cn } from "@/client/lib/utils";
 import { fold, type QuickAddMatch } from "@/shared/quick-add";
 
 // The quick add's line (fazer-ai/projects#1075): a plain input with what the parser read
-// highlighted behind its own letters, `#`/`@` completion, and Backspace right after a highlight
+// highlighted behind its own letters, `#`/`@`/`!` completion, and Backspace right after a highlight
 // turning that piece back into title text.
 // NOTE: the highlight is a mirror under a transparent input, with the same font, padding and border,
 // scrolled with it: an input cannot style ranges of its own text, and a contenteditable would give
@@ -24,7 +24,7 @@ import { fold, type QuickAddMatch } from "@/shared/quick-add";
 
 export interface QuickAddSuggestion {
   id: string;
-  // What replaces the `#query` or `@query` being typed, sigil included.
+  // What replaces the `#query`, `@query` or `!query` being typed, sigil included.
   insert: string;
   label: string;
   hint?: string;
@@ -34,7 +34,7 @@ export interface QuickAddSuggestion {
 }
 
 export interface QuickAddQuery {
-  sigil: "#" | "@";
+  sigil: "#" | "@" | "!";
   // Index of the sigil.
   start: number;
   // The caret.
@@ -54,6 +54,12 @@ export function queryAt(text: string, caret: number): QuickAddQuery | null {
     );
   if (at) {
     return { sigil: "@", start: at.index, end: caret, text: at[1] ?? "" };
+  }
+  // NOTE: a name of up to two words ("do now"). A number is the whole level already.
+  // Before the `#`, whose text takes spaces and would hold the mark ("#Finance !u").
+  const bang = /(?<![^\s(])!((?:\p{L}+(?: \p{L}*)?)?)$/u.exec(before);
+  if (bang) {
+    return { sigil: "!", start: bang.index, end: caret, text: bang[1] ?? "" };
   }
   const hash = /(?<![\p{L}\p{N}_#&])#((?:\p{L}[^#@\n]{0,40})?)$/u.exec(before);
   if (hash && !/\s{2}|\s$/u.test(hash[1] ?? "")) {
@@ -274,7 +280,7 @@ export function QuickAddInput({
         <p id={hintId} className="sr-only">
           {t(
             "quickCapture.hint",
-            "Dates, times and repetitions written in plain words are read as you type, and so are # for a project and @ for a person. Backspace right after a highlighted part keeps it as text.",
+            "Dates, times and repetitions written in plain words are read as you type, and so are # for a project, @ for a person and ! for a priority. Backspace right after a highlighted part keeps it as text.",
           )}
         </p>
       </div>
@@ -297,7 +303,9 @@ export function QuickAddInput({
             aria-label={
               query?.sigil === "#"
                 ? t("quickCapture.suggestions.projects", "Projects")
-                : t("quickCapture.suggestions.people", "People")
+                : query?.sigil === "!"
+                  ? t("task.fields.priority", "Priority")
+                  : t("quickCapture.suggestions.people", "People")
             }
             className={cn(
               POPOVER_MAX_HEIGHT,

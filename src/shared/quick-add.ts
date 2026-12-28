@@ -20,7 +20,7 @@ import { TASK_TITLE_MAX_LENGTH } from "@/shared/text-limits";
 export type QuickAddLocale = "pt" | "en";
 
 export type QuickAddKind =
-  "date" | "time" | "recurrence" | "project" | "assignee";
+  "date" | "time" | "recurrence" | "project" | "assignee" | "priority";
 
 export interface QuickAddMatch {
   kind: QuickAddKind;
@@ -49,6 +49,12 @@ export interface QuickAddPerson {
   // NOTE: an agent is only reached by `@handle`: agent names ("Claude", "Codex") are product names
   // that turn up in task titles.
   agent?: boolean;
+}
+
+// A level of priority `!` reaches, by its number or its name in the interface's language.
+export interface QuickAddPriority {
+  value: number;
+  name: string;
 }
 
 export interface QuickAddRange {
@@ -98,6 +104,7 @@ export interface QuickAddContext {
   locale: QuickAddLocale;
   projects?: readonly QuickAddProject[];
   people?: readonly QuickAddPerson[];
+  priorities?: readonly QuickAddPriority[];
   // Ranges of the text the person rejected, as in a link removed in a document editor: nothing
   // that touches the range is read while it stands, a shorter reading inside it included. The
   // caller moves them with each edit and drops one whose words were edited (`shiftRejections`),
@@ -131,6 +138,7 @@ export interface QuickAddDraft {
   // An RRULE the API's recurrence grammar accepts (`src/shared/recurrence/shorthand.ts`).
   recurrence: string | null;
   projectId: string | null;
+  priority: number | null;
   assigneeIds: string[];
   // The hits that survived, in the order they appear.
   matches: QuickAddMatch[];
@@ -151,6 +159,7 @@ interface Hit extends QuickAddMatch {
   startDate?: string;
   startTime?: string;
   recurrence?: string;
+  priority?: number;
   id?: string;
   // Hours or minutes counted from now, on a `date` hit with its `time`: "daqui a 2 horas" is always
   // that, and "em 2 horas" only when nothing else in the line says when.
@@ -170,6 +179,8 @@ export function fold(text: string): string {
 }
 
 const B = "(?<![\\p{L}\\p{N}_])";
+// The end of the line, or nothing but marks up to it ("daily !3 #Team").
+const LAST = "(?=(?:\\s+[#@!]\\S+)*\\s*$)";
 const E = "(?![\\p{L}\\p{N}_])";
 
 function re(source: string): RegExp {
@@ -1411,11 +1422,11 @@ function extractRecurrences(
       [re(`${B}every\\s+month${E}`), "FREQ=MONTHLY"],
       [re(`${B}every\\s+year${E}`), "FREQ=YEARLY"],
       // NOTE: the bare adverbs only at the end of the line: "daily standup" and "monthly report"
-      // are names; "standup daily" is a schedule.
-      [re(`${B}daily\\s*$`), "FREQ=DAILY"],
-      [re(`${B}weekly\\s*$`), "FREQ=WEEKLY"],
-      [re(`${B}monthly\\s*$`), "FREQ=MONTHLY"],
-      [re(`${B}(?:yearly|annually)\\s*$`), "FREQ=YEARLY"],
+      // are names; "standup daily" is a schedule, and so is "standup daily !3 #Team".
+      [re(`${B}daily${LAST}`), "FREQ=DAILY"],
+      [re(`${B}weekly${LAST}`), "FREQ=WEEKLY"],
+      [re(`${B}monthly${LAST}`), "FREQ=MONTHLY"],
+      [re(`${B}(?:yearly|annually)${LAST}`), "FREQ=YEARLY"],
     ];
     for (const [pattern, rule] of plain) {
       for (const match of folded.matchAll(pattern)) add(match, rule);
@@ -1665,6 +1676,32 @@ function refine(hits: Hit[]): Hit[] {
   return kept.sort((a, b) => a.start - b.start);
 }
 
+// NOTE: fazer-ai/projects#1533. "!3" or "!alta", at the start of a word and with the whole level after the
+// mark: "!important", "!3/12" and the end of "Comprar pão!" are the title's.
+function extractPriorities(
+  text: string,
+  folded: string,
+  priorities: readonly QuickAddPriority[],
+): Hit[] {
+  const levels = new Map<string, number>();
+  for (const { value, name } of priorities) {
+    levels.set(String(value), value);
+    levels.set(fold(name), value);
+  }
+  if (levels.size === 0) return [];
+  const words = [...levels.keys()]
+    .sort((a, b) => b.length - a.length)
+    .join("|");
+  const marks = re(
+    `(?<![^\\s(])!(${words})(?![\\p{L}\\p{N}_]|[.,:/-][\\p{L}\\p{N}])`,
+  );
+  return [...folded.matchAll(marks)].map((match) =>
+    hitOf("priority", text, match.index, match.index + match[0].length, {
+      priority: levels.get(match[1] ?? ""),
+    }),
+  );
+}
+
 const PT_CONNECTORS = "as|a|e|de|do|da|em|no|na|pra|para|pro|ate|com";
 const EN_CONNECTORS = "at|on|in|by|and|for|until|with";
 
@@ -1672,19 +1709,26 @@ function stripSpans(text: string, spans: Hit[], locale: QuickAddLocale) {
   const connectors = locale === "pt" ? PT_CONNECTORS : EN_CONNECTORS;
   let out = "";
   let cursor = 0;
+  let held = false;
   for (const span of spans) {
+    const between = text.slice(cursor, span.start);
     // NOTE: a connector left hanging where the span came out of the sentence ("reunião às", "pay
-    // rent on") goes with it; a connector in the middle of the title is the person's.
-    out = (out + text.slice(cursor, span.start)).replace(
-      new RegExp(`(?:^|\\s+)(?:${connectors})\\s*$`, "iu"),
-      " ",
-    );
+    // rent on") goes with it; a connector in the middle of the title is the person's. Nothing leads to a
+    // priority, so the word before one stays, with a span right after it too ("Fix log in !4 today").
+    held = span.kind === "priority" || (held && between.trim() === "");
+    out += between;
+    if (!held)
+      out = out.replace(
+        new RegExp(`(?:^|\\s+)(?:${connectors})\\s*$`, "iu"),
+        " ",
+      );
     cursor = span.end;
   }
   out += text.slice(cursor);
+  // NOTE: a "!" that starts a word is no end of a sentence: "remover o !important" keeps its space.
   return out
     .replace(/\s{2,}/g, " ")
-    .replace(/\s+([,;:.!?])/g, "$1")
+    .replace(/\s+([,;:.?]|!(?!!*[\p{L}\p{N}]))/gu, "$1")
     .replace(/^[\s,;:-]+|[\s,;:-]+$/g, "")
     .trim();
 }
@@ -1807,10 +1851,13 @@ export function parseQuickAdd(
     ...(skip.has("assignee")
       ? []
       : extractPeople(raw, folded, context.people ?? [], context.selfId)),
+    ...(skip.has("priority")
+      ? []
+      : extractPriorities(raw, folded, context.priorities ?? [])),
   ];
   const rejected = context.ignored ?? [];
   const marked = (hit: Hit) =>
-    !hit.plain && (hit.kind === "project" || hit.kind === "assignee");
+    !hit.plain && ["project", "assignee", "priority"].includes(hit.kind);
   // NOTE: nothing is read inside an address, a `#` or an `@` of it included.
   const addresses = rangesOf(raw, ADDRESS);
   // NOTE: nor inside a whole `#Title`: one two projects share, before the person says which, and any
@@ -1972,6 +2019,7 @@ export function parseQuickAdd(
     startTime: first("date")?.startTime ?? null,
     recurrence,
     projectId: first("project")?.id ?? null,
+    priority: first("priority")?.priority ?? null,
     unresolvedTag,
     assigneeIds,
     matches: kept.map(({ kind, start, end, text, id }) => ({

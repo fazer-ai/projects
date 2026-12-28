@@ -230,6 +230,7 @@ describe("the quick capture on a project page", () => {
         startTime: null,
         timezone: "America/Sao_Paulo",
         recurrence: null,
+        priority: 0,
         assigneeIds: [],
       }),
     );

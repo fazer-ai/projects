@@ -136,6 +136,7 @@ function line(
     startTime: null,
     timezone: ZONE,
     recurrence: null,
+    priority: 0,
     assigneeIds: [],
     ...extra,
   };
@@ -610,6 +611,154 @@ describe("QuickCapture", () => {
     fireEvent.keyDown(field, { key: "Enter" });
     expect(field).toHaveValue("boleto #Financeiro ");
     expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  // NOTE: fazer-ai/projects#1533.
+  describe("priority", () => {
+    async function opened() {
+      const received: QuickCaptureSubmission[] = [];
+      renderCapture(async (submission) => {
+        received.push(submission);
+      });
+      pressN();
+      await settle();
+      return received;
+    }
+    const write = (value: string) => {
+      const field = input() as HTMLInputElement;
+      fireEvent.change(field, { target: { value } });
+      field.setSelectionRange(value.length, value.length);
+      fireEvent.select(field);
+      return field;
+    };
+    const names = () =>
+      screen.queryAllByRole("option").map((option) => option.textContent);
+
+    test("! lists the levels from the top, and a pick completes the line", async () => {
+      const received = await opened();
+      const field = write("Pay !");
+      expect(screen.getByRole("listbox", { name: "Priority" })).toBeVisible();
+      expect(names()).toEqual([
+        "Do now !5",
+        "Urgent !4",
+        "High !3",
+        "Medium !2",
+        "Low !1",
+      ]);
+      fireEvent.keyDown(field, { key: "ArrowDown" });
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect(field).toHaveValue("Pay !Urgent ");
+      expect(
+        screen.getByRole("button", { name: "Priority: Urgent" }),
+      ).toBeInTheDocument();
+      await act(async () => {
+        fireEvent.submit(field);
+      });
+      expect(received).toEqual([line("Pay", { priority: 4 })]);
+    });
+
+    test("a whole level closes the list, and one of two words is found past its space", async () => {
+      await opened();
+      write("Pay !h");
+      expect(names()).toEqual(["High !3"]);
+      for (const whole of [
+        "Pay !3",
+        "Pay !high",
+        "Pay !high ",
+        "Pay !do now",
+      ]) {
+        write(whole);
+        expect(names()).toEqual([]);
+      }
+      write("Pay !do ");
+      expect(names()).toEqual(["Do now !5"]);
+      write("Pay !u ");
+      expect(names()).toEqual([]);
+    });
+
+    test("! lists the levels after a project tag too", async () => {
+      await opened();
+      write("Pay #Financeiro !");
+      expect(names()).toHaveLength(5);
+      write("Pay #Financeiro !ur");
+      expect(names()).toEqual(["Urgent !4"]);
+    });
+
+    test("a level picked from the list replaces one chosen in the picker", async () => {
+      const received = await opened();
+      const field = write("Pay");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Priority: No priority" }),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Low" }));
+      write("Pay !u");
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect(
+        screen.getByRole("button", { name: "Priority: Urgent" }),
+      ).toBeInTheDocument();
+      await act(async () => {
+        fireEvent.submit(field);
+      });
+      expect(received).toEqual([line("Pay", { priority: 4 })]);
+    });
+
+    test("a level picked from the list wins over an earlier mark of the line", async () => {
+      const received = await opened();
+      const field = write("Pay !2 rent !ur");
+      fireEvent.keyDown(field, { key: "Enter" });
+      await act(async () => {
+        fireEvent.submit(field);
+      });
+      expect(received).toEqual([line("Pay !2 rent", { priority: 4 })]);
+    });
+
+    test("the picker wins over the line, and can set none", async () => {
+      const received = await opened();
+      const field = write("Pay !3");
+      const pick = (from: string, to: string) => {
+        fireEvent.click(screen.getByRole("button", { name: from }));
+        fireEvent.click(screen.getByRole("button", { name: to }));
+      };
+      pick("Priority: High", "Low");
+      pick("Priority: Low", "No priority");
+      expect(
+        screen.getByRole("button", { name: "Priority: No priority" }),
+      ).toBeInTheDocument();
+      await act(async () => {
+        fireEvent.submit(field);
+      });
+      expect(received).toEqual([line("Pay !3")]);
+    });
+
+    test("Backspace and the × give the words back, and the next task starts with none", async () => {
+      const received = await opened();
+      const field = write("Pay !3");
+      fireEvent.keyDown(field, { key: "Backspace" });
+      expect(
+        screen.getByRole("button", { name: "Priority: No priority" }),
+      ).toBeInTheDocument();
+      write("");
+      write("Pay !4");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Keep “!4” as text" }),
+      );
+      expect(
+        screen.getByRole("button", { name: "Priority: No priority" }),
+      ).toBeInTheDocument();
+      write("");
+      write("One !5");
+      await act(async () => {
+        fireEvent.keyDown(field, { key: "Enter", metaKey: true });
+      });
+      write("Two");
+      await act(async () => {
+        fireEvent.submit(input());
+      });
+      expect(received.map(({ title, priority }) => [title, priority])).toEqual([
+        ["One", 5],
+        ["Two", 0],
+      ]);
+    });
   });
 
   test("a project picked from the list stays that row when another shares its title", async () => {

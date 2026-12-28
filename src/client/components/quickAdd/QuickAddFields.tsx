@@ -30,6 +30,10 @@ import {
 } from "@/client/components/tasks/PickerPopover";
 import { useDayWord } from "@/client/components/tasks/TaskDateChip";
 import type { DatePart } from "@/client/components/tasks/TaskDatesField";
+import {
+  PriorityIcon,
+  usePriorityLabel,
+} from "@/client/components/tasks/TaskRow";
 import type { Person } from "@/client/lib/people";
 import { POPOVER_MAX_HEIGHT } from "@/client/lib/popoverHeight";
 import { describeRecurrence } from "@/client/lib/recurrenceText";
@@ -403,6 +407,75 @@ export function RecurrenceField({
               className={OPTION}
             >
               {describe(rrule)}
+            </button>
+          ))}
+        </PopoverPrimitive.Content>
+      </PopoverPrimitive.Portal>
+    </PopoverPrimitive.Root>
+  );
+}
+
+// NOTE: from the top, as the board's columns.
+export const PRIORITY_LEVELS = [5, 4, 3, 2, 1] as const;
+
+export function PriorityField({
+  value,
+  onPick,
+  onClear,
+  clearLabel,
+}: {
+  // 0 is none.
+  value: number;
+  onPick: (value: number) => void;
+  onClear?: () => void;
+  clearLabel?: string;
+}) {
+  const { t } = useTranslation();
+  const portalContainer = usePortalContainer();
+  const scrollToTabbed = useScrollToTabbedControl();
+  const priorityLabel = usePriorityLabel();
+  const [open, setOpen] = useState(false);
+  const labelOf = (level: number) =>
+    level === 0 ? t("task.priority.none", "No priority") : priorityLabel(level);
+  return (
+    <PopoverPrimitive.Root open={open} onOpenChange={setOpen}>
+      <span className="inline-flex max-w-full min-w-0">
+        <PopoverPrimitive.Trigger asChild>
+          <ChipTrigger
+            icon={<PriorityIcon priority={value} />}
+            set={value !== 0}
+            aria-label={t(
+              "quickCapture.fields.priorityLabel",
+              "Priority: {{value}}",
+              { value: labelOf(value) },
+            )}
+          >
+            {labelOf(value)}
+          </ChipTrigger>
+        </PopoverPrimitive.Trigger>
+        {onClear && <ClearButton onClear={onClear} label={clearLabel ?? ""} />}
+      </span>
+      <PopoverPrimitive.Portal container={portalContainer}>
+        <PopoverPrimitive.Content
+          align="start"
+          sideOffset={4}
+          aria-label={t("task.fields.priority", "Priority")}
+          {...scrollToTabbed}
+          className={POPOVER}
+        >
+          {[...PRIORITY_LEVELS, 0].map((level) => (
+            <button
+              key={level}
+              type="button"
+              aria-current={value === level}
+              onClick={() => {
+                setOpen(false);
+                onPick(level);
+              }}
+              className={cn(OPTION, "flex items-center gap-2")}
+            >
+              <PriorityIcon priority={level} />
+              {labelOf(level)}
             </button>
           ))}
         </PopoverPrimitive.Content>

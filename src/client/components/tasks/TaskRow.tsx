@@ -106,6 +106,20 @@ export function usePriorityLabel(): (priority: number) => string {
     t(`task.priority.${priority}`, String(priority));
 }
 
+export function PriorityIcon({ priority }: { priority: number }) {
+  return (
+    <Flag
+      aria-hidden="true"
+      className={cn("h-3.5 w-3.5 shrink-0", {
+        "text-text-muted": priority <= 1,
+        "text-info": priority === 2,
+        "text-warning": priority === 3,
+        "fill-current text-error": priority >= 4,
+      })}
+    />
+  );
+}
+
 // NOTE: `compact` shows the flag alone, its name still read out (a crowded list row, #81).
 export function PriorityFlag({
   priority,
@@ -127,15 +141,7 @@ export function PriorityFlag({
         },
       )}
     >
-      <Flag
-        aria-hidden="true"
-        className={cn("h-3.5 w-3.5", {
-          "text-text-muted": priority === 1,
-          "text-info": priority === 2,
-          "text-warning": priority === 3,
-          "fill-current text-error": priority >= 4,
-        })}
-      />
+      <PriorityIcon priority={priority} />
       <span className={cn({ "sr-only": compact })}>{label(priority)}</span>
     </span>
   );

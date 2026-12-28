@@ -20,6 +20,8 @@ import {
   agentOf,
   DateField,
   OptionGlyph,
+  PRIORITY_LEVELS,
+  PriorityField,
   ProjectField,
   type QuickAddDateValue,
   RecurrenceField,
@@ -31,6 +33,10 @@ import {
   rankByQuery,
 } from "@/client/components/quickAdd/QuickAddInput";
 import { useQuickAddSources } from "@/client/components/quickAdd/useQuickAddSources";
+import {
+  PriorityIcon,
+  usePriorityLabel,
+} from "@/client/components/tasks/TaskRow";
 import { useSignedInId } from "@/client/contexts/AuthContext";
 import { useMe } from "@/client/contexts/MeContext";
 import { isMacPlatform } from "@/client/lib/collab-embed";
@@ -69,6 +75,8 @@ export interface QuickCaptureSubmission {
   dueInstant?: string;
   timezone: string;
   recurrence: string | null;
+  // 0 is none.
+  priority: number;
   assigneeIds: string[];
 }
 
@@ -89,6 +97,7 @@ interface Manual {
   date?: QuickAddDateValue | null;
   recurrence?: string | null;
   projectId?: string | null;
+  priority?: number;
 }
 
 // NOTE: read once: the platform does not change.
@@ -109,6 +118,7 @@ export function QuickCapture({
   const { t, i18n } = useTranslation();
   const { timezone, me } = useMe();
   const signedInId = useSignedInId();
+  const priorityLabel = usePriorityLabel();
   const formId = useId();
   const formRef = useRef<HTMLFormElement>(null);
   const [text, setText] = useState("");
@@ -164,6 +174,7 @@ export function QuickCapture({
     }
     if (manual.recurrence !== undefined) kinds.add("recurrence");
     if (manual.projectId !== undefined) kinds.add("project");
+    if (manual.priority !== undefined) kinds.add("priority");
     return kinds;
   }, [manual]);
   const draft = parseQuickAdd(text, {
@@ -176,6 +187,10 @@ export function QuickCapture({
     locale,
     projects: sources.projects,
     people: sources.people,
+    priorities: PRIORITY_LEVELS.map((value) => ({
+      value,
+      name: priorityLabel(value),
+    })),
     ignored,
     skip,
     pinnedProjects: pinned,
@@ -204,12 +219,13 @@ export function QuickCapture({
     manual.projectId !== undefined
       ? manual.projectId
       : (draft.projectId ?? start?.id ?? null);
+  const priority = manual.priority ?? draft.priority ?? 0;
   const assigneeIds = [...new Set([...draft.assigneeIds, ...added])];
   const detectedPeople = new Set(draft.assigneeIds);
 
   // NOTE: a rejection holds that stretch of the line, like a link removed in a document editor:
   // editing its own letters (or retyping the words) reads them again.
-  const reject = (matches: readonly QuickAddMatch[]) =>
+  const reject = (matches: readonly QuickAddRange[]) =>
     setIgnored((current) => [
       ...current,
       ...matches.map(({ start, end }) => ({ start, end })),
@@ -241,6 +257,28 @@ export function QuickCapture({
         hint: option.path.length > 0 ? option.path.join(" / ") : undefined,
         leading: <OptionGlyph option={option} />,
       }));
+    }
+    if (query.sigil === "!") {
+      const rows = PRIORITY_LEVELS.map((value) => ({
+        value,
+        name: priorityLabel(value),
+      }));
+      // NOTE: a whole level is read already, and the chip says its name: Enter creates the task.
+      const q = fold(query.text);
+      if (rows.some(({ name }) => q === fold(name))) return [];
+      // NOTE: past a space only a name of two words ("do now") is still being typed.
+      const open = q.includes(" ")
+        ? rows.filter(({ name }) => fold(name).startsWith(q))
+        : rows;
+      return rankByQuery(open, q, ({ name }) => [name]).map(
+        ({ value, name }) => ({
+          id: String(value),
+          insert: `!${name}`,
+          label: name,
+          hint: `!${value}`,
+          leading: <PriorityIcon priority={value} />,
+        }),
+      );
     }
     const ranked = rankByQuery(
       [...sources.personById.values()],
@@ -359,6 +397,7 @@ export function QuickCapture({
         }),
         timezone,
         recurrence,
+        priority,
         assigneeIds,
       });
       if (then === "close") {
@@ -398,6 +437,7 @@ export function QuickCapture({
   const dateMatches = matchesOf("date", "time");
   const recurrenceMatches = matchesOf("recurrence");
   const projectMatches = matchesOf("project");
+  const priorityMatches = matchesOf("priority");
   const fromLine = (matches: readonly QuickAddMatch[], set: boolean) =>
     set && matches.length > 0;
 
@@ -409,12 +449,12 @@ export function QuickCapture({
         start
           ? t(
               "quickCapture.descriptionProjectWords",
-              "It goes to {{project}}. Write the date, the time or the repetition in plain words, # for another project and @ for a person.",
+              "It goes to {{project}}. Write the date, the time or the repetition in plain words, # for another project, @ for a person and ! for the priority.",
               { project: start.title },
             )
           : t(
               "quickCapture.descriptionPersonalWords",
-              "It goes to your Personal project. Write the date, the time or the repetition in plain words, # for a project and @ for a person.",
+              "It goes to your Personal project. Write the date, the time or the repetition in plain words, # for a project, @ for a person and ! for the priority.",
             )
       }
       unsavedChanges={text.trim() !== ""}
@@ -471,8 +511,17 @@ export function QuickCapture({
           onReject={(match) => reject([match])}
           suggest={suggest}
           onPick={(suggestion, query) => {
-            // NOTE: a pick is the person's latest word on that field: for a project it lifts a
-            // choice made in the picker.
+            // NOTE: a pick is the person's latest word on that field: for a project or a
+            // priority it lifts a choice made in the picker.
+            if (query.sigil === "!") {
+              setManual(({ priority: _, ...rest }) => rest);
+              // NOTE: the first mark of the line is the one read, so any before the pick go back to text.
+              reject(
+                [...text.slice(0, query.start).matchAll(/!/g)].map(
+                  ({ index }) => ({ start: index, end: index + 1 }),
+                ),
+              );
+            }
             if (query.sigil !== "#") return;
             setManual(({ projectId: _, ...rest }) => rest);
             // NOTE: the latest pick of a text replaces an earlier one, so re-picking a shared
@@ -580,6 +629,18 @@ export function QuickCapture({
                 : undefined
             }
             clearLabel={keepLabel(recurrenceMatches)}
+          />
+          <PriorityField
+            value={priority}
+            onPick={(value) =>
+              setManual((current) => ({ ...current, priority: value }))
+            }
+            onClear={
+              fromLine(priorityMatches, manual.priority === undefined)
+                ? () => reject(priorityMatches)
+                : undefined
+            }
+            clearLabel={keepLabel(priorityMatches)}
           />
           <AssigneesField
             assigneeIds={assigneeIds}

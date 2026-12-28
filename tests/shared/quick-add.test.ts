@@ -1853,6 +1853,103 @@ describe("parseQuickAdd: matches, rejections and fields set by hand", () => {
   });
 });
 
+// NOTE: fazer-ai/projects#1533.
+describe("parseQuickAdd: priority", () => {
+  const pt = ["Baixa", "Média", "Alta", "Urgente", "Agora"];
+  const en = ["Low", "Medium", "High", "Urgent", "Do now"];
+  const levels = (names: string[]) =>
+    names.map((name, index) => ({ value: index + 1, name }));
+  const readLevel = (text: string, locale: QuickAddLocale = "pt") => {
+    const { title, priority, date } = parseQuickAdd(
+      text,
+      ctx(locale, { priorities: levels(locale === "pt" ? pt : en) }),
+    );
+    return [title, priority, date];
+  };
+
+  test.each([
+    ["Pagar o DAS !1", "Pagar o DAS", 1],
+    ["!5 Pagar o DAS", "Pagar o DAS", 5],
+    ["Pagar !media o DAS", "Pagar o DAS", 2],
+    ["Pagar o DAS !ALTA, sem falta", "Pagar o DAS, sem falta", 3],
+    ["Pagar o DAS (!urgente)", "Pagar o DAS ()", 4],
+    ["Pagar !2 e depois !4", "Pagar e depois !4", 2],
+  ])("%s", (text, title, priority) => {
+    expect(readLevel(text)).toEqual([title, priority, null]);
+  });
+
+  test("the word before the mark is the title's, with a date right after it too", () => {
+    expect(readLevel("Revisar plano A !alta")).toEqual([
+      "Revisar plano A",
+      3,
+      null,
+    ]);
+    expect(readLevel("Fix log in !4 today", "en")).toEqual([
+      "Fix log in",
+      4,
+      "2026-12-09",
+    ]);
+    expect(readLevel("Pay rent !4 on friday", "en")).toEqual([
+      "Pay rent",
+      4,
+      "2026-12-11",
+    ]);
+  });
+
+  test("a closing daily is a schedule with marks after it, and a name with words after it", () => {
+    expect(readEn("Standup daily !3 #Team")).toMatchObject({
+      recurrence: "FREQ=DAILY",
+    });
+    expect(readEn("Prepare daily standup")).toMatchObject({ recurrence: null });
+  });
+
+  test("a name of two words, and the other language's name is text", () => {
+    expect(readLevel("Call !do now", "en")).toEqual(["Call", 5, null]);
+    expect(readLevel("Call !alta", "en")).toEqual(["Call !alta", null, null]);
+  });
+
+  test("the mark wins over a date its digit would start", () => {
+    expect(readLevel("Pagar !2 amanhã")).toEqual(["Pagar", 2, "2026-12-10"]);
+    expect(readLevel("Pagar !2 de dezembro")).toEqual([
+      "Pagar de dezembro",
+      2,
+      null,
+    ]);
+  });
+
+  test.each([
+    "Comprar pão!",
+    "Pagar !0",
+    "Pagar !6",
+    "Pagar !12",
+    "Remover o !important",
+    "Rever a!1",
+    "Rever !!1",
+    "Pagar !3.5",
+    "Pagar !alta-performance",
+    "Abrir https://exemplo.com/!1",
+  ])("%s has no priority", (text) => {
+    expect(readLevel(text)).toEqual([text, null, null]);
+  });
+
+  test("a ! on its own closes the sentence, as before", () => {
+    expect(readLevel("Comprar pão !")).toEqual(["Comprar pão!", null, null]);
+  });
+
+  test("a rejected level and a level picked by hand leave the words in the title", () => {
+    const text = "Pagar !3";
+    const priorities = levels(pt);
+    for (const extra of [
+      { ignored: [{ start: 6, end: 8 }] },
+      { skip: new Set(["priority" as const]) },
+      { priorities: [] },
+    ])
+      expect(
+        parseQuickAdd(text, ctx("pt", { priorities, ...extra })),
+      ).toMatchObject({ title: text, priority: null, matches: [] });
+  });
+});
+
 describe("quickAddProblem", () => {
   test("a title past the limit is too long", () => {
     expect(quickAddProblem({ title: "x".repeat(TASK_TITLE_MAX_LENGTH) })).toBe(
