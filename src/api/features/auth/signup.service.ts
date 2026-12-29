@@ -16,6 +16,10 @@ import {
   isLoginBlocked,
 } from "@/api/features/auth/auth.service";
 import {
+  isTwoFactorEnabled,
+  startPendingLogin,
+} from "@/api/features/auth/two-factor.service";
+import {
   cutUnprovenAccess,
   revokeBeforeProof,
 } from "@/api/features/auth/unproven-access";
@@ -24,6 +28,7 @@ import type { AuthUser } from "@/api/lib/auth";
 import { sendMail } from "@/api/lib/mail";
 import prisma from "@/api/lib/prisma";
 import config from "@/config";
+import { lockAddressCodes } from "@/shared/mailed-codes";
 import { normalizeEmail } from "@/shared/user-lookup";
 
 // NOTE: the same brute-force budget as the password reset (docs/email.md), keyed
@@ -38,10 +43,6 @@ export const SIGNUP_MAX_CODES_PER_DAY = 10;
 export const SIGNUP_RESEND_AFTER_SECONDS = 60;
 const SERVER_COOLDOWN_MS = (SIGNUP_RESEND_AFTER_SECONDS - 10) * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
-
-// NOTE: first key of the two-key advisory lock, so the per-address locks taken
-// here live in their own space and never contend with the setup lock.
-const SIGNUP_LOCK_NAMESPACE = 727275;
 
 const CODE_KEY = createHmac("sha256", config.jwtSecret)
   .update("signup-code")
@@ -75,12 +76,14 @@ type IssuedCode = { id: bigint; code: string };
 async function issueAddressCode(
   email: string,
   now: Date,
+  willMail: boolean,
 ): Promise<IssuedCode | "cooldown" | "daily-cap"> {
   const code = generateCode();
   const issued = await prisma.$transaction(async (tx) => {
     // NOTE: serializes requests for the same address, so two at once cannot
-    // both pass the cooldown and the daily cap. There is no user row to lock.
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${SIGNUP_LOCK_NAMESPACE}::int, hashtext(${email}))`;
+    // both pass the cooldown and the daily cap, nor one slip past a password
+    // change that spends the address's codes (`spendOutstandingCodes`).
+    await lockAddressCodes(tx, email);
     const latest = await tx.signupCode.findFirst({
       where: { email },
       orderBy: { createdAt: "desc" },
@@ -108,7 +111,8 @@ async function issueAddressCode(
       where: { createdAt: { lte: sinceYesterday } },
     });
     // NOTE: a row is created even when nothing is sent (an address that already has an account, or
-    // one that may not sign up), so the cooldown and the daily cap bound every answer alike. Earlier
+    // one that may not sign up), so the cooldown and the daily cap bound every answer alike. That row is
+    // born spent (fazer-ai/projects#1030): nobody holds its code, so only a guess could use it. Earlier
     // codes stay live: a code dies only by expiring, being used, or a failed send.
     return tx.signupCode.create({
       data: {
@@ -116,6 +120,7 @@ async function issueAddressCode(
         codeHash: hashCode(email, code),
         expiresAt: new Date(now.getTime() + SIGNUP_CODE_TTL_MINUTES * 60_000),
         createdAt: now,
+        consumedAt: willMail ? null : now,
       },
       select: { id: true },
     });
@@ -148,34 +153,38 @@ async function sendOrRetire(
 }
 
 // NOTE: the live code a guess matches, or null; a miss is charged to every live code of the address
-// (see verifyPasswordResetCode for the arithmetic). Nothing is spent here.
+// (see verifyPasswordResetCode for the arithmetic). Nothing is spent here. The spent rows still inside
+// their time are read and charged too, which changes nothing about them: an address whose request mailed
+// no code has only those (`issueAddressCode`), and its wrong guess must cost the same read and write as
+// any other, or the time of the answer tells who has an account.
 async function matchLiveCode(
   email: string,
   code: string,
   now: Date,
 ): Promise<{ id: bigint } | null> {
-  const live = await prisma.signupCode.findMany({
+  const recent = await prisma.signupCode.findMany({
     where: {
       email,
-      consumedAt: null,
       expiresAt: { gt: now },
       attempts: { lt: SIGNUP_MAX_ATTEMPTS },
     },
-    select: { id: true, codeHash: true },
+    select: { id: true, codeHash: true, consumedAt: true },
   });
-  if (live.length === 0) return null;
+  if (recent.length === 0) return null;
 
   const actual = Buffer.from(hashCode(email, code));
-  const match = live.find(({ codeHash }) => {
+  const match = recent.find(({ codeHash, consumedAt }) => {
     const expected = Buffer.from(codeHash);
     return (
-      expected.length === actual.length && timingSafeEqual(expected, actual)
+      expected.length === actual.length &&
+      timingSafeEqual(expected, actual) &&
+      consumedAt === null
     );
   });
   if (!match) {
     await prisma.signupCode.updateMany({
       where: {
-        id: { in: live.map(({ id }) => id) },
+        id: { in: recent.map(({ id }) => id) },
         attempts: { lt: SIGNUP_MAX_ATTEMPTS },
       },
       data: { attempts: { increment: 1 } },
@@ -213,7 +222,7 @@ export async function requestSignupCode(
 ): Promise<SignupCodeRequestOutcome> {
   const email = normalizeEmail(rawEmail);
   const existing = await getUserByEmail(email);
-  const issued = await issueAddressCode(email, now);
+  const issued = await issueAddressCode(email, now, !existing);
   if (issued === "cooldown" || issued === "daily-cap") return issued;
 
   // NOTE: an agent row with this address is not someone's account to log into: it gets nothing,
@@ -419,13 +428,16 @@ export async function requestSignInCode(
 ): Promise<SignInCodeRequestOutcome> {
   const email = normalizeEmail(rawEmail);
   const existing = await getUserByEmail(email);
-  const issued = await issueAddressCode(email, now);
+  const maySignIn = existing?.kind === "HUMAN" && !isLoginBlocked(existing);
+  const issued = await issueAddressCode(
+    email,
+    now,
+    existing ? maySignIn : mayCreate,
+  );
   if (issued === "cooldown" || issued === "daily-cap") return issued;
 
   if (existing) {
-    if (existing.kind !== "HUMAN" || isLoginBlocked(existing)) {
-      return "nothing-sent";
-    }
+    if (!maySignIn) return "nothing-sent";
     await sendOrRetire(issued, () =>
       sendMail({
         to: email,
@@ -454,11 +466,12 @@ export async function requestSignInCode(
 
 export type CodeSignInOutcome =
   | { ok: true; kind: "existing"; user: AuthUser; passwordHash: string | null }
+  | { ok: true; kind: "second-step"; twoFactorToken: string }
   | { ok: true; kind: "created"; user: AuthUser }
   | { ok: false; reason: "invalid-code" };
 
 // NOTE: fazer-ai/projects#1028, behind EMAIL_CODE_LOGIN_ENABLED since #1032. Spends a code of POST /auth/code: an account that can sign in is signed
-// in (the route still asks for the second step when two-step verification is on), and an address with
+// in, or gets a pending login when two-step verification is on ("second-step"), and an address with
 // no account gets one when it may sign up, with no password. Every other case is the same
 // "invalid-code", so a guess learns nothing about the address.
 export async function completeCodeSignIn(
@@ -477,9 +490,6 @@ export async function completeCodeSignIn(
     if (existing.kind !== "HUMAN" || isLoginBlocked(existing)) {
       return { ok: false, reason: "invalid-code" };
     }
-    if (!(await spendCode(prisma, match.id, now))) {
-      return { ok: false, reason: "invalid-code" };
-    }
     // NOTE: the hash came with the lookup (Codex r1 on #1036): no second read after the code is spent.
     const {
       passwordHash,
@@ -488,6 +498,26 @@ export async function completeCodeSignIn(
       passwordUnproven,
       ...user
     } = existing;
+    const startSecondStep = (tx?: Prisma.TransactionClient) =>
+      startPendingLogin({ id: user.id, passwordHash }, now, "email", tx);
+    // NOTE: fazer-ai/projects#1030. With two-step verification on, the pending login is created in the
+    // transaction that spends the code: if it fails, the code still works.
+    const spent = await prisma.$transaction(async (tx) => {
+      if (!(await spendCode(tx, match.id, now))) return null;
+      const secondStep =
+        emailVerifiedAt !== null &&
+        !passwordUnproven &&
+        (await isTwoFactorEnabled(user.id, tx));
+      return { twoFactorToken: secondStep ? await startSecondStep(tx) : null };
+    });
+    if (!spent) return { ok: false, reason: "invalid-code" };
+    if (spent.twoFactorToken !== null) {
+      return {
+        ok: true,
+        kind: "second-step",
+        twoFactorToken: spent.twoFactorToken,
+      };
+    }
     // NOTE: fazer-ai/projects#1032 (docs/auth.md, "Account verification"). The code proved the mailbox, so a
     // pending account is verified by it and born now, in the organization of the invite it came through
     // (fazer-ai/projects#1053); it held nothing, and the password whoever typed the address chose goes. A
@@ -513,6 +543,14 @@ export async function completeCodeSignIn(
       if (dropped) {
         await cutUnprovenAccess(user.id);
         return { ok: true, kind: "existing", user, passwordHash: null };
+      }
+      // NOTE: another proof landed first, and the person may have turned the second step on since.
+      if (await isTwoFactorEnabled(user.id)) {
+        return {
+          ok: true,
+          kind: "second-step",
+          twoFactorToken: await startSecondStep(),
+        };
       }
     }
     return { ok: true, kind: "existing", user, passwordHash };

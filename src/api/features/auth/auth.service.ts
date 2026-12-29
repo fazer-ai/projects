@@ -22,6 +22,7 @@ import {
 import prisma from "@/api/lib/prisma";
 import config from "@/config";
 import { createDefaultAgent } from "@/shared/default-agent";
+import { lockAccountCodes, spendOutstandingCodes } from "@/shared/mailed-codes";
 import {
   createOwnedOrganization,
   DEFAULT_ORGANIZATION_ID,
@@ -419,6 +420,7 @@ export async function linkGoogleIdToUser(
   if (options.dropUnproven) await revokeBeforeProof(userId);
   const result = options.dropUnproven
     ? await prisma.$transaction(async (tx) => {
+        await lockAccountCodes(tx, userId);
         const linked = await link(tx);
         if (linked.count === 1)
           dropped = await dropUnprovenCredentials(tx, userId);
@@ -586,6 +588,7 @@ export async function activatePendingAccount(
     (join) =>
       run(async (tx) => {
         const now = new Date();
+        await lockAccountCodes(tx, userId);
         const row = await tx.user.findFirst({
           where: { id: userId, kind: "HUMAN", emailVerifiedAt: null },
           select: { pendingPasswordHash: true, passwordHash: true },
@@ -625,16 +628,7 @@ export async function activatePendingAccount(
         });
         // NOTE: a code mailed while the account was pending (a reset, a sign-in) would sign in under
         // the new state, as after a password change.
-        await tx.passwordResetCode.updateMany({
-          where: { userId, consumedAt: null },
-          data: { consumedAt: now },
-        });
-        if (user.email) {
-          await tx.signupCode.updateMany({
-            where: { email: normalizeEmail(user.email), consumedAt: null },
-            data: { consumedAt: now },
-          });
-        }
+        await spendOutstandingCodes(tx, userId, now);
         await createDefaultAgent(tx, user);
         await join(tx, user, {
           admin: params.role === "ADMIN",
@@ -666,6 +660,7 @@ export async function updatePasswordHash(
   let dropped = false;
   await revokeBeforeProof(userId);
   const updated = await prisma.$transaction(async (tx) => {
+    await lockAccountCodes(tx, userId);
     const { count } = await tx.user.updateMany({
       where: { id: userId, passwordHash: expectedHash, kind: "HUMAN" },
       data: { passwordHash },
@@ -677,24 +672,10 @@ export async function updatePasswordHash(
     // NOTE: fazer-ai/projects#1053. The reset's code proved the mailbox, so a password an invite's link
     // set with no code is replaced for good, and what was added under it goes.
     dropped = await dropUnprovenCredentials(tx, userId, passwordHash);
-    const now = new Date();
-    await tx.passwordResetCode.updateMany({
-      where: { userId, consumedAt: null },
-      data: { consumedAt: now },
-    });
     // NOTE: Codex r3 on #1036. A sign-in code mailed before the change (EMAIL_CODE_LOGIN_ENABLED) would
     // sign in under the new password's fingerprint, so whoever held it would outlive the change that
     // ends every session.
-    const row = await tx.user.findUnique({
-      where: { id: userId },
-      select: { email: true },
-    });
-    if (row?.email) {
-      await tx.signupCode.updateMany({
-        where: { email: normalizeEmail(row.email), consumedAt: null },
-        data: { consumedAt: now },
-      });
-    }
+    await spendOutstandingCodes(tx, userId);
     return true;
   });
   if (dropped) await cutUnprovenAccess(userId);

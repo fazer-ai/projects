@@ -1,7 +1,7 @@
 // NOTE: fazer-ai/projects#1053. Rules with no dependency on the application (AGENTS.md, `src/shared/`): every
 // function takes the caller's transaction.
 import type { Prisma } from "@/../generated/prisma/client";
-import { normalizeEmail } from "@/shared/user-lookup";
+import { lockAccountCodes, spendOutstandingCodes } from "@/shared/mailed-codes";
 
 // NOTE: The address's owner proved it (Google, a mailed code, a reset by code) on an account whose password
 // an invite's link set with no code: whoever held the link may not be that owner, so the password goes, and
@@ -15,6 +15,7 @@ export async function dropUnprovenCredentials(
   // NOTE: the password the owner chose in the same proof (a reset), which takes the dropped one's place.
   replacement: string | null = null,
 ): Promise<boolean> {
+  await lockAccountCodes(tx, userId);
   const { count } = await tx.user.updateMany({
     where: { id: userId, passwordUnproven: true },
     data: {
@@ -37,21 +38,7 @@ export async function dropUnprovenCredentials(
   // NOTE: Codex r4 on #1077. The codes still out are spent with it, as every password change spends them
   // (`updatePasswordHash`): a reset or sign-in code the link's holder asked for before the proof would
   // otherwise set a password or sign in after it.
-  const now = new Date();
-  await tx.passwordResetCode.updateMany({
-    where: { userId, consumedAt: null },
-    data: { consumedAt: now },
-  });
-  const row = await tx.user.findUnique({
-    where: { id: userId },
-    select: { email: true },
-  });
-  if (row?.email) {
-    await tx.signupCode.updateMany({
-      where: { email: normalizeEmail(row.email), consumedAt: null },
-      data: { consumedAt: now },
-    });
-  }
+  await spendOutstandingCodes(tx, userId);
   return true;
 }
 

@@ -1,6 +1,12 @@
 import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
 import api from "@/api";
-import { hashPassword } from "@/api/features/auth/auth.service";
+import {
+  activatePendingAccount,
+  dropUnprovenCredentials,
+  hashPassword,
+  linkGoogleIdToUser,
+  updatePasswordHash,
+} from "@/api/features/auth/auth.service";
 import {
   completeSetup,
   initSetupState,
@@ -9,6 +15,7 @@ import {
 import {
   completeCodeSignIn,
   requestSignInCode,
+  requestSignupCode,
 } from "@/api/features/auth/signup.service";
 import { LEGACY_COOKIE_NAME } from "@/api/lib/auth";
 import { backgroundSettled } from "@/api/lib/background";
@@ -96,6 +103,36 @@ async function finishSetup() {
   completeSetup();
 }
 
+// NOTE: confirms with this step and leaves the next one to the caller, so a 30 s step that turns in
+// between leaves both codes inside the window.
+async function anaWithSecondStep() {
+  const ana = await prisma.user.create({
+    data: {
+      email: "ana@example.com",
+      handle: "ana",
+      passwordHash: await hashPassword(PASSWORD),
+    },
+  });
+  const login = await call(null, "POST", "/auth/login", {
+    email: ana.email,
+    password: PASSWORD,
+  });
+  const start = await call(login.session, "POST", "/auth/2fa/enroll", {
+    password: PASSWORD,
+  });
+  const secret = start.json.secret as string;
+  const step = totpStep(new Date());
+  expect(
+    (
+      await call(login.session, "POST", "/auth/2fa/enroll/confirm", {
+        code: totpAt(secret, step),
+      })
+    ).status,
+  ).toBe(200);
+  clearMailOutbox();
+  return { secret, nextStep: step + 1 };
+}
+
 describeIntegration("sign-in by a code from the email", () => {
   beforeEach(async () => {
     clearMailOutbox();
@@ -155,9 +192,6 @@ describeIntegration("sign-in by a code from the email", () => {
 
   // NOTE: Codex r3 on #1036. A password change ends every session, and a code mailed before it with them.
   test("a code mailed before a password change no longer signs in after it", async () => {
-    const { hashPassword, updatePasswordHash } = await import(
-      "@/api/features/auth/auth.service"
-    );
     const oldHash = await hashPassword("old-password-1");
     const user = await prisma.user.create({
       data: { email: "rui@example.com", handle: "rui", passwordHash: oldHash },
@@ -352,30 +386,7 @@ describeIntegration("sign-in by a code from the email", () => {
   });
 
   test("an account with two-step verification is asked for its second step after the code", async () => {
-    const ana = await prisma.user.create({
-      data: {
-        email: "ana@example.com",
-        handle: "ana",
-        passwordHash: await hashPassword(PASSWORD),
-      },
-    });
-    const login = await call(null, "POST", "/auth/login", {
-      email: ana.email,
-      password: PASSWORD,
-    });
-    const start = await call(login.session, "POST", "/auth/2fa/enroll", {
-      password: PASSWORD,
-    });
-    const secret = start.json.secret as string;
-    const step = totpStep(new Date());
-    expect(
-      (
-        await call(login.session, "POST", "/auth/2fa/enroll/confirm", {
-          code: totpAt(secret, step - 1),
-        })
-      ).status,
-    ).toBe(200);
-    clearMailOutbox();
+    const { secret, nextStep } = await anaWithSecondStep();
 
     await call(null, "POST", "/auth/code", { email: "ana@example.com" });
     const code = await mailedCode("ana@example.com");
@@ -389,10 +400,269 @@ describeIntegration("sign-in by a code from the email", () => {
 
     const second = await call(null, "POST", "/auth/login/2fa", {
       token: first.json.twoFactorToken,
-      code: totpAt(secret, step),
+      code: totpAt(secret, nextStep),
     });
     expect(second.status).toBe(200);
     expect(second.session).not.toBeNull();
+  });
+
+  // NOTE: fazer-ai/projects#1030. The code and the pending second step commit together.
+  test("a second step that could not be created leaves the code usable, once", async () => {
+    await anaWithSecondStep();
+    await call(null, "POST", "/auth/code", { email: "ana@example.com" });
+    const code = await mailedCode("ana@example.com");
+    const verify = () =>
+      call(null, "POST", "/auth/code/verify", {
+        email: "ana@example.com",
+        code,
+      });
+    await prisma.$executeRawUnsafe(
+      "ALTER TABLE two_factor_challenges ADD CONSTRAINT code_test_reject CHECK (false) NOT VALID",
+    );
+    try {
+      await expect(
+        completeCodeSignIn("ana@example.com", code, {
+          mayCreate: false,
+          inviteOrgId: null,
+        }),
+      ).rejects.toThrow();
+    } finally {
+      await prisma.$executeRawUnsafe(
+        "ALTER TABLE two_factor_challenges DROP CONSTRAINT code_test_reject",
+      );
+    }
+    const both = await Promise.all([verify(), verify()]);
+    expect(both.map((r) => r.status).sort()).toEqual([200, 400]);
+    expect(both.find((r) => r.status === 200)?.json).toMatchObject({
+      twoFactorRequired: true,
+      twoFactorToken: expect.any(String),
+    });
+    expect(await prisma.twoFactorChallenge.count()).toBe(1);
+  });
+
+  // NOTE: fazer-ai/projects#1030. Nobody holds a code that was not mailed, so its row only counts toward
+  // the address's wait and daily cap.
+  test("a code that was not mailed is born spent and still counts toward the wait", async () => {
+    await prisma.user.createMany({
+      data: [
+        { email: "ana@example.com", handle: "ana" },
+        {
+          email: "off@example.com",
+          handle: "off",
+          deactivatedAt: new Date(),
+        },
+      ],
+    });
+    const rows = (email: string) =>
+      prisma.signupCode.findMany({ where: { email } });
+    expect(await requestSignupCode("ana@example.com")).toBe("account-exists");
+    expect(await requestSignInCode("off@example.com", true)).toBe(
+      "nothing-sent",
+    );
+    expect(await requestSignInCode("nobody@example.com", false)).toBe(
+      "nothing-sent",
+    );
+    for (const email of [
+      "ana@example.com",
+      "off@example.com",
+      "nobody@example.com",
+    ]) {
+      const found = await rows(email);
+      expect({ email, spent: found.map((r) => r.consumedAt !== null) }).toEqual(
+        { email, spent: [true] },
+      );
+      expect(await requestSignInCode(email, true)).toBe("cooldown");
+    }
+    // NOTE: a wrong guess is charged here too, so its answer takes as long as one on a mailed code.
+    await completeCodeSignIn("nobody@example.com", "000000", {
+      mayCreate: false,
+      inviteOrgId: null,
+    });
+    expect((await rows("nobody@example.com"))[0]?.attempts).toBe(1);
+    const later = new Date(Date.now() + 60_000);
+    expect(await requestSignInCode("ana@example.com", false, later)).toBe(
+      "sent",
+    );
+    expect(await requestSignInCode("nobody@example.com", true, later)).toBe(
+      "signup-sent",
+    );
+    for (const email of ["ana@example.com", "nobody@example.com"])
+      expect((await rows(email)).filter((r) => !r.consumedAt)).toHaveLength(1);
+  });
+
+  // NOTE: fazer-ai/projects#1030. A code being issued while the password changes: the issuer holds the
+  // address's lock with its row not committed yet, which the change cannot see unless it waits.
+  test("a password change waits for a code being issued and spends it", async () => {
+    const oldHash = await hashPassword("old-password-1");
+    const newHash = await hashPassword("new-password-2");
+    const rui = await prisma.user.create({
+      data: { email: "rui@example.com", handle: "rui", passwordHash: oldHash },
+    });
+    let changed: Promise<boolean> | undefined;
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(727275, hashtext('rui@example.com'))`;
+        await tx.signupCode.create({
+          data: {
+            email: "rui@example.com",
+            codeHash: "being-issued",
+            expiresAt: new Date(Date.now() + 600_000),
+          },
+        });
+        let done = false;
+        changed = updatePasswordHash(rui.id, oldHash, newHash).finally(() => {
+          done = true;
+        });
+        await until("the change to wait on the lock or finish", async () => {
+          const [row] = await prisma.$queryRaw<{ waiting: bigint }[]>`
+            SELECT count(*) AS waiting FROM pg_locks
+            WHERE locktype = 'advisory' AND classid = 727275 AND NOT granted`;
+          return done || (row?.waiting ?? 0n) > 0n || undefined;
+        });
+      },
+      { timeout: 20_000 },
+    );
+    expect(await changed).toBe(true);
+    const code = await prisma.signupCode.findFirstOrThrow({
+      where: { email: "rui@example.com" },
+    });
+    expect(code.consumedAt).not.toBeNull();
+  });
+
+  // NOTE: fazer-ai/projects#1030. The change holds the address's lock before it writes the row, so a code
+  // asked for meanwhile is issued after it, and works. The row lock taken here keeps the change halfway.
+  const HASH = "not-a-real-hash";
+  test.each([
+    [
+      "a password change",
+      { passwordHash: HASH },
+      (id: bigint) => updatePasswordHash(id, HASH, "another-hash"),
+    ],
+    [
+      "the verification of a pending account",
+      { emailVerifiedAt: null, pendingPasswordHash: HASH },
+      (id: bigint) =>
+        activatePendingAccount({
+          userId: id,
+          expectedHash: null,
+          passwordHash: "pending",
+        }),
+    ],
+    [
+      "a Google link that drops an unproven password",
+      { passwordHash: HASH, passwordUnproven: true },
+      (id: bigint) => linkGoogleIdToUser(id, "g-rui", { dropUnproven: true }),
+    ],
+    [
+      "a proof that drops an unproven password",
+      { passwordHash: HASH, passwordUnproven: true },
+      (id: bigint) =>
+        prisma.$transaction((tx) => dropUnprovenCredentials(tx, id)),
+    ],
+  ])(
+    "a code asked for during %s is issued after it, and works",
+    async (_name, data, change) => {
+      const rui = await prisma.user.create({
+        data: { email: "rui@example.com", handle: "rui", ...data },
+      });
+      const advisory = (granted: boolean) => async () => {
+        const [row] = await prisma.$queryRaw<{ held: bigint }[]>`
+        SELECT count(*) AS held FROM pg_locks
+        WHERE locktype = 'advisory' AND classid = 727275 AND granted = ${granted}`;
+        return (row?.held ?? 0n) > 0n || undefined;
+      };
+      let changed: Promise<unknown> | undefined;
+      let asked: Promise<string> | undefined;
+      await prisma.$transaction(
+        async (tx) => {
+          await tx.$executeRaw`SELECT 1 FROM users WHERE id = ${rui.id} FOR UPDATE`;
+          changed = change(rui.id);
+          await until("the change to hold the lock", advisory(true));
+          asked = requestSignInCode("rui@example.com", false);
+          await until("the request to wait for it", advisory(false));
+          expect(mailOutbox).toHaveLength(0);
+        },
+        { timeout: 20_000 },
+      );
+      expect(await changed).toBeTruthy();
+      expect(await asked).toBe("sent");
+      expect(
+        await completeCodeSignIn(
+          "rui@example.com",
+          await mailedCode("rui@example.com"),
+          { mayCreate: false, inviteOrgId: null },
+        ),
+      ).toMatchObject({ ok: true, kind: "existing" });
+    },
+  );
+
+  test("a code request waits for whoever holds the address's lock", async () => {
+    let asked: Promise<string> | undefined;
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(727275, hashtext('eva@example.com'))`;
+        let done = false;
+        asked = requestSignInCode("Eva@example.com", true).finally(() => {
+          done = true;
+        });
+        await until("the request to wait on the lock or finish", async () => {
+          const [row] = await prisma.$queryRaw<{ waiting: bigint }[]>`
+            SELECT count(*) AS waiting FROM pg_locks
+            WHERE locktype = 'advisory' AND classid = 727275 AND NOT granted`;
+          return done || (row?.waiting ?? 0n) > 0n || undefined;
+        });
+        expect(done).toBe(false);
+      },
+      { timeout: 20_000 },
+    );
+    expect(await asked).toBe("signup-sent");
+  });
+
+  // NOTE: fazer-ai/projects#1053. The second step was turned on under a password nobody proved, so the
+  // address's owner is not asked for it, and the other code still out goes with it.
+  test("a code on an account with an unproven password skips its second step and spends the other codes", async () => {
+    await anaWithSecondStep();
+    await prisma.user.updateMany({
+      where: { email: "ana@example.com" },
+      data: { passwordUnproven: true },
+    });
+    const signIn = (code: string) =>
+      completeCodeSignIn("ana@example.com", code, {
+        mayCreate: false,
+        inviteOrgId: null,
+      });
+    const past = new Date(Date.now() - 120_000);
+    await requestSignInCode("ana@example.com", false, past);
+    const older = await mailedCode("ana@example.com");
+    clearMailOutbox();
+    await requestSignInCode("ana@example.com", false);
+    const newer = await mailedCode("ana@example.com");
+    expect(await signIn(newer)).toMatchObject({ ok: true, kind: "existing" });
+    expect(await signIn(older)).toEqual({ ok: false, reason: "invalid-code" });
+  });
+
+  test("a code that verifies a pending account spends the other codes", async () => {
+    await prisma.user.create({
+      data: {
+        email: "leo@example.com",
+        handle: "leo",
+        emailVerifiedAt: null,
+        pendingPasswordHash: await hashPassword(PASSWORD),
+      },
+    });
+    const signIn = (code: string) =>
+      completeCodeSignIn("leo@example.com", code, {
+        mayCreate: false,
+        inviteOrgId: null,
+      });
+    const past = new Date(Date.now() - 120_000);
+    await requestSignInCode("leo@example.com", false, past);
+    const older = await mailedCode("leo@example.com");
+    clearMailOutbox();
+    await requestSignInCode("leo@example.com", false);
+    const newer = await mailedCode("leo@example.com");
+    expect(await signIn(newer)).toMatchObject({ ok: true, kind: "created" });
+    expect(await signIn(older)).toEqual({ ok: false, reason: "invalid-code" });
   });
 
   test("with password sign-in off, every password route answers 403 and the code still works", async () => {

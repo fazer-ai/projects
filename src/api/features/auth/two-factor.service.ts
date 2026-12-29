@@ -279,8 +279,11 @@ export async function twoFactorEnabledAtOf(
   return row?.totpEnabledAt ?? null;
 }
 
-export async function isTwoFactorEnabled(userId: bigint): Promise<boolean> {
-  const row = await prisma.user.findUnique({
+export async function isTwoFactorEnabled(
+  userId: bigint,
+  client: Prisma.TransactionClient | typeof prisma = prisma,
+): Promise<boolean> {
+  const row = await client.user.findUnique({
     where: { id: userId },
     select: { totpEnabledAt: true },
   });
@@ -438,9 +441,12 @@ export async function startPendingLogin(
   // NOTE: fazer-ai/projects#1032. What the first step was (the password, or the code by e-mail of
   // EMAIL_CODE_LOGIN_ENABLED), carried to the cookie the second sets.
   firstStep: "password" | "email" = "password",
+  // NOTE: fazer-ai/projects#1030. The transaction that spends the first step's code, so the pending login
+  // and the spend commit together.
+  outer?: Prisma.TransactionClient,
 ): Promise<string> {
   const pwd = passwordFingerprint(user.passwordHash);
-  const challenge = await prisma.$transaction(async (tx) => {
+  const create = async (tx: Prisma.TransactionClient) => {
     await tx.twoFactorChallenge.deleteMany({
       where: {
         userId: user.id,
@@ -457,7 +463,8 @@ export async function startPendingLogin(
       },
       select: { id: true },
     });
-  });
+  };
+  const challenge = await (outer ? create(outer) : prisma.$transaction(create));
   return signActionToken(
     TWO_FACTOR_LOGIN_PURPOSE,
     { sub: user.id.toString(), cid: challenge.id, pwd, via: firstStep },

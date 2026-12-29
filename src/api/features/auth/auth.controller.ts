@@ -1004,19 +1004,15 @@ const baseAuthController = () =>
             ),
           });
         }
+        // NOTE: two-step verification still asks for its second step after the code, as after a
+        // password: the pending token goes to POST /auth/login/2fa.
+        if (outcome.kind === "second-step") {
+          return {
+            twoFactorRequired: true as const,
+            twoFactorToken: outcome.twoFactorToken,
+          };
+        }
         if (outcome.kind === "existing") {
-          // NOTE: two-step verification still asks for its second step after the code, as after a
-          // password: the pending token goes to POST /auth/login/2fa.
-          if (await isTwoFactorEnabled(outcome.user.id)) {
-            return {
-              twoFactorRequired: true as const,
-              twoFactorToken: await startPendingLogin(
-                { id: outcome.user.id, passwordHash: outcome.passwordHash },
-                new Date(),
-                "email",
-              ),
-            };
-          }
           await setAuthCookie(outcome.user, outcome.passwordHash, "email");
           background(
             updateLastLogin(outcome.user.id).catch((error) => {
