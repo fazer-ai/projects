@@ -278,9 +278,20 @@ jobs:
             curl -sf http://localhost:9000/minio/health/live && break
             sleep 1
           done
-          curl -sf --aws-sigv4 "aws:amz:us-east-1:s3" \
-            --user "$TEST_ATTACHMENTS_S3_ACCESS_KEY_ID:$TEST_ATTACHMENTS_S3_SECRET_ACCESS_KEY" \
-            -X PUT "$TEST_ATTACHMENTS_S3_ENDPOINT/$TEST_ATTACHMENTS_S3_BUCKET"
+          # NOTE: alive is not ready (fazer-ai/projects#669): a server just up may still refuse the
+          # bucket, so it is asked again. 409 is one of these requests that did create it.
+          code=000
+          for _ in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --aws-sigv4 "aws:amz:us-east-1:s3" \
+              --user "$TEST_ATTACHMENTS_S3_ACCESS_KEY_ID:$TEST_ATTACHMENTS_S3_SECRET_ACCESS_KEY" \
+              -X PUT "$TEST_ATTACHMENTS_S3_ENDPOINT/$TEST_ATTACHMENTS_S3_BUCKET") || true
+            case "$code" in 200 | 409) break ;; esac
+            sleep 1
+          done
+          case "$code" in
+            200 | 409) ;;
+            *) echo "::error::MinIO refused the test bucket (HTTP $code)"; exit 1 ;;
+          esac
 
       # NOTE: in a random order on every run, the seed printed with the command that replays it, as
       # the unit shards do (fazer-ai/projects#539).
