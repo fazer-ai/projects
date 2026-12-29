@@ -117,13 +117,17 @@ await stubModule("@/client/hooks/useGoogleSignIn", {
 
 // NOTE: Same stub as LoginPage.test.tsx: the real button needs Google's GSI script.
 let googleOnCredential: ((credential: string) => void) | null = null;
+let googleButtonOnError: (() => void) | null = null;
 await stubModule("@/client/components/GoogleSignInButton", {
   GoogleSignInButton: ({
     onCredential,
+    onError,
   }: {
     onCredential: (credential: string) => void;
+    onError: () => void;
   }) => {
     googleOnCredential = onCredential;
+    googleButtonOnError = onError;
     return <div data-testid="google-button" />;
   },
 });
@@ -132,8 +136,15 @@ await stubModule("@/client/components/GoogleSignInButton", {
 // the same way; the tests hand it a code the way Google's popup callback would.
 let googleOnCode: ((code: string) => void) | null = null;
 await stubModule("@/client/components/GoogleCodeSignInButton", {
-  GoogleCodeSignInButton: ({ onCode }: { onCode: (code: string) => void }) => {
+  GoogleCodeSignInButton: ({
+    onCode,
+    onError,
+  }: {
+    onCode: (code: string) => void;
+    onError: () => void;
+  }) => {
     googleOnCode = onCode;
+    googleButtonOnError = onError;
     return <div data-testid="google-code-button" />;
   },
 });
@@ -682,6 +693,8 @@ describe("SetupPage with a password", () => {
     });
 
     expect(token.disabled).toBe(false);
+    act(() => googleButtonOnError?.());
+    expect(screen.queryByText("Google sign-in failed")).toBeNull();
     expect(document.activeElement).toBe(token);
     expect(token.getAttribute("aria-invalid")).toBe("true");
     const describedBy = token.getAttribute("aria-describedby") ?? "";
@@ -771,6 +784,35 @@ describe("SetupPage with a password", () => {
     await waitFor(() => {
       expect(mockRefresh).toHaveBeenCalled();
     });
+  });
+
+  test("a Google button that fails to draw keeps the reason the setup was refused", async () => {
+    mockSetupPost.mockResolvedValueOnce({
+      data: null,
+      error: { status: 403, value: { error: "Setup is already complete" } },
+    });
+    renderAt("/setup?token=abc123");
+    act(() => googleButtonOnError?.());
+    expect(screen.getByRole("alert").textContent).toBe("Google sign-in failed");
+    fillPasswordForm();
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Create admin account" }),
+      );
+    });
+    act(() => googleButtonOnError?.());
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Setup is already complete",
+    );
+  });
+
+  // NOTE: the code client's button is not drawn again on its own: its failure answers a press.
+  test("the code button's failure replaces what an earlier try was answered", () => {
+    authState.providers = { google: { clientId: "cid", flow: "code" } };
+    renderAt("/setup?token=abc123");
+    act(() => googleOnError?.("Setup is already complete"));
+    act(() => googleButtonOnError?.());
+    expect(screen.getByRole("alert").textContent).toBe("Google sign-in failed");
   });
 
   test("the Google button sends the setup token from the boot log", async () => {

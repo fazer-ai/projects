@@ -273,13 +273,17 @@ await stubModule("@/client/hooks/useGoogleSignIn", {
 // renders a marker in its place so the tests can assert where the button sits and hand a
 // credential to the page the way Google's callback would.
 let googleOnCredential: ((credential: string) => void) | null = null;
+let googleButtonOnError: (() => void) | null = null;
 await stubModule("@/client/components/GoogleSignInButton", {
   GoogleSignInButton: ({
     onCredential,
+    onError,
   }: {
     onCredential: (credential: string) => void;
+    onError: () => void;
   }) => {
     googleOnCredential = onCredential;
+    googleButtonOnError = onError;
     return <div data-testid="google-button" />;
   },
 });
@@ -288,8 +292,15 @@ await stubModule("@/client/components/GoogleSignInButton", {
 // the same way; the tests hand it a code the way Google's popup callback would.
 let googleOnCode: ((code: string) => void) | null = null;
 await stubModule("@/client/components/GoogleCodeSignInButton", {
-  GoogleCodeSignInButton: ({ onCode }: { onCode: (code: string) => void }) => {
+  GoogleCodeSignInButton: ({
+    onCode,
+    onError,
+  }: {
+    onCode: (code: string) => void;
+    onError: () => void;
+  }) => {
     googleOnCode = onCode;
+    googleButtonOnError = onError;
     return <div data-testid="google-code-button" />;
   },
 });
@@ -523,6 +534,24 @@ describe("LoginPage", () => {
     expect(
       screen.getByText("This email is not allowed to sign up"),
     ).toBeDefined();
+  });
+
+  test("a Google button that fails to draw keeps the reason, and the code button's failure replaces it", () => {
+    renderAt("/login");
+    act(() => googleButtonOnError?.());
+    expect(screen.getByText("Google sign-in failed")).toBeDefined();
+    act(() => googleOnError?.("This email is not allowed to sign up"));
+    act(() => googleButtonOnError?.());
+    expect(
+      screen.getByText("This email is not allowed to sign up"),
+    ).toBeDefined();
+    cleanup();
+
+    authState.providers = { google: { clientId: "cid", flow: "code" } };
+    renderAt("/login");
+    act(() => googleOnError?.("This email is not allowed to sign up"));
+    act(() => googleButtonOnError?.());
+    expect(screen.getByText("Google sign-in failed")).toBeDefined();
   });
 });
 

@@ -394,6 +394,13 @@ describeIntegration("an account's deletion from the Admin page", () => {
       "time-a",
     );
     const { asOperator, operator } = await operatorSession();
+    // NOTE: fazer-ai/projects#1630. Someone else whose handle has hers inside, and an agent of hers.
+    await prisma.user.create({
+      data: { handle: "ana.maria", email: "maria@example.com", kind: "HUMAN" },
+    });
+    await prisma.user.create({
+      data: { handle: "ana-robo", kind: "AGENT", ownerId: ana.id },
+    });
     // NOTE: Codex r3 on #965. An earlier request, cancelled, also named her.
     const first = await json(
       "/api/admin/deletions/accounts",
@@ -401,7 +408,8 @@ describeIntegration("an account's deletion from the Admin page", () => {
       {
         userId: ana.id.toString(),
         handle: ana.handle,
-        reason: "primeiro pedido de ana@example.com",
+        reason:
+          "primeiro pedido de ana@example.com, por @ana.maria e @ana-robo",
       },
       asOperator,
     );
@@ -475,7 +483,9 @@ describeIntegration("an account's deletion from the Admin page", () => {
           select: { reason: true },
         })
       ).reason,
-    ).toBe("primeiro pedido de conta excluída");
+    ).toBe(
+      "primeiro pedido de conta excluída, por @ana.maria e conta excluída-robo",
+    );
     expect(await prisma.user.findUnique({ where: { id: ana.id } })).toBeNull();
   });
 

@@ -12,13 +12,49 @@ describe("reasonWithout", () => {
           emails: ["ana@example.com"],
           handles: ["ana-nova", "ana-antiga"],
           names: ["李", "Ana Antiga"],
+          others: new Set<string>(),
         },
       ),
     ).toBe(
       "pedido de conta excluída e de conta excluída (conta excluída), ticket 9",
     );
     expect(
-      reasonWithout(null, { emails: [], handles: ["ana"], names: [] }),
+      reasonWithout(null, {
+        emails: [],
+        handles: ["ana"],
+        names: [],
+        others: new Set<string>(),
+      }),
     ).toBeNull();
+  });
+
+  // NOTE: fazer-ai/projects#1630.
+  test("keeps the mention of someone else who exists, and takes the rest out", () => {
+    const person = {
+      emails: [],
+      handles: ["ana"],
+      names: ["Ana"],
+      others: new Set(["ana.maria", "ana-maria", "bia.ana"]),
+    };
+    const kept = "de @ana.maria. E @Ana-Maria, (@bia.ana)";
+    expect(reasonWithout(kept, person)).toBe(kept);
+    expect(reasonWithout("de @ana. Ligou @Ana, e Ana... @ana-", person)).toBe(
+      "de conta excluída. Ligou conta excluída, e conta excluída... conta excluída-",
+    );
+    expect(reasonWithout("@ana-agente e @ana.outra", person)).toBe(
+      "conta excluída-agente e conta excluída.outra",
+    );
+  });
+
+  test("a name joined to a mention, and an e-mail's domain, still go", () => {
+    const gone = "conta excluída";
+    expect(
+      reasonWithout("de @joao.silva-João, @João e x@joao.silva.example", {
+        emails: [],
+        handles: ["joao.silva"],
+        names: ["João"],
+        others: new Set(["joao.silva.example"]),
+      }),
+    ).toBe(`de ${gone}-${gone}, @${gone} e x@${gone}.example`);
   });
 });

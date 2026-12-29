@@ -230,7 +230,10 @@ function AddPasskeyModal({
               ) : (
                 <GoogleSignInButton
                   clientId={googleClientId}
-                  onCredential={setGoogleCredential}
+                  onCredential={(credential) => {
+                    setError("");
+                    setGoogleCredential(credential);
+                  }}
                   disabled={saving}
                   // NOTE: fazer-ai/projects#1624. It fails on its own when its script is blocked, each time
                   // it is drawn, so the reason the passkey was refused stays.

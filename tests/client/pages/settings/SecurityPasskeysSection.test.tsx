@@ -536,6 +536,8 @@ test("a Google button that fails to draw keeps the reason the passkey was refuse
   expect(within(dialog).getByRole("alert").textContent).toBe(
     "Could not confirm it is you.",
   );
+  act(() => googleOnCredential?.("another-google-id-token"));
+  expect(within(dialog).queryByRole("alert")).toBeNull();
 });
 
 test("closing the add dialog with a name typed asks before discarding it", async () => {

@@ -570,7 +570,8 @@ export function AdminDeletions() {
         ]}
         value={subject}
         onChange={(key) => {
-          if (saving) return;
+          // NOTE: fazer-ai/projects#1630. The tabs answer a click on the open one too.
+          if (saving || key === subject) return;
           setSubject(key as Subject);
           setSlug("");
           // NOTE: Codex r2 on #965. A reason is about one request: it never carries to the other tab.

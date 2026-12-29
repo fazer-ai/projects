@@ -280,6 +280,34 @@ describe("AdminDeletions, an account", () => {
     await waitFor(() => expect(screen.getByText("Cancelled")).toBeTruthy());
   });
 
+  test("a click on the tab already open keeps the form, and another tab clears it", async () => {
+    const fake = installFakeApi({
+      "GET /api/admin/deletions": () => ({
+        data: [],
+        total: 0,
+        page: 1,
+        pageSize: 20,
+        totalPages: 1,
+        mailEnabled: true,
+      }),
+    });
+    restore = fake.restore;
+    mount();
+    const tab = await screen.findByRole("tab", { name: "Account" });
+    fireEvent.click(tab);
+    fireEvent.change(screen.getByLabelText(/Username or e-mail/), {
+      target: { value: "ana" },
+    });
+    fireEvent.change(screen.getByLabelText(/Reason/), {
+      target: { value: "ticket 9" },
+    });
+    fireEvent.click(tab);
+    expect(screen.getByLabelText(/Username or e-mail/)).toHaveValue("ana");
+    expect(screen.getByLabelText(/Reason/)).toHaveValue("ticket 9");
+    fireEvent.click(screen.getByRole("tab", { name: "Organization" }));
+    expect(screen.getByLabelText(/Reason/)).toHaveValue("");
+  });
+
   test("an account held back by an organization says which, and opens no confirmation", async () => {
     const fake = installFakeApi({
       "GET /api/admin/deletions": () => ({

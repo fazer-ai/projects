@@ -458,11 +458,16 @@ export function SetupPage() {
                     clientId={providers.google.clientId}
                     onCredential={handleGoogleCredential}
                     disabled={pending}
-                    onError={() =>
+                    // NOTE: fazer-ai/projects#1630. It fails on its own when its script is blocked, each time it
+                    // is drawn, so what the person's last try was answered stays.
+                    onError={() => {
+                      if (tokenError) return;
                       setError(
-                        t("auth.googleSignInFailed", "Google sign-in failed"),
-                      )
-                    }
+                        (last) =>
+                          last ||
+                          t("auth.googleSignInFailed", "Google sign-in failed"),
+                      );
+                    }}
                   />
                 )}
               </div>

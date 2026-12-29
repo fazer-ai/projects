@@ -101,8 +101,20 @@ export type NamedPerson = {
   emails: (string | null)[];
   handles: string[];
   names: (string | null)[];
+  // NOTE: fazer-ai/projects#1630. The handles of other people the reasons mention.
+  others: ReadonlySet<string>;
 };
 
+const REASON_MENTION = /(?<![\p{L}\p{N}_.@-])@([A-Za-z0-9][A-Za-z0-9._-]*)/gu;
+
+// NOTE: a dot and a hyphen are part of a handle, and at its end they may be punctuation: both readings.
+function handlesRead(written: string): string[] {
+  const handle = written.toLowerCase();
+  return [...new Set([handle, handle.replace(/[._-]+$/, "")])];
+}
+
+// NOTE: fazer-ai/projects#1630. Erasing `@ana` keeps `@ana.maria`, who is someone else. Only a mention
+// of an account that exists is kept: in doubt, whatever names the person goes.
 export function reasonWithout(
   reason: string | null,
   person: NamedPerson,
@@ -117,21 +129,35 @@ export function reasonWithout(
     .filter((n): n is string => !!n && n.trim().length > 0)
     .map((n) => n.trim())
     .sort((a, b) => b.length - a.length);
-  let out = reason;
-  for (const needle of needles)
-    out = out.replace(
-      new RegExp(
-        `(?<![\\p{L}\\p{N}_])${escapeRegExp(needle)}(?![\\p{L}\\p{N}_])`,
-        "giu",
-      ),
-      ERASED_IN_REASON,
+  const without = (text: string) =>
+    needles.reduce(
+      (out, needle) =>
+        out.replace(
+          new RegExp(
+            `(?<![\\p{L}\\p{N}_])${escapeRegExp(needle)}(?![\\p{L}\\p{N}_])`,
+            "giu",
+          ),
+          ERASED_IN_REASON,
+        ),
+      text,
     );
-  return out;
+  let out = "";
+  let from = 0;
+  for (const found of reason.matchAll(REASON_MENTION)) {
+    const other = handlesRead(found[1] ?? "").find((h) => person.others.has(h));
+    if (other === undefined) continue;
+    const end = found.index + 1 + other.length;
+    out +=
+      without(reason.slice(from, found.index)) + reason.slice(found.index, end);
+    from = end;
+  }
+  return out + without(reason.slice(from));
 }
 
 async function namedPerson(
   tx: TransactionClient,
   personId: bigint,
+  reasons: (string | null)[],
 ): Promise<NamedPerson> {
   const person = await tx.user.findUniqueOrThrow({
     where: { id: personId },
@@ -144,13 +170,29 @@ async function namedPerson(
     FROM activities
     WHERE entity_type = 'USER' AND entity_id = ${personId}
       AND (before ? 'handle' OR before ? 'name' OR before ? 'email')`;
+  const handles = [
+    person.handle,
+    ...former.flatMap((f) => (f.handle ? [f.handle] : [])),
+  ];
+  const mentioned = reasons.flatMap((reason) =>
+    [...(reason ?? "").matchAll(REASON_MENTION)].flatMap((found) =>
+      handlesRead(found[1] ?? ""),
+    ),
+  );
+  // NOTE: the person's agents go with the account, and a handle they once had counts as theirs.
+  const others = await tx.user.findMany({
+    where: {
+      handle: { in: mentioned, notIn: handles },
+      id: { not: personId },
+      OR: [{ ownerId: null }, { ownerId: { not: personId } }],
+    },
+    select: { handle: true },
+  });
   return {
     emails: [person.email, ...former.map((f) => f.email)],
-    handles: [
-      person.handle,
-      ...former.flatMap((f) => (f.handle ? [f.handle] : [])),
-    ],
+    handles,
     names: [person.name, ...former.map((f) => f.name)],
+    others: new Set(others.map((o) => o.handle)),
   };
 }
 
@@ -295,8 +337,6 @@ export async function executeAccountDeletion(
           throw error;
         }
       }
-      const named = await namedPerson(tx, personId);
-      const reason = reasonWithout(row.reason, named);
       // NOTE: Codex r3 on #965. The person's earlier requests (cancelled ones stay listed) are part of
       // the same record and lose the name too.
       const earlier = await tx.deletionRequest.findMany({
@@ -308,6 +348,11 @@ export async function executeAccountDeletion(
         },
         select: { id: true, reason: true },
       });
+      const named = await namedPerson(tx, personId, [
+        row.reason,
+        ...earlier.map((other) => other.reason),
+      ]);
+      const reason = reasonWithout(row.reason, named);
       for (const other of earlier)
         await tx.deletionRequest.update({
           where: { id: other.id },
