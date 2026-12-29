@@ -117,9 +117,6 @@ async function viewOf(
   };
 }
 
-// NOTE: what every member reads: the open request, if any, and whether this organization can be
-// deleted at all (so the screen does not offer what the route refuses). `communityGrant` tells an
-// owner that the community's Pro used here is freed when the deletion runs.
 // NOTE: fazer-ai/projects#1615. The page where an owner schedules it, in full: a key and an agent cannot
 // schedule, so they send the person there.
 export async function organizationDeletionPage(orgId: bigint) {
@@ -130,6 +127,9 @@ export async function organizationDeletionPage(orgId: bigint) {
   return `${config.publicUrl.replace(/\/$/, "")}/${slug}/settings/organization`;
 }
 
+// NOTE: what every member reads: the open request, if any, and whether this organization can be
+// deleted at all (so the screen does not offer what the route refuses). `communityGrant` tells an
+// owner that the community's Pro used here is freed when the deletion runs.
 export async function getOrganizationDeletion(principal: Principal) {
   const orgId = principal.orgId;
   const [row, role, grant, scheduleUrl] = await Promise.all([

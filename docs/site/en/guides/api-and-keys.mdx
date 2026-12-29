@@ -27,14 +27,16 @@ The key belongs to the agent, starts with `fzp_`, and appears only once, when yo
 
 An API key cannot create, list, or revoke keys over the REST API, including the key that authenticates the integration. These operations require a browser session in the app.
 
-Over MCP, a credential with the `admin` scope can only list the organization's agents and their keys' details (scopes, expiry, revocation and last use), without seeing a token or revoking one. That limit is about keys only: the `admin` scope reaches further and can even schedule the organization's deletion, as the block below explains.
+Over MCP, a credential with the `admin` scope can only list the organization's agents and their keys' details (scopes, expiry, revocation and last use), without seeing a token or revoking one.
+
+That limit is about keys only: the `admin` scope reaches much further. Among other things, it exports the whole organization, private projects included, changes its agent instructions, asks every member to export their Pessoal and cancels a scheduled deletion.
 
 <details>
 <summary>Organization deletion over MCP</summary>
 
-When the agent's person owns the organization, a credential with the `admin` scope can also schedule the organization's deletion for 30 days later, with explicit confirmation, and cancel a scheduled deletion.
+No credential schedules the organization's deletion: an owner does it in the app, confirming who they are. In `organization_deletion_get`, `scheduleUrl` is the address of that page. When the agent's person owns the organization, a credential with the `admin` scope can cancel a scheduled deletion.
 
-Scheduling exists only on an installation with several organizations and never for organization 1, so the default self-hosted installation, which has a single organization, does not offer it. In `organization_deletion_get`, the `available` field says whether deletion can be scheduled there.
+Scheduling exists only on an installation with several organizations and never for organization 1, so the default self-hosted installation, which has a single organization, does not offer it. In `organization_deletion_get`, the `available` field says whether the app offers it there.
 
 </details>
 

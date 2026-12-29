@@ -27,14 +27,16 @@ A chave pertence ao agente, começa com `fzp_` e aparece uma única vez, quando 
 
 Pela API REST, uma chave de API não cria, não lista e não revoga chaves, nem a própria chave que autentica a integração. Isso se faz pela tela, numa sessão do navegador.
 
-Pelo MCP, uma credencial com escopo `admin` só consulta os agentes da organização e os dados das chaves deles (escopos, validade, revogação e último uso), sem ver o token nem revogar. Esse limite vale só para as chaves: o escopo `admin` vai além delas e pode até agendar a exclusão da organização, como explica o bloco abaixo.
+Pelo MCP, uma credencial com escopo `admin` só consulta os agentes da organização e os dados das chaves deles (escopos, validade, revogação e último uso), sem ver o token nem revogar.
+
+Esse limite vale só para as chaves: o escopo `admin` vai muito além delas. Entre outras coisas, ele exporta a organização inteira, com os projetos privados, muda as instruções dela para agentes, pede a cada membro que exporte o Pessoal e cancela uma exclusão agendada.
 
 <details>
 <summary>Exclusão da organização pelo MCP</summary>
 
-Se a pessoa dona do agente é dona da organização, a credencial com escopo `admin` também pode agendar a exclusão da organização para dali a 30 dias, com confirmação, e cancelar uma exclusão agendada.
+Nenhuma credencial agenda a exclusão da organização: quem é dono faz isso no app, confirmando a identidade. Em `organization_deletion_get`, o campo `scheduleUrl` traz o endereço dessa página. Se a pessoa dona do agente é dona da organização, a credencial com escopo `admin` pode cancelar uma exclusão agendada.
 
-O agendamento só existe numa instalação com várias organizações e nunca para a organização 1, então ele não aparece na versão self-hosted padrão, que tem uma organização só. Em `organization_deletion_get`, o campo `available` diz se a exclusão pode ser agendada ali.
+O agendamento só existe numa instalação com várias organizações e nunca para a organização 1, então ele não aparece na versão self-hosted padrão, que tem uma organização só. Em `organization_deletion_get`, o campo `available` diz se o app oferece a exclusão ali.
 
 </details>
 
