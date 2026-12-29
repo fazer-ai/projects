@@ -50,6 +50,7 @@ import { useSignedInId } from "@/client/contexts/AuthContext";
 import { useMe } from "@/client/contexts/MeContext";
 import { isMacPlatform } from "@/client/lib/collab-embed";
 import { CAPTURES_ESCAPE_ATTR } from "@/client/lib/keyboard";
+import { offlineIdentity } from "@/client/lib/offlineQueue";
 import { isoIn, todayIn, wallTimeIn } from "@/client/lib/taskDates";
 import { newKey } from "@/client/lib/tasks";
 import {
@@ -116,7 +117,8 @@ export type QuickCaptureSubmit = (
 export type QuickCaptureListSubmit = (
   items: readonly { key: string; submission: QuickCaptureSubmission }[],
   onCreated: (key: string) => void,
-) => Promise<{ key: string; error: string } | null>;
+  madeBy: number,
+) => Promise<{ key: string; error: string; unanswered?: boolean } | null>;
 
 // NOTE: the project a capture goes to instead of the personal one: the one the current page shows.
 export interface QuickCaptureTarget {
@@ -168,13 +170,21 @@ export function QuickCapture({
   // NOTE: fazer-ai/projects#1558. A pasted list being asked about, in place of the form, which stays
   // mounted under it with its line and its caret.
   const [pasted, setPasted] = useState<{
-    lines: (PastedLine & { key: string })[];
+    lines: (PastedLine & { key: string; at: Date })[];
+    // Who pasted it: nobody else creates it.
+    madeBy: number;
     single: { text: string; caret: number };
     started: boolean;
     failed: { key: string; error: string } | null;
   } | null>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   const caretOnReturn = useRef<number | null>(null);
+  // NOTE: fazer-ai/projects#1569. The lines whose answer was lost: the server may have made the task, so the
+  // same line pasted again goes under the same key. One counted from now ("em 2 horas") is counted from when it
+  // was first pasted, which the list shows, since the same key with another body is refused.
+  const unanswered = useRef<
+    { what: string; key: string; text: string; at: Date }[]
+  >([]);
   // NOTE: the × pressed leaves with its line, so the focus goes to the one that takes its place.
   const rowOnRemoval = useRef<number | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: after the line left the screen
@@ -216,6 +226,7 @@ export function QuickCapture({
   useOnModalOpen(modal, () => {
     clear();
     setLast(undefined);
+    unanswered.current = [];
   });
   const start = last === undefined ? target : last;
 
@@ -267,13 +278,20 @@ export function QuickCapture({
   if (!sources.ready || sources.labelsFailed) unchecked.add("label");
   const read = (
     raw: string,
-    as: { ignored: QuickAddRange[]; skip?: ReadonlySet<QuickAddKind> },
+    {
+      at: asked = now,
+      ...as
+    }: {
+      ignored: QuickAddRange[];
+      skip?: ReadonlySet<QuickAddKind>;
+      at?: Date;
+    },
   ) =>
     parseQuickAdd(raw, {
       today,
       now: wallTimeIn(now, timezone),
       later: (minutes) => {
-        const at = new Date(now.getTime() + minutes * 60_000);
+        const at = new Date(asked.getTime() + minutes * 60_000);
         return { date: todayIn(timezone, at), time: wallTimeIn(at, timezone) };
       },
       locale,
@@ -515,6 +533,7 @@ export function QuickCapture({
       assigneeIds: string[];
       labelIds: string[];
     },
+    asked = now,
   ): QuickCaptureSubmission => ({
     ...fields,
     title,
@@ -525,7 +544,7 @@ export function QuickCapture({
     startTime: fields.date?.startTime ?? null,
     ...(minutesFromNow !== null && {
       dueInstant: isoIn(
-        new Date(now.getTime() + minutesFromNow * 60_000),
+        new Date(asked.getTime() + minutesFromNow * 60_000),
         timezone,
       ),
     }),
@@ -570,7 +589,10 @@ export function QuickCapture({
     !asking || overLimit
       ? []
       : pasted.lines.map((line) => {
-          const reading = read(line.text, { ignored: line.ignored });
+          const reading = read(line.text, {
+            ignored: line.ignored,
+            at: line.at,
+          });
           const repeat = reading.recurrence ?? manual.recurrence ?? null;
           let when = onPickedDay(reading);
           if (repeat !== null && when === null)
@@ -617,8 +639,10 @@ export function QuickCapture({
                     : undefined;
           return {
             key: line.key,
+            text: line.text,
             blocked,
-            submission: submissionOf(reading, fields),
+            at: line.at,
+            submission: submissionOf(reading, fields, line.at),
             row: {
               ...fields,
               key: line.key,
@@ -640,9 +664,16 @@ export function QuickCapture({
     if (!onSubmitList) return false;
     const list = splitPastedList(text, from, to, raw, ignored);
     if (!list) return false;
-    setNow(new Date());
+    const at = new Date();
+    const lost = [...unanswered.current];
+    setNow(at);
     setPasted({
-      lines: list.lines.map((line) => ({ ...line, key: newKey() })),
+      madeBy: offlineIdentity(),
+      lines: list.lines.map((line) => {
+        const same = lost.findIndex((sent) => sent.text === line.text);
+        const [sent] = same < 0 ? [] : lost.splice(same, 1);
+        return { ...line, key: newKey(), at: sent?.at ?? at };
+      }),
       single: list.single,
       started: false,
       failed: null,
@@ -671,25 +702,55 @@ export function QuickCapture({
   const canCreateList =
     items.length > 0 && items.every(({ blocked }) => !blocked);
   const createList = async () => {
-    if (!canCreateList || !onSubmitList || busy || !sources.ready) return;
+    if (!pasted || !canCreateList || !onSubmitList || busy || !sources.ready)
+      return;
     if (descriptionError) {
       backToLine();
       return;
     }
     setBusy("list");
     setPasted((current) => current && { ...current, failed: null });
-    const failed = await onSubmitList(
-      items.map(({ key, submission }) => ({ key, submission })),
-      (key) =>
+    const free = [...unanswered.current];
+    const requests = items.map(
+      ({ key, text: written, at: asked, submission }) => {
+        const what = JSON.stringify(submission);
+        const at = free.findIndex((sent) => sent.what === what);
+        const [sent] = at < 0 ? [] : free.splice(at, 1);
+        return {
+          line: key,
+          what,
+          key: sent?.key ?? key,
+          text: written,
+          at: asked,
+          submission,
+        };
+      },
+    );
+    const requestOf = (key: string) => requests.find((r) => r.key === key);
+    const refused = await onSubmitList(
+      requests.map(({ key, submission }) => ({ key, submission })),
+      (key) => {
+        unanswered.current = unanswered.current.filter((s) => s.key !== key);
+        const made = requestOf(key)?.line;
         setPasted(
           (current) =>
             current && {
               ...current,
               started: true,
-              lines: current.lines.filter((line) => line.key !== key),
+              lines: current.lines.filter((line) => line.key !== made),
             },
-        ),
+        );
+      },
+      pasted.madeBy,
     );
+    const last = refused && requestOf(refused.key);
+    if (
+      last &&
+      refused.unanswered &&
+      !unanswered.current.some((sent) => sent.key === last.key)
+    )
+      unanswered.current.push(last);
+    const failed = last && { key: last.line, error: refused.error };
     if (!failed) {
       modal.close();
       return;

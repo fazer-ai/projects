@@ -29,6 +29,8 @@ import {
   useQuickCapture,
   useQuickCaptureTarget,
 } from "@/client/contexts/QuickCaptureContext";
+import { setOfflineUser } from "@/client/lib/offlineCache";
+import { offlineIdentity } from "@/client/lib/offlineQueue";
 import type { Me } from "@/client/lib/tasks";
 import { deferred, installFakeApi, reply } from "../utils/fakeApi";
 
@@ -1368,10 +1370,182 @@ describe("QuickCapture", () => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
 
-    test("closing with a list asks first, before and after part of it was created", async () => {
+    // NOTE: fazer-ai/projects#1569. The task may exist: only its answer was lost.
+    test("the refused line pasted again goes under the same key once, until it is created", async () => {
+      const answers: ReturnType<QuickCaptureListSubmit>[] = [];
+      const sent = await opened(answers);
+      const keys = (at: number) => sent[at]?.map(({ key }) => key) ?? [];
+      const refuse = async (list: string, row: number) => {
+        let failAt = (_: {
+          key: string;
+          error: string;
+          unanswered?: boolean;
+        }) => {};
+        answers.push(
+          new Promise((resolve) => {
+            failAt = resolve;
+          }),
+        );
+        if (list) paste(list);
+        await press(/^Create /);
+        const key = keys(sent.length - 1)[row] ?? "";
+        await act(async () =>
+          failAt({ key, error: "Gateway timeout", unanswered: true }),
+        );
+      };
+      await refuse("One\nTwo", 0);
+      expect(rows()).toEqual(["OneGateway timeout", "Two"]);
+      await press("Back");
+      // NOTE: other fields are another request, and a line never sent has no key to keep.
+      await refuse("One tomorrow\nTwo", 0);
+      expect(keys(1)).not.toContain(keys(0)[0]);
+      expect(keys(1)[1]).not.toBe(keys(0)[1]);
+      await press("Back");
+      // NOTE: refused twice, and then created: the other "One" is a task of its own.
+      await refuse("One\nThree", 0);
+      expect(keys(2)[0]).toBe(keys(0)[0] as string);
+      expect(rows()).toEqual(["OneGateway timeout", "Three"]);
+      await press("Back");
+      await refuse("One\nOne\nFour", 1);
+      expect(keys(3)[0]).toBe(keys(0)[0] as string);
+      expect(new Set(keys(3)).size).toBe(3);
+      expect(rows()).toEqual(["OneGateway timeout", "Four"]);
+      await press(/^Create /);
+      expect(keys(4)).toEqual(keys(3).slice(1));
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    test("a time of the day that passed since is the next one, though the line's answer was lost", async () => {
+      const answers: ReturnType<QuickCaptureListSubmit>[] = [];
+      const sent = await opened(answers);
+      let failAt = (_: {
+        key: string;
+        error: string;
+        unanswered?: boolean;
+      }) => {};
+      answers.push(
+        new Promise((resolve) => {
+          failAt = resolve;
+        }),
+      );
+      paste("Call at 14:00\nTwo");
+      await press(/^Create /);
+      expect(sent[0]?.[0]?.submission.date).toBe("2026-12-09");
+      const key = sent[0]?.[0]?.key ?? "";
+      await act(async () =>
+        failAt({ key, error: "Gateway timeout", unanswered: true }),
+      );
+      await press("Back");
+      setSystemTime(new Date("2026-12-09T14:20:00-03:00"));
+      paste("Call at 14:00\nTwo");
+      await press(/^Create /);
+      expect(sent[1]?.[0]?.submission.date).toBe("2026-12-10");
+      expect(sent[1]?.[0]?.key).not.toBe(key);
+    });
+
+    test("the list is created for who pasted it, whoever signs in before Create", async () => {
+      await setOfflineUser("7");
+      const madeBy = offlineIdentity();
+      const askedFor: number[] = [];
+      renderCapture(
+        async () => undefined,
+        undefined,
+        null,
+        async (...args) => {
+          askedFor.push(args[2]);
+          return null;
+        },
+      );
+      pressN();
+      await settle();
+      paste("One\nTwo");
+      await setOfflineUser("8");
+      await press("Create 2 tasks");
+      expect(askedFor).toEqual([madeBy]);
+      expect(offlineIdentity()).not.toBe(madeBy);
+      await setOfflineUser(null);
+    });
+
+    test("a line the server refused is a new one when pasted again, and its time counts from then", async () => {
       const answers: ReturnType<QuickCaptureListSubmit>[] = [];
       const sent = await opened(answers);
       let failAt = (_: { key: string; error: string }) => {};
+      answers.push(
+        new Promise((resolve) => {
+          failAt = resolve;
+        }),
+      );
+      paste("Call in 2 hours\nTwo");
+      await press(/^Create /);
+      const key = sent[0]?.[0]?.key ?? "";
+      await act(async () => failAt({ key, error: "Too many requests" }));
+      await press("Back");
+      setSystemTime(new Date("2026-12-09T13:20:00-03:00"));
+      paste("Call in 2 hours\nTwo");
+      await press(/^Create /);
+      expect(sent[1]?.[0]?.key).not.toBe(key);
+      expect(sent[1]?.[0]?.submission.time).toBe("15:20");
+    });
+
+    test("a refused line counted from now goes again as it was, and closing forgets it", async () => {
+      const answers: ReturnType<QuickCaptureListSubmit>[] = [];
+      const sent = await opened(answers);
+      const refuse = async (list: string) => {
+        let failAt = (_: {
+          key: string;
+          error: string;
+          unanswered?: boolean;
+        }) => {};
+        answers.push(
+          new Promise((resolve) => {
+            failAt = resolve;
+          }),
+        );
+        paste(list);
+        await press(/^Create /);
+        const key = sent.at(-1)?.[0]?.key ?? "";
+        await act(async () =>
+          failAt({ key, error: "Gateway timeout", unanswered: true }),
+        );
+      };
+      await refuse("Call in 2 hours\nTwo");
+      await press("Back");
+      setSystemTime(new Date("2026-12-09T13:20:00-03:00"));
+      await refuse("Call in 2 hours\nTwo");
+      expect(sent[0]?.[0]?.submission.time).toBe("15:00");
+      expect(sent[1]?.[0]).toEqual(sent[0]?.[0]);
+      expect(rows()[0]).toContain("15:00");
+      await press("Back");
+      // NOTE: another count is another line, though both only differ in when.
+      await refuse("Call in 3 hours\nTwo");
+      expect(sent[2]?.[0]?.key).not.toBe(sent[0]?.[0]?.key);
+      expect(sent[2]?.[0]?.submission.time).toBe("16:20");
+      await press("Back");
+      // NOTE: the same words on another day are another date.
+      await refuse("Pay tomorrow\nTwo");
+      await press("Back");
+      setSystemTime(new Date("2026-12-10T13:20:00-03:00"));
+      await refuse("Pay tomorrow\nTwo");
+      expect(sent[4]?.[0]?.key).not.toBe(sent[3]?.[0]?.key);
+      expect(sent[4]?.[0]?.submission.date).toBe("2026-12-11");
+      fireEvent.click(button("Close"));
+      await press("Discard");
+      pressN();
+      await settle();
+      paste("Call in 2 hours\nTwo");
+      await press(/^Create /);
+      expect(sent[5]?.[0]?.key).not.toBe(sent[0]?.[0]?.key);
+      expect(sent[5]?.[0]?.submission.time).toBe("15:20");
+    });
+
+    test("closing with a list asks first, before and after part of it was created", async () => {
+      const answers: ReturnType<QuickCaptureListSubmit>[] = [];
+      const sent = await opened(answers);
+      let failAt = (_: {
+        key: string;
+        error: string;
+        unanswered?: boolean;
+      }) => {};
       answers.push(
         new Promise((resolve) => {
           failAt = resolve;

@@ -1298,6 +1298,77 @@ describe("parseQuickAdd: hours and minutes from now", () => {
     }
   });
 
+  // NOTE: fazer-ai/projects#1569.
+  test("a spelled number with another after a comma or a loose hyphen is a count, so the line stays as text", () => {
+    for (const title of [
+      "Em 2 horas dez, quinze pessoas chegam",
+      "Em 2 horas vinte e cinco, trinta pessoas chegam",
+      "Em 2 horas dez - 15 pessoas chegam",
+      "Em 2 horas cinquenta, sessenta pessoas chegam",
+      "Em 2 horas cinquenta, cem pessoas chegam",
+    ])
+      expect(read(title, at)).toEqual({ ...none, title });
+    for (const title of [
+      "In 2 hours two, three people arrive",
+      "In 2 hours ten - fifteen people arrive",
+      "In 2 hours fifty, sixty people arrive",
+      "In 2 hours fifty, a hundred people arrive",
+    ])
+      expect(readEn(title, at)).toEqual({ ...none, title });
+    expect(read("Ligar em uma hora quinze, um dia cheio", at).time).toBeNull();
+    for (const rest of ["urgente", "umas perguntas"])
+      expect(read(`Ligar em uma hora quinze, ${rest}`, at).time).toBe("11:30");
+  });
+
+  test("spelled minutes add up before an again, and from one up after an and", () => {
+    for (const [text, title, time] of [
+      ["Ligar em uma hora quinze de novo", "Ligar de novo", "11:30"],
+      ["Ligar em uma hora e cinco com Ana", "Ligar com Ana", "11:20"],
+      ["Ligar em uma hora e cinco de novo", "Ligar de novo", "11:20"],
+    ])
+      expect(read(text ?? "", at)).toMatchObject({ title, time });
+    for (const [text, title, time] of [
+      ["Call in an hour twenty again", "Call again", "11:35"],
+      ["Call in an hour and five with Ana", "Call with Ana", "11:20"],
+    ])
+      expect(readEn(text ?? "", at)).toMatchObject({ title, time });
+  });
+
+  test("spelled minutes make a length as digits do, and a count keeps the hour", () => {
+    for (const title of [
+      "Correr em uma hora vinte de esteira",
+      "Entregar em uma hora vinte ou menos",
+      "Correr em uma hora e cinco de esteira",
+    ])
+      expect(read(title, at)).toEqual({ ...none, title });
+    for (const title of [
+      "Ship in an hour twenty or less",
+      "Run in an hour twenty-five of cardio",
+      "Meet in an hour and one on one with Ana",
+    ])
+      expect(readEn(title, at)).toEqual({ ...none, title });
+    for (const title of [
+      "dez de nossos clientes chegam",
+      "dez de nosso time chegam",
+      "dez de suas tarefas vencem",
+      "dez de 20 pessoas chegam",
+    ])
+      expect(read(`Em 2 horas ${title}`, at)).toMatchObject({
+        title,
+        time: "12:15",
+      });
+    for (const title of [
+      "ten of us meet",
+      "ten of your clients arrive",
+      "ten of Ana's clients arrive",
+      "ten of 20 people arrive",
+    ])
+      expect(readEn(`In 2 hours ${title}`, at)).toMatchObject({
+        title,
+        time: "12:15",
+      });
+  });
+
   test("hours and minutes are a length too, and repeat when they are the same", () => {
     for (const title of [
       "Pausa de 1h30",
@@ -2309,6 +2380,17 @@ describe("parseQuickAdd: priority", () => {
 });
 
 describe("quickAddProblem", () => {
+  // NOTE: fazer-ai/projects#1569.
+  test("a hyphen that joined a date or a time to the title goes with it", () => {
+    const title = (text: string) => read(text).title;
+    expect(title("10/12-Pagar DAS")).toBe("Pagar DAS");
+    expect(title("15:00-Standup")).toBe("Standup");
+    expect(title("amanhã-Pagar aluguel")).toBe("Pagar aluguel");
+    expect(title("Pagar 10/12-DAS")).toBe("Pagar DAS");
+    expect(title("amanhã-Pagar aluguel às 15h")).toBe("Pagar aluguel");
+    expect(title("amanhã -10% de desconto")).toBe("-10% de desconto");
+  });
+
   test("a hyphen joined to its word stays, and a loose one at the ends leaves the title", () => {
     const title = (text: string) => read(text).title;
     expect(title("-10% de desconto amanhã")).toBe("-10% de desconto");

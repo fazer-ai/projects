@@ -2324,6 +2324,7 @@
       "label": "Tasks to create",
       "noAccess_one": "{{names}} has no access to some of these tasks and is not notified about them.",
       "noAccess_other": "{{names}} have no access to some of these tasks and are not notified about them.",
+      "otherPerson": "Someone else signed in on this browser, so nothing more was sent.",
       "overLimit_one": "The list has {{count}} lines, and up to {{max}} tasks can be created at a time.",
       "overLimit_other": "The list has {{count}} lines, and up to {{max}} tasks can be created at a time.",
       "projectsFailed": "Your projects did not load, so {{tag}} could not be checked. Go back and retry, or take this line out.",

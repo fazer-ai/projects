@@ -24,7 +24,10 @@ import {
   setAnswerStoreForTests,
   setOfflineUser,
 } from "@/client/lib/offlineCache";
-import { resetOfflineQueueForTests } from "@/client/lib/offlineQueue";
+import {
+  offlineIdentity,
+  resetOfflineQueueForTests,
+} from "@/client/lib/offlineQueue";
 import { backgroundLocationOf } from "@/client/lib/taskLinks";
 import { installFakeApi, reply } from "../utils/fakeApi";
 import { makeTask } from "../utils/taskFixture";
@@ -369,7 +372,11 @@ describe("the pasted list's submit", () => {
     const created: string[] = [];
     let failed: unknown;
     await act(async () => {
-      failed = await submitList?.(items, (key) => created.push(key));
+      failed = await submitList?.(
+        items,
+        (key) => created.push(key),
+        offlineIdentity(),
+      );
     });
     expect(failed).toBeNull();
     expect(created).toEqual(["key-One", "key-Two", "key-Three"]);
@@ -387,6 +394,30 @@ describe("the pasted list's submit", () => {
     ).toHaveLength(1);
   });
 
+  // NOTE: fazer-ai/projects#1569. The same key goes again only where the task may exist.
+  test("a refusal says whether the task may have been made", async () => {
+    for (const [status, unanswered] of [
+      [500, true],
+      [504, true],
+      [409, true],
+      [400, false],
+      [422, false],
+      [429, false],
+    ] as const) {
+      const api = installFakeApi({
+        "POST /api/v1/tasks": () => reply(status, { error: "no" }),
+      });
+      mount();
+      let failed: Awaited<ReturnType<QuickCaptureListSubmit>> | undefined;
+      await act(async () => {
+        failed = await submitList?.(items, () => {}, offlineIdentity());
+      });
+      expect([status, failed?.unanswered]).toEqual([status, unanswered]);
+      api.restore();
+      cleanup();
+    }
+  });
+
   test("stops at the first that fails and says how many were made", async () => {
     let calls = 0;
     const api = installFakeApi({
@@ -400,7 +431,11 @@ describe("the pasted list's submit", () => {
     const created: string[] = [];
     let failed: { key: string; error: string } | null | undefined;
     await act(async () => {
-      failed = await submitList?.(items, (key) => created.push(key));
+      failed = await submitList?.(
+        items,
+        (key) => created.push(key),
+        offlineIdentity(),
+      );
     });
     expect(calls).toBe(2);
     expect(created).toEqual(["key-One"]);
@@ -467,6 +502,51 @@ describe("the pasted list's submit", () => {
       goTo("about:blank");
     });
 
+    // NOTE: fazer-ai/projects#1569.
+    test("the list stops when someone else signs in midway, or the same person signs in again", async () => {
+      for (const next of ["8", "7"]) {
+        await setOfflineUser("7");
+        let calls = 0;
+        const api = installFakeApi({
+          "POST /api/v1/tasks": async () => {
+            if (++calls === 1) {
+              if (next === "7") await setOfflineUser(null);
+              await setOfflineUser(next);
+            }
+            return reply(201, makeTask({ id: String(calls) }));
+          },
+        });
+        mount();
+        const created: string[] = [];
+        let failed: Awaited<ReturnType<QuickCaptureListSubmit>> | undefined;
+        const madeBy = offlineIdentity();
+        await act(async () => {
+          failed = await submitList?.(
+            items,
+            (key) => created.push(key),
+            madeBy,
+          );
+        });
+        expect(calls).toBe(1);
+        expect(created).toEqual(["key-One"]);
+        const error =
+          "Someone else signed in on this browser, so nothing more was sent.";
+        expect(failed).toEqual({ key: "key-Two", error });
+        // NOTE: asking again is still asking for the person who pasted it.
+        await act(async () => {
+          failed = await submitList?.(
+            items.slice(1),
+            (key) => created.push(key),
+            madeBy,
+          );
+        });
+        expect(calls).toBe(1);
+        expect(failed).toEqual({ key: "key-Two", error });
+        api.restore();
+        cleanup();
+      }
+    });
+
     test("they wait on the device, and one notice says so", async () => {
       restore = installFakeApi({
         "POST /api/v1/tasks": () => {
@@ -477,7 +557,11 @@ describe("the pasted list's submit", () => {
       const created: string[] = [];
       let failed: unknown;
       await act(async () => {
-        failed = await submitList?.(items, (key) => created.push(key));
+        failed = await submitList?.(
+          items,
+          (key) => created.push(key),
+          offlineIdentity(),
+        );
       });
       expect(failed).toBeNull();
       expect(created).toEqual(["key-One", "key-Two", "key-Three"]);

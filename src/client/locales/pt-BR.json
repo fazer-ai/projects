@@ -2376,6 +2376,7 @@
       "noAccess_one": "{{names}} não tem acesso a algumas dessas tarefas e não recebe notificações delas.",
       "noAccess_many": "{{names}} não têm acesso a algumas dessas tarefas e não recebem notificações delas.",
       "noAccess_other": "{{names}} não têm acesso a algumas dessas tarefas e não recebem notificações delas.",
+      "otherPerson": "Outra pessoa entrou neste navegador, e nada mais foi enviado.",
       "overLimit_one": "A lista tem {{count}} linha, e dá para criar até {{max}} tarefas por vez.",
       "overLimit_many": "A lista tem {{count}} linhas, e dá para criar até {{max}} tarefas por vez.",
       "overLimit_other": "A lista tem {{count}} linhas, e dá para criar até {{max}} tarefas por vez.",

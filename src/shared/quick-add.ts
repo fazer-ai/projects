@@ -774,17 +774,30 @@ function extractFromNow(
   const links = pt
     ? "com|sem|para|pra|pro|pras|pros|por(?!\\s+cento)|pel[ao]s?|via|sobre|antes|depois|no|na|nos|nas|em|ao|aos"
     : "with|without|for|about|on|at|in|from|via|over|before|after";
+  const tens = pt
+    ? "(?:dez|onze|doze|treze|quatorze|catorze|quinze|dezesseis|dezessete|dezoito|dezenove|vinte|trinta|quarenta|cinquenta)"
+    : "(?:ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty)";
   const linked = pt
-    ? `(?:dez|onze|doze|treze|quatorze|catorze|quinze|dezesseis|dezessete|dezoito|dezenove|vinte|trinta|quarenta|cinquenta)(?:\\s+(?:e\\s+)?${word})?\\s+(?:${links}|e(?!\\s+(?:\\d|duas|uma|${word}${E}|(?:pouc|tant)[ao]s\\s+(?!${min}${E}|(?:${links})${E})\\p{L})))`
-    : `(?:ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty)(?:[\\s-]+${word})?\\s+(?:${links}|(?:to|by|and)(?!\\s+(?:\\d|sixty|seventy|eighty|ninety|(?:an?\\s+)?(?:hundred|thousand)|${word}${E})))`;
+    ? `${tens}(?:\\s+(?:e\\s+)?${word})?\\s+(?:${links}|e(?!\\s+(?:\\d|duas|uma|${word}${E}|(?:pouc|tant)[ao]s\\s+(?!${min}${E}|(?:${links})${E})\\p{L})))`
+    : `${tens}(?:[\\s-]+${word})?\\s+(?:${links}|(?:to|by|and)(?!\\s+(?:\\d|sixty|seventy|eighty|ninety|(?:an?\\s+)?(?:hundred|thousand)|${word}${E})))`;
   const unreadMinutes = new RegExp(
     `^\\s+(?:(?:${and}\\s+)?(?:\\d|${words}\\s*${min}${E})|${and}\\s+${word}${E}|${words}(?!-?[\\p{L}\\p{N}_]|\\s+[\\p{L}\\p{N}])|${linked}(?![\\p{L}\\p{N}_-]))`,
     "u",
   );
   // NOTE: fazer-ai/projects#1555. The ones above that say how many: with their unit, before a pause, or
   // before a word that links to the rest.
+  // NOTE: fazer-ai/projects#1569. A pause with another number after it is no pause ("dez, quinze pessoas"),
+  // "de novo" says nothing of the minutes, and what makes a length of them is read below with the hour's.
+  // With "e" they are the minutes from one up ("uma hora e cinco com Ana").
+  const number = pt
+    ? `(?:\\d|(?:${word}|sessenta|setenta|oitenta|noventa|cem)${E})`
+    : `(?:\\d|(?:${word}|sixty|seventy|eighty|ninety|(?:an?\\s+)?hundred)${E})`;
+  const goesOn = pt
+    ? "\\s+(?:de\\s+(?!(?:nos|voces|(?:noss|vari)[ao]s?|(?:seu|teu|meu|sua|tua|minha)s?|cada|todos|todas)\\b|\\d)|ou\\s+menos\\b)"
+    : "\\s+(?:again\\b|of\\s+(?!(?:us|you|them|our|your|my|his|her|its|their|the|these|those|\\p{L}+['’]s)\\b|\\d)|or\\s+less\\b)";
+  const ends = `(?=\\s*(?:$|[,.;:!?)])|\\s+[-–—#@!+(])(?!\\s*[,–—-]\\s*${number})`;
   const spelled = new RegExp(
-    `^\\s+(?:${and}\\s+)?(?:(${words})(?:\\s*${min}${E}|(?=\\s*(?:$|[,.;:!?)])|\\s+[-–—#@!+(]))|(?=${linked}(?![\\p{L}\\p{N}_-]))(${words})${E})`,
+    `^(?:\\s+(?:${and}\\s+)?(?:(${words})(?:\\s*${min}${E}|${ends})|(?=${linked}(?![\\p{L}\\p{N}_-])|${tens}(?:[\\s-]+(?:e\\s+)?${word})?${goesOn})(${words})${E})|\\s+${and}\\s+(${words})(?=\\s+(?:${links})\\s+(?!${number})|${goesOn}))`,
     "u",
   );
   // "in 25 minute blocks", "in 2 hour shifts": a singular after more than one describes the next word.
@@ -819,7 +832,9 @@ function extractFromNow(
     let rest = folded.slice(end);
     let hourAlone = hours !== undefined && !(glued ?? andHalf ?? more ?? bare);
     const said = hourAlone ? spelled.exec(rest) : null;
-    const extra = said ? spelledMinutes(locale, said[1] ?? said[2] ?? "") : 0;
+    const extra = said
+      ? spelledMinutes(locale, said[1] ?? said[2] ?? said[3] ?? "")
+      : 0;
     // NOTE: "in an hour twenty minute blocks": the singular describes the next word here too.
     if (
       said &&
@@ -1910,8 +1925,11 @@ function stripSpans(text: string, spans: Hit[], locale: QuickAddLocale) {
   let out = "";
   let cursor = 0;
   let held = false;
+  // NOTE: fazer-ai/projects#1569. A hyphen right after a piece only joined it to the title ("10/12-Pagar DAS").
+  const after = (from: number, to?: number) =>
+    text.slice(from, to).replace(from > 0 ? /^-+/ : "", "");
   for (const span of spans) {
-    const between = text.slice(cursor, span.start);
+    const between = after(cursor, span.start);
     // NOTE: a connector left hanging where the span came out of the sentence ("reunião às", "pay
     // rent on") goes with it; a connector in the middle of the title is the person's. Nothing leads to a
     // priority or a label, so the word before one stays, with a span right after it too ("Fix log in !4
@@ -1928,7 +1946,7 @@ function stripSpans(text: string, spans: Hit[], locale: QuickAddLocale) {
       );
     cursor = span.end;
   }
-  out += text.slice(cursor);
+  out += after(cursor);
   // NOTE: a "!" that starts a word is no end of a sentence: "remover o !important" keeps its space.
   return (
     out

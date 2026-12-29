@@ -7,12 +7,13 @@ import type {
 } from "@/client/components/QuickCapture";
 import { useToast } from "@/client/components/Toast";
 import { useTasksLive } from "@/client/contexts/TasksLiveContext";
+import { ApiError } from "@/client/lib/apiError";
 import {
   type PersonWithoutAccess,
   peopleWithoutAccess,
   withoutAccessSentence,
 } from "@/client/lib/noAccess";
-import { isQueuedResult } from "@/client/lib/offlineQueue";
+import { isQueuedResult, offlineIdentity } from "@/client/lib/offlineQueue";
 import { addDays, todayIn, zonedIso } from "@/client/lib/taskDates";
 import { useOpenTask } from "@/client/lib/taskLinks";
 import { createTask, newKey } from "@/client/lib/tasks";
@@ -155,12 +156,23 @@ export function useQuickCaptureListSubmit(): QuickCaptureListSubmit {
   const { showToast } = useToast();
   const { invalidate } = useTasksLive();
   return useCallback(
-    async (items, onCreated) => {
+    async (items, onCreated, madeBy) => {
       let created = 0;
       let queued = 0;
-      let failed: { key: string; error: string } | null = null;
+      let failed: Awaited<ReturnType<QuickCaptureListSubmit>> = null;
       const left = new Map<string, PersonWithoutAccess>();
       for (const { key, submission } of items) {
+        // NOTE: fazer-ai/projects#1569. Each create asks who is signed in: the list belongs to who pasted it.
+        if (offlineIdentity() !== madeBy) {
+          failed = {
+            key,
+            error: t(
+              "quickCapture.list.otherPerson",
+              "Someone else signed in on this browser, so nothing more was sent.",
+            ),
+          };
+          break;
+        }
         try {
           const task = await createTask(taskInput(submission), key);
           if (isQueuedResult(task)) queued++;
@@ -178,6 +190,12 @@ export function useQuickCaptureListSubmit(): QuickCaptureListSubmit {
               err,
               t("quickCapture.failed", "Could not create the task"),
             ),
+            // NOTE: a 4xx made nothing, except the 409 of a request with this key still running.
+            unanswered:
+              !(err instanceof ApiError) ||
+              err.status === 409 ||
+              err.status < 400 ||
+              err.status >= 500,
           };
           break;
         }
