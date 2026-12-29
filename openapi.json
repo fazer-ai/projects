@@ -10845,7 +10845,7 @@
         "description": "Lets any organization member check whether deletion is available and whether a request is pending. Any owner can cancel a pending request before the scheduled deletion.",
         "responses": {
           "200": {
-            "description": "`deletion` contains the pending request or is null. Its `requestedBy` is null when an operator scheduled it. `available` indicates whether deletion is allowed, `canManage` whether the caller is an owner, and `communityGrant` whether the organization uses the community Pro grant."
+            "description": "`deletion` contains the pending request or is null. Its `requestedBy` is null when an operator scheduled it. `available` indicates whether deletion is allowed, `canManage` whether the caller is an owner, `communityGrant` whether the organization uses the community Pro grant, and `scheduleUrl` is the page where an owner schedules it."
           },
           "400": {
             "description": "Bad request: validation failed or the input was malformed.",
@@ -10930,6 +10930,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -10981,6 +10984,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -10988,11 +10994,11 @@
             }
           },
           "409": {
-            "description": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_mail_required`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
+            "description": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_mail_required`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
+                  "description": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
                   "type": "object",
                   "required": [
                     "error"
@@ -11032,6 +11038,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -11083,7 +11092,12 @@
           "Organizations"
         ],
         "summary": "Schedule the organization's deletion",
-        "description": "Lets an owner schedule permanent deletion of the organization and its data in 30 days. Any owner can cancel before then. All members can see the scheduled date, and owners receive email when deletion is scheduled and again one week before it is due.",
+        "description": "Lets an owner schedule permanent deletion of the organization and its data in 30 days, only in the app. Any owner can cancel before then. All members can see the scheduled date, and owners receive email when deletion is scheduled and again one week before it is due.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -11358,11 +11372,11 @@
             "description": "The scheduled deletion."
           },
           "400": {
-            "description": "Bad request: the input was malformed, or the proof of who asks was refused (`identity_wrong_password`, `identity_wrong_google`, `identity_wrong_passkey`, `identity_wrong_code`).",
+            "description": "Bad request: the input was malformed, or the proof of who asks was refused (`identity_wrong_password`, `identity_wrong_google`, `identity_wrong_passkey`, `identity_passkey_expired`, `identity_wrong_code`).",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Bad request: the input was malformed, or the proof of who asks was refused (`identity_wrong_password`, `identity_wrong_google`, `identity_wrong_passkey`, `identity_wrong_code`).",
+                  "description": "Bad request: the input was malformed, or the proof of who asks was refused (`identity_wrong_password`, `identity_wrong_google`, `identity_wrong_passkey`, `identity_passkey_expired`, `identity_wrong_code`).",
                   "type": "object",
                   "required": [
                     "error"
@@ -11402,6 +11416,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -11428,11 +11445,11 @@
             }
           },
           "403": {
-            "description": "Forbidden (`not_owner`), or a browser session has yet to prove who asks (`identity_required`, `identity_code_locked`, `identity_password_off`).",
+            "description": "Forbidden (`not_owner`), the request came from an API key or an OAuth client (`deletion_web_only`, with the page to open in `url`), or the session has yet to prove who asks (`identity_required`, `identity_code_locked`, `identity_password_off`).",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Forbidden (`not_owner`), or a browser session has yet to prove who asks (`identity_required`, `identity_code_locked`, `identity_password_off`).",
+                  "description": "Forbidden (`not_owner`), the request came from an API key or an OAuth client (`deletion_web_only`, with the page to open in `url`), or the session has yet to prove who asks (`identity_required`, `identity_code_locked`, `identity_password_off`).",
                   "type": "object",
                   "required": [
                     "error"
@@ -11472,6 +11489,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -11523,6 +11543,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -11530,11 +11553,11 @@
             }
           },
           "409": {
-            "description": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_mail_required`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
+            "description": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_mail_required`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
+                  "description": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
                   "type": "object",
                   "required": [
                     "error"
@@ -11574,6 +11597,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -11625,6 +11651,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -11676,6 +11705,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -11833,6 +11865,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -11884,6 +11919,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -11891,11 +11929,11 @@
             }
           },
           "409": {
-            "description": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_mail_required`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
+            "description": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_mail_required`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
+                  "description": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
                   "type": "object",
                   "required": [
                     "error"
@@ -11935,6 +11973,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -12009,7 +12050,7 @@
         "description": "Checks whether the account has a pending deletion request and which organizations block deletion or would be deleted with it. A key or OAuth grant reads its owner's account, with names only for its own organization and counts for the others.",
         "responses": {
           "200": {
-            "description": "`deletion` is null or contains `id`, `requestedAt`, `dueAt`, and `via`. `blockers` lists organizations where you are the only owner and there are other members or the organization is suspended. `goesWith` lists organizations where you are the only member. Both lists use `{ id, slug, name }`, and `hiddenBlockers` and `hiddenGoesWith` count organizations omitted from them."
+            "description": "`deletion` is null or contains `id`, `requestedAt`, `dueAt`, and `via`. `blockers` lists organizations where you are the only owner and there are other members or the organization is suspended. `goesWith` lists organizations where you are the only member. Both lists use `{ id, slug, name }`, and `hiddenBlockers` and `hiddenGoesWith` count organizations omitted from them. `scheduleUrl` is the page where the person schedules it."
           },
           "400": {
             "description": "Bad request: validation failed or the input was malformed.",
@@ -12094,6 +12135,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -12145,6 +12189,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -12152,11 +12199,11 @@
             }
           },
           "409": {
-            "description": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_mail_required`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
+            "description": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_mail_required`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
+                  "description": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
                   "type": "object",
                   "required": [
                     "error"
@@ -12196,6 +12243,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -12247,7 +12297,12 @@
           "Organizations"
         ],
         "summary": "Schedule the deletion of my account",
-        "description": "Schedules the deletion of the account in 30 days and emails a confirmation. A key or OAuth grant schedules its owner's account, never the agent's. The request can be cancelled until deletion runs, and signing in does not cancel it.",
+        "description": "Schedules the deletion of the account in 30 days and emails a confirmation. Only the person schedules it, in the app. The request can be cancelled until deletion runs, and signing in does not cancel it.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -12261,12 +12316,12 @@
                   "confirm": {
                     "minLength": 1,
                     "maxLength": 64,
-                    "description": "The handle of the account being deleted, typed again to confirm. For a key or OAuth grant that is its owner's handle, not the agent's.",
+                    "description": "The handle of the account being deleted, typed again to confirm.",
                     "type": "string"
                   },
                   "goesWith": {
                     "maxItems": 1000,
-                    "description": "The ids of the organizations shown as deleted with the account. When another one would go too, nothing is scheduled and the answer is 409. An API key or an authorized app is checked only on its own organization.",
+                    "description": "The ids of the organizations shown as deleted with the account. When another one would go too, nothing is scheduled and the answer is 409.",
                     "type": "array",
                     "items": {
                       "minLength": 1,
@@ -12359,12 +12414,12 @@
                   "confirm": {
                     "minLength": 1,
                     "maxLength": 64,
-                    "description": "The handle of the account being deleted, typed again to confirm. For a key or OAuth grant that is its owner's handle, not the agent's.",
+                    "description": "The handle of the account being deleted, typed again to confirm.",
                     "type": "string"
                   },
                   "goesWith": {
                     "maxItems": 1000,
-                    "description": "The ids of the organizations shown as deleted with the account. When another one would go too, nothing is scheduled and the answer is 409. An API key or an authorized app is checked only on its own organization.",
+                    "description": "The ids of the organizations shown as deleted with the account. When another one would go too, nothing is scheduled and the answer is 409.",
                     "type": "array",
                     "items": {
                       "minLength": 1,
@@ -12457,12 +12512,12 @@
                   "confirm": {
                     "minLength": 1,
                     "maxLength": 64,
-                    "description": "The handle of the account being deleted, typed again to confirm. For a key or OAuth grant that is its owner's handle, not the agent's.",
+                    "description": "The handle of the account being deleted, typed again to confirm.",
                     "type": "string"
                   },
                   "goesWith": {
                     "maxItems": 1000,
-                    "description": "The ids of the organizations shown as deleted with the account. When another one would go too, nothing is scheduled and the answer is 409. An API key or an authorized app is checked only on its own organization.",
+                    "description": "The ids of the organizations shown as deleted with the account. When another one would go too, nothing is scheduled and the answer is 409.",
                     "type": "array",
                     "items": {
                       "minLength": 1,
@@ -12552,11 +12607,11 @@
             "description": "Returns the scheduled request in `deletion`, the organizations to be deleted with the account in `goesWith`, and the count of omitted organizations in `hiddenGoesWith`."
           },
           "400": {
-            "description": "Bad request: the input was malformed, or the proof of who asks was refused (`identity_wrong_password`, `identity_wrong_google`, `identity_wrong_passkey`, `identity_wrong_code`).",
+            "description": "Bad request: the input was malformed, or the proof of who asks was refused (`identity_wrong_password`, `identity_wrong_google`, `identity_wrong_passkey`, `identity_passkey_expired`, `identity_wrong_code`).",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Bad request: the input was malformed, or the proof of who asks was refused (`identity_wrong_password`, `identity_wrong_google`, `identity_wrong_passkey`, `identity_wrong_code`).",
+                  "description": "Bad request: the input was malformed, or the proof of who asks was refused (`identity_wrong_password`, `identity_wrong_google`, `identity_wrong_passkey`, `identity_passkey_expired`, `identity_wrong_code`).",
                   "type": "object",
                   "required": [
                     "error"
@@ -12596,6 +12651,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -12622,11 +12680,11 @@
             }
           },
           "403": {
-            "description": "Forbidden (`not_owner`), or a browser session has yet to prove who asks (`identity_required`, `identity_code_locked`, `identity_password_off`).",
+            "description": "Forbidden (`not_owner`), the request came from an API key or an OAuth client (`deletion_web_only`, with the page to open in `url`), or the session has yet to prove who asks (`identity_required`, `identity_code_locked`, `identity_password_off`).",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Forbidden (`not_owner`), or a browser session has yet to prove who asks (`identity_required`, `identity_code_locked`, `identity_password_off`).",
+                  "description": "Forbidden (`not_owner`), the request came from an API key or an OAuth client (`deletion_web_only`, with the page to open in `url`), or the session has yet to prove who asks (`identity_required`, `identity_code_locked`, `identity_password_off`).",
                   "type": "object",
                   "required": [
                     "error"
@@ -12666,6 +12724,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -12717,6 +12778,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -12724,11 +12788,11 @@
             }
           },
           "409": {
-            "description": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_mail_required`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
+            "description": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_mail_required`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
+                  "description": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
                   "type": "object",
                   "required": [
                     "error"
@@ -12768,6 +12832,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -12819,6 +12886,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -12870,6 +12940,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -13027,6 +13100,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -13078,6 +13154,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -13085,11 +13164,11 @@
             }
           },
           "409": {
-            "description": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_mail_required`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
+            "description": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_mail_required`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
+                  "description": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
                   "type": "object",
                   "required": [
                     "error"
@@ -13129,6 +13208,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -13293,6 +13375,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -13448,6 +13533,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -13499,6 +13587,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -62463,6 +62554,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -62742,6 +62836,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -62793,6 +62890,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -62800,11 +62900,11 @@
             }
           },
           "409": {
-            "description": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_mail_required`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
+            "description": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_mail_required`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
+                  "description": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
                   "type": "object",
                   "required": [
                     "error"
@@ -62844,6 +62944,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -62895,6 +62998,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -63034,6 +63140,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -63085,6 +63194,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -63242,6 +63354,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -63293,6 +63408,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -63393,7 +63511,7 @@
                   },
                   "goesWith": {
                     "maxItems": 1000,
-                    "description": "The ids of the organizations shown as deleted with the account. When another one would go too, nothing is scheduled and the answer is 409. An API key or an authorized app is checked only on its own organization.",
+                    "description": "The ids of the organizations shown as deleted with the account. When another one would go too, nothing is scheduled and the answer is 409.",
                     "type": "array",
                     "items": {
                       "minLength": 1,
@@ -63431,7 +63549,7 @@
                   },
                   "goesWith": {
                     "maxItems": 1000,
-                    "description": "The ids of the organizations shown as deleted with the account. When another one would go too, nothing is scheduled and the answer is 409. An API key or an authorized app is checked only on its own organization.",
+                    "description": "The ids of the organizations shown as deleted with the account. When another one would go too, nothing is scheduled and the answer is 409.",
                     "type": "array",
                     "items": {
                       "minLength": 1,
@@ -63469,7 +63587,7 @@
                   },
                   "goesWith": {
                     "maxItems": 1000,
-                    "description": "The ids of the organizations shown as deleted with the account. When another one would go too, nothing is scheduled and the answer is 409. An API key or an authorized app is checked only on its own organization.",
+                    "description": "The ids of the organizations shown as deleted with the account. When another one would go too, nothing is scheduled and the answer is 409.",
                     "type": "array",
                     "items": {
                       "minLength": 1,
@@ -63573,6 +63691,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -63624,6 +63745,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -63631,11 +63755,11 @@
             }
           },
           "409": {
-            "description": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_mail_required`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
+            "description": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_mail_required`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
+                  "description": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
                   "type": "object",
                   "required": [
                     "error"
@@ -63675,6 +63799,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -63726,6 +63853,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -63864,6 +63994,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }
@@ -63915,6 +64048,9 @@
                     },
                     "hiddenOrganizations": {
                       "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
                     }
                   }
                 }

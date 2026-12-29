@@ -1081,7 +1081,7 @@
   },
   "identityProof": {
     "ask": "Confirm it is you to schedule the deletion.",
-    "confirmed": "Identity confirmed. Schedule the deletion to finish.",
+    "confirmed": "Almost there. Schedule the deletion to finish.",
     "failed": "Could not confirm it is you.",
     "newTab": "Confirm in a new tab",
     "none": "To schedule the deletion, sign out, sign in again and come back here within 5 minutes. This account has no password, Google or passkey to confirm it is you.",

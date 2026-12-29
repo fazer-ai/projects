@@ -5,6 +5,7 @@ import {
   updatePasswordHash,
 } from "@/api/features/auth/auth.service";
 import { PASSWORD_FAILURES_PER_HOUR } from "@/api/features/auth/password-budget.service";
+import { issueAccessToken } from "@/api/features/mcp/oauth/tokens";
 import {
   loginOptions,
   registerPasskey,
@@ -19,7 +20,13 @@ import { fakeAuthenticator } from "@/tests/utils/fake-authenticator";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import { type FakeGoogle, startFakeGoogle } from "./helpers/google";
 import { dropOtherOrganizations } from "./helpers/organizations";
-import { api, json, sessionCookieFor, withCookie } from "./helpers/principals";
+import {
+  api,
+  json,
+  sessionCookieFor,
+  withBearer,
+  withCookie,
+} from "./helpers/principals";
 import { okJson, resetTaskFixtures } from "./helpers/tasks";
 
 // NOTE: fazer-ai/projects#1216 (docs/deletion.md, "Who asks proves who they are"). A browser session
@@ -237,10 +244,11 @@ describeIntegration("the proof a scheduled deletion asks for", () => {
     expect(await openRequests()).toBe(0);
     const passkey = await hers();
     expect((await account({ passkey })).status).toBe(201);
+    // NOTE: fazer-ai/projects#1615. The passkey is right, its challenge is spent.
     await api(ACCOUNT, { method: "DELETE", headers });
     expect(await answer(await account({ passkey }))).toEqual([
       400,
-      "identity_wrong_passkey",
+      "identity_passkey_expired",
     ]);
   });
 
@@ -323,5 +331,87 @@ describeIntegration("the proof a scheduled deletion asks for", () => {
       twoFactor: false,
     });
     expect((await api("/api/auth/identity-proof")).status).toBe(401);
+  });
+
+  // NOTE: fazer-ai/projects#1615. Creating a credential takes only an open session, so one that could
+  // schedule would go around the proof above.
+  test("an API key and an OAuth token schedule neither, are sent to the page, and still read and cancel", async () => {
+    const agents = await okJson<{
+      data: Array<{ id: string; isDefault: boolean }>;
+    }>(await api("/api/v1/agents", { headers }));
+    const agentId = agents.data.find((a) => a.isDefault)?.id as string;
+    const mint = async (scopes: string[]) => {
+      const { token } = await okJson<{ token: string }>(
+        await json(
+          `/api/v1/agents/${agentId}/api-keys`,
+          "POST",
+          {
+            name: scopes.join("-"),
+            scopes,
+            expiresAt: new Date(Date.now() + 24 * 60 * 60_000).toISOString(),
+          },
+          headers,
+        ),
+        201,
+      );
+      return token;
+    };
+    // NOTE: the reset of the fixtures keeps the clients, so one of an earlier run would collide.
+    await prisma.mcpOAuthClient.deleteMany({ where: { clientId: "exclusao" } });
+    const client = await prisma.mcpOAuthClient.create({
+      data: {
+        clientId: "exclusao",
+        name: "exclusao",
+        redirectUris: ["http://localhost:1/cb"],
+      },
+    });
+    const { token: oauth } = await issueAccessToken(prisma, {
+      clientId: client.clientId,
+      agentId: BigInt(agentId),
+      orgId: ana.orgId,
+      scopes: ["read", "write", "admin"],
+      resource: "REST",
+      notAfter: new Date(Date.now() + 60 * 60_000),
+    });
+    const origin = config.publicUrl.replace(/\/$/, "");
+    const pages = {
+      [ACCOUNT]: `${origin}/settings/profile`,
+      [ORGANIZATION]: `${origin}/org-ana/settings/organization`,
+    };
+    const full = await mint(["read", "write", "admin"]);
+    for (const token of [full, await mint(["read"]), oauth]) {
+      const bearer = withBearer(token);
+      for (const [path, url] of Object.entries(pages)) {
+        const confirm = path === ACCOUNT ? "ana" : "org-ana";
+        const refused = await json(
+          path,
+          "POST",
+          { confirm, proof: { password: PASSWORD } },
+          { ...bearer, "Idempotency-Key": "de-novo" },
+        );
+        expect(refused.status).toBe(403);
+        expect(await refused.json()).toEqual({
+          error: expect.stringContaining("only in the app"),
+          code: "deletion_web_only",
+          url,
+        });
+        expect(
+          await okJson(await api(path, { headers: bearer })),
+        ).toMatchObject({ deletion: null, scheduleUrl: url });
+      }
+    }
+    expect(await openRequests()).toBe(0);
+    const proof = { password: PASSWORD };
+    expect((await account(proof)).status).toBe(201);
+    expect(
+      (await json(ORGANIZATION, "POST", { confirm: "org-ana", proof }, headers))
+        .status,
+    ).toBe(201);
+    for (const path of [ACCOUNT, ORGANIZATION])
+      expect(
+        (await api(path, { method: "DELETE", headers: withBearer(full) }))
+          .status,
+      ).toBe(204);
+    expect(await openRequests()).toBe(0);
   });
 });

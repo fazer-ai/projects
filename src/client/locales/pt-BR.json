@@ -1096,7 +1096,7 @@
   },
   "identityProof": {
     "ask": "Confirme que é você para agendar a exclusão.",
-    "confirmed": "Identidade confirmada. Agende a exclusão para concluir.",
+    "confirmed": "Quase lá. Agende a exclusão para concluir.",
     "failed": "Não foi possível confirmar que é você.",
     "newTab": "Confirmar em outra aba",
     "none": "Para agendar a exclusão, saia, entre de novo e volte aqui em até 5 minutos. Esta conta não tem senha, Google nem chave de acesso para confirmar que é você.",

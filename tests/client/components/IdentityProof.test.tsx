@@ -170,9 +170,7 @@ test("Google and a passkey confirm first, and a refused one is asked again", asy
   });
   answer = refuse(400, "identity_wrong_google", "Not this Google account.");
   await press(dialog.getByRole("button", { name: "Google" }));
-  expect(dialog.getByRole("status").textContent).toContain(
-    "Identity confirmed",
-  );
+  expect(dialog.getByRole("status").textContent).toContain("Almost there");
   expect(dialog.queryByLabelText(/Current password/, INPUT)).toBeNull();
   await press(scheduleOf(dialog));
   expect(dialog.getByRole("alert").textContent).toBe(

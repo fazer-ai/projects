@@ -115,6 +115,14 @@ export function identityProofRefusal(
           "The passkey did not confirm it is you. Use one of this account's.",
         ),
       );
+    case "passkey_expired":
+      return answer(
+        400,
+        translate(
+          "errors.identityPasskeyExpired",
+          "The time to confirm with the passkey ran out. Confirm again.",
+        ),
+      );
     case "wrong_code":
       return answer(
         400,

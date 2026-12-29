@@ -33,6 +33,8 @@ const BROWSER_PUSH =
   "a browser subscribing its own service worker to Web Push (fazer-ai/projects#705), from the web session; an agent has no browser to receive a push in";
 const ACCOUNT_NOTICE =
   "the web app's notice of a scheduled account deletion, reachable with no organization; an agent reads and cancels with account_deletion_get and account_deletion_cancel";
+const DELETION_SCHEDULE =
+  "a deletion is scheduled by the person in the app, who proves who they are (fazer-ai/projects#1615); an agent gets the page's address from organization_deletion_get and account_deletion_get";
 const PICKER =
   "feeds a picker or a chip of the web editor; the tool that consumes the choice takes it as text";
 // NOTE: fazer-ai/projects#1235 (docs/forge-files.md). The person's own GitHub or Forgejo account and the
@@ -232,7 +234,7 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   "POST /api/v1/me/push/test": { none: BROWSER_PUSH },
 
   "GET /api/v1/me/deletion": { tool: "account_deletion_get" },
-  "POST /api/v1/me/deletion": { tool: "account_deletion_schedule" },
+  "POST /api/v1/me/deletion": { none: DELETION_SCHEDULE },
   "DELETE /api/v1/me/deletion": { tool: "account_deletion_cancel" },
   "GET /api/v1/me/account-deletion": { none: ACCOUNT_NOTICE },
   "DELETE /api/v1/me/account-deletion": { none: ACCOUNT_NOTICE },
@@ -246,9 +248,7 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
     tool: "organization_agent_instructions_set",
   },
   "GET /api/v1/organization/deletion": { tool: "organization_deletion_get" },
-  "POST /api/v1/organization/deletion": {
-    tool: "organization_deletion_schedule",
-  },
+  "POST /api/v1/organization/deletion": { none: DELETION_SCHEDULE },
   "DELETE /api/v1/organization/deletion": {
     tool: "organization_deletion_cancel",
   },

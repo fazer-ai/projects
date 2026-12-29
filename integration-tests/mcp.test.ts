@@ -48,7 +48,6 @@ const REGISTERED_TOOLS = [
   "owner_profile_update",
   // NOTE: fazer-ai/projects#942.
   "account_deletion_get",
-  "account_deletion_schedule",
   "account_deletion_cancel",
   "projects_tree",
   "project_get",
@@ -167,10 +166,7 @@ const ADMIN_TOOLS = ["admin_agents_list"];
 // NOTE: the `admin` tools that sit inside the list, in its order, after the tool named.
 const INNER_ADMIN_TOOLS: Record<string, string[]> = {
   organization_agent_instructions_get: ["organization_agent_instructions_set"],
-  organization_deletion_get: [
-    "organization_deletion_schedule",
-    "organization_deletion_cancel",
-  ],
+  organization_deletion_get: ["organization_deletion_cancel"],
   // NOTE: fazer-ai/projects#979: asking the members to export their Pessoal.
   export_get: ["personal_export_request_get", "personal_export_request_send"],
 };

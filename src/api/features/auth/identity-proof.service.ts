@@ -37,6 +37,7 @@ export type IdentityProofErrorCode =
   | "wrong_password"
   | "wrong_google"
   | "wrong_passkey"
+  | "passkey_expired"
   | "wrong_code"
   | "code_locked"
   | "password_off"
@@ -88,7 +89,10 @@ export async function proveIdentity(
       );
     } catch (error) {
       if (error instanceof PasskeyError)
-        throw new IdentityProofError("wrong_passkey");
+        // NOTE: the challenge lasts 5 minutes and works once; the passkey itself is fine.
+        throw new IdentityProofError(
+          error.code === "challenge" ? "passkey_expired" : "wrong_passkey",
+        );
       throw error;
     }
     if (owner.id !== userId) throw new IdentityProofError("wrong_passkey");

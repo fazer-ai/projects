@@ -729,7 +729,20 @@ export const authPlugin = new Elysia({ name: "auth" })
     // plain object: the Eden treaty reads a macro's plain return as one more shape of the route's
     // SUCCESS, so `{ error }` sat in the 200 of every route behind this guard (the Admin's agents
     // list among them) instead of in its 401 and 403. Same status, body and header on the wire.
-    requireSessionScope(scope: Scope) {
+    // NOTE: fazer-ai/projects#1615. `keyRefusal` is what a route answers a key with instead, when it has
+    // somewhere to send the person.
+    requireSessionScope(
+      rule:
+        | Scope
+        | {
+            scope: Scope;
+            keyRefusal: (
+              principal: Principal,
+            ) => Promise<{ error: string; code: string; url: string }>;
+          },
+    ) {
+      const { scope, keyRefusal } =
+        typeof rule === "string" ? { scope: rule, keyRefusal: null } : rule;
       return {
         async beforeHandle({ resolvePrincipal, set, request, status }) {
           const principal = await resolvePrincipal();
@@ -740,12 +753,17 @@ export const authPlugin = new Elysia({ name: "auth" })
             });
           }
           if (principal.via !== "WEB")
-            return status(403, {
-              error: translate(
-                "errors.sessionRequired",
-                "This is managed from the web app, not with an API key",
-              ),
-            });
+            return status(
+              403,
+              keyRefusal
+                ? await keyRefusal(principal)
+                : {
+                    error: translate(
+                      "errors.sessionRequired",
+                      "This is managed from the web app, not with an API key",
+                    ),
+                  },
+            );
           if (!principal.scopes.includes(scope))
             return status(403, {
               error: translate("errors.forbidden", "Forbidden"),

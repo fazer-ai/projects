@@ -222,7 +222,6 @@
     "accountDeletionGoesWithChangedOperator": "As organizações excluídas junto com essa conta mudaram. Confira a lista atual e confirme de novo",
     "accountDeletionLastOperator": "Sua conta é a única com acesso de administrador nesta instância. Dê esse acesso a outra pessoa antes de excluir sua conta.",
     "accountDeletionLastOperatorOperator": "Esta conta é a última que administra a instância. Nomeie outra pessoa para administrar antes de excluí-la",
-    "accountDeletionMailRequired": "Esta instância não envia e-mail, então a exclusão de uma conta só é agendada no app web, pela própria pessoa",
     "accountDeletionNotScheduled": "A exclusão da sua conta não está agendada",
     "accountDeletionNotScheduledOperator": "A exclusão desta conta não está agendada",
     "accountDeletionReason": "Informe o motivo do agendamento da exclusão",
@@ -334,6 +333,7 @@
     "crossOrganization": "Algo que este pedido cita não existe",
     "currentPasswordIncorrect": "A senha atual está incorreta",
     "cursorOutOfRange": "since precisa ser um cursor entre 0 e 9223372036854775807",
+    "deletionWebOnly": "Uma exclusão só é agendada no app, pela própria pessoa. Abra o endereço que está em `url`",
     "emailNotAllowed": "Este email não tem permissão para se cadastrar",
     "expiresAtInPast": "expiresAt precisa estar no futuro",
     "exportFinished": "A exportação já terminou e não pode mais ser cancelada",
@@ -350,6 +350,7 @@
     "idempotencyKeyInFlight": "Uma requisição com esta Idempotency-Key ainda está em andamento",
     "idempotencyKeyInvalid": "Idempotency-Key precisa ter de 1 a 128 caracteres",
     "idempotencyKeyReused": "Esta Idempotency-Key já foi usada em outra requisição",
+    "identityPasskeyExpired": "O tempo para confirmar com a chave de acesso acabou. Confirme de novo.",
     "identityRequired": "Confirme que é você para continuar. Se esta conta não tem como confirmar por aqui, saia e entre de novo.",
     "identityWrongGoogle": "O Google não confirmou que é você. Use a conta Google vinculada a esta.",
     "identityWrongPasskey": "A chave de acesso não confirmou que é você. Use uma das chaves desta conta.",
@@ -1175,9 +1176,9 @@
         "summary": "Cancelar a exclusão da minha conta (o aviso do app web)"
       },
       "accountSchedule": {
-        "confirm": "O nome de usuário da conta que será excluída, digitado de novo para confirmar. Para uma chave ou autorização OAuth, é o nome de usuário do dono, não o do agente.",
-        "description": "Agenda a exclusão da conta para daqui a 30 dias e envia um e-mail de confirmação. Uma chave ou autorização OAuth agenda a conta do seu dono, nunca a do agente. O pedido pode ser cancelado até a exclusão acontecer, e entrar no app não o cancela.",
-        "goesWith": "Os ids das organizações mostradas como excluídas junto com a conta. Se outra também fosse junto, nada é agendado e a resposta é 409. Uma chave de API ou um app autorizado é conferido só na própria organização.",
+        "confirm": "O nome de usuário da conta que será excluída, digitado de novo para confirmar.",
+        "description": "Agenda a exclusão da conta para daqui a 30 dias e envia um e-mail de confirmação. Só a própria pessoa agenda, no app. O pedido pode ser cancelado até a exclusão acontecer, e entrar no app não o cancela.",
+        "goesWith": "Os ids das organizações mostradas como excluídas junto com a conta. Se outra também fosse junto, nada é agendado e a resposta é 409.",
         "result": "Retorna o pedido agendado em `deletion`, as organizações que serão excluídas com a conta em `goesWith` e a contagem das organizações omitidas em `hiddenGoesWith`.",
         "summary": "Agendar a exclusão da minha conta"
       },
@@ -1186,7 +1187,7 @@
         "id": "ID opcional do pedido de exclusão a cancelar. Informe esse ID para evitar o cancelamento de um pedido mais recente caso o pedido consultado já tenha sido cancelado ou executado.",
         "summary": "Cancelar a exclusão agendada da organização"
       },
-      "conflictCodes": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_mail_required`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
+      "conflictCodes": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
       "forbiddenNotOwner": "Acesso proibido (`code: not_owner` para administradores. A sessão de um membro não tem o escopo `admin` e recebe o erro genérico de escopo).",
       "list": {
         "description": "Lista as solicitações de exclusão em aberto por data prevista para execução, seguidas pelas canceladas ou executadas nos últimos 90 dias, da mais recente à mais antiga.",
@@ -1202,15 +1203,15 @@
         "description": "Permite ao operador cancelar uma exclusão agendada de organização ou de conta. Os donos da organização ou a pessoa titular da conta recebem um e-mail.",
         "summary": "Cancelar uma exclusão agendada"
       },
-      "proofForbidden": "Proibido (`not_owner`), ou falta a sessão do navegador provar quem está pedindo (`identity_required`, `identity_code_locked`, `identity_password_off`).",
-      "proofRefused": "Pedido inválido: a entrada está malformada, ou a prova de quem está pedindo foi recusada (`identity_wrong_password`, `identity_wrong_google`, `identity_wrong_passkey`, `identity_wrong_code`).",
+      "proofForbidden": "Proibido (`not_owner`), o pedido veio de uma chave de API ou de um cliente OAuth (`deletion_web_only`, com a página a abrir em `url`), ou falta a sessão provar quem está pedindo (`identity_required`, `identity_code_locked`, `identity_password_off`).",
+      "proofRefused": "Pedido inválido: a entrada está malformada, ou a prova de quem está pedindo foi recusada (`identity_wrong_password`, `identity_wrong_google`, `identity_wrong_passkey`, `identity_passkey_expired`, `identity_wrong_code`).",
       "read": {
         "description": "Permite que qualquer membro verifique se a organização pode ser excluída e se há um pedido em aberto. Qualquer dono pode cancelar um pedido em aberto antes da exclusão agendada.",
         "summary": "Consultar a exclusão agendada da organização"
       },
       "schedule": {
         "confirm": "Digite novamente o endereço da organização para confirmar o pedido de exclusão.",
-        "description": "Permite que um dono agende a exclusão permanente da organização e de seus dados para daqui a 30 dias. Qualquer dono pode cancelar até lá. Todos os membros podem ver a data agendada, e os donos recebem um e-mail no agendamento e outro uma semana antes da exclusão.",
+        "description": "Permite que um dono agende a exclusão permanente da organização e de seus dados para daqui a 30 dias, só no app. Qualquer dono pode cancelar até lá. Todos os membros podem ver a data agendada, e os donos recebem um e-mail no agendamento e outro uma semana antes da exclusão.",
         "summary": "Agendar a exclusão da organização"
       },
       "scheduleForOwner": {
@@ -1220,17 +1221,17 @@
       },
       "scheduleForPerson": {
         "description": "Agenda a exclusão da conta em nome da pessoa após uma solicitação por e-mail. As regras de elegibilidade, o prazo de espera de 30 dias e as notificações por e-mail são os mesmos do agendamento feito pela própria pessoa.",
-        "goesWith": "Os ids das organizações mostradas como excluídas junto com a conta. Se outra também fosse junto, nada é agendado e a resposta é 409. Uma chave de API ou um app autorizado é conferido só na própria organização.",
+        "goesWith": "Os ids das organizações mostradas como excluídas junto com a conta. Se outra também fosse junto, nada é agendado e a resposta é 409.",
         "summary": "Agendar a exclusão de uma conta em nome da pessoa",
         "userId": "Use o ID da conta retornado por `GET /admin/deletions/accounts` junto com o handle atual retornado pela mesma consulta."
       },
       "theAccount": "Retorna `{ id, handle, name, email, role, deletion, blockers, goesWith }`. `deletion` é nulo se não houver pedido em aberto. `blockers` lista as organizações em que essa pessoa é a única dona e há outros membros ou a organização está suspensa.",
-      "theDeletionState": "`deletion` é nulo ou contém `id`, `requestedAt`, `dueAt` e `via`. `blockers` lista as organizações em que você é a única pessoa dona e há outros membros ou a organização está suspensa. `goesWith` lista as organizações em que você é a única pessoa membro. As duas listas usam `{ id, slug, name }`, e `hiddenBlockers` e `hiddenGoesWith` contam as organizações omitidas.",
+      "theDeletionState": "`deletion` é nulo ou contém `id`, `requestedAt`, `dueAt` e `via`. `blockers` lista as organizações em que você é a única pessoa dona e há outros membros ou a organização está suspensa. `goesWith` lista as organizações em que você é a única pessoa membro. As duas listas usam `{ id, slug, name }`, e `hiddenBlockers` e `hiddenGoesWith` contam as organizações omitidas. `scheduleUrl` é a página em que a pessoa agenda.",
       "theOpenRequest": "O pedido aberto.",
       "theOrganization": "A organização.",
       "theRequests": "Retorna `{ data, total, page, pageSize, totalPages, mailEnabled }`. Cada pedido informa o tipo em `subject`, quem o fez e por qual canal, a data agendada e, quando aplicável, a data de cancelamento ou execução. Nos pedidos em aberto de uma organização, `name` e `slug` são os atuais, e `requestedAs` traz os de quando foi pedido se algum deles mudou. `objectsPending` indica que ainda há arquivos a excluir e `objectsBucketChanged` informa os buckets `stored` e `current` se uma mudança de configuração impedir a exclusão. `mailEnabled` indica se as alterações podem gerar notificações por e-mail.",
       "theScheduled": "A exclusão agendada.",
-      "theState": "`deletion` contém o pedido em aberto ou é nulo. O campo `requestedBy` é nulo quando um operador fez o agendamento. `available` indica se a exclusão é permitida, `canManage` se quem chama é dono e `communityGrant` se a organização usa o benefício Pro da comunidade.",
+      "theState": "`deletion` contém o pedido em aberto ou é nulo. O campo `requestedBy` é nulo quando um operador fez o agendamento. `available` indica se a exclusão é permitida, `canManage` se quem chama é dono, `communityGrant` se a organização usa o benefício Pro da comunidade e `scheduleUrl` é a página em que um dono agenda.",
       "unprocessableCodes": "Não foi possível processar a requisição (`confirmation_mismatch`, `reason_required` e `page_size_too_large`, com o teto em `max`)."
     },
     "emoji": {

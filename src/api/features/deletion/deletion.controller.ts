@@ -12,6 +12,7 @@ import {
 import {
   AccountDeletionError,
   type AccountDeletionOrganization,
+  accountDeletionPage,
   cancelAccountDeletion,
   cancelAccountDeletionAsOperator,
   cancelAccountDeletionOf,
@@ -32,6 +33,7 @@ import {
   listDeletionRequests,
   lookupOrganizationForOperator,
   OrganizationDeletionError,
+  organizationDeletionPage,
   scheduleOrganizationDeletion,
   scheduleOrganizationDeletionAsOperator,
 } from "@/api/features/deletion/organization-deletion.service";
@@ -336,15 +338,6 @@ function accountRefusal(error: AccountDeletionError): {
           "Type your username exactly as it is to confirm",
         ),
       };
-    case "mail_required":
-      return {
-        status: 409,
-        code: "account_deletion_mail_required",
-        error: translate(
-          "errors.accountDeletionMailRequired",
-          "This instance sends no e-mail, so the deletion of an account is scheduled only in the web app, by the person",
-        ),
-      };
   }
 }
 
@@ -367,6 +360,7 @@ const DeletionErrorResponse = (description: string) =>
         ),
       ),
       hiddenOrganizations: t.Optional(t.Number()),
+      url: t.Optional(t.String()),
     },
     { description },
   );
@@ -385,7 +379,7 @@ function deletionErrors<const S extends readonly number[]>(
     ),
     409: docText(
       "openapi.deletion.conflictCodes",
-      "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_mail_required`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
+      "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
     ),
     422: docText(
       "openapi.deletion.unprocessableCodes",
@@ -406,13 +400,13 @@ function scheduleErrors() {
     400: DeletionErrorResponse(
       docText(
         "openapi.deletion.proofRefused",
-        "Bad request: the input was malformed, or the proof of who asks was refused (`identity_wrong_password`, `identity_wrong_google`, `identity_wrong_passkey`, `identity_wrong_code`).",
+        "Bad request: the input was malformed, or the proof of who asks was refused (`identity_wrong_password`, `identity_wrong_google`, `identity_wrong_passkey`, `identity_passkey_expired`, `identity_wrong_code`).",
       ),
     ),
     403: DeletionErrorResponse(
       docText(
         "openapi.deletion.proofForbidden",
-        "Forbidden (`not_owner`), or a browser session has yet to prove who asks (`identity_required`, `identity_code_locked`, `identity_password_off`).",
+        "Forbidden (`not_owner`), the request came from an API key or an OAuth client (`deletion_web_only`, with the page to open in `url`), or the session has yet to prove who asks (`identity_required`, `identity_code_locked`, `identity_password_off`).",
       ),
     ),
     429: DeletionErrorResponse(passwordBudgetErrors()[429].description ?? ""),
@@ -428,21 +422,31 @@ function refusal(error: unknown, set: Context["set"]) {
   return { error: refused.error, code: refused.code, ...refused.extra };
 }
 
+// NOTE: fazer-ai/projects#1615 (docs/deletion.md). A key and an OAuth grant never schedule a deletion:
+// making one takes only an open session, which would go around the proof below.
+const webOnly = async (url: string | Promise<string>) => ({
+  error: translate(
+    "errors.deletionWebOnly",
+    "A deletion is scheduled only in the app, by the person. Open the address in `url`",
+  ),
+  code: "deletion_web_only",
+  url: await url,
+});
+
 type IdentityCheck = {
   proof: IdentityProof | null;
   session: () => Promise<AuthSession | null>;
 };
 
-// NOTE: fazer-ai/projects#1216 (docs/deletion.md). A browser session schedules only once the person
-// proved who they are; a key and an OAuth grant schedule as before. The write is rehearsed first, in a
-// transaction that never commits, so a deletion that would be refused anyway answers with its own
-// refusal and spends no passkey challenge or recovery code.
+// NOTE: fazer-ai/projects#1216 (docs/deletion.md). A session schedules only once the person
+// proved who they are. The write is rehearsed first, in a transaction that never commits, so a
+// deletion that would be refused anyway answers with its own refusal and spends no passkey challenge
+// or recovery code.
 async function requireIdentity(
   principal: Principal,
   { proof, session }: IdentityCheck,
   rehearse: () => Promise<void>,
 ) {
-  if (principal.via !== "WEB") return;
   const userId = principal.user.id;
   if (!proof) {
     // NOTE: reading the session clears the organization of the request, which the write below runs in,
@@ -563,7 +567,7 @@ export const organizationDeletionController = new Elysia({
           200: jsonResponse(
             docText(
               "openapi.deletion.theState",
-              "`deletion` contains the pending request or is null. Its `requestedBy` is null when an operator scheduled it. `available` indicates whether deletion is allowed, `canManage` whether the caller is an owner, and `communityGrant` whether the organization uses the community Pro grant.",
+              "`deletion` contains the pending request or is null. Its `requestedBy` is null when an operator scheduled it. `available` indicates whether deletion is allowed, `canManage` whether the caller is an owner, `communityGrant` whether the organization uses the community Pro grant, and `scheduleUrl` is the page where an owner schedules it.",
             ),
           ),
         }),
@@ -597,7 +601,11 @@ export const organizationDeletionController = new Elysia({
       );
     },
     {
-      requireScope: "admin",
+      requireSessionScope: {
+        scope: "admin",
+        keyRefusal: ({ orgId }: Principal) =>
+          webOnly(organizationDeletionPage(orgId)),
+      },
       body: t.Object({
         confirm: t.String({
           minLength: 1,
@@ -610,14 +618,14 @@ export const organizationDeletionController = new Elysia({
         proof: identityProofBody(),
       }),
       detail: {
-        ...doc(
+        ...sessionDoc(
           docText(
             "openapi.deletion.schedule.summary",
             "Schedule the organization's deletion",
           ),
           docText(
             "openapi.deletion.schedule.description",
-            "Lets an owner schedule permanent deletion of the organization and its data in 30 days. Any owner can cancel before then. All members can see the scheduled date, and owners receive email when deletion is scheduled and again one week before it is due.",
+            "Lets an owner schedule permanent deletion of the organization and its data in 30 days, only in the app. Any owner can cancel before then. All members can see the scheduled date, and owners receive email when deletion is scheduled and again one week before it is due.",
           ),
         ),
         ...successResponses({
@@ -682,8 +690,8 @@ export const organizationDeletionController = new Elysia({
     },
   )
   // NOTE: fazer-ai/projects#942. The person's own account, through whatever organization the request
-  // runs in: the account is the person's, not the organization's. A key or an OAuth grant acts for
-  // its owner, with `write`.
+  // runs in: the account is the person's, not the organization's. A key or an OAuth grant reads and
+  // cancels for its owner.
   .get(
     "/me/deletion",
     async ({ requirePrincipal }) =>
@@ -705,7 +713,7 @@ export const organizationDeletionController = new Elysia({
           200: jsonResponse(
             docText(
               "openapi.deletion.theDeletionState",
-              "`deletion` is null or contains `id`, `requestedAt`, `dueAt`, and `via`. `blockers` lists organizations where you are the only owner and there are other members or the organization is suspended. `goesWith` lists organizations where you are the only member. Both lists use `{ id, slug, name }`, and `hiddenBlockers` and `hiddenGoesWith` count organizations omitted from them.",
+              "`deletion` is null or contains `id`, `requestedAt`, `dueAt`, and `via`. `blockers` lists organizations where you are the only owner and there are other members or the organization is suspended. `goesWith` lists organizations where you are the only member. Both lists use `{ id, slug, name }`, and `hiddenBlockers` and `hiddenGoesWith` count organizations omitted from them. `scheduleUrl` is the page where the person schedules it.",
             ),
           ),
         }),
@@ -746,14 +754,17 @@ export const organizationDeletionController = new Elysia({
       );
     },
     {
-      requireScope: "write",
+      requireSessionScope: {
+        scope: "write",
+        keyRefusal: () => webOnly(accountDeletionPage()),
+      },
       body: t.Object({
         confirm: t.String({
           minLength: 1,
           maxLength: 64,
           description: docText(
             "openapi.deletion.accountSchedule.confirm",
-            "The handle of the account being deleted, typed again to confirm. For a key or OAuth grant that is its owner's handle, not the agent's.",
+            "The handle of the account being deleted, typed again to confirm.",
           ),
         }),
         goesWith: t.Optional(
@@ -761,21 +772,21 @@ export const organizationDeletionController = new Elysia({
             maxItems: GOES_WITH_MAX,
             description: docText(
               "openapi.deletion.accountSchedule.goesWith",
-              "The ids of the organizations shown as deleted with the account. When another one would go too, nothing is scheduled and the answer is 409. An API key or an authorized app is checked only on its own organization.",
+              "The ids of the organizations shown as deleted with the account. When another one would go too, nothing is scheduled and the answer is 409.",
             ),
           }),
         ),
         proof: identityProofBody(),
       }),
       detail: {
-        ...doc(
+        ...sessionDoc(
           docText(
             "openapi.deletion.accountSchedule.summary",
             "Schedule the deletion of my account",
           ),
           docText(
             "openapi.deletion.accountSchedule.description",
-            "Schedules the deletion of the account in 30 days and emails a confirmation. A key or OAuth grant schedules its owner's account, never the agent's. The request can be cancelled until deletion runs, and signing in does not cancel it.",
+            "Schedules the deletion of the account in 30 days and emails a confirmation. Only the person schedules it, in the app. The request can be cancelled until deletion runs, and signing in does not cancel it.",
           ),
         ),
         ...successResponses({
@@ -1161,7 +1172,7 @@ export const deletionAdminController = new Elysia({
             maxItems: GOES_WITH_MAX,
             description: docText(
               "openapi.deletion.scheduleForPerson.goesWith",
-              "The ids of the organizations shown as deleted with the account. When another one would go too, nothing is scheduled and the answer is 409. An API key or an authorized app is checked only on its own organization.",
+              "The ids of the organizations shown as deleted with the account. When another one would go too, nothing is scheduled and the answer is 409.",
             ),
           }),
         ),

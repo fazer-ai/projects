@@ -233,7 +233,7 @@ export function IdentityProofFields({
           <p role="status" className="text-sm text-success">
             {t(
               "identityProof.confirmed",
-              "Identity confirmed. Schedule the deletion to finish.",
+              "Almost there. Schedule the deletion to finish.",
             )}
           </p>
         ) : (

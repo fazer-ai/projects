@@ -3,7 +3,6 @@ import {
   cancelOrganizationDeletion,
   getOrganizationDeletion,
   OrganizationDeletionError,
-  scheduleOrganizationDeletion,
 } from "@/api/features/deletion/organization-deletion.service";
 import { IdArg, requireToolId } from "@/api/features/mcp/tools/args";
 import { defineTool, writeClient } from "@/api/features/mcp/tools/define";
@@ -22,10 +21,8 @@ import { ORGANIZATION_AGENT_INSTRUCTIONS_MAX_LENGTH } from "@/shared/text-limits
 // `GET /v1/organization/members`. Changing either is a person's, in the browser.
 // NOTE: fazer-ai/projects#1345. The rules for agents are written with `admin` and `confirm: true`: the
 // text goes into the context of every member's agents.
-// NOTE: fazer-ai/projects#885 (docs/deletion.md). The one write is the scheduled deletion, which is
-// not a takeover the way changing members would be: it only runs 30 days later, every owner is told
-// by e-mail at once, and any owner cancels it with a button. It needs `admin`, an owner as the key's
-// person, the organization's address typed again and `confirm: true`.
+// NOTE: fazer-ai/projects#885 (docs/deletion.md). A scheduled deletion is read and cancelled here; an owner
+// schedules it in the app, proving who they are (fazer-ai/projects#1615).
 
 const ORGANIZATION_GET = defineTool({
   name: "organization_get",
@@ -90,36 +87,11 @@ const ORGANIZATION_AGENT_INSTRUCTIONS_SET = defineTool({
 const ORGANIZATION_DELETION_GET = defineTool({
   name: "organization_deletion_get",
   description:
-    "This organization's scheduled deletion: { available, canManage, communityGrant, deletion }, where deletion is null or { id, requestedAt, dueAt, via, requestedBy }. A scheduled organization keeps working until dueAt; then every project, task, comment and file of it is deleted for good. Same answer as GET /api/v1/organization/deletion.",
+    "This organization's scheduled deletion: { available, canManage, communityGrant, deletion, scheduleUrl }, where deletion is null or { id, requestedAt, dueAt, via, requestedBy }. A scheduled organization keeps working until dueAt; then every project, task, comment and file of it is deleted for good. Only an owner schedules it, in the app, at scheduleUrl: give them the address. Same answer as GET /api/v1/organization/deletion.",
   mode: "read",
   scope: "read",
   input: Type.Object({}),
   handler: async (_args, { principal }) => getOrganizationDeletion(principal),
-});
-
-const ORGANIZATION_DELETION_SCHEDULE = defineTool({
-  name: "organization_deletion_schedule",
-  description:
-    "Schedule the deletion of this organization for 30 days from now. Only when your owner is an owner here and asked for it: every owner is e-mailed, and every member, the owners included, is asked to export their own Pessoal (an Inbox notification and an e-mail, docs/portability.md 3.7), every member sees the date, and on that date every project, task, comment and file of the organization is deleted for good. confirmSlug is the organization's address (organization_get's slug). Needs confirm: true. Returns { deletion }.",
-  mode: "write",
-  scope: "admin",
-  requiresConfirm: {
-    undo: "organization_deletion_cancel undoes it until the due date; after that nothing does.",
-  },
-  input: Type.Object({
-    confirmSlug: Type.String({
-      minLength: 1,
-      maxLength: 64,
-      description: "The organization's address, typed again.",
-    }),
-  }),
-  handler: async (args, context) => {
-    return scheduleOrganizationDeletion(
-      context.principal,
-      { confirm: args.confirmSlug },
-      writeClient(context),
-    );
-  },
 });
 
 const ORGANIZATION_DELETION_CANCEL = defineTool({
@@ -157,6 +129,5 @@ export const ORGANIZATION_TOOLS = [
   ORGANIZATION_AGENT_INSTRUCTIONS_GET,
   ORGANIZATION_AGENT_INSTRUCTIONS_SET,
   ORGANIZATION_DELETION_GET,
-  ORGANIZATION_DELETION_SCHEDULE,
   ORGANIZATION_DELETION_CANCEL,
 ];

@@ -1474,30 +1474,16 @@ describeIntegration("account erasure at the due date", () => {
     expect(record.executedAt).toBeNull();
   });
 
-  test("a key schedules only where mail goes out, and a key's request the warning never reached is held", async () => {
+  test("a request a key made before only the app could, whose warning never reached the person, is held", async () => {
     const { user: ana } = await signUp("ana@example.com", "time-a");
     const asAna = await headersFor(ana, "time-a");
-    const { token } = await mintKey(asAna, ["read", "write"]);
-    const keyed = { Authorization: `Bearer ${token}` };
-
-    config.mail.enabled = false;
-    const refused = await json(
-      "/api/v1/me/deletion",
-      "POST",
-      { confirm: "ana" },
-      keyed,
-    );
-    expect(refused.status).toBe(409);
-    expect(((await refused.json()) as { code: string }).code).toBe(
-      "account_deletion_mail_required",
-    );
-
-    config.mail.enabled = original.mailEnabled;
-    const created = await okJson<{ deletion: { id: string } }>(
-      await json("/api/v1/me/deletion", "POST", { confirm: "ana" }, keyed),
-      201,
-    );
-    const requestId = BigInt(created.deletion.id);
+    const { deletion } = await schedule(asAna);
+    const requestId = BigInt(deletion.id);
+    // NOTE: as a key left it before fazer-ai/projects#1615; no route makes one any more.
+    await prisma.deletionRequest.update({
+      where: { id: requestId },
+      data: { requestedVia: "api" },
+    });
     await makeDue(requestId);
     await backgroundSettled();
     clearMailOutbox();

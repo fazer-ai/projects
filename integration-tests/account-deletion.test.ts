@@ -176,36 +176,6 @@ describeIntegration("scheduled account deletion", () => {
     expect((await stateOf(asAna)).deletion).toBeNull();
     expect(await sent()).toHaveLength(0);
 
-    // NOTE: a key is told only of its own organization, so only that one is checked.
-    const { token } = await mintKey(asAna, ["read", "write"]);
-    const asKey = { Authorization: `Bearer ${token}` };
-    const byKey = await json(
-      "/api/v1/me/deletion",
-      "POST",
-      { confirm: "ana", goesWith: [] },
-      asKey,
-    );
-    expect(byKey.status).toBe(409);
-    expect(await byKey.json()).toMatchObject({
-      code: "account_deletion_goes_with_changed",
-      organizations: [{ slug: "time-a" }],
-      hiddenOrganizations: 1,
-    });
-    const byTool = await callTool(token, "account_deletion_schedule", {
-      confirmHandle: "ana",
-      goesWith: [],
-      confirm: true,
-    });
-    expect(byTool.isError).toBe(true);
-    expect(JSON.stringify(byTool)).toContain("time-a");
-    const listed = await callTool(token, "account_deletion_schedule", {
-      confirmHandle: "ana",
-      goesWith: [`#${orgId}`],
-      confirm: true,
-    });
-    expect(listed.isError).toBeFalsy();
-    await cancel(asAna);
-
     const more = await post([orgId.toString(), duplaId.toString(), "999999"]);
     expect(more.status).toBe(201);
     await cancel(asAna);
@@ -485,20 +455,7 @@ describeIntegration("scheduled account deletion", () => {
     expect(read.hiddenBlockers).toBe(1);
     expect(read.goesWith.map((o) => o.slug)).toEqual(["time-a"]);
     expect(read.hiddenGoesWith).toBe(0);
-    const refused = await json(
-      "/api/v1/me/deletion",
-      "POST",
-      { confirm: "ana" },
-      bearer,
-    );
-    expect(refused.status).toBe(409);
-    const body = (await refused.json()) as {
-      organizations: unknown[];
-      hiddenOrganizations: number;
-    };
-    expect(body.organizations).toEqual([]);
-    expect(body.hiddenOrganizations).toBe(1);
-    expect(JSON.stringify(body)).not.toContain("time-b");
+    expect(JSON.stringify(read)).not.toContain("time-b");
     // NOTE: the browser session sees them all.
     expect((await stateOf(asAna)).blockers.map((o) => o.slug)).toEqual([
       "time-b",
@@ -594,7 +551,7 @@ describeIntegration("scheduled account deletion", () => {
   });
 
   // NOTE: fazer-ai/projects#1610. Nobody in a suspended organization can hand it over or delete it.
-  test("the refusal says what each kind of organization needs, and names none the credential may not know", async () => {
+  test("the refusal says what each kind of organization needs", async () => {
     const { user: ana } = await signUp("ana@example.com", "time-a");
     const { orgId: solo } = await signUp("ana2@example.com", "time-s");
     const { user: bia, orgId: biaOrg } = await signUp(
@@ -610,7 +567,6 @@ describeIntegration("scheduled account deletion", () => {
       data: { suspendedAt: new Date() },
     });
     const asAna = await headersFor(ana, "time-a");
-    const { token } = await mintKey(asAna, ["read", "write"]);
     const refusal = async (headers: Record<string, string>) => {
       const refused = await schedule(headers, "ana");
       expect(refused.status).toBe(409);
@@ -626,21 +582,6 @@ describeIntegration("scheduled account deletion", () => {
     expect(alone.code).toBe("account_deletion_sole_owner");
     expect(alone.error).toMatch(/suspended.*support/i);
     expect(alone.error).not.toMatch(/other people|someone else/i);
-    const byKey = await refusal({ Authorization: `Bearer ${token}` });
-    expect(byKey).toEqual({
-      ...alone,
-      organizations: [],
-      hiddenOrganizations: 1,
-    });
-    const byTool = JSON.stringify(
-      await callTool(token, "account_deletion_schedule", {
-        confirmHandle: "ana",
-        confirm: true,
-      }),
-    );
-    expect(byTool).toContain(alone.error);
-    expect(byTool).not.toContain("time-s");
-
     await join(biaOrg, ana, "owner");
     await prisma.organizationMember.update({
       where: { orgId_userId: { orgId: biaOrg, userId: bia.id } },
@@ -924,91 +865,42 @@ describeIntegration("scheduled account deletion", () => {
   });
 
   describe("MCP", () => {
-    test("a write key schedules its owner's account with the handle and confirm, and cancels it; a read key cannot", async () => {
+    test("a key reads its owner's deletion and cancels it with write, and no tool schedules one", async () => {
       const { user: ana } = await signUp("ana@example.com", "time-a");
       const asAna = await headersFor(ana, "time-a");
       const reader = await mintKey(asAna, ["read"]);
       const writer = await mintKey(asAna, ["read", "write"]);
-
-      const denied = await callTool(reader.token, "account_deletion_schedule", {
-        confirmHandle: "ana",
-        confirm: true,
-      });
-      expect(denied.isError).toBe(true);
-      const unconfirmed = await callTool(
-        writer.token,
-        "account_deletion_schedule",
-        { confirmHandle: "ana" },
-      );
-      expect(unconfirmed.isError).toBe(true);
-      expect(await prisma.deletionRequest.count()).toBe(0);
-
-      const scheduled = await callTool(
+      const refused = await callTool(
         writer.token,
         "account_deletion_schedule",
         { confirmHandle: "ana", confirm: true },
+      ).then(
+        (result) => result.isError === true,
+        () => true,
       );
-      expect(scheduled.isError).toBeFalsy();
-      const deletion = (
-        scheduled.structuredContent as { deletion: { id: string; via: string } }
-      ).deletion;
-      expect(deletion.via).toBe("mcp");
-      const read = await callTool(reader.token, "account_deletion_get");
-      expect((read.structuredContent as State).deletion?.id).toBe(deletion.id);
-      const row = await prisma.deletionRequest.findUniqueOrThrow({
-        where: { id: BigInt(deletion.id) },
-      });
-      // NOTE: the agent asked for its owner: the record names the person.
-      expect(row.userId).toBe(ana.id);
+      expect(refused).toBe(true);
+      expect(await prisma.deletionRequest.count()).toBe(0);
 
+      expect((await schedule(asAna, "ana")).status).toBe(201);
+      const read = await callTool(reader.token, "account_deletion_get");
+      const state = read.structuredContent as State & { scheduleUrl: string };
+      expect(state.scheduleUrl).toEndWith("/settings/profile");
+      const requestId = state.deletion?.id as string;
+      const denied = await callTool(reader.token, "account_deletion_cancel", {
+        requestId,
+      });
+      expect(denied.isError).toBe(true);
       const canceled = await callTool(writer.token, "account_deletion_cancel", {
-        requestId: deletion.id,
+        requestId,
       });
       expect(canceled.structuredContent).toEqual({ canceled: true });
       expect(
         (
           await prisma.deletionRequest.findUniqueOrThrow({
-            where: { id: row.id },
+            where: { id: BigInt(requestId) },
           })
         ).canceledVia,
       ).toBe("mcp");
-    });
-
-    test("the refusal of an only owner counts the organizations a key may not name", async () => {
-      const { user: ana } = await signUp("ana@example.com", "time-a");
-      const { user: bia, orgId: biaOrg } = await signUp(
-        "bia@example.com",
-        "time-b",
-      );
-      await join(biaOrg, ana, "owner");
-      await prisma.organizationMember.update({
-        where: { orgId_userId: { orgId: biaOrg, userId: bia.id } },
-        data: { role: "member" },
-      });
-      const writer = await mintKey(await headersFor(ana, "time-a"), [
-        "read",
-        "write",
-      ]);
-      const refused = await callTool(
-        writer.token,
-        "account_deletion_schedule",
-        {
-          confirmHandle: "ana",
-          confirm: true,
-        },
-      );
-      expect(refused.isError).toBe(true);
-      const payload = refused.structuredContent as {
-        code: string;
-        organizations: State["blockers"];
-      };
-      expect(payload.code).toBe("conflict");
-      // NOTE: a key of time-a may not name time-b: only how many there are.
-      expect(payload.organizations).toEqual([]);
-      expect(
-        (refused.structuredContent as { hiddenOrganizations: number })
-          .hiddenOrganizations,
-      ).toBe(1);
     });
   });
 });

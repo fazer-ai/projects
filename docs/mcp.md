@@ -142,12 +142,10 @@ fazer-ai/projects#1345. An organization writes rules for every agent that works 
 | `organization_agent_instructions_get` | read | the organization's rules for agents, who changed them last and when | `GET /organization/agent-instructions` |
 | `organization_agent_instructions_set` | admin, confirm | replace the organization's rules for agents (its owners and admins) | `PUT /organization/agent-instructions` |
 | `organization_deletion_get` | read | the organization's scheduled deletion, if any, and whether it can be deleted here | `GET /organization/deletion` |
-| `organization_deletion_schedule` | admin, confirm | schedule the organization's deletion for 30 days later (an owner's) | `POST /organization/deletion` |
 | `organization_deletion_cancel` | admin | cancel the organization's scheduled deletion (an owner's) | `DELETE /organization/deletion` |
 | `profile_update` | write | this agent's own name, timezone and photo | `PATCH /me`, `PUT`/`DELETE /me/photo` |
 | `owner_profile_update` | write | the name, timezone and photo of the person the agent works for | `PATCH /me/owner`, `PUT`/`DELETE /me/owner/photo` |
 | `account_deletion_get` | read | the scheduled deletion of the owner's account, and the organizations that block it or go with it | `GET /me/deletion` |
-| `account_deletion_schedule` | write, confirm | schedule the deletion of the owner's account for 30 days later | `POST /me/deletion` |
 | `account_deletion_cancel` | write | cancel the scheduled deletion of the owner's account | `DELETE /me/deletion` |
 | `projects_tree` | read | every project the key can see, with open counts | `GET /projects/tree` |
 | `project_get` | read | one project in full: description, owner, workflow and path | `GET /projects/:id` |
@@ -382,7 +380,7 @@ The same payload as `GET /api/v1/organization/agent-instructions`, for any membe
 { "before": { "text": "", "maxLength": 2000, "updatedAt": null, "updatedBy": null }, "after": { "text": "- Ask for a review when the work is ready.", "maxLength": 2000, "updatedAt": "2026-12-26T12:00:00.000Z", "updatedBy": { "id": "7", "handle": "gabriel-agente", "name": "Agente", "avatarUrl": null, "owner": { "id": "1", "handle": "gabriel", "name": "Gabriel", "avatarUrl": null } } } }
 ```
 
-Replaces the whole text. It needs the `admin` scope with an owner or admin behind the key, as the organization's export and scheduled deletion do, and `confirm: true`, since the text goes into the context of every member's agents. Over 2,000 characters it is `unprocessable`, with the length and the limit in the message. The same text again changes nothing, its author and date included. With `ifUpdatedAt`, a text that changed since is a `conflict` with `current`.
+Replaces the whole text. It needs the `admin` scope with an owner or admin behind the key, as the organization's export and the cancel of its deletion do, and `confirm: true`, since the text goes into the context of every member's agents. Over 2,000 characters it is `unprocessable`, with the length and the limit in the message. The same text again changes nothing, its author and date included. With `ifUpdatedAt`, a text that changed since is a `conflict` with `current`.
 
 ### `organization_deletion_get`
 
@@ -391,22 +389,10 @@ Replaces the whole text. It needs the `admin` scope with an owner or admin behin
 ```
 
 ```json
-{ "available": true, "canManage": true, "communityGrant": false, "deletion": { "id": "3", "requestedAt": "2026-11-20T12:00:00.000Z", "dueAt": "2026-12-20T12:00:00.000Z", "via": "web", "requestedBy": { "id": "1", "handle": "gabriel", "name": "Gabriel" } } }
+{ "available": true, "canManage": true, "communityGrant": false, "deletion": { "id": "3", "requestedAt": "2026-11-20T12:00:00.000Z", "dueAt": "2026-12-20T12:00:00.000Z", "via": "web", "requestedBy": { "id": "1", "handle": "gabriel", "name": "Gabriel" } }, "scheduleUrl": "https://projects.example.com/org/settings/organization" }
 ```
 
-The same payload as `GET /api/v1/organization/deletion` (fazer-ai/projects#885, docs/deletion.md): `deletion` is null when none is scheduled, and `requestedBy` is null when an operator scheduled it on an owner's behalf. Any key reads it.
-
-### `organization_deletion_schedule`
-
-```json
-{ "name": "organization_deletion_schedule", "arguments": { "confirmSlug": "org", "confirm": true } }
-```
-
-```json
-{ "deletion": { "id": "3", "requestedAt": "2026-11-20T12:00:00.000Z", "dueAt": "2026-12-20T12:00:00.000Z", "via": "mcp", "requestedBy": { "id": "1", "handle": "gabriel", "name": "Gabriel" } } }
-```
-
-Schedules the deletion of the organization for 30 days later, as `POST /api/v1/organization/deletion` does. Needs `admin`, an owner as the key's person, the organization's slug typed again and `confirm: true`. The one organization write a key can make: it is not a takeover the way changing members would be, since nothing is deleted for 30 days, every owner is e-mailed at once and any owner cancels it. `forbidden` for a key whose person is not an owner, `conflict` with one already scheduled or where the organization cannot be deleted, `unprocessable` for a slug that does not match.
+The same payload as `GET /api/v1/organization/deletion` (fazer-ai/projects#885, docs/deletion.md): `deletion` is null when none is scheduled, and `requestedBy` is null when an operator scheduled it on an owner's behalf. Any key reads it. An owner schedules it in the app, at `scheduleUrl`: no tool and no key does (fazer-ai/projects#1615).
 
 ### `organization_deletion_cancel`
 
@@ -450,22 +436,10 @@ The same arguments, applied to the person the agent works for (`whoami`'s `user.
 ### `account_deletion_get`
 
 ```json
-{ "deletion": { "id": "7", "requestedAt": "2026-11-21T12:00:00.000Z", "dueAt": "2026-12-21T12:00:00.000Z", "via": "web" }, "blockers": [], "hiddenBlockers": 0, "goesWith": [{ "id": "12", "slug": "so-eu", "name": "Só eu" }], "hiddenGoesWith": 1 }
+{ "deletion": { "id": "7", "requestedAt": "2026-11-21T12:00:00.000Z", "dueAt": "2026-12-21T12:00:00.000Z", "via": "web" }, "blockers": [], "hiddenBlockers": 0, "goesWith": [{ "id": "12", "slug": "so-eu", "name": "Só eu" }], "hiddenGoesWith": 1, "scheduleUrl": "https://projects.example.com/settings/profile" }
 ```
 
-The same payload as `GET /api/v1/me/deletion` (fazer-ai/projects#942, docs/deletion.md), about the person the key works for: `deletion` is null when none is scheduled, `blockers` are the organizations where they are the only owner while other people are in it or it is suspended, and `goesWith` the ones where they are the only person, which are deleted with the account. Any key reads it, and is told by name only the organizations of its own, with how many others there are in `hiddenBlockers` and `hiddenGoesWith`.
-
-### `account_deletion_schedule`
-
-```json
-{ "name": "account_deletion_schedule", "arguments": { "confirmHandle": "gabriel", "confirm": true } }
-```
-
-```json
-{ "deletion": { "id": "7", "requestedAt": "2026-11-21T12:00:00.000Z", "dueAt": "2026-12-21T12:00:00.000Z", "via": "mcp" }, "goesWith": [], "hiddenGoesWith": 0 }
-```
-
-Schedules the deletion of the owner's account for 30 days later, as `POST /api/v1/me/deletion` does. Needs `write`, the owner's handle typed again and `confirm: true`. Nothing is erased for 30 days, the owner is e-mailed at once and cancels it with a button. `conflict` with `organizations` and `hiddenOrganizations` (`account_deletion_sole_owner`) while the owner is the only owner of an organization with other people in it or of a suspended one, `conflict` for the instance's only administrator or with one already scheduled, `unprocessable` for a handle that does not match. `goesWith` is optional: the ids from `account_deletion_get` the owner was told of. When this organization would go too and is not listed, nothing is scheduled (`account_deletion_goes_with_changed`, a `conflict` with the same two fields).
+The same payload as `GET /api/v1/me/deletion` (fazer-ai/projects#942, docs/deletion.md), about the person the key works for: `deletion` is null when none is scheduled, `blockers` are the organizations where they are the only owner while other people are in it or it is suspended, and `goesWith` the ones where they are the only person, which are deleted with the account. Any key reads it, and is told by name only the organizations of its own, with how many others there are in `hiddenBlockers` and `hiddenGoesWith`. The person schedules it in the app, at `scheduleUrl`: no tool and no key does (fazer-ai/projects#1615).
 
 ### `account_deletion_cancel`
 

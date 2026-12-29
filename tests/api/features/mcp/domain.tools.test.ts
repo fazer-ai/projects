@@ -79,8 +79,6 @@ describe("the domain tools", () => {
       .filter((name) => !PREVIEW_CONFIRM.includes(name));
     expect(withConfirm).toEqual([
       "organization_agent_instructions_set",
-      "organization_deletion_schedule",
-      "account_deletion_schedule",
       "project_archive",
       "project_merge",
       "project_delete",
@@ -154,11 +152,9 @@ describe("the domain tools", () => {
     );
     expect(writes.map((tool) => tool.name)).toEqual([
       "organization_agent_instructions_set",
-      "organization_deletion_schedule",
       "organization_deletion_cancel",
       "profile_update",
       "owner_profile_update",
-      "account_deletion_schedule",
       "account_deletion_cancel",
       "project_create",
       "project_update",
@@ -255,8 +251,6 @@ describe("the domain tools", () => {
     const undo: Record<string, RegExp> = {
       task_delete: /trash.*task_restore.*30 days/,
       organization_agent_instructions_set: /text in `before`/,
-      organization_deletion_schedule: /organization_deletion_cancel.*due date/,
-      account_deletion_schedule: /account_deletion_cancel.*due date/,
       attachment_delete: /attachment_restore.*7 days/,
       project_archive: /unarchive/,
       task_purge: /cannot be undone/,

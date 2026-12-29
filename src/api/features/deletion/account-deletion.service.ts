@@ -68,7 +68,6 @@ export class AccountDeletionError extends Error {
       | "already_scheduled"
       | "not_scheduled"
       | "confirmation_mismatch"
-      | "mail_required"
       | "account_not_found"
       | "reason_required",
     readonly organizations: AccountDeletionOrganization[] = [],
@@ -345,6 +344,12 @@ async function openRequestOf(tx: Tx, personId: bigint, requestId?: bigint) {
   });
 }
 
+// NOTE: the person's profile, where the deletion is scheduled and cancelled; the app opens the
+// organization they were in last.
+export function accountDeletionPage(): string {
+  return `${config.publicUrl.replace(/\/$/, "")}/settings/profile`;
+}
+
 // NOTE: what the person reads: the open request, if any, and the organizations that hold the
 // account back or go with it, so the screen shows what the route would answer.
 export async function getAccountDeletion(principal: Principal) {
@@ -362,6 +367,7 @@ export async function getAccountDeletion(principal: Principal) {
       hiddenBlockers: blockers.hidden,
       goesWith: goesWith.shown,
       hiddenGoesWith: goesWith.hidden,
+      scheduleUrl: accountDeletionPage(),
     };
   });
 }
@@ -412,11 +418,6 @@ export async function scheduleAccountDeletion(
     });
     if (!sameHandle(input.confirm, person.handle))
       throw new AccountDeletionError("confirmation_mismatch");
-    // NOTE: fazer-ai/projects#943 (the requirement left by the review of #946). A key or an OAuth grant
-    // schedules only where the person is e-mailed: with mail off nobody would tell them their account
-    // goes in 30 days. The browser session is the person themselves.
-    if (principal.via !== "WEB" && !isMailEnabled())
-      throw new AccountDeletionError("mail_required");
     const standing = await lockAndJudge(tx, personId);
     if (standing.blockers.length > 0) {
       const blockers = visibleTo(principal, standing.blockers);
@@ -552,7 +553,7 @@ export async function notifyPerson(
     );
     if (!person?.email) return false;
     const locale = (row.locale === "en" ? "en" : "pt-BR") as Locale;
-    const url = `${config.publicUrl.replace(/\/$/, "")}/settings/profile`;
+    const url = accountDeletionPage();
     const message = inLocale(locale, () => {
       const values = {
         dueDate: formatDeletionDate(row.dueAt, locale, person.timezone),

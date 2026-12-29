@@ -179,6 +179,9 @@ describe("OpenAPI docs", () => {
       "post /v1/organization/naming-offer",
       "patch /v1/organization/members/{userId}",
       "delete /v1/organization/members/{userId}",
+      // NOTE: fazer-ai/projects#1615: scheduling a deletion, the person's in the app.
+      "post /v1/organization/deletion",
+      "post /v1/me/deletion",
       // NOTE: fazer-ai/projects#650: the invites, an owner's or admin's in the browser, and
       // accepting one, the person's.
       "get /v1/organization/invites",

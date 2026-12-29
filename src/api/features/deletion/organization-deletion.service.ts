@@ -120,9 +120,19 @@ async function viewOf(
 // NOTE: what every member reads: the open request, if any, and whether this organization can be
 // deleted at all (so the screen does not offer what the route refuses). `communityGrant` tells an
 // owner that the community's Pro used here is freed when the deletion runs.
+// NOTE: fazer-ai/projects#1615. The page where an owner schedules it, in full: a key and an agent cannot
+// schedule, so they send the person there.
+export async function organizationDeletionPage(orgId: bigint) {
+  const { slug } = await prisma.organization.findUniqueOrThrow({
+    where: { id: orgId },
+    select: { slug: true },
+  });
+  return `${config.publicUrl.replace(/\/$/, "")}/${slug}/settings/organization`;
+}
+
 export async function getOrganizationDeletion(principal: Principal) {
   const orgId = principal.orgId;
-  const [row, role, grant] = await Promise.all([
+  const [row, role, grant, scheduleUrl] = await Promise.all([
     prisma.deletionRequest.findFirst({
       where: { subject: "organization", orgId, ...OPEN },
     }),
@@ -131,9 +141,11 @@ export async function getOrganizationDeletion(principal: Principal) {
       where: { orgId, endedAt: null },
       select: { orgId: true },
     }),
+    organizationDeletionPage(orgId),
   ]);
   return {
     available: deletionAvailableFor(orgId),
+    scheduleUrl,
     canManage: role === "owner",
     communityGrant: grant !== null,
     deletion: row ? await viewOf(prisma, row) : null,

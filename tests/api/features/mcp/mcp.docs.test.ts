@@ -19,13 +19,11 @@ const ISSUE_TOOLS = [
   "organization_agent_instructions_set",
   // NOTE: fazer-ai/projects#885: the organization's scheduled deletion.
   "organization_deletion_get",
-  "organization_deletion_schedule",
   "organization_deletion_cancel",
   "profile_update",
   "owner_profile_update",
   // NOTE: fazer-ai/projects#942: the scheduled deletion of the owner's own account.
   "account_deletion_get",
-  "account_deletion_schedule",
   "account_deletion_cancel",
   "projects_tree",
   "project_get",

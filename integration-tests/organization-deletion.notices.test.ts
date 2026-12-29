@@ -209,15 +209,7 @@ describeIntegration("the owners' e-mails of a scheduled deletion", () => {
       ),
       201,
     );
-    const scheduled = await callTool(token, "organization_deletion_schedule", {
-      confirmSlug: "time-b",
-      confirm: true,
-    });
-    expect(scheduled.isError ?? false).toBe(false);
-    expect(
-      (scheduled.structuredContent as { deletion: { via: string } }).deletion
-        .via,
-    ).toBe("mcp");
+    expect((await schedule(headers)).status).toBe(201);
     await run(new Date());
     expect(got()).toEqual(["ana scheduled", "bia scheduled", "caio scheduled"]);
     expect(texts()).not.toMatch(bySupport);

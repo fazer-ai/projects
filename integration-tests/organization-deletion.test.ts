@@ -927,7 +927,7 @@ describeIntegration("scheduled organization deletion", () => {
     ).toBe(404);
   });
 
-  test("MCP: an admin key of an owner schedules with confirm and cancels; a key without admin cannot", async () => {
+  test("MCP: no tool schedules; an admin key of an owner cancels and a key without admin cannot", async () => {
     const { user: ana } = await signUp("ana@example.com", "time-b");
     const asAna = await headersFor(ana, "time-b");
     const agents = await okJson<{
@@ -951,30 +951,27 @@ describeIntegration("scheduled organization deletion", () => {
     const admin = await mint(["read", "write", "admin"]);
     const writer = await mint(["read", "write"]);
 
-    const refused = await callTool(
-      writer.token,
-      "organization_deletion_schedule",
-      {
-        confirmSlug: "time-b",
-        confirm: true,
-      },
-    );
-    expect(refused.isError).toBe(true);
-    const unconfirmed = await callTool(
+    const tried = await callTool(
       admin.token,
       "organization_deletion_schedule",
-      { confirmSlug: "time-b" },
+      { confirmSlug: "time-b", confirm: true },
+    ).then(
+      (result) => result.isError === true,
+      () => true,
     );
-    expect(unconfirmed.isError).toBe(true);
-    const done = await callTool(admin.token, "organization_deletion_schedule", {
-      confirmSlug: "time-b",
-      confirm: true,
-    });
-    expect(done.isError ?? false).toBe(false);
+    expect(tried).toBe(true);
+    expect(await prisma.deletionRequest.count()).toBe(0);
+    expect((await schedule(asAna, "time-b")).status).toBe(201);
     const read = await callTool(writer.token, "organization_deletion_get", {});
     expect(
-      (read.structuredContent as { deletion: { via: string } }).deletion.via,
-    ).toBe("mcp");
+      (read.structuredContent as { scheduleUrl: string }).scheduleUrl,
+    ).toEndWith("/time-b/settings/organization");
+    const refused = await callTool(
+      writer.token,
+      "organization_deletion_cancel",
+      {},
+    );
+    expect(refused.isError).toBe(true);
     const shown = (read.structuredContent as { deletion: { id: string } })
       .deletion.id;
     const stale = await callTool(admin.token, "organization_deletion_cancel", {
