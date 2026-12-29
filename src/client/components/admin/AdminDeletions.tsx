@@ -495,14 +495,16 @@ export function AdminDeletions() {
           return;
         }
         const { error } = answer;
-        if (error?.status === 404) {
-          // NOTE: settled meanwhile (an owner cancelled it, or the purge started): nothing to retry,
-          // so the dialog closes and the list shows what it is now.
+        if (error?.status === 404 || error?.status === 409) {
+          // NOTE: settled meanwhile (an owner cancelled it, or the purge started) or, on a 409, an
+          // organization with no owner left (fazer-ai/projects#1633): nothing to retry, so the dialog
+          // closes and the list shows what it is now.
+          const gone = t(
+            "admin.deletions.cancelGone",
+            "This request can no longer be cancelled. The list was reloaded.",
+          );
           showToast(
-            t(
-              "admin.deletions.cancelGone",
-              "This request can no longer be cancelled. The list was reloaded.",
-            ),
+            error.status === 409 ? apiErrorMessage(t, error, gone) : gone,
             "error",
           );
           await load();

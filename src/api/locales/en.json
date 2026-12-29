@@ -456,6 +456,7 @@
     "organizationOwnerOnly": "Only an owner of the organization can do this",
     "organizationRequired": "Open the app again to choose an organization",
     "organizationSuspended": "This organization is suspended. Contact support for help.",
+    "organizationWithoutOwner": "This organization has no owner left, so its deletion can no longer be cancelled",
     "ownerHandleFixed": "An agent cannot change its owner's handle: mentions resolve by it",
     "pageOutdated": "This page is from an older version of the app. Reload it to keep working.",
     "pageSizeTooLarge": "pageSize can be at most {{max}}",
@@ -1191,7 +1192,7 @@
         "id": "Optional ID of the deletion request to cancel. Supply it to avoid canceling a newer request if the one you saw has already been canceled or executed.",
         "summary": "Cancel the organization's scheduled deletion"
       },
-      "conflictCodes": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
+      "conflictCodes": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `organization_without_owner`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
       "forbiddenNotOwner": "Forbidden (`code: not_owner` for an admin; a member's session, which has no `admin` scope, gets the generic scope refusal).",
       "list": {
         "description": "Lists open deletion requests by due date, followed by requests canceled or carried out in the last 90 days, most recently settled first.",

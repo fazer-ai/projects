@@ -456,6 +456,7 @@
     "organizationOwnerOnly": "Só um dono da organização pode fazer isso",
     "organizationRequired": "Indique a organização: esta conta não é membro da organização padrão",
     "organizationSuspended": "Esta organização está suspensa. Entre em contato com o suporte.",
+    "organizationWithoutOwner": "Esta organização não tem mais nenhum dono, então a exclusão dela não pode mais ser cancelada",
     "ownerHandleFixed": "Um agente não altera o handle do dono: as menções são resolvidas por ele",
     "pageOutdated": "Esta página é de uma versão anterior do app. Recarregue para continuar.",
     "pageSizeTooLarge": "pageSize pode ser no máximo {{max}}",
@@ -1191,7 +1192,7 @@
         "id": "ID opcional do pedido de exclusão a cancelar. Informe esse ID para evitar o cancelamento de um pedido mais recente caso o pedido consultado já tenha sido cancelado ou executado.",
         "summary": "Cancelar a exclusão agendada da organização"
       },
-      "conflictCodes": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
+      "conflictCodes": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `organization_without_owner`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
       "forbiddenNotOwner": "Acesso proibido (`code: not_owner` para administradores. A sessão de um membro não tem o escopo `admin` e recebe o erro genérico de escopo).",
       "list": {
         "description": "Lista as solicitações de exclusão em aberto por data prevista para execução, seguidas pelas canceladas ou executadas nos últimos 90 dias, da mais recente à mais antiga.",

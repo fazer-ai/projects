@@ -114,6 +114,15 @@ export function deletionRefusal(error: unknown): {
           "No deletion of this organization is scheduled",
         ),
       };
+    case "no_owner":
+      return {
+        status: 409,
+        code: "organization_without_owner",
+        error: translate(
+          "errors.organizationWithoutOwner",
+          "This organization has no owner left, so its deletion can no longer be cancelled",
+        ),
+      };
     case "confirmation_mismatch":
       return {
         status: 422,
@@ -380,7 +389,7 @@ function deletionErrors<const S extends readonly number[]>(
     ),
     409: docText(
       "openapi.deletion.conflictCodes",
-      "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
+      "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `organization_without_owner`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
     ),
     422: docText(
       "openapi.deletion.unprocessableCodes",
@@ -1309,6 +1318,6 @@ export const deletionAdminController = new Elysia({
           },
         }),
       },
-      response: deletionErrors(401, 403, 404, 503),
+      response: deletionErrors(401, 403, 404, 409, 503),
     },
   );

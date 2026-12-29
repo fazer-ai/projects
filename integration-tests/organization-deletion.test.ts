@@ -64,6 +64,9 @@ const { liveAgent } = await import("@/api/features/mcp/oauth/tokens");
 const { deliverPush } = await import(
   "@/api/features/notifications/push/push.service"
 );
+const { executeAccountDeletion } = await import(
+  "@/api/features/deletion/account-deletion.jobs"
+);
 const { listDeletionRequests } = await import(
   "@/api/features/deletion/organization-deletion.service"
 );
@@ -686,6 +689,88 @@ describeIntegration("scheduled organization deletion", () => {
       expect(await prisma.organization.count({ where: { id: orgId } })).toBe(0);
     },
   );
+
+  // NOTE: fazer-ai/projects#1633. Between the erasure of an account and the purge of the organization
+  // that goes with it, cancelling would leave the organization with nobody in it.
+  test("the operator cannot cancel the deletion of an organization with no owner left", async () => {
+    const { user: ana, orgId } = await signUp("ana@example.com", "time-b");
+    const { orgId: other } = await signUp("bia@example.com", "time-c");
+    const operator = await createGoogleUser({
+      googleId: "google-op",
+      email: "op@example.com",
+      name: "Operador",
+    });
+    await prisma.user.update({
+      where: { id: operator.id },
+      data: { role: "ADMIN" },
+    });
+    const asOperator = withCookie(
+      await sessionCookieFor({ ...operator, role: "ADMIN" }),
+    );
+    const now = new Date();
+    const request = await prisma.deletionRequest.create({
+      data: {
+        subject: "account",
+        userId: ana.id,
+        requestedById: ana.id,
+        requestedVia: "web",
+        locale: "en",
+        requestedAt: now,
+        dueAt: now,
+      },
+    });
+    const outcome = await executeAccountDeletion(request.id, now);
+    expect(outcome.kind).toBe("executed");
+    const open = await prisma.deletionRequest.findFirstOrThrow({
+      where: { subject: "organization", orgId },
+    });
+    const kept = await prisma.deletionRequest.create({
+      data: {
+        subject: "organization",
+        orgId: other,
+        subjectName: "Org time-c",
+        subjectSlug: "time-c",
+        requestedVia: "operator",
+        operatorId: operator.id,
+        reason: "ticket 9",
+        locale: "en",
+        requestedAt: now,
+        dueAt: new Date(now.getTime() + 30 * DAY),
+      },
+    });
+    const statuses = async () =>
+      new Map(
+        (await listDeletionRequests({ subject: "organization" })).data.map(
+          (row) => [row.id, row.status],
+        ),
+      );
+    expect(await statuses()).toEqual(
+      new Map([
+        [open.id.toString(), "deleting"],
+        [kept.id.toString(), "scheduled"],
+      ]),
+    );
+    const refused = await json(
+      `/api/admin/deletions/${open.id}`,
+      "DELETE",
+      {},
+      asOperator,
+    );
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({
+      code: "organization_without_owner",
+    });
+    expect(
+      await prisma.deletionRequest.findUniqueOrThrow({
+        where: { id: open.id },
+        select: { canceledAt: true, settledAt: true },
+      }),
+    ).toEqual({ canceledAt: null, settledAt: null });
+    expect(
+      (await json(`/api/admin/deletions/${kept.id}`, "DELETE", {}, asOperator))
+        .status,
+    ).toBe(204);
+  });
 
   test("the operator schedules on the owner's behalf with a reason, lists it and cancels it", async () => {
     const { user: ana, orgId } = await signUp("ana@example.com", "time-b");

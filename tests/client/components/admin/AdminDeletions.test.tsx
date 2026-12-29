@@ -756,6 +756,52 @@ describe("AdminDeletions, a draft", () => {
     }
   });
 
+  // NOTE: fazer-ai/projects#1633.
+  test("a cancel refused for an organization with no owner left says why, closes and rereads the list", async () => {
+    const row = {
+      ...accountRow("scheduled"),
+      subject: "organization",
+      orgId: "7",
+      account: null,
+      name: "Padaria Nova",
+      slug: "padaria-nova",
+    };
+    let status = "scheduled";
+    mountAtDeletions({
+      "GET /api/admin/deletions": () => ({
+        data: [{ ...row, status }],
+        total: 1,
+        page: 1,
+        pageSize: 20,
+        totalPages: 1,
+        mailEnabled: true,
+      }),
+      "DELETE /api/admin/deletions/:id": () => {
+        status = "deleting";
+        return reply(409, {
+          code: "organization_without_owner",
+          error: "This organization has no owner left",
+        });
+      },
+    });
+    const li = (await screen.findByText("Padaria Nova")).closest(
+      "li",
+    ) as HTMLElement;
+    fireEvent.click(within(li).getByRole("button", { name: "Cancel" }));
+    const dialog = await screen.findByRole("dialog");
+    await act(async () => {
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Cancel deletion" }),
+      );
+    });
+    expect(
+      await screen.findByText("This organization has no owner left"),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText("Being deleted")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+  });
+
   // NOTE: Codex r22 on #996. Over a reason typed and not scheduled, the cancel's busy dialog holds Back
   // as the scheduling one does: Back never reaches the draft's Discard while the cancel runs.
   test("Back while a cancel runs over a draft stays on the busy confirmation", async () => {

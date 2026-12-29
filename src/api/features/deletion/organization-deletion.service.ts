@@ -50,6 +50,7 @@ export class OrganizationDeletionError extends Error {
       | "unavailable"
       | "already_scheduled"
       | "not_scheduled"
+      | "no_owner"
       | "confirmation_mismatch"
       | "reason_required"
       | "organization_not_found",
@@ -434,6 +435,22 @@ export async function scheduleOrganizationDeletionAsOperator(
   return { id: row.id.toString(), dueAt: row.dueAt.toISOString() };
 }
 
+// NOTE: fazer-ai/projects#1633. An organization whose only person had their account erased goes with it
+// through a request due at once (`deleteOrganizationNow`). Cancelled before its purge starts, it would
+// stay with nobody in it. The execution holds the organization's lock while it takes the person out.
+async function ownerlessAmong(
+  tx: TransactionClient,
+  orgIds: bigint[],
+): Promise<Set<bigint>> {
+  const owners = await tx.organizationMember.findMany({
+    where: { orgId: { in: orgIds }, role: "owner" },
+    select: { orgId: true },
+    distinct: ["orgId"],
+  });
+  const owned = new Set(owners.map((o) => o.orgId));
+  return new Set(orgIds.filter((id) => !owned.has(id)));
+}
+
 export async function cancelOrganizationDeletionAsOperator(
   operatorId: bigint,
   requestId: bigint,
@@ -456,6 +473,8 @@ export async function cancelOrganizationDeletionAsOperator(
       SELECT id FROM organizations WHERE id = ${request.orgId} FOR NO KEY UPDATE`;
     if (locked.length === 0)
       throw new OrganizationDeletionError("not_scheduled");
+    if ((await ownerlessAmong(tx, [request.orgId])).size > 0)
+      throw new OrganizationDeletionError("no_owner");
     await cancelOpenIn(tx, request.orgId, {
       canceledById: operatorId,
       via: "operator",
@@ -559,6 +578,7 @@ export async function listDeletionRequests(
           .filter((o) => o.deletedAt !== null)
           .map((o) => o.id),
       );
+      const ownerless = await ownerlessAmong(tx, [...organizations.keys()]);
       // NOTE: fazer-ai/projects#1612. In the 30 days the organization can change its name and address,
       // and another can take the old address: an open request names it as it is now, and keeps the
       // snapshot in `requestedAs` when they differ. A settled one is a record and stays as asked.
@@ -619,7 +639,8 @@ export async function listDeletionRequests(
           ? ("executed" as const)
           : r.canceledAt
             ? ("canceled" as const)
-            : r.orgId !== null && hidden.has(r.orgId)
+            : r.orgId !== null &&
+                (hidden.has(r.orgId) || ownerless.has(r.orgId))
               ? ("deleting" as const)
               : ("scheduled" as const),
         via: r.requestedVia,

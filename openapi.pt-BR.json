@@ -10994,11 +10994,11 @@
             }
           },
           "409": {
-            "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
+            "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `organization_without_owner`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
+                  "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `organization_without_owner`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
                   "type": "object",
                   "required": [
                     "error"
@@ -11553,11 +11553,11 @@
             }
           },
           "409": {
-            "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
+            "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `organization_without_owner`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
+                  "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `organization_without_owner`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
                   "type": "object",
                   "required": [
                     "error"
@@ -11929,11 +11929,11 @@
             }
           },
           "409": {
-            "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
+            "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `organization_without_owner`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
+                  "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `organization_without_owner`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
                   "type": "object",
                   "required": [
                     "error"
@@ -12199,11 +12199,11 @@
             }
           },
           "409": {
-            "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
+            "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `organization_without_owner`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
+                  "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `organization_without_owner`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
                   "type": "object",
                   "required": [
                     "error"
@@ -12788,11 +12788,11 @@
             }
           },
           "409": {
-            "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
+            "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `organization_without_owner`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
+                  "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `organization_without_owner`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
                   "type": "object",
                   "required": [
                     "error"
@@ -13164,11 +13164,11 @@
             }
           },
           "409": {
-            "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
+            "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `organization_without_owner`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
+                  "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `organization_without_owner`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
                   "type": "object",
                   "required": [
                     "error"
@@ -13920,11 +13920,11 @@
             }
           },
           "409": {
-            "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
+            "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `organization_without_owner`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
+                  "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `organization_without_owner`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
                   "type": "object",
                   "required": [
                     "error"
@@ -63579,11 +63579,11 @@
             }
           },
           "409": {
-            "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
+            "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `organization_without_owner`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
+                  "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `organization_without_owner`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
                   "type": "object",
                   "required": [
                     "error"
@@ -64434,11 +64434,11 @@
             }
           },
           "409": {
-            "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
+            "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `organization_without_owner`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
+                  "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `organization_without_owner`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
                   "type": "object",
                   "required": [
                     "error"
@@ -64688,6 +64688,60 @@
               "application/json": {
                 "schema": {
                   "description": "Não encontrado (`organization_deletion_not_scheduled`, `account_deletion_not_scheduled`, `organization_not_found`, `account_not_found`).",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "organizations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "slug",
+                          "name",
+                          "suspended"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "suspended": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "hiddenOrganizations": {
+                      "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `organization_without_owner`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `organization_without_owner`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
                   "type": "object",
                   "required": [
                     "error"
