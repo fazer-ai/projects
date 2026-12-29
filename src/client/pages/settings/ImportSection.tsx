@@ -763,6 +763,7 @@ function RunRow({
             ),
       confirmLabel: t("imports.cancel", "Cancel import"),
       danger: true,
+      cancelLabel: t("common.goBack", "Go back"),
       onConfirm: async () => {
         try {
           onChange(await cancelImport(run.id));

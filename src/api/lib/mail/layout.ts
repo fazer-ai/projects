@@ -48,7 +48,10 @@ export type EmailBlock =
   // NOTE: secondary text: expiry, "ignore this if it wasn't you".
   | { type: "note"; text: string }
   // NOTE: a value the reader copies by hand (a one-time code).
-  | { type: "code"; text: string };
+  | { type: "code"; text: string }
+  // NOTE: fazer-ai/projects#1597. A sentence that ends in a second action's link, under the message's
+  // button: the export offered beside the cancel of a deletion.
+  | { type: "link"; text: string; label: string; url: string };
 
 export interface EmailContent {
   subject: string;
@@ -127,6 +130,8 @@ function renderBlockHtml(block: EmailBlock): string {
       return `<p class="bf-muted" style="margin:0 0 16px;font-size:13px;line-height:20px;color:${light["text-muted"]};">${escapeHtml(block.text)}</p>`;
     case "code":
       return `<p class="bf-code" style="margin:8px 0 24px;padding:16px;border-radius:8px;background:${light["bg-primary"]};font-family:${MONO_STACK};font-size:32px;line-height:40px;font-weight:600;letter-spacing:8px;text-align:center;color:${light["text-primary"]};">${escapeHtml(block.text)}</p>`;
+    case "link":
+      return `<p class="bf-text-secondary" style="margin:0 0 16px;font-size:15px;line-height:24px;color:${light["text-secondary"]};">${escapeHtml(block.text)} <a href="${escapeHtml(assertHttpUrl(block.url))}" target="_blank" rel="noopener" class="bf-link" style="color:${light.accent};">${escapeHtml(block.label)}</a></p>`;
     case "button": {
       const url = escapeHtml(assertHttpUrl(block.url));
       const fallback = escapeHtml(
@@ -157,6 +162,8 @@ function renderBlockText(block: EmailBlock): string {
       return block.text;
     case "button":
       return `${block.label}:\n${assertHttpUrl(block.url)}`;
+    case "link":
+      return `${block.text}\n${block.label}: ${assertHttpUrl(block.url)}`;
   }
 }
 

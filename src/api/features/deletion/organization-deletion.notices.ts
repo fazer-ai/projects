@@ -23,6 +23,7 @@ import { runInOrganization } from "@/api/lib/org-context";
 import prisma from "@/api/lib/prisma";
 import type { TransactionClient } from "@/api/lib/tx";
 import config from "@/config";
+import { cancelDeletionPath, EXPORT_PATH } from "@/shared/deepLinks";
 
 export const ORGANIZATION_DELETION_NOTICE_KIND = "organization_deletion_notice";
 export const DELETION_NOTICE_RETRY_MS = 15 * 60_000;
@@ -161,13 +162,19 @@ export async function sendOwnerNotice(
   if (!prepared) return "dropped";
   const { row, owner, organization, actor } = prepared;
   const locale = (row.locale === "en" ? "en" : "pt-BR") as Locale;
+  const home = `${config.publicUrl.replace(/\/$/, "")}/${organization.slug}`;
+  // NOTE: fazer-ai/projects#1597. While it can still be cancelled, the e-mail leads to the cancel of the
+  // request it speaks of, and to the export.
+  const open = {
+    cancelUrl: `${home}${cancelDeletionPath(row.id)}`,
+    exportUrl: `${home}${EXPORT_PATH}`,
+  };
   const message = inLocale(locale, () => {
     const base = {
       // NOTE: the organization's name and address now, not the ones on the record: a rename during the
       // 30 days leaves no alias behind, so the old address would lead nowhere (or to someone else's).
       organizationName: organization.name,
       dueDate: formatDeletionDate(row.dueAt, locale, owner.timezone),
-      url: `${config.publicUrl.replace(/\/$/, "")}/${organization.slug}/settings/organization`,
     };
     const named =
       actor === null
@@ -181,11 +188,16 @@ export async function sendOwnerNotice(
     if (notice === "scheduled")
       return organizationDeletionScheduledEmail({
         ...base,
+        ...open,
         requestedBy: named,
       });
     if (notice === "canceled")
-      return organizationDeletionCanceledEmail({ ...base, canceledBy: named });
-    return organizationDeletionWarningEmail(base);
+      return organizationDeletionCanceledEmail({
+        ...base,
+        url: `${home}/settings/organization`,
+        canceledBy: named,
+      });
+    return organizationDeletionWarningEmail({ ...base, ...open });
   });
   try {
     await sendMail({

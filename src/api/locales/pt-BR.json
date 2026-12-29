@@ -126,18 +126,22 @@
       "subject": "Exclusão de {{organization}} cancelada"
     },
     "organizationDeletionScheduled": {
-      "action": "Abrir configurações da organização",
+      "action": "Cancelar a exclusão",
       "body": "{{requestedBy}} pediu a exclusão da organização {{organization}} no {{appName}}. Em {{date}}, todos os projetos, tarefas, comentários e arquivos da organização serão apagados de vez, sem possibilidade de recuperação.",
       "cancel": "Até lá, a organização funciona normalmente e qualquer dono pode cancelar a exclusão nas configurações da organização.",
+      "export": "Para guardar uma cópia, você pode exportar a organização antes de {{date}}:",
+      "exportAction": "Exportar e importar",
       "footer": "Você recebeu este e-mail porque é dono da organização {{organization}}.",
       "heading": "Exclusão de {{organization}} agendada",
       "preheader": "Qualquer dono pode cancelar a exclusão até {{date}}.",
       "subject": "Exclusão de {{organization}} em {{date}}"
     },
     "organizationDeletionWarning": {
-      "action": "Abrir configurações da organização",
+      "action": "Cancelar a exclusão",
       "body": "A exclusão da organização {{organization}} no {{appName}} está agendada para {{date}}. Nessa data, todos os projetos, tarefas, comentários e arquivos da organização serão apagados de vez.",
       "cancel": "Até lá, qualquer dono pode manter a organização cancelando a exclusão nas configurações.",
+      "export": "Para guardar uma cópia, você pode exportar a organização antes de {{date}}:",
+      "exportAction": "Exportar e importar",
       "footer": "Você recebeu este e-mail porque é dono da organização {{organization}}.",
       "heading": "{{organization}} será excluída em {{date}}",
       "preheader": "Qualquer dono ainda pode cancelar a exclusão até {{date}}.",

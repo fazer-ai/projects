@@ -448,6 +448,7 @@ export function AdminDeletions() {
                 "The organization stays as it is. This instance sends no e-mail, so tell its owners the deletion was cancelled.",
               ),
       confirmLabel: t("admin.deletions.cancelConfirm", "Cancel deletion"),
+      cancelLabel: t("common.goBack", "Go back"),
       onConfirm: async () => {
         const answer = await api.api.admin
           .deletions({ id: row.id })

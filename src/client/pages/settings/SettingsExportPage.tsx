@@ -366,6 +366,7 @@ function ExportSection({
       ),
       confirmLabel: t("exports.cancel", "Cancel export"),
       danger: true,
+      cancelLabel: t("common.goBack", "Go back"),
       onConfirm: async () => {
         const { error } = await api.api.v1
           .exports({ id: item.id })

@@ -1,5 +1,12 @@
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import {
+  type FormEvent,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import {
   Button,
   type ConfirmPayload,
@@ -7,6 +14,7 @@ import {
   Input,
   Modal,
   type ModalController,
+  useLeaveModal,
   useModalController,
   useOnModalOpen,
   useToast,
@@ -19,6 +27,7 @@ import {
   SubmissionKeys,
 } from "@/client/lib/idempotency";
 import { apiErrorMessage, formatDate } from "@/client/lib/utils";
+import { CANCEL_DELETION_PARAM, EXPORT_PATH } from "@/shared/deepLinks";
 import { SettingsRow, SettingsSection } from "./SettingsSection";
 
 // NOTE: fazer-ai/projects#885 (docs/deletion.md). Settings → Organization → Delete organization. Every
@@ -59,6 +68,14 @@ export function OrganizationDeletionSection({
       t(
         "organizations.deletion.canceledThenScheduled",
         "That deletion was cancelled, but another one has been scheduled since.",
+      ),
+      "info",
+    );
+  const gone = () =>
+    showToast(
+      t(
+        "organizations.deletion.cancelGone",
+        "That deletion had already been cancelled.",
       ),
       "info",
     );
@@ -103,58 +120,15 @@ export function OrganizationDeletionSection({
         ),
         "info",
       );
-    else
-      showToast(
-        t(
-          "organizations.deletion.cancelGone",
-          "That deletion had already been cancelled.",
-        ),
-        "info",
-      );
+    else gone();
   };
-
-  // NOTE: a failed read is not "cannot be deleted here": an owner who came from the warning e-mail
-  // must be able to try again and reach the cancel button. A failed refresh after a schedule or a
-  // cancel shows the same retry rather than the state from before the change, and any other keeps
-  // what is on screen, and with it an open dialog.
-  if (loadError && (!state || loadError.outdated)) {
-    if (!(state ? state.canManage : isOwner)) return null;
-    return (
-      <SettingsSection
-        title={t("organizations.deletion.title", "Delete organization")}
-      >
-        <DataBoundary
-          loading={false}
-          error
-          errorStatus={loadError.status}
-          retrying={retrying}
-          onRetry={async () => {
-            setRetrying(true);
-            try {
-              await refresh();
-            } finally {
-              setRetrying(false);
-            }
-          }}
-        >
-          {null}
-        </DataBoundary>
-      </SettingsSection>
-    );
-  }
-  // NOTE: a request already open is shown, with its cancel, even where new ones are no longer
-  // available (an instance switched to `single` during the 30 days still carries it out).
-  // NOTE: the section is the owners' (where they schedule and cancel); every member sees the date and
-  // who asked in the banner on every page.
-  if (!state?.canManage || (!state.available && !state.deletion)) return null;
-  const scheduled = state.deletion;
 
   // NOTE: one Idempotency-Key per confirmed cancel, kept across a retry of that same cancel after a
   // lost answer, so a retry never cancels a newer request.
-  const cancelDeletion = () => {
+  // NOTE: the id is the request on screen's, so a cancel never reaches one scheduled while the dialog was
+  // open.
+  const cancelDeletion = (scheduledId: string) => {
     cancelKeys.reset();
-    // NOTE: the request on screen, so a cancel never reaches one scheduled while the dialog was open.
-    const scheduledId = state.deletion?.id;
     confirm.open({
       title: t("organizations.deletion.cancelTitle", "Cancel the deletion?"),
       message: t(
@@ -165,6 +139,8 @@ export function OrganizationDeletionSection({
         "organizations.deletion.cancelConfirm",
         "Keep the organization",
       ),
+      // NOTE: never "Cancel", which reads as the very thing the question is about.
+      cancelLabel: t("common.goBack", "Go back"),
       onConfirm: async () => {
         const attempt = cancelKeys.for(`cancel:${scheduledId}`);
         const { error } = await api.api.v1.organization.deletion
@@ -211,6 +187,75 @@ export function OrganizationDeletionSection({
     });
   };
 
+  // NOTE: fazer-ai/projects#1597. The button of the e-mail about a scheduled deletion lands here with the
+  // confirmation open, for the request the e-mail names and no other. It is answered once, by a read
+  // made since the page opened (the banner may hold an older one), and leaves the address, so a
+  // reload does not ask again.
+  const [params, setParams] = useSearchParams();
+  const asked = params.get(CANCEL_DELETION_PARAM);
+  const stateOnOpen = useRef(state);
+  const answered = useRef<string | null>(null);
+  const answerLink = useEffectEvent((id: string) => {
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.delete(CANCEL_DELETION_PARAM);
+        return next;
+      },
+      { replace: true },
+    );
+    if (!state?.canManage) return;
+    if (state.deletion?.id === id) cancelDeletion(id);
+    else if (state.deletion) replaced();
+    else gone();
+  });
+  useEffect(() => {
+    if (asked === null) {
+      answered.current = null;
+      return;
+    }
+    if (!state || state === stateOnOpen.current) return;
+    if (answered.current === asked) return;
+    answered.current = asked;
+    answerLink(asked);
+  }, [asked, state]);
+
+  // NOTE: a failed read is not "cannot be deleted here": an owner who came from the warning e-mail
+  // must be able to try again and reach the cancel button. A failed refresh after a schedule or a
+  // cancel shows the same retry rather than the state from before the change, and any other keeps
+  // what is on screen, and with it an open dialog.
+  if (loadError && (!state || loadError.outdated)) {
+    if (!(state ? state.canManage : isOwner)) return null;
+    return (
+      <SettingsSection
+        title={t("organizations.deletion.title", "Delete organization")}
+      >
+        <DataBoundary
+          loading={false}
+          error
+          errorStatus={loadError.status}
+          retrying={retrying}
+          onRetry={async () => {
+            setRetrying(true);
+            try {
+              await refresh();
+            } finally {
+              setRetrying(false);
+            }
+          }}
+        >
+          {null}
+        </DataBoundary>
+      </SettingsSection>
+    );
+  }
+  // NOTE: a request already open is shown, with its cancel, even where new ones are no longer
+  // available (an instance switched to `single` during the 30 days still carries it out).
+  // NOTE: the section is the owners' (where they schedule and cancel); every member sees the date and
+  // who asked in the banner on every page.
+  if (!state?.canManage || (!state.available && !state.deletion)) return null;
+  const scheduled = state.deletion;
+
   const requester = scheduled?.requestedBy
     ? (scheduled.requestedBy.name ?? `@${scheduled.requestedBy.handle}`)
     : null;
@@ -256,7 +301,10 @@ export function OrganizationDeletionSection({
           }
         >
           {state.canManage && (
-            <Button variant="secondary" onClick={cancelDeletion}>
+            <Button
+              variant="secondary"
+              onClick={() => cancelDeletion(scheduled.id)}
+            >
               {t("organizations.deletion.cancel", "Cancel deletion")}
             </Button>
           )}
@@ -410,6 +458,7 @@ function ScheduleDeletionModal({
       )}
     >
       <form id="organization-deletion" onSubmit={submit} className="space-y-4">
+        <ExportFirst />
         {communityGrant && (
           <p className="text-sm text-text-secondary">
             {t(
@@ -440,5 +489,39 @@ function ScheduleDeletionModal({
         </FormField>
       </form>
     </Modal>
+  );
+}
+
+// NOTE: fazer-ai/projects#1597. Rendered inside the modal, whose draft is asked about before the link
+// leaves (docs/unsaved-changes.md).
+function ExportFirst() {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const leave = useLeaveModal();
+  return (
+    <p className="text-sm text-text-secondary">
+      {t(
+        "organizations.deletion.exportFirst",
+        "To keep a copy, export the organization before the date.",
+      )}{" "}
+      <Link
+        to={EXPORT_PATH}
+        className="font-medium text-accent hover:underline"
+        onClick={(event) => {
+          if (
+            event.button !== 0 ||
+            event.metaKey ||
+            event.ctrlKey ||
+            event.shiftKey ||
+            event.altKey
+          )
+            return;
+          event.preventDefault();
+          void leave(() => navigate(EXPORT_PATH));
+        }}
+      >
+        {t("settings.exportImport", "Export and import")}
+      </Link>
+    </p>
   );
 }

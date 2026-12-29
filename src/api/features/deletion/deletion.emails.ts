@@ -10,7 +10,12 @@ import config from "@/config";
 type OrganizationDeletionValues = {
   organizationName: string;
   dueDate: string;
-  url: string;
+};
+
+// NOTE: fazer-ai/projects#1597. The two sent while the deletion can still be cancelled.
+type OpenDeletionValues = OrganizationDeletionValues & {
+  cancelUrl: string;
+  exportUrl: string;
 };
 
 function valuesOf(params: OrganizationDeletionValues) {
@@ -22,7 +27,7 @@ function valuesOf(params: OrganizationDeletionValues) {
 }
 
 export function organizationDeletionScheduledEmail(
-  params: OrganizationDeletionValues & { requestedBy: string },
+  params: OpenDeletionValues & { requestedBy: string },
 ): RenderedEmail {
   const values = { ...valuesOf(params), requestedBy: params.requestedBy };
   return renderEmail({
@@ -65,9 +70,22 @@ export function organizationDeletionScheduledEmail(
         type: "button",
         label: translate(
           "email.organizationDeletionScheduled.action",
-          "Open the organization's settings",
+          "Cancel the deletion",
         ),
-        url: params.url,
+        url: params.cancelUrl,
+      },
+      {
+        type: "link",
+        text: translate(
+          "email.organizationDeletionScheduled.export",
+          "To keep a copy, you can export the organization before {{date}}:",
+          values,
+        ),
+        label: translate(
+          "email.organizationDeletionScheduled.exportAction",
+          "Export and import",
+        ),
+        url: params.exportUrl,
       },
     ],
     footer: translate(
@@ -79,7 +97,7 @@ export function organizationDeletionScheduledEmail(
 }
 
 export function organizationDeletionCanceledEmail(
-  params: OrganizationDeletionValues & { canceledBy: string },
+  params: OrganizationDeletionValues & { url: string; canceledBy: string },
 ): RenderedEmail {
   const values = { ...valuesOf(params), canceledBy: params.canceledBy };
   return renderEmail({
@@ -128,7 +146,7 @@ export function organizationDeletionCanceledEmail(
 }
 
 export function organizationDeletionWarningEmail(
-  params: OrganizationDeletionValues,
+  params: OpenDeletionValues,
 ): RenderedEmail {
   // NOTE: the subject names the due date, not a count of days: a queue that resumes late still
   // tells the truth.
@@ -173,9 +191,22 @@ export function organizationDeletionWarningEmail(
         type: "button",
         label: translate(
           "email.organizationDeletionWarning.action",
-          "Open the organization's settings",
+          "Cancel the deletion",
         ),
-        url: params.url,
+        url: params.cancelUrl,
+      },
+      {
+        type: "link",
+        text: translate(
+          "email.organizationDeletionWarning.export",
+          "To keep a copy, you can export the organization before {{date}}:",
+          values,
+        ),
+        label: translate(
+          "email.organizationDeletionWarning.exportAction",
+          "Export and import",
+        ),
+        url: params.exportUrl,
       },
     ],
     footer: translate(

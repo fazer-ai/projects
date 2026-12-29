@@ -82,8 +82,18 @@ export function notificationFragment(
   }
 }
 
+export const EXPORT_PATH = "/settings/export-import";
+
 // NOTE: fazer-ai/projects#979. Where a request to export one's own Pessoal leads, the notification's
 // `path` and the e-mail's link alike: the export page with "Meu Pessoal" already chosen, so asking for
 // it is one click. Relative to the organization's address (`/<slug>` before it).
 export const PERSONAL_EXPORT_SCOPE_PARAM = "scope";
-export const PERSONAL_EXPORT_PATH = `/settings/export-import?${PERSONAL_EXPORT_SCOPE_PARAM}=personal`;
+export const PERSONAL_EXPORT_PATH = `${EXPORT_PATH}?${PERSONAL_EXPORT_SCOPE_PARAM}=personal`;
+
+// NOTE: fazer-ai/projects#1597. Where the e-mails about a scheduled deletion lead: the organization's
+// settings with the cancel's confirmation open, for the request the e-mail speaks of and no other.
+// Relative to the organization's address, as the path above.
+export const CANCEL_DELETION_PARAM = "cancel-deletion";
+export function cancelDeletionPath(requestId: string | bigint): string {
+  return `/settings/organization?${CANCEL_DELETION_PARAM}=${requestId}`;
+}

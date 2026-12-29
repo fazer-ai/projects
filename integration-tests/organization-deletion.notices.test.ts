@@ -379,6 +379,40 @@ describeIntegration("the owners' e-mails of a scheduled deletion", () => {
     expect(await pending()).toBe(0);
   });
 
+  // NOTE: fazer-ai/projects#1597. The two e-mails sent while it can still be cancelled lead to the cancel
+  // of their own request and to the export; the cancelled one, to the settings.
+  test("the scheduled e-mail and the warning lead to the cancel of their request and to the export", async () => {
+    const { headers, orgId } = await team();
+    expect((await schedule(headers)).status).toBe(201);
+    await run(new Date());
+    const { id, dueAt } = await lastRequest(orgId);
+    await run(ago(dueAt, -7 * DAY + MINUTE));
+    expect((await cancel(headers)).status).toBe(204);
+    await run(new Date());
+    const base = `${config.publicUrl.replace(/\/$/, "")}/time-b/settings`;
+    const linksOf = (notice: string) => {
+      const mail = mailOutbox.find(
+        (m) =>
+          m.to === "ana@example.com" &&
+          m.idempotencyKey?.split(":")[2] === notice,
+      );
+      return [
+        ...new Set(
+          [...(mail?.html ?? "").matchAll(/<a href="([^"]+)"/g)].map(
+            (m) => m[1],
+          ),
+        ),
+      ];
+    };
+    const open = [
+      `${base}/organization?cancel-deletion=${id}`,
+      `${base}/export-import`,
+    ];
+    expect(linksOf("scheduled")).toEqual(open);
+    expect(linksOf("warning")).toEqual(open);
+    expect(linksOf("canceled")).toEqual([`${base}/organization`]);
+  });
+
   test("a cancel in the middle of the warning tells nobody else, and leaves the request unwarned", async () => {
     const { headers, orgId } = await team();
     expect((await schedule(headers)).status).toBe(201);

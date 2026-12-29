@@ -65,6 +65,25 @@ describe("renderEmail", () => {
     footer: "Why you got this",
   } as const;
 
+  // NOTE: fazer-ai/projects#1597.
+  test("a sentence with a link is in both parts, escaped, and only an http(s) one", () => {
+    const withLink = (url: string) =>
+      renderEmail({
+        ...content,
+        blocks: [
+          { type: "link", text: "Tom & co:", label: "Export <it>", url },
+        ],
+      });
+    const { html, text } = withLink("https://app.example.com/a?b=1&c=2");
+    expect(html).toContain("Tom &amp; co: <a ");
+    expect(html).toContain('href="https://app.example.com/a?b=1&amp;c=2"');
+    expect(html).toContain(">Export &lt;it&gt;</a></p>");
+    expect(text).toContain(
+      "Tom & co:\nExport <it>: https://app.example.com/a?b=1&c=2",
+    );
+    expect(() => withLink("javascript:alert(1)")).toThrow("http(s)");
+  });
+
   test("the footer's link is in both parts, and only an http(s) one", () => {
     const withLink = (url: string) =>
       renderEmail({

@@ -10,7 +10,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { useState } from "react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import {
   ConfirmDialog,
   type ConfirmPayload,
@@ -100,8 +100,10 @@ function Page({ isOwner, onPage }: { isOwner: boolean; onPage: boolean }) {
   const [opened, setOpened] = useState(onPage);
   const confirm = useModalController<ConfirmPayload>();
   const { setCanManage } = useOrganizationDeletion();
+  const { pathname, search } = useLocation();
   return (
     <>
+      <output data-testid="address">{pathname + search}</output>
       <OrganizationDeletionBanner />
       <button type="button" onClick={() => setCanManage(false)}>
         step down
@@ -121,9 +123,10 @@ function Page({ isOwner, onPage }: { isOwner: boolean; onPage: boolean }) {
   );
 }
 
-const show = async (isOwner = true, onPage = true) => {
+const SETTINGS = "/settings/organization";
+const show = async (isOwner = true, onPage = true, address = SETTINGS) => {
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[address]}>
       <NavGuardProvider>
         <ToastProvider>
           <OrganizationDeletionProvider>
@@ -427,6 +430,89 @@ test("the banner is silent after a cancel whose read fails, until one works", as
   failReads = true;
   await comeBack();
   expect(banner()).not.toBeNull();
+});
+
+// NOTE: fazer-ai/projects#1597. The link of the e-mails about a scheduled deletion.
+const CONFIRM = "Cancel the deletion?";
+const address = () => screen.getByTestId("address").textContent;
+
+test("the e-mail's link opens the confirmation once, and cancels only when confirmed", async () => {
+  open = request("10");
+  await show(true, true, `${SETTINGS}?cancel-deletion=10&x=1`);
+  expect(await screen.findByText(CONFIRM)).toBeTruthy();
+  expect(address()).toBe(`${SETTINGS}?x=1`);
+  expect(open).not.toBeNull();
+  await press("Go back");
+  await dialogGone();
+  await comeBack();
+  expect(screen.queryByText(CONFIRM)).toBeNull();
+  expect(open).not.toBeNull();
+});
+
+test("confirming from the e-mail's link cancels the request it names", async () => {
+  open = request("10");
+  await show(true, true, `${SETTINGS}?cancel-deletion=10`);
+  await screen.findByText(CONFIRM);
+  await press("Keep the organization");
+  expect(await screen.findByText("Deletion cancelled.")).toBeTruthy();
+  await dialogGone();
+  expect(banner()).toBeNull();
+});
+
+test("the link of a request no longer scheduled opens nothing and says so", async () => {
+  await show(true, true, `${SETTINGS}?cancel-deletion=10`);
+  expect(
+    await screen.findByText("That deletion had already been cancelled."),
+  ).toBeTruthy();
+  expect(screen.queryByText(CONFIRM)).toBeNull();
+  expect(address()).toBe(SETTINGS);
+  cleanup();
+  open = request("11");
+  await show(true, true, `${SETTINGS}?cancel-deletion=10`);
+  expect(
+    await screen.findByText(/another one has been scheduled/),
+  ).toBeTruthy();
+  expect(screen.queryByText(CONFIRM)).toBeNull();
+});
+
+test("the link opens and says nothing to whoever is not an owner", async () => {
+  open = request("10");
+  canManage = false;
+  await show(false, true, `${SETTINGS}?cancel-deletion=10`);
+  expect(address()).toBe(SETTINGS);
+  expect(screen.queryByText(CONFIRM)).toBeNull();
+  open = null;
+  cleanup();
+  await show(false, true, `${SETTINGS}?cancel-deletion=10`);
+  expect(screen.queryByText(/already been cancelled/)).toBeNull();
+});
+
+test("the link waits for a read made since the page opened", async () => {
+  open = request("10");
+  await show(true, false, `${SETTINGS}?cancel-deletion=10`);
+  // NOTE: cancelled elsewhere after the banner's read, and the page's own read fails first.
+  open = null;
+  failReads = true;
+  await press("go to settings");
+  expect(screen.queryByText(CONFIRM)).toBeNull();
+  expect(address()).toContain("cancel-deletion=10");
+  failReads = false;
+  await comeBack();
+  expect(
+    await screen.findByText("That deletion had already been cancelled."),
+  ).toBeTruthy();
+  expect(screen.queryByText(CONFIRM)).toBeNull();
+});
+
+test("the schedule dialog offers the export, and following it closes the dialog", async () => {
+  await show();
+  await press("Delete organization");
+  const link = await screen.findByRole("link", { name: "Export and import" });
+  await act(async () => {
+    fireEvent.click(link);
+  });
+  await dialogGone();
+  expect(address()).toBe("/settings/export-import");
 });
 
 test("a member promoted meanwhile sees the section, and one who steps down does not", async () => {

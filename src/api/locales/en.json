@@ -126,18 +126,22 @@
       "subject": "The deletion of {{organization}} was cancelled"
     },
     "organizationDeletionScheduled": {
-      "action": "Open the organization's settings",
+      "action": "Cancel the deletion",
       "body": "{{requestedBy}} asked to delete the organization {{organization}} on {{appName}}. On {{date}} its projects, tasks, comments and files will be deleted for good, and nobody will be able to bring them back.",
       "cancel": "Until then the organization keeps working as usual, and any owner can cancel the deletion in the organization's settings.",
+      "export": "To keep a copy, you can export the organization before {{date}}:",
+      "exportAction": "Export and import",
       "footer": "You received this email because you are an owner of {{organization}}.",
       "heading": "Deletion of {{organization}} scheduled",
       "preheader": "Any owner can cancel until {{date}}.",
       "subject": "{{organization}} will be deleted on {{date}}"
     },
     "organizationDeletionWarning": {
-      "action": "Open the organization's settings",
+      "action": "Cancel the deletion",
       "body": "The deletion of the organization {{organization}} on {{appName}} is scheduled for {{date}}. From then on its projects, tasks, comments and files are gone for good.",
       "cancel": "To keep the organization, any owner can cancel the deletion in its settings until then.",
+      "export": "To keep a copy, you can export the organization before {{date}}:",
+      "exportAction": "Export and import",
       "footer": "You received this email because you are an owner of {{organization}}.",
       "heading": "{{organization}} will be deleted on {{date}}",
       "preheader": "On {{date}}. Any owner can still cancel.",
