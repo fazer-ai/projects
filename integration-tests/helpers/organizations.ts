@@ -5,6 +5,10 @@ import { prisma, resetUsers } from "@/tests/utils/integration-db";
 // (docs/organizations.md, section 5), so a project of it has a workflow of its own.
 export async function openOrganization(id = 2n, slug = "outra") {
   const org = await createOrganization(prisma, { id, slug, name: "Outra" });
+  // NOTE: fazer-ai/projects#1598. The ids the app takes come from the sequence, which knows nothing of an
+  // id chosen here: past it, or the app's next organization would be given one already in use.
+  await prisma.$queryRaw`
+    SELECT setval('organizations_id_seq', GREATEST(last_value, ${id}))::text FROM organizations_id_seq`;
   const statuses = await prisma.taskStatus.findMany({
     where: { workflowId: org.workflowId },
     orderBy: { sortOrder: "asc" },
