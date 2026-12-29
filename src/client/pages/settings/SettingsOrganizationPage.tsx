@@ -80,6 +80,13 @@ export function SettingsOrganizationPage() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [rulesDirty, setRulesDirty] = useState(false);
+  // NOTE: fazer-ai/projects#1485. A save of the address was refused for the unsaved instructions. The
+  // notice goes when they are saved or discarded, or when this form changes.
+  const [waitsForRules, setWaitsForRules] = useState(false);
+  const onRulesDirty = useCallback((dirty: boolean) => {
+    setRulesDirty(dirty);
+    if (!dirty) setWaitsForRules(false);
+  }, []);
   const [slugServerError, setSlugServerError] = useState<string | null>(null);
   // NOTE: fazer-ai/projects#851. The address follows the name as it is typed until the person writes
   // it by hand in this edit; discarding or saving hands it back to the name.
@@ -149,18 +156,21 @@ export function SettingsOrganizationPage() {
 
   useUnsavedChanges(isDirty);
 
+  const notice = waitsForRules
+    ? t(
+        "organizations.rulesUnsaved",
+        "Save or discard the instructions for agents before changing the address.",
+      )
+    : formError;
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (!isDirty || slugProblem || nameError || saving || !organization) return;
     // NOTE: a new address reloads the page, which would drop the instructions being written below
     // (fazer-ai/projects#1345).
     if (slugChanged && rulesDirty) {
-      setFormError(
-        t(
-          "organizations.rulesUnsaved",
-          "Save or discard the instructions for agents before changing the address.",
-        ),
-      );
+      setFormError(null);
+      setWaitsForRules(true);
       return;
     }
     setSaving(true);
@@ -343,9 +353,9 @@ export function SettingsOrganizationPage() {
               footer={
                 canManage ? (
                   <>
-                    {formError && (
+                    {notice && (
                       <p role="alert" className="mr-auto text-sm text-error">
-                        {formError}
+                        {notice}
                       </p>
                     )}
                     <Button
@@ -357,6 +367,7 @@ export function SettingsOrganizationPage() {
                         setSlugByHand(false);
                         setSlugServerError(null);
                         setFormError(null);
+                        setWaitsForRules(false);
                       }}
                     >
                       {t("profile.discard", "Discard changes")}
@@ -382,6 +393,7 @@ export function SettingsOrganizationPage() {
                       const next = e.target.value;
                       setName(next);
                       setFormError(null);
+                      setWaitsForRules(false);
                       if (!slugByHand) {
                         // NOTE: the saved name is the saved address, and no name keeps it too.
                         const trimmed = next.trim();
@@ -418,6 +430,7 @@ export function SettingsOrganizationPage() {
                       setSlugByHand(true);
                       setSlugServerError(null);
                       setFormError(null);
+                      setWaitsForRules(false);
                     }}
                     autoCapitalize="none"
                     spellCheck={false}
@@ -440,7 +453,7 @@ export function SettingsOrganizationPage() {
 
           <OrganizationAgentInstructionsSection
             canManage={canManage}
-            onDirtyChange={setRulesDirty}
+            onDirtyChange={onRulesDirty}
           />
 
           {/* NOTE: an anchor for the plan section's "See members" (#695). */}

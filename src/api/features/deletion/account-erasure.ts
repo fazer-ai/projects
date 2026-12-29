@@ -684,6 +684,55 @@ async function redactImportPlans(
   }
 }
 
+// NOTE: fazer-ai/projects#1345. The mentions of the person in the organizations' instructions for agents,
+// which have no mention list. Creating a task or a project waits for its organization's row, so only
+// the organizations about to change are locked (the ones the person signed too, which MOVED updates), in
+// id order as `lockOrganization` does, and each is read again under its lock (fazer-ai/projects#1485).
+async function redactInstructions(
+  tx: TransactionClient,
+  ids: bigint[],
+  textHandles: Set<string>,
+  tombstoneHandle: string,
+): Promise<void> {
+  const redacted = (text: string | null) =>
+    text === null ? null : replaceMentions(text, textHandles, tombstoneHandle);
+  // NOTE: the handle anywhere, a superset of what the parser reads as a mention: the parser decides.
+  const candidates = await tx.$queryRaw<
+    { id: bigint; text: string | null; by: bigint | null }[]
+  >`
+    SELECT id, agent_instructions AS text, agent_instructions_updated_by_id AS by
+    FROM organizations
+    WHERE agent_instructions_updated_by_id = ANY(${ids}::bigint[])
+      OR EXISTS (SELECT 1 FROM unnest(${[...textHandles]}::text[]) AS h
+        WHERE strpos(lower(agent_instructions), lower(h)) > 0)`;
+  const changing = candidates
+    .filter(
+      ({ text, by }) =>
+        (by !== null && ids.includes(by)) || redacted(text) !== text,
+    )
+    .map(({ id }) => id);
+  const locked = await tx.$queryRaw<
+    { id: bigint; text: string | null; at: Date | null }[]
+  >`
+    SELECT id, agent_instructions AS text, agent_instructions_updated_at AS at
+    FROM organizations WHERE id = ANY(${changing}::bigint[])
+    ORDER BY id FOR NO KEY UPDATE`;
+  for (const { id, text, at } of locked) {
+    const next = redacted(text);
+    if (next === text) continue;
+    await tx.organization.update({
+      where: { id },
+      data: {
+        agentInstructions: next,
+        // NOTE: a millisecond on, so a save over the text as it was is a conflict and does not bring
+        // the handle back, and the date still says when a person changed it.
+        agentInstructionsUpdatedAt: at && new Date(at.getTime() + 1),
+      },
+      select: { id: true },
+    });
+  }
+}
+
 function escapeRegex(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -1059,32 +1108,9 @@ export async function eraseAccount(
         data: { note: next },
       });
   }
-  // NOTE: fazer-ai/projects#1345. An organization's instructions for agents have no mention list either.
-  // Locked in id order and as `lockOrganization` does, with the ones they wrote last, which MOVED
-  // updates below.
-  const instructing = await tx.$queryRaw<
-    { id: bigint; text: string | null; at: Date | null }[]
-  >`
-    SELECT id, agent_instructions AS text, agent_instructions_updated_at AS at FROM organizations
-    WHERE agent_instructions_updated_by_id = ANY(${ids}::bigint[])
-      OR EXISTS (SELECT 1 FROM unnest(${[...textHandles]}::text[]) AS h
-        WHERE strpos(lower(agent_instructions), lower(h)) > 0)
-    ORDER BY id FOR NO KEY UPDATE`;
-  for (const { id, text, at } of instructing) {
-    if (text === null) continue;
-    const next = replaceMentions(text, textHandles, tombstoneHandle);
-    if (next !== text)
-      await tx.organization.update({
-        where: { id },
-        data: {
-          agentInstructions: next,
-          // NOTE: a millisecond on, so a save over the text as it was is a conflict and does not
-          // bring the handle back, and the date still says when a person changed it.
-          agentInstructionsUpdatedAt: at && new Date(at.getTime() + 1),
-        },
-        select: { id: true },
-      });
-  }
+  // NOTE: before MOVED, which takes the invites they sent: whoever sends one again or revokes it holds
+  // the organization first and then the invite.
+  await redactInstructions(tx, ids, textHandles, tombstoneHandle);
   for (const [table, column] of MOVED)
     await tx.$executeRawUnsafe(
       `UPDATE "${table}" SET "${column}" = $1::bigint WHERE "${column}" = ANY($2::bigint[])`,

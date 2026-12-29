@@ -88,6 +88,15 @@ await stubModule("@/client/lib/api", {
             }),
             // NOTE: fazer-ai/projects#1345, pinned in OrganizationAgentInstructionsSection.test.tsx.
             "agent-instructions": {
+              put: async ({ text }: { text: string }) => ({
+                data: {
+                  text,
+                  maxLength: 2000,
+                  updatedAt: "2026-12-26T12:00:00.000Z",
+                  updatedBy: null,
+                },
+                error: null,
+              }),
               get: async () => ({
                 data: {
                   text: "",
@@ -200,6 +209,7 @@ test("a new address waits for the instructions being written", async () => {
       name: "Discard changes",
     });
     fireEvent.click(discard as HTMLElement);
+    expect(screen.queryByText(/before changing the address/)).toBeNull();
     await act(async () => {
       fireEvent.click(save as HTMLElement);
     });
@@ -207,6 +217,47 @@ test("a new address waits for the instructions being written", async () => {
   } finally {
     assign.mockRestore();
   }
+});
+
+// NOTE: fazer-ai/projects#1485.
+test("the notice leaves when the instructions are saved, and when the address goes back", async () => {
+  renderPage();
+  const slug = await screen.findByDisplayValue("acme");
+  const write = async (text: string) => {
+    fireEvent.change(
+      screen.getByLabelText("Instructions for agents", {
+        selector: "textarea",
+      }),
+      { target: { value: text } },
+    );
+    fireEvent.change(slug, { target: { value: "acme-nova" } });
+    await act(async () => {
+      fireEvent.click(
+        screen.getAllByRole("button", { name: "Save" })[0] as HTMLElement,
+      );
+    });
+    expect(screen.getByText(/before changing the address/)).toBeTruthy();
+  };
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Write instructions" }),
+  );
+  await write("Rule.");
+  fireEvent.change(slug, { target: { value: "acme" } });
+  expect(screen.queryByText(/before changing the address/)).toBeNull();
+  await write("Rule.");
+  await act(async () => {
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Save" })[1] as HTMLElement,
+    );
+  });
+  expect(screen.queryByText(/before changing the address/)).toBeNull();
+  // NOTE: another draft is not refused until the address is saved again.
+  fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+  fireEvent.change(
+    screen.getByLabelText("Instructions for agents", { selector: "textarea" }),
+    { target: { value: "Other." } },
+  );
+  expect(screen.queryByText(/before changing the address/)).toBeNull();
 });
 
 // NOTE: fazer-ai/projects#851. The naming card leads here, and the address follows the name as it is

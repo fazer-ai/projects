@@ -16,6 +16,7 @@ import {
 import {
   ACCOUNT_ERASURE,
   ERASED_NAME,
+  eraseAccount,
   redactPayload,
 } from "@/api/features/deletion/account-erasure";
 import {
@@ -24,9 +25,11 @@ import {
 } from "@/api/features/deletion/deletion.rules";
 import { ORGANIZATION_DELETION_KIND } from "@/api/features/deletion/organization-deletion.service";
 import { backgroundSettled } from "@/api/lib/background";
+import { instanceTransaction } from "@/api/lib/cross-org";
 import { clearMailOutbox, mailOutbox } from "@/api/lib/mail";
 import config from "@/config";
 import { isErasedHandle } from "@/shared/handles";
+import { lockOrganization } from "@/shared/organizations";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import {
   bucket,
@@ -34,6 +37,7 @@ import {
   storageKeyOf,
   uploadFile,
 } from "./helpers/attachments";
+import { waitForLockWaiter } from "./helpers/concurrency";
 import { dropOtherOrganizations } from "./helpers/organizations";
 import { api, json, sessionCookieFor, withCookie } from "./helpers/principals";
 import { okJson, resetTaskFixtures } from "./helpers/tasks";
@@ -49,6 +53,12 @@ const original = {
   organizationsMode: config.organizationsMode,
   mailEnabled: config.mail.enabled,
 };
+
+class Held extends Error {
+  constructor(readonly ids: bigint[]) {
+    super("held");
+  }
+}
 
 type Person = Awaited<ReturnType<typeof createGoogleUser>>;
 
@@ -1707,6 +1717,132 @@ describeIntegration("account erasure at the due date", () => {
     expect(await traces([ana.id], ["ana@example.com"])).toEqual([]);
   });
 
+  test("the erasure holds only the organizations whose instructions mention or are signed by them", async () => {
+    const { user: ana } = await signUp("ana@example.com", "time-a");
+    const at = new Date("2026-12-01T12:00:00.000Z");
+    const write = async (slug: string, text: string, by?: bigint) => {
+      const { user, orgId } = await signUp(`${slug}@example.com`, slug);
+      await prisma.organization.update({
+        where: { id: orgId },
+        data: {
+          agentInstructions: text,
+          agentInstructionsUpdatedAt: at,
+          agentInstructionsUpdatedById: by ?? user.id,
+        },
+      });
+      return orgId;
+    };
+    const mentions = await write("time-b", "Fale com @ana.");
+    const signs = await write("time-c", "Uma vez por semana.", ana.id);
+    const word = await write("time-d", "Uma vez por semana, ana.");
+    const code = await write("time-e", "Rode `@ana` e avise @ana.maria.");
+    const orgs = [mentions, signs, word, code];
+    // NOTE: rolled back by the throw, so what it holds is looked at before the end.
+    const held = await instanceTransaction(async (tx) => {
+      await eraseAccount(tx, ana.id, new Date());
+      const free = await prisma.$queryRaw<{ id: bigint }[]>`
+        SELECT id FROM organizations WHERE id = ANY(${orgs}::bigint[])
+        FOR NO KEY UPDATE SKIP LOCKED`;
+      const ids = free.map((o) => o.id);
+      throw new Held(orgs.filter((id) => !ids.includes(id)));
+    }).catch((error) => {
+      if (error instanceof Held) return error.ids;
+      throw error;
+    });
+    expect(held).toEqual([mentions, signs]);
+  });
+
+  test("a mention saved while the erasure waits for the organization goes too, with the signature as it is then", async () => {
+    const { user: ana } = await signUp("ana@example.com", "time-a");
+    const { user: bia, orgId } = await signUp("bia@example.com", "time-b");
+    await prisma.organization.update({
+      where: { id: orgId },
+      data: {
+        agentInstructions: "Fale com @ana.",
+        agentInstructionsUpdatedAt: new Date("2026-12-01T12:00:00.000Z"),
+        agentInstructionsUpdatedById: ana.id,
+      },
+    });
+    const { deletion } = await schedule(await headersFor(ana, "time-a"));
+    await makeDue(BigInt(deletion.id));
+    let erasing: ReturnType<typeof executeAccountDeletion> | undefined;
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.organization.update({
+          where: { id: orgId },
+          data: {
+            agentInstructions: "Fale com @ana. Cobrança: @ana.",
+            agentInstructionsUpdatedAt: new Date("2026-12-02T12:00:00.000Z"),
+            agentInstructionsUpdatedById: bia.id,
+          },
+        });
+        erasing = executeAccountDeletion(BigInt(deletion.id), new Date());
+        erasing.catch(() => undefined);
+        await waitForLockWaiter(15_000);
+      },
+      { timeout: 30_000 },
+    );
+    expect((await erasing)?.kind).toBe("executed");
+    const after = await prisma.organization.findUniqueOrThrow({
+      where: { id: orgId },
+    });
+    expect(after.agentInstructions).toMatch(
+      /^Fale com @(excluida-\d+)\. Cobrança: @\1\.$/,
+    );
+    expect(after.agentInstructionsUpdatedById).toBe(bia.id);
+    expect(after.agentInstructionsUpdatedAt?.toISOString()).toBe(
+      "2026-12-02T12:00:00.001Z",
+    );
+  });
+
+  test.each([
+    ["mention", "Fale com @ana."],
+    ["are signed by", "Uma vez por semana."],
+  ])(
+    "an admin revoking an invite of theirs meanwhile does not deadlock with the erasure, where the instructions %s them",
+    async (_, agentInstructions) => {
+      const { user: ana } = await signUp("ana@example.com", "time-a");
+      const { orgId } = await signUp("bia@example.com", "time-b");
+      await prisma.organization.update({
+        where: { id: orgId },
+        data: {
+          agentInstructions,
+          agentInstructionsUpdatedById: agentInstructions.includes("@")
+            ? null
+            : ana.id,
+        },
+      });
+      // NOTE: ana already left the organization, so nothing else of the erasure locks it.
+      const invite = await prisma.organizationInvite.create({
+        data: {
+          orgId,
+          email: "caio@example.com",
+          role: "member",
+          tokenHash: "a".repeat(64),
+          invitedById: ana.id,
+          expiresAt: new Date(Date.now() + DAY),
+        },
+      });
+      const { deletion } = await schedule(await headersFor(ana, "time-a"));
+      await makeDue(BigInt(deletion.id));
+      let erasing: ReturnType<typeof executeAccountDeletion> | undefined;
+      // NOTE: the order of `revokeInvite`: the organization, then the invite.
+      await prisma.$transaction(
+        async (tx) => {
+          await lockOrganization(tx, orgId);
+          erasing = executeAccountDeletion(BigInt(deletion.id), new Date());
+          erasing.catch(() => undefined);
+          await waitForLockWaiter(15_000);
+          await tx.organizationInvite.update({
+            where: { id: invite.id },
+            data: { revokedAt: new Date() },
+          });
+        },
+        { timeout: 30_000 },
+      );
+      expect((await erasing)?.kind).toBe("executed");
+    },
+  );
   // NOTE: fazer-ai/projects#1583. An e-mail about an organization's deletion is a job keyed by the owner.
   test("no e-mail planned for them as an organization's owner keeps their id, sent or not, and the other owner's stay", async () => {
     await prisma.$executeRaw`SELECT setval(pg_get_serial_sequence('users', 'id'), GREATEST(7360000000, (SELECT max(id) FROM users)))`;
