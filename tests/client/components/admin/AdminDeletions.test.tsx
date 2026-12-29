@@ -111,6 +111,64 @@ async function fillAccount(query: string, reason: string) {
 // by name with what goes with it, and scheduled by id and handle with the reason; the row then lists
 // it as an account, and the operator cancels it from there.
 describe("AdminDeletions, an account", () => {
+  // NOTE: fazer-ai/projects#1603.
+  test("an organization that joined the list closes the confirmation, says so and is named by the next one", async () => {
+    let found: typeof ana = ana;
+    const fake = installFakeApi({
+      "GET /api/admin/deletions": () => ({
+        data: [],
+        total: 0,
+        page: 1,
+        pageSize: 20,
+        totalPages: 1,
+        mailEnabled: true,
+      }),
+      "GET /api/admin/deletions/accounts": () => found,
+      "POST /api/admin/deletions/accounts": () => {
+        const dupla = { id: "10", slug: "d", name: "Dupla", suspended: false };
+        found = { ...ana, goesWith: [...ana.goesWith, dupla] };
+        return reply(409, {
+          error: "changed",
+          code: "account_deletion_goes_with_changed",
+          organizations: found.goesWith,
+          hiddenOrganizations: 0,
+        });
+      },
+    });
+    restore = fake.restore;
+    mount();
+    await fillAccount("@ana", "pedido por e-mail");
+    const press = async () => {
+      const dialog = await screen.findByRole("dialog");
+      await act(async () => {
+        fireEvent.click(
+          within(dialog).getByRole("button", { name: "Schedule deletion" }),
+        );
+      });
+    };
+    expect((await screen.findByRole("dialog")).textContent).not.toContain(
+      "Dupla",
+    );
+    await press();
+    await screen.findByText(/changed, and nothing was scheduled/);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByLabelText(/Username or e-mail/)).toHaveValue("@ana");
+    expect(screen.getByLabelText(/Reason/)).toHaveValue("pedido por e-mail");
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Schedule deletion" }),
+      );
+    });
+    expect((await screen.findByRole("dialog")).textContent).toContain("Dupla");
+    await press();
+    await waitFor(() =>
+      expect(
+        fake.writes().map((c) => (c.body as { goesWith: string[] }).goesWith),
+      ).toEqual([["9"], ["9", "10"]]),
+    );
+  });
+
   test("looks the account up, confirms it by name and schedules it by id and handle", async () => {
     let rows: ReturnType<typeof accountRow>[] = [];
     const fake = installFakeApi({
@@ -153,7 +211,12 @@ describe("AdminDeletions, an account", () => {
         [
           "POST",
           "/api/admin/deletions/accounts",
-          { userId: "42", handle: "ana", reason: "pedido por e-mail" },
+          {
+            userId: "42",
+            handle: "ana",
+            reason: "pedido por e-mail",
+            goesWith: ["9"],
+          },
         ],
       ]),
     );

@@ -11,7 +11,10 @@ import {
   scheduleAccountDeletion,
   scheduleAccountDeletionAsOperator,
 } from "@/api/features/deletion/account-deletion.service";
-import { DELETION_REASON_MAX_LENGTH } from "@/api/features/deletion/deletion.rules";
+import {
+  DELETION_REASON_MAX_LENGTH,
+  GOES_WITH_MAX,
+} from "@/api/features/deletion/deletion.rules";
 import {
   cancelOrganizationDeletion,
   cancelOrganizationDeletionAsOperator,
@@ -148,6 +151,19 @@ function operatorAccountRefusal(error: AccountDeletionError): {
           hiddenOrganizations: error.hiddenOrganizations,
         },
       };
+    case "goes_with_changed":
+      return {
+        status: 409,
+        code: "account_deletion_goes_with_changed",
+        error: translate(
+          "errors.accountDeletionGoesWithChangedOperator",
+          "The organizations deleted with this account changed. Check the current list and confirm again",
+        ),
+        extra: {
+          organizations: error.organizations,
+          hiddenOrganizations: error.hiddenOrganizations,
+        },
+      };
     case "last_operator":
       return {
         status: 409,
@@ -218,6 +234,19 @@ function accountRefusal(error: AccountDeletionError): {
         error: translate(
           "errors.accountDeletionSoleOwner",
           "You are the only owner of an organization that has other people in it. Make someone else an owner there, or schedule the organization's deletion, before deleting your account",
+        ),
+        extra: {
+          organizations: error.organizations,
+          hiddenOrganizations: error.hiddenOrganizations,
+        },
+      };
+    case "goes_with_changed":
+      return {
+        status: 409,
+        code: "account_deletion_goes_with_changed",
+        error: translate(
+          "errors.accountDeletionGoesWithChanged",
+          "The organizations deleted with your account changed. Check the current list and confirm again",
         ),
         extra: {
           organizations: error.organizations,
@@ -309,7 +338,7 @@ function deletionErrors<const S extends readonly number[]>(
     ),
     409: docText(
       "openapi.deletion.conflictCodes",
-      "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_mail_required`, and `account_deletion_sole_owner` with the `organizations` that hold the account back).",
+      "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_mail_required`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
     ),
     422: docText(
       "openapi.deletion.unprocessableCodes",
@@ -578,6 +607,15 @@ export const organizationDeletionController = new Elysia({
             "The handle of the account being deleted, typed again to confirm. For a key or OAuth grant that is its owner's handle, not the agent's.",
           ),
         }),
+        goesWith: t.Optional(
+          t.Array(t.String({ minLength: 1, maxLength: 20 }), {
+            maxItems: GOES_WITH_MAX,
+            description: docText(
+              "openapi.deletion.accountSchedule.goesWith",
+              "The ids of the organizations shown as deleted with the account. When another one would go too, nothing is scheduled and the answer is 409. An API key or an authorized app is checked only on its own organization.",
+            ),
+          }),
+        ),
       }),
       detail: {
         ...doc(
@@ -948,7 +986,7 @@ export const deletionAdminController = new Elysia({
         const scheduled = await scheduleAccountDeletionAsOperator(
           operator.id,
           { userId, handle: body.handle },
-          { reason: body.reason },
+          { reason: body.reason, goesWith: body.goesWith },
         );
         set.status = 201;
         return scheduled;
@@ -968,6 +1006,15 @@ export const deletionAdminController = new Elysia({
           ),
         }),
         handle: t.String({ minLength: 1, maxLength: 64 }),
+        goesWith: t.Optional(
+          t.Array(t.String({ minLength: 1, maxLength: 20 }), {
+            maxItems: GOES_WITH_MAX,
+            description: docText(
+              "openapi.deletion.scheduleForPerson.goesWith",
+              "The ids of the organizations shown as deleted with the account. When another one would go too, nothing is scheduled and the answer is 409. An API key or an authorized app is checked only on its own organization.",
+            ),
+          }),
+        ),
         reason: t.String({
           minLength: 1,
           maxLength: DELETION_REASON_MAX_LENGTH,

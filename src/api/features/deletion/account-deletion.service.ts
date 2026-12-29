@@ -54,6 +54,7 @@ export class AccountDeletionError extends Error {
   constructor(
     readonly code:
       | "sole_owner"
+      | "goes_with_changed"
       | "last_operator"
       | "already_scheduled"
       | "not_scheduled"
@@ -351,12 +352,35 @@ export async function getAccountDeletion(principal: Principal) {
   });
 }
 
+// NOTE: fazer-ai/projects#1603. The other person of a two-person organization can leave while the
+// confirmation is open, and then it goes with the account without having been shown. `confirmed` is
+// what the caller was shown: one more refuses, one less does not (less is deleted than confirmed), and
+// a caller that sends no list is judged as before. Only what this caller may be told is compared, since
+// it could not have listed the rest.
+function requireConfirmed(
+  confirmed: string[] | undefined,
+  goesWith: { shown: AccountDeletionOrganization[]; hidden: number },
+  forOperator = false,
+) {
+  if (!confirmed) return;
+  if (
+    goesWith.shown.every((organization) => confirmed.includes(organization.id))
+  )
+    return;
+  throw new AccountDeletionError(
+    "goes_with_changed",
+    goesWith.shown,
+    goesWith.hidden,
+    forOperator,
+  );
+}
+
 // NOTE: the person asks, typing their handle to confirm. Refused while an organization would be left
 // without an owner (`sole_owner`, with the list), and for the instance's last operator. The request
 // keeps the person's id only.
 export async function scheduleAccountDeletion(
   principal: Principal,
-  input: { confirm: string },
+  input: { confirm: string; goesWith?: string[] },
   client?: Tx,
   now: Date = new Date(),
 ): Promise<{
@@ -389,6 +413,7 @@ export async function scheduleAccountDeletion(
       );
     }
     if (person.role === "ADMIN") await requireAnotherOperator(tx, personId);
+    requireConfirmed(input.goesWith, visibleTo(principal, standing.goesWith));
     try {
       const created = await tx.deletionRequest.create({
         data: {
@@ -615,7 +640,7 @@ function operatorReason(raw: string): string {
 export async function scheduleAccountDeletionAsOperator(
   operatorId: bigint,
   target: { userId: bigint; handle: string },
-  input: { reason: string },
+  input: { reason: string; goesWith?: string[] },
   now: Date = new Date(),
 ): Promise<{ id: string; dueAt: string }> {
   const reason = operatorReason(input.reason);
@@ -648,6 +673,11 @@ export async function scheduleAccountDeletionAsOperator(
         throw error;
       }
     }
+    requireConfirmed(
+      input.goesWith,
+      { shown: standing.goesWith, hidden: 0 },
+      true,
+    );
     try {
       const created = await tx.deletionRequest.create({
         data: {

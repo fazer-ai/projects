@@ -218,6 +218,8 @@
     "accountDeletionAlreadyScheduled": "A exclusão da sua conta já está agendada",
     "accountDeletionAlreadyScheduledOperator": "A exclusão desta conta já está agendada",
     "accountDeletionConfirmation": "Digite seu nome de usuário exatamente como ele aparece para confirmar",
+    "accountDeletionGoesWithChanged": "As organizações excluídas junto com a sua conta mudaram. Confira a lista atual e confirme de novo",
+    "accountDeletionGoesWithChangedOperator": "As organizações excluídas junto com essa conta mudaram. Confira a lista atual e confirme de novo",
     "accountDeletionLastOperator": "Sua conta é a única com acesso de administrador nesta instância. Dê esse acesso a outra pessoa antes de excluir sua conta.",
     "accountDeletionLastOperatorOperator": "Esta conta é a última que administra a instância. Nomeie outra pessoa para administrar antes de excluí-la",
     "accountDeletionMailRequired": "Esta instância não envia e-mail, então a exclusão de uma conta só é agendada no app web, pela própria pessoa",
@@ -1168,6 +1170,7 @@
       "accountSchedule": {
         "confirm": "O nome de usuário da conta que será excluída, digitado de novo para confirmar. Para uma chave ou autorização OAuth, é o nome de usuário do dono, não o do agente.",
         "description": "Agenda a exclusão da conta para daqui a 30 dias e envia um e-mail de confirmação. Uma chave ou autorização OAuth agenda a conta do seu dono, nunca a do agente. O pedido pode ser cancelado até a exclusão acontecer, e entrar no app não o cancela.",
+        "goesWith": "Os ids das organizações mostradas como excluídas junto com a conta. Se outra também fosse junto, nada é agendado e a resposta é 409. Uma chave de API ou um app autorizado é conferido só na própria organização.",
         "result": "Retorna o pedido agendado em `deletion`, as organizações que serão excluídas com a conta em `goesWith` e a contagem das organizações omitidas em `hiddenGoesWith`.",
         "summary": "Agendar a exclusão da minha conta"
       },
@@ -1176,7 +1179,7 @@
         "id": "ID opcional do pedido de exclusão a cancelar. Informe esse ID para evitar o cancelamento de um pedido mais recente caso o pedido consultado já tenha sido cancelado ou executado.",
         "summary": "Cancelar a exclusão agendada da organização"
       },
-      "conflictCodes": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_mail_required` e `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta).",
+      "conflictCodes": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_mail_required`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
       "forbiddenNotOwner": "Acesso proibido (`code: not_owner` para administradores. A sessão de um membro não tem o escopo `admin` e recebe o erro genérico de escopo).",
       "list": {
         "description": "Lista as solicitações de exclusão em aberto por data prevista para execução, seguidas pelas canceladas ou executadas nos últimos 90 dias, da mais recente à mais antiga.",
@@ -1208,6 +1211,7 @@
       },
       "scheduleForPerson": {
         "description": "Agenda a exclusão da conta em nome da pessoa após uma solicitação por e-mail. As regras de elegibilidade, o prazo de espera de 30 dias e as notificações por e-mail são os mesmos do agendamento feito pela própria pessoa.",
+        "goesWith": "Os ids das organizações mostradas como excluídas junto com a conta. Se outra também fosse junto, nada é agendado e a resposta é 409. Uma chave de API ou um app autorizado é conferido só na própria organização.",
         "summary": "Agendar a exclusão de uma conta em nome da pessoa",
         "userId": "Use o ID da conta retornado por `GET /admin/deletions/accounts` junto com o handle atual retornado pela mesma consulta."
       },

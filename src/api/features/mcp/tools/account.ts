@@ -5,6 +5,7 @@ import {
   getAccountDeletion,
   scheduleAccountDeletion,
 } from "@/api/features/deletion/account-deletion.service";
+import { GOES_WITH_MAX } from "@/api/features/deletion/deletion.rules";
 import { IdArg, requireToolId } from "@/api/features/mcp/tools/args";
 import { defineTool, writeClient } from "@/api/features/mcp/tools/define";
 import { inBackground } from "@/api/lib/background";
@@ -29,7 +30,7 @@ const ACCOUNT_DELETION_GET = defineTool({
 const ACCOUNT_DELETION_SCHEDULE = defineTool({
   name: "account_deletion_schedule",
   description:
-    "Schedule the deletion of your owner's account for 30 days from now. Only when your owner asked for it: they are e-mailed, and on that date their name, e-mail, sign-in methods and photo are erased for good (what they wrote in other people's organizations stays, signed as a deleted account). confirmHandle is your owner's handle (whoami). Refused with conflict and `organizations` while they are the only owner of an organization with other people in it, and with conflict on an instance that sends no e-mail (the person schedules it in the web app then). Needs confirm: true. Returns { deletion, goesWith, hiddenGoesWith }, where hiddenGoesWith counts the other organizations that go too, which this credential may not name.",
+    "Schedule the deletion of your owner's account for 30 days from now. Only when your owner asked for it: they are e-mailed, and on that date their name, e-mail, sign-in methods and photo are erased for good (what they wrote in other people's organizations stays, signed as a deleted account). confirmHandle is your owner's handle (whoami). Refused with conflict and `organizations` while they are the only owner of an organization with other people in it, with conflict and `organizations` when goesWith is passed and this organization goes too without being in it, and with conflict on an instance that sends no e-mail (the person schedules it in the web app then). Needs confirm: true. Returns { deletion, goesWith, hiddenGoesWith }, where hiddenGoesWith counts the other organizations that go too, which this credential may not name.",
   mode: "write",
   scope: "write",
   instanceWide: true,
@@ -42,11 +43,23 @@ const ACCOUNT_DELETION_SCHEDULE = defineTool({
       maxLength: 64,
       description: "Your owner's handle, typed again.",
     }),
+    goesWith: Type.Optional(
+      Type.Array(IdArg("An organization id."), {
+        maxItems: GOES_WITH_MAX,
+        description:
+          "The ids in goesWith of account_deletion_get, as your owner was told them. When this organization would go too and is not listed, nothing is scheduled.",
+      }),
+    ),
   }),
   handler: async (args, context) => {
     const scheduled = await scheduleAccountDeletion(
       context.principal,
-      { confirm: args.confirmHandle },
+      {
+        confirm: args.confirmHandle,
+        goesWith: args.goesWith?.map((id) =>
+          BigInt(String(id).replace(/^#/, "")).toString(),
+        ),
+      },
       writeClient(context),
     );
     context.afterCommit.push(() => inBackground(scheduled.notify));

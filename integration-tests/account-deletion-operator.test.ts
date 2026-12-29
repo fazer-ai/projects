@@ -139,6 +139,19 @@ describeIntegration("an account's deletion from the Admin page", () => {
       ).status,
     ).toBe(404);
 
+    // NOTE: fazer-ai/projects#1603. So must the organizations it named.
+    const unseen = await json(
+      "/api/admin/deletions/accounts",
+      "POST",
+      { userId: byHandle.id, handle: "ana", reason: "pedido", goesWith: [] },
+      asOperator,
+    );
+    expect(unseen.status).toBe(409);
+    expect(await unseen.json()).toMatchObject({
+      code: "account_deletion_goes_with_changed",
+      organizations: [{ slug: "time-a" }],
+    });
+
     clearMailOutbox();
     const scheduled = await okJson<{ id: string; dueAt: string }>(
       await json(

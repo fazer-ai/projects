@@ -40,6 +40,18 @@ import { SettingsRow, SettingsSection } from "./SettingsSection";
 
 type Organization = AccountDeletionState["blockers"][number];
 
+// NOTE: the organizations that go with the account now, when that is why the server refused; null for
+// any other refusal.
+function changedGoesWith(error: { value: unknown }): Organization[] | null {
+  const value = error.value as {
+    code?: string;
+    organizations?: Organization[];
+  } | null;
+  return value?.code === "account_deletion_goes_with_changed"
+    ? (value.organizations ?? [])
+    : null;
+}
+
 // NOTE: every organization by its own slug, organization 1 included (an address with no slug lands
 // on the organization opened last, which may be this one). Only a page with no slug at all, the
 // single mode, links without one.
@@ -314,6 +326,10 @@ function ScheduleAccountDeletionModal({
   const [typed, setTyped] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  // NOTE: fazer-ai/projects#1603. The organizations this confirmation shows, and so the ones it sends:
+  // taken when the dialog opens and not refreshed with the section behind it, so one that joins the
+  // list meanwhile is refused and said, never slipped in under someone already typing.
+  const [shown, setShown] = useState(goesWith);
   const submittingRef = useRef(false);
   // NOTE: the Idempotency-Key of this confirmation, kept across a retry after a lost answer, so a
   // retry finds the schedule the server already made instead of making another.
@@ -325,6 +341,7 @@ function ScheduleAccountDeletionModal({
     setTyped("");
     setError("");
     setSaving(false);
+    setShown(goesWith);
   });
 
   const confirmed = typed.trim().replace(/^@/, "").toLowerCase();
@@ -336,10 +353,11 @@ function ScheduleAccountDeletionModal({
     submittingRef.current = true;
     setSaving(true);
     setError("");
-    const attempt = keys.for(confirmed);
+    const ids = shown.map((organization) => organization.id);
+    const attempt = keys.for([confirmed, ...ids].join(" "));
     try {
       const { error: apiError } = await api.api.v1.me.deletion.post(
-        { confirm: confirmed },
+        { confirm: confirmed, goesWith: ids },
         { headers: { "idempotency-key": attempt.key } },
       );
       attempt.finish(
@@ -353,6 +371,11 @@ function ScheduleAccountDeletionModal({
             t("account.deletion.failed", "Could not schedule the deletion."),
           ),
         );
+        const changed = changedGoesWith(apiError);
+        if (changed) {
+          setShown(changed);
+          setTyped("");
+        }
         submittingRef.current = false;
         setSaving(false);
         // NOTE: a refusal can mean the state changed meanwhile (an organization lost its other
@@ -412,12 +435,12 @@ function ScheduleAccountDeletionModal({
       )}
     >
       <form id="account-deletion" onSubmit={submit} className="space-y-4">
-        {goesWith.length > 0 && (
+        {shown.length > 0 && (
           <p className="text-sm text-text-secondary">
             {t(
               "account.deletion.goesWithNotice",
               "These organizations are deleted with your account, with everything in them: {{names}}.",
-              { names: goesWith.map((o) => o.name).join(", ") },
+              { names: shown.map((o) => o.name).join(", ") },
             )}
           </p>
         )}

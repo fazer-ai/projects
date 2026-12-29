@@ -8,6 +8,10 @@ import type { PrincipalVia } from "@/api/lib/auth";
 export const DELETION_GRACE_DAYS = 30;
 export const DELETION_WARNING_DAYS = 7;
 
+// NOTE: how many organizations a confirmation may name: a bound on the request, far above what one
+// person is alone in.
+export const GOES_WITH_MAX = 1000;
+
 const DAY_MS = 24 * 60 * 60_000;
 
 export function deletionDueAt(requestedAt: Date): Date {

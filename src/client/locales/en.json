@@ -58,6 +58,7 @@
       "dueOn": "Due on {{date}}",
       "empty": "No deletion scheduled",
       "executedOnDue": "Due on {{due}}, deleted on {{date}}",
+      "goesWithChanged": "The organizations deleted with this account changed, and nothing was scheduled. Schedule it again to see the current list.",
       "hint": "Organizations and accounts whose deletion was asked for, and the ones cancelled or deleted in the last 90 days. A request received by e-mail is scheduled here, on the behalf of the owner or of the person.",
       "lostAnswer": "No answer from the server.",
       "lostAnswerHint": "The list was reloaded: check it before trying again.",

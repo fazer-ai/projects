@@ -59,6 +59,7 @@
       "dueOn": "Prevista para {{date}}",
       "empty": "Nenhuma exclusão agendada",
       "executedOnDue": "Prevista para {{due}}, excluída em {{date}}",
+      "goesWithChanged": "As organizações excluídas junto com essa conta mudaram, e nada foi agendado. Agende de novo para ver a lista atual.",
       "hint": "Aqui você vê os pedidos de exclusão de organizações e de contas e as exclusões canceladas ou concluídas nos últimos 90 dias. Quando um dono ou uma pessoa pedir a exclusão por e-mail, agende aqui em nome de quem pediu.",
       "lostAnswer": "O servidor não respondeu.",
       "lostAnswerHint": "A lista foi recarregada: confira antes de tentar de novo.",

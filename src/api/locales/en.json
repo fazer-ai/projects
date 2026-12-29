@@ -218,6 +218,8 @@
     "accountDeletionAlreadyScheduled": "The deletion of your account is already scheduled",
     "accountDeletionAlreadyScheduledOperator": "The deletion of this account is already scheduled",
     "accountDeletionConfirmation": "Type your username exactly as it is to confirm",
+    "accountDeletionGoesWithChanged": "The organizations deleted with your account changed. Check the current list and confirm again",
+    "accountDeletionGoesWithChangedOperator": "The organizations deleted with this account changed. Check the current list and confirm again",
     "accountDeletionLastOperator": "You are the instance's only administrator. Name another administrator before deleting your account",
     "accountDeletionLastOperatorOperator": "This account is the instance's last administrator. Name another administrator before deleting it",
     "accountDeletionMailRequired": "This instance sends no e-mail, so the deletion of an account is scheduled only in the web app, by the person",
@@ -1168,6 +1170,7 @@
       "accountSchedule": {
         "confirm": "The handle of the account being deleted, typed again to confirm. For a key or OAuth grant that is its owner's handle, not the agent's.",
         "description": "Schedules the deletion of the account in 30 days and emails a confirmation. A key or OAuth grant schedules its owner's account, never the agent's. The request can be cancelled until deletion runs, and signing in does not cancel it.",
+        "goesWith": "The ids of the organizations shown as deleted with the account. When another one would go too, nothing is scheduled and the answer is 409. An API key or an authorized app is checked only on its own organization.",
         "result": "Returns the scheduled request in `deletion`, the organizations to be deleted with the account in `goesWith`, and the count of omitted organizations in `hiddenGoesWith`.",
         "summary": "Schedule the deletion of my account"
       },
@@ -1176,7 +1179,7 @@
         "id": "Optional ID of the deletion request to cancel. Supply it to avoid canceling a newer request if the one you saw has already been canceled or executed.",
         "summary": "Cancel the organization's scheduled deletion"
       },
-      "conflictCodes": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_mail_required`, and `account_deletion_sole_owner` with the `organizations` that hold the account back).",
+      "conflictCodes": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_mail_required`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
       "forbiddenNotOwner": "Forbidden (`code: not_owner` for an admin; a member's session, which has no `admin` scope, gets the generic scope refusal).",
       "list": {
         "description": "Lists open deletion requests by due date, followed by requests canceled or carried out in the last 90 days, most recently settled first.",
@@ -1208,6 +1211,7 @@
       },
       "scheduleForPerson": {
         "description": "Schedules account deletion on a person's behalf after a request by email. The same eligibility rules, 30-day waiting period, and email notifications apply as when the person schedules it directly.",
+        "goesWith": "The ids of the organizations shown as deleted with the account. When another one would go too, nothing is scheduled and the answer is 409. An API key or an authorized app is checked only on its own organization.",
         "summary": "Schedule an account's deletion on the person's behalf",
         "userId": "Use the account ID returned by `GET /admin/deletions/accounts` with the current handle returned by the same lookup."
       },

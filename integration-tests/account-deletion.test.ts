@@ -143,6 +143,74 @@ describeIntegration("scheduled account deletion", () => {
     config.organizationsMode = original.organizationsMode;
   });
 
+  // NOTE: fazer-ai/projects#1603.
+  test("an organization the confirmation did not name refuses the schedule, and one that no longer goes does not", async () => {
+    const { user: ana, orgId } = await signUp("ana@example.com", "time-a");
+    const { orgId: duplaId } = await signUp("beto@example.com", "dupla");
+    const asAna = await headersFor(ana, "time-a");
+    await join(duplaId, ana, "owner");
+    const shown = (await stateOf(asAna)).goesWith.map((o) => o.id);
+    expect(shown).toEqual([orgId.toString()]);
+
+    const post = (goesWith?: string[]) =>
+      json("/api/v1/me/deletion", "POST", { confirm: "ana", goesWith }, asAna);
+    await prisma.organizationMember.deleteMany({
+      where: { orgId: duplaId, userId: { not: ana.id } },
+    });
+    for (const seen of [shown, []]) {
+      const refused = await post(seen);
+      expect(refused.status).toBe(409);
+      const body = (await refused.json()) as {
+        code: string;
+        organizations: State["goesWith"];
+        hiddenOrganizations: number;
+      };
+      expect(body.code).toBe("account_deletion_goes_with_changed");
+      expect(body.organizations.map((o) => o.slug).sort()).toEqual([
+        "dupla",
+        "time-a",
+      ]);
+      expect(body.hiddenOrganizations).toBe(0);
+    }
+    expect((await stateOf(asAna)).deletion).toBeNull();
+    expect(await sent()).toHaveLength(0);
+
+    // NOTE: a key is told only of its own organization, so only that one is checked.
+    const { token } = await mintKey(asAna, ["read", "write"]);
+    const asKey = { Authorization: `Bearer ${token}` };
+    const byKey = await json(
+      "/api/v1/me/deletion",
+      "POST",
+      { confirm: "ana", goesWith: [] },
+      asKey,
+    );
+    expect(byKey.status).toBe(409);
+    expect(await byKey.json()).toMatchObject({
+      code: "account_deletion_goes_with_changed",
+      organizations: [{ slug: "time-a" }],
+      hiddenOrganizations: 1,
+    });
+    const byTool = await callTool(token, "account_deletion_schedule", {
+      confirmHandle: "ana",
+      goesWith: [],
+      confirm: true,
+    });
+    expect(byTool.isError).toBe(true);
+    expect(JSON.stringify(byTool)).toContain("time-a");
+    const listed = await callTool(token, "account_deletion_schedule", {
+      confirmHandle: "ana",
+      goesWith: [`#${orgId}`],
+      confirm: true,
+    });
+    expect(listed.isError).toBeFalsy();
+    await cancel(asAna);
+
+    const more = await post([orgId.toString(), duplaId.toString(), "999999"]);
+    expect(more.status).toBe(201);
+    await cancel(asAna);
+    expect((await post()).status).toBe(201);
+  });
+
   test("the person schedules for 30 days later, keeps only their id on the record, is e-mailed, and signing in again does not cancel it", async () => {
     const { user: ana, orgId } = await signUp("ana@example.com", "time-a");
     const asAna = await headersFor(ana, "time-a");

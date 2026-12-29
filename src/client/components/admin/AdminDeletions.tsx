@@ -371,6 +371,7 @@ export function AdminDeletions() {
               userId: target.id,
               handle: target.handle,
               reason: reason.trim(),
+              goesWith: target.goesWith.map((o) => o.id),
             })
             .catch(() => null);
           if (
@@ -381,6 +382,20 @@ export function AdminDeletions() {
             return;
           }
           const { error } = answer;
+          // NOTE: fazer-ai/projects#1603. This confirmation names the organizations it was opened with,
+          // so it closes: the next one looks the account up again and names the current ones.
+          if (
+            (error?.value as { code?: string } | undefined)?.code ===
+            "account_deletion_goes_with_changed"
+          ) {
+            setFormError(
+              t(
+                "admin.deletions.goesWithChanged",
+                "The organizations deleted with this account changed, and nothing was scheduled. Schedule it again to see the current list.",
+              ),
+            );
+            return;
+          }
           if (error) {
             showToast(
               apiErrorMessage(
