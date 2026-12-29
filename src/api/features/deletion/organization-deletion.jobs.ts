@@ -1247,8 +1247,8 @@ const runObjects: JobHandler = async (job, { now }) => {
 
 export const DELETION_WARNING_RETRY_MS = 15 * 60_000;
 
-// NOTE: `warned_at` says some owner was told a week before, which the purge waits for. The owners go one
-// at a time, each from what is true at that moment, so a cancel in between tells nobody else. Nobody
+// NOTE: `warned_at` says some owner was told a week before. The purge does not wait for it: an
+// organization nobody could be warned about still goes at its date. The owners go one at a time, each from what is true at that moment, so a cancel in between tells nobody else. Nobody
 // reached and every refusal one to retry: the whole warning comes back later, unstamped. Somebody
 // reached: it is stamped, and each owner left gets a job of their own (fazer-ai/projects#1579).
 const runWarning: JobHandler = async (job, { now }) => {

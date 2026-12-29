@@ -21,6 +21,7 @@ import {
   type Replaced,
   retire,
 } from "@/api/features/core/principals/photos.service";
+import { ORGANIZATION_DELETION_NOTICE_KIND } from "@/api/features/deletion/organization-deletion.notices";
 import { afterMembershipChange } from "@/api/features/plans/plans";
 import {
   EXPORT_BUILD_KIND,
@@ -1181,6 +1182,14 @@ export async function eraseAccount(
   for (const photo of leftover)
     if (!photos.some((p) => p.id === photo.id))
       photos.push({ ...photo, storage: "BUCKET" });
+  // NOTE: fazer-ai/projects#1583. So is each e-mail about an organization's deletion, by its owner's: the
+  // one still to go has nobody to reach, and a finished one is never swept.
+  await tx.job.deleteMany({
+    where: {
+      kind: ORGANIZATION_DELETION_NOTICE_KIND,
+      OR: ids.map((id) => ({ dedupeKey: { endsWith: `:${id}` } })),
+    },
+  });
   // NOTE: Codex r3 on #962. The community benefit's owner check is keyed by the account's id.
   await tx.job.deleteMany({
     where: {

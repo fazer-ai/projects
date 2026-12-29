@@ -1720,6 +1720,47 @@ describeIntegration("account erasure at the due date", () => {
     expect(await traces([ana.id], ["ana@example.com"])).toEqual([]);
   });
 
+  // NOTE: fazer-ai/projects#1583. An e-mail about an organization's deletion is a job keyed by the owner.
+  test("no e-mail planned for them as an organization's owner keeps their id, sent or not, and the other owner's stay", async () => {
+    await prisma.$executeRaw`SELECT setval(pg_get_serial_sequence('users', 'id'), GREATEST(7360000000, (SELECT max(id) FROM users)))`;
+    const { user: ana } = await signUp("ana@example.com", "time-a");
+    const { user: bia, orgId } = await signUp("bia@example.com", "time-b");
+    await prisma.organizationMember.create({
+      data: { orgId, userId: ana.id, role: "owner" },
+    });
+    const asBia = await headersFor(bia, "time-b");
+    const path = "/api/v1/organization/deletion";
+    expect(
+      (await json(path, "POST", { confirm: "time-b" }, asBia)).status,
+    ).toBe(201);
+    // NOTE: one round already sent, the next one still in the queue.
+    await prisma.job.updateMany({
+      where: { kind: "organization_deletion_notice" },
+      data: { status: "DONE" },
+    });
+    expect((await api(path, { method: "DELETE", headers: asBia })).status).toBe(
+      204,
+    );
+    const owners = async () =>
+      (
+        await prisma.job.findMany({
+          where: { kind: "organization_deletion_notice" },
+          orderBy: { id: "asc" },
+        })
+      ).map((job) => job.dedupeKey?.split(":").at(-1));
+    expect((await owners()).sort()).toEqual(
+      [ana.id, ana.id, bia.id, bia.id].map(String).sort(),
+    );
+
+    const { deletion } = await schedule(await headersFor(ana, "time-a"));
+    await makeDue(BigInt(deletion.id));
+    expect(
+      (await executeAccountDeletion(BigInt(deletion.id), new Date())).kind,
+    ).toBe("executed");
+    expect(await owners()).toEqual([String(bia.id), String(bia.id)]);
+    expect(await traces([ana.id], ["ana@example.com"])).toEqual([]);
+  });
+
   test("a cancelled request runs nothing at its date", async () => {
     const { user: ana } = await signUp("ana@example.com", "time-a");
     const asAna = await headersFor(ana, "time-a");
