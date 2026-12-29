@@ -631,7 +631,7 @@ Each entry of `links` names the linked task, and gives it a `news` when other pe
 { "data": [{ "id": "88", "at": "2026-09-23T20:39:08.337Z", "actor": { "id": "3", "handle": "gabriel-agente", "...": "..." }, "via": "MCP", "action": "task.updated", "before": { "priority": 0 }, "after": { "priority": 3 }, "meta": null }], "total": 1, "limit": 20, "offset": 0 }
 ```
 
-The task's own history, newest first, in the shape of `changes_since`: every activity whose entity is the task, its comments included, except reactions and subscriptions. A subscription is there only when someone added or removed another person, whom `meta.person` names (`{ handle, name }`). `limit` defaults to 50, at most 200. A task the key cannot see is `not_found`.
+The task's own history, newest first, in the shape of `changes_since`: every activity whose entity is the task, its comments included, except reactions and subscriptions. A subscription is there only when someone added or removed another person, whom `meta.person` names (`{ handle, name }`, null once the account is gone). It also names an assignee added or removed, and whom a review was asked of. `limit` defaults to 50, at most 200. A task the key cannot see is `not_found`.
 
 ### `task_create`
 

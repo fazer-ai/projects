@@ -80,12 +80,11 @@ function record(value: unknown): Record<string, unknown> {
     : {};
 }
 
-function followerName(person: unknown, t: TFunction): string {
+// NOTE: null when the API names nobody: the account was erased, or the server is older than the page.
+function personName(person: unknown): string | null {
   const { name, handle } = record(person);
   if (typeof name === "string" && name.trim() !== "") return name;
-  return typeof handle === "string"
-    ? `@${handle}`
-    : t("task.activity.someone", "someone");
+  return typeof handle === "string" ? `@${handle}` : null;
 }
 
 // NOTE: `taskTimezone` is only for `previousDueAt`/`nextDueAt` (a recurring task's roll): both are
@@ -111,6 +110,11 @@ export function useDescribeActivity(
   return (activity) => {
     const meta = record(activity.meta);
     const after = record(activity.after);
+    // NOTE: fazer-ai/projects#736 and #1636. Whom the action was done to, and whether that is who did it.
+    const name = personName(meta.person);
+    const whom = name ?? t("task.activity.someone", "someone");
+    const onThemselves =
+      typeof meta.userId === "string" && meta.userId === activity.actor?.id;
     // NOTE: exhaustive over what the API records on a task (fazer-ai/projects#278): an action added
     // to `ACTIVITY_ACTIONS.TASK` without a case here fails `tsc` at the `satisfies never`. The
     // cast is what the row may be, not what it is: an action this client does not know (a newer
@@ -154,9 +158,23 @@ export function useDescribeActivity(
       case "task.purged":
         return t("task.activity.purged", "deleted the task for good");
       case "task.assigned":
-        return t("task.activity.assigned", "assigned someone");
+        if (onThemselves)
+          return t("task.activity.assignedSelf", "took the task");
+        return name
+          ? t("task.activity.assignedTo", "assigned the task to {{name}}", {
+              name,
+            })
+          : t("task.activity.assigned", "assigned someone");
       case "task.unassigned":
-        return t("task.activity.unassigned", "removed an assignee");
+        if (onThemselves)
+          return t("task.activity.unassignedSelf", "left the assignees");
+        return name
+          ? t(
+              "task.activity.unassignedFrom",
+              "removed {{name}} from the assignees",
+              { name },
+            )
+          : t("task.activity.unassigned", "removed an assignee");
       case "task.reordered":
         return t("task.activity.reordered", "reordered the task");
       case "recurrence.set":
@@ -251,7 +269,13 @@ export function useDescribeActivity(
       case "reminder.updated":
         return t("task.activity.reminderUpdated", "changed a reminder");
       case "review.requested":
-        return t("task.activity.reviewRequested", "asked for a review");
+        return name
+          ? t(
+              "task.activity.reviewRequestedOf",
+              "asked {{name}} for a review",
+              { name },
+            )
+          : t("task.activity.reviewRequested", "asked for a review");
       // NOTE: what the approval did (`meta.effect`, fazer-ai/projects#336): completed the task, or
       // gave it back open to whoever asked. A row from before it was recorded only says approved.
       case "review.approved":
@@ -290,36 +314,54 @@ export function useDescribeActivity(
               "told whoever asked that the review request is still waiting",
             )
           : meta.event === "reminder"
-            ? t(
-                "task.activity.reviewRemindedApprover",
-                "reminded the approver of the review request",
-              )
+            ? name
+              ? t(
+                  "task.activity.reviewRemindedPerson",
+                  "reminded {{name}} of the review request",
+                  { name },
+                )
+              : t(
+                  "task.activity.reviewRemindedApprover",
+                  "reminded the approver of the review request",
+                )
             : t(
                 "task.activity.reviewReminded",
                 "sent a reminder of the review request",
               );
       case "review.nudged":
-        return t("task.activity.reviewNudged", "nudged the approver");
+        return name
+          ? t(
+              "task.activity.reviewNudgedPerson",
+              "nudged {{name}} about the review",
+              { name },
+            )
+          : t("task.activity.reviewNudged", "nudged the approver");
       // NOTE: fazer-ai/projects#736. Only when someone did it to another person, whom the API names here.
       case "subscription.added":
         return t(
           "task.activity.followerAdded",
           "added {{name}} as a follower",
-          {
-            name: followerName(meta.person, t),
-          },
+          { name: whom },
         );
       case "subscription.removed":
         return t(
           "task.activity.followerRemoved",
           "removed {{name}} from the followers",
-          { name: followerName(meta.person, t) },
+          { name: whom },
         );
       default:
         action satisfies never;
         return t("task.activity.unknown", "updated the task");
     }
   };
+}
+
+// NOTE: fazer-ai/projects#1636. A write that changed only the assignees also records one activity per person,
+// which says who: the line about the field would repeat it.
+function onlyAssignees(row: TaskActivity): boolean {
+  if (row.action !== "task.updated") return false;
+  const fields = Object.keys(record(row.after));
+  return fields.length === 1 && fields[0] === "assigneeIds";
 }
 
 // The task's history, newest first (`GET /tasks/:id/activity`). `taskTimezone` is the task's OWN
@@ -379,7 +421,7 @@ export function TaskActivityFeed({
       </p>
     );
   }
-  const rows = activity.data?.data ?? [];
+  const rows = (activity.data?.data ?? []).filter((row) => !onlyAssignees(row));
   if (rows.length === 0) {
     return (
       <EmptyState

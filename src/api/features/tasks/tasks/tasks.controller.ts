@@ -562,7 +562,7 @@ export const tasksController = new Elysia({
           ),
           docText(
             "openapi.tasks.listATaskSActivity.description",
-            "Lists the task's activity newest first, including comments. Reactions are excluded, and so are subscriptions, except when someone adds or removes another person: `meta.person` is then who.",
+            "Lists the task's activity newest first, including comments. Reactions are excluded, and so are subscriptions, except when someone adds or removes another person. `meta.person` names that person, an assignee added or removed, or whom a review was asked of.",
           ),
         ),
         ...successResponses({

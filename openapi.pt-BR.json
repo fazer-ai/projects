@@ -23166,7 +23166,7 @@
           "Tasks"
         ],
         "summary": "Listar as atividades de uma tarefa",
-        "description": "Lista a atividade da tarefa, da mais nova para a mais antiga, com os comentários. As reações ficam de fora, e as inscrições também, exceto quando alguém põe ou tira outra pessoa: `meta.person` diz quem.",
+        "description": "Lista a atividade da tarefa, da mais nova para a mais antiga, com os comentários. As reações ficam de fora, e as inscrições também, exceto quando alguém põe ou tira outra pessoa. `meta.person` diz quem é essa pessoa, quem entrou ou saiu dos responsáveis, ou a quem a revisão foi pedida.",
         "parameters": [
           {
             "name": "id",
