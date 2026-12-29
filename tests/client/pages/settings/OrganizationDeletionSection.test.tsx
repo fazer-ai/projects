@@ -342,6 +342,93 @@ test("a replayed cancel with a newer deletion open says so", async () => {
   expect(banner()).not.toBeNull();
 });
 
+// NOTE: fazer-ai/projects#1587. The message says only what the read after the change supports.
+test("a replayed schedule with a newer deletion open says so", async () => {
+  await show();
+  await openAndType();
+  onSchedule = () => {
+    open = request("11");
+    return { data: { deletion: request("10") }, error: null };
+  };
+  await press("Schedule deletion");
+  expect(
+    await screen.findByText(/another one has been scheduled/),
+  ).toBeTruthy();
+  expect(screen.queryByText(/The deletion was scheduled/)).toBeNull();
+  expect(banner()).not.toBeNull();
+});
+
+test("a schedule and a refused cancel whose read fails claim nothing about now", async () => {
+  await show();
+  await openAndType();
+  failReads = true;
+  await press("Schedule deletion");
+  expect(
+    await screen.findByText(
+      "The deletion was scheduled. Could not check whether it still is.",
+    ),
+  ).toBeTruthy();
+  expect(screen.queryByText("Deletion scheduled.")).toBeNull();
+  failReads = false;
+  await press("Retry");
+  onCancel = () => {
+    failReads = true;
+    return NOT_SCHEDULED;
+  };
+  await cancelOnScreen();
+  expect(
+    await screen.findByText(
+      "That deletion was no longer scheduled. Could not check whether there is another one.",
+    ),
+  ).toBeTruthy();
+  expect(
+    screen.queryByText("That deletion had already been cancelled."),
+  ).toBeNull();
+});
+
+test("a later read that takes the place of the change's gives the message", async () => {
+  await show();
+  await openAndType();
+  let release = () => {};
+  onSchedule = () => {
+    held = new Promise((resolve) => {
+      release = resolve;
+    });
+    return { data: { deletion: request("10") }, error: null };
+  };
+  await press("Schedule deletion");
+  open = request("11");
+  held = null;
+  await readElsewhere();
+  await act(async () => release());
+  expect(
+    await screen.findByText(/another one has been scheduled/),
+  ).toBeTruthy();
+  expect(screen.queryByText(/The deletion was scheduled/)).toBeNull();
+});
+
+test("the banner is silent after a cancel whose read fails, until one works", async () => {
+  open = request("10");
+  await show();
+  const answer = onCancel;
+  onCancel = () => {
+    failReads = true;
+    return answer();
+  };
+  await cancelOnScreen();
+  expect(await screen.findByText("Deletion cancelled.")).toBeTruthy();
+  expect(screen.getByText("Retry")).toBeTruthy();
+  expect(banner()).toBeNull();
+  failReads = false;
+  open = request("11");
+  await press("Retry");
+  expect(banner()).not.toBeNull();
+  // NOTE: a failure that follows no change keeps what was shown.
+  failReads = true;
+  await comeBack();
+  expect(banner()).not.toBeNull();
+});
+
 test("a member promoted meanwhile sees the section, and one who steps down does not", async () => {
   canManage = false;
   await show(false);

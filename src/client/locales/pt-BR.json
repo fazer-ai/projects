@@ -1830,6 +1830,7 @@
       "cancelGone": "Essa exclusão já tinha sido cancelada.",
       "cancelMessage": "A organização continua como está, com todos os seus dados. Os donos recebem um e-mail avisando que a exclusão foi cancelada.",
       "cancelTitle": "Cancelar a exclusão?",
+      "cancelUnread": "Essa exclusão já não estava agendada. Não foi possível conferir se há outra.",
       "communityGrant": "O Pro da comunidade continua ativo nesta organização até a exclusão. Depois, quem o ativou pode usá-lo em outra organização.",
       "confirm": "Agendar exclusão",
       "description": "Os projetos, tarefas, comentários e arquivos da organização serão apagados de vez 30 dias após o pedido. Os membros mantêm suas contas.",
@@ -1844,6 +1845,7 @@
       "scheduledLabel": "Exclusão agendada para {{date}}",
       "scheduledThenCanceled": "A exclusão foi agendada, mas já foi cancelada.",
       "scheduledToast": "Exclusão agendada.",
+      "scheduledUnread": "A exclusão foi agendada. Não foi possível conferir se continua agendada.",
       "subtitle": "A exclusão é agendada para 30 dias após o pedido. Até lá, qualquer dono pode cancelar.",
       "title": "Excluir organização",
       "typeSlug": "Para confirmar, digite o endereço da organização: {{slug}}"

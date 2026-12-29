@@ -6,12 +6,13 @@ import { formatDate } from "@/client/lib/utils";
 
 // NOTE: fazer-ai/projects#885 (docs/deletion.md). Every member of an organization whose deletion is
 // scheduled sees the date on every page, with the way to the settings where an owner cancels it. A
-// failed read keeps what was shown (the settings page shows the same state).
+// failed read keeps what was shown (the settings page shows the same state), except after a change that
+// landed: what is known is from before it, so nothing is said until a read works (fazer-ai/projects#1587).
 export function OrganizationDeletionBanner() {
   const { t, i18n } = useTranslation();
-  const { state } = useOrganizationDeletion();
+  const { state, loadError } = useOrganizationDeletion();
 
-  if (!state?.deletion) return null;
+  if (!state?.deletion || loadError?.outdated) return null;
   const { deletion } = state;
   const date = formatDate(deletion.dueAt, i18n.language);
   // NOTE: who asked, as the settings view names them: the person while still a member, the support

@@ -53,9 +53,32 @@ export function OrganizationDeletionSection({
 
   // NOTE: fazer-ai/projects#900. A replayed answer (the first one was lost) tells what was done then,
   // and another owner may have undone it meanwhile, so the message waits for the state it left.
+  // Where no read says how it stands now, the message only tells what was done (fazer-ai/projects#1587).
+  const replaced = () =>
+    showToast(
+      t(
+        "organizations.deletion.canceledThenScheduled",
+        "That deletion was cancelled, but another one has been scheduled since.",
+      ),
+      "info",
+    );
   const scheduleDone = async (id: string) => {
     const now = await refresh(true);
-    if (now && now.deletion?.id !== id)
+    if (!now)
+      showToast(
+        t(
+          "organizations.deletion.scheduledUnread",
+          "The deletion was scheduled. Could not check whether it still is.",
+        ),
+        "info",
+      );
+    else if (now.deletion?.id === id)
+      showToast(
+        t("organizations.deletion.scheduledToast", "Deletion scheduled."),
+        "success",
+      );
+    else if (now.deletion) replaced();
+    else
       showToast(
         t(
           "organizations.deletion.scheduledThenCanceled",
@@ -63,26 +86,22 @@ export function OrganizationDeletionSection({
         ),
         "info",
       );
-    else
-      showToast(
-        t("organizations.deletion.scheduledToast", "Deletion scheduled."),
-        "success",
-      );
   };
   const cancelDone = async (landed: boolean) => {
     const now = await refresh(true);
-    if (now?.deletion)
-      showToast(
-        t(
-          "organizations.deletion.canceledThenScheduled",
-          "That deletion was cancelled, but another one has been scheduled since.",
-        ),
-        "info",
-      );
+    if (now?.deletion) replaced();
     else if (landed)
       showToast(
         t("organizations.deletion.canceled", "Deletion cancelled."),
         "success",
+      );
+    else if (!now)
+      showToast(
+        t(
+          "organizations.deletion.cancelUnread",
+          "That deletion was no longer scheduled. Could not check whether there is another one.",
+        ),
+        "info",
       );
     else
       showToast(

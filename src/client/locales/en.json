@@ -1791,6 +1791,7 @@
       "cancelGone": "That deletion had already been cancelled.",
       "cancelMessage": "The organization stays as it is, with everything in it. The owners get an e-mail saying the deletion was cancelled.",
       "cancelTitle": "Cancel the deletion?",
+      "cancelUnread": "That deletion was no longer scheduled. Could not check whether there is another one.",
       "communityGrant": "The community's Pro used here keeps working until the deletion. Then whoever activated it can use it in another organization.",
       "confirm": "Schedule deletion",
       "description": "Its projects, tasks, comments and files are deleted for good 30 days after you ask. The members keep their accounts.",
@@ -1805,6 +1806,7 @@
       "scheduledLabel": "Deletion scheduled for {{date}}",
       "scheduledThenCanceled": "The deletion was scheduled, but it has been cancelled since.",
       "scheduledToast": "Deletion scheduled.",
+      "scheduledUnread": "The deletion was scheduled. Could not check whether it still is.",
       "subtitle": "Deleting is scheduled for 30 days later, and any owner can cancel until then.",
       "title": "Delete organization",
       "typeSlug": "Type the organization's address to confirm: {{slug}}"

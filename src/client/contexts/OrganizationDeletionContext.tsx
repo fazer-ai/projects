@@ -31,7 +31,7 @@ interface OrganizationDeletionValue {
   // NOTE: the last read failed. `outdated` when it followed a change that landed, so `state` is known
   // to be from before it.
   loadError: { status: number | null; outdated: boolean } | null;
-  // NOTE: the state it read, or null when the read failed or a later one took its place.
+  // NOTE: the state it read, or the one read by whoever took its place, or null when that read failed.
   refresh: (changedHere?: boolean) => Promise<OrganizationDeletionState | null>;
   setCanManage: (canManage: boolean) => void;
 }
@@ -51,26 +51,35 @@ export function OrganizationDeletionProvider({
     useState<OrganizationDeletionValue["loadError"]>(null);
   const requestIdRef = useRef(0);
   const outdatedRef = useRef(false);
+  const latestRef = useRef<Promise<OrganizationDeletionState | null> | null>(
+    null,
+  );
 
-  const refresh = useCallback(async (changedHere = false) => {
+  const refresh = useCallback((changedHere = false) => {
     const requestId = ++requestIdRef.current;
     if (changedHere) outdatedRef.current = true;
-    const answer = await api.api.v1.organization.deletion
-      .get()
-      .catch(() => null);
-    if (requestId !== requestIdRef.current) return null;
-    const data = answer?.data;
-    if (!data || !("available" in data)) {
-      setLoadError({
-        status: answer?.error?.status ?? null,
-        outdated: outdatedRef.current,
-      });
-      return null;
-    }
-    outdatedRef.current = false;
-    setLoadError(null);
-    setState(data);
-    return data;
+    const read = async () => {
+      const answer = await api.api.v1.organization.deletion
+        .get()
+        .catch(() => null);
+      // NOTE: a later read started after this one, so it saw whatever this one was to see.
+      if (requestId !== requestIdRef.current) return latestRef.current;
+      const data = answer?.data;
+      if (!data || !("available" in data)) {
+        setLoadError({
+          status: answer?.error?.status ?? null,
+          outdated: outdatedRef.current,
+        });
+        return null;
+      }
+      outdatedRef.current = false;
+      setLoadError(null);
+      setState(data);
+      return data;
+    };
+    const reading = read();
+    latestRef.current = reading;
+    return reading;
   }, []);
 
   const onSignal = useCallback(
@@ -81,6 +90,7 @@ export function OrganizationDeletionProvider({
   useEffect(
     () => () => {
       requestIdRef.current++;
+      latestRef.current = null;
     },
     [],
   );
