@@ -267,6 +267,25 @@ async function hearsOfStorage(userId: bigint, db: Db): Promise<boolean> {
   return (await entitlementsOf(orgId, db)).storageBytes !== null;
 }
 
+// NOTE: fazer-ai/projects#1577. In any organization of the person's: the preference is theirs everywhere,
+// so one chosen in an organization they administer counts while they are in another.
+async function hearsOfStorageSomewhere(
+  userId: bigint,
+  db: Db,
+): Promise<boolean> {
+  const memberships = await db.organizationMember.findMany({
+    where: {
+      userId,
+      role: { in: ["owner", "admin"] },
+      organization: { deletedAt: null },
+    },
+    select: { orgId: true },
+  });
+  for (const { orgId } of memberships)
+    if ((await entitlementsOf(orgId, db)).storageBytes !== null) return true;
+  return false;
+}
+
 // NOTE: Partial like every PATCH here: an event or a channel left out keeps its value. Returns the
 // preferences before and after.
 export async function updatePreferences(
@@ -294,7 +313,11 @@ export async function updatePreferences(
   const emailKinds = new Set(before.emailKinds);
   if (patch.pushDefaultsIfEmpty) {
     const offered = await offeredTo(userId, tx);
-    if (!offered.some((kind) => pushKinds.has(kind))) {
+    const chosen =
+      offered.some((kind) => pushKinds.has(kind)) ||
+      (pushKinds.has("storage_threshold") &&
+        (await hearsOfStorageSomewhere(userId, tx)));
+    if (!chosen) {
       for (const kind of patch.pushDefaultsIfEmpty) pushKinds.add(kind);
     }
   }

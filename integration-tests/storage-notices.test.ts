@@ -1,4 +1,11 @@
-import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { holdStorageRoom } from "@/api/features/attachments/attachments.quota";
 import {
   registerStorageNoticeJobs,
@@ -20,6 +27,10 @@ import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import { cleanJobsBetweenTests } from "./helpers/jobs";
 import { toolData } from "./helpers/mcp";
 import {
+  dropOtherOrganizations,
+  openOrganization,
+} from "./helpers/organizations";
+import {
   api,
   createHuman,
   createKeyByCookie,
@@ -36,6 +47,7 @@ import { okJson } from "./helpers/tasks";
 const ORG = 1n;
 const savedLimit = config.limits.orgStorageBytes;
 const savedMail = { ...config.mail };
+const savedPush = config.push;
 
 const setUsed = (bytes: number) =>
   prisma.$executeRaw`UPDATE organizations SET storage_bytes = ${bytes} WHERE id = ${ORG}`;
@@ -103,8 +115,10 @@ describeIntegration("the storage notice", () => {
   afterEach(() => {
     config.limits.orgStorageBytes = savedLimit;
     Object.assign(config.mail, savedMail);
+    config.push = savedPush;
   });
   afterAll(async () => {
+    await dropOtherOrganizations();
     await reset();
   });
 
@@ -354,5 +368,171 @@ describeIntegration("the storage notice", () => {
     expect(mail?.text).toContain("exclua arquivos e tarefas");
     expect(mail?.text).toContain("/settings/usage");
     expect(mail?.text).toContain("Armazenamento enchendo");
+    // NOTE: fazer-ai/projects#1577. The switch exists only in an organization the person administers.
+    const { slug } = await prisma.organization.findUniqueOrThrow({
+      where: { id: ORG },
+      select: { slug: true },
+    });
+    expect(mail?.text).toContain(`/${slug}/settings/notifications`);
+  });
+
+  // NOTE: fazer-ai/projects#1577.
+  describe("two crossings within five minutes", () => {
+    const later = () => new Date(Date.now() + EMAIL_WAIT_MS + 5000);
+    async function hearsByEmail() {
+      const olga = await person("olga", "owner");
+      await okJson(
+        await json(
+          PREFERENCES,
+          "PATCH",
+          { channels: { storage_threshold: { email: true } }, locale: "en" },
+          olga.headers,
+        ),
+      );
+      return olga;
+    }
+    const emails = async (userId: bigint) =>
+      (
+        await prisma.notification.findMany({
+          where: { userId, channel: "EMAIL" },
+          orderBy: { id: "asc" },
+        })
+      ).map(({ payload, error }) => [
+        (payload as { storage: { threshold: number } }).storage.threshold,
+        error,
+      ]);
+
+    test("the older one is not emailed once the newer one was read", async () => {
+      const olga = await hearsByEmail();
+      await enter(800);
+      await told(olga.id);
+      await enter(200);
+      await told(olga.id);
+      const newest = await prisma.notification.findFirstOrThrow({
+        where: { userId: olga.id, channel: "WEB" },
+        orderBy: { id: "desc" },
+      });
+      await prisma.notification.update({
+        where: { id: newest.id },
+        data: { readAt: new Date() },
+      });
+      await run([NOTIFICATION_EMAIL_KIND], later());
+      expect(mailOutbox).toEqual([]);
+      expect(await emails(olga.id)).toEqual([
+        [80, "superseded"],
+        [100, "already_seen"],
+      ]);
+    });
+
+    test("the email is about the last to be crossed, whichever was written first", async () => {
+      const olga = await hearsByEmail();
+      await enter(800);
+      await Bun.sleep(5);
+      await enter(200);
+      const now = new Date(Date.now() + 1000);
+      const jobs = await claimBatch(50, { now, kinds: [STORAGE_NOTICE_KIND] });
+      const thresholdOf = (job: (typeof jobs)[number]) =>
+        (job.payload as { threshold: number }).threshold;
+      jobs.sort((a, b) => thresholdOf(b) - thresholdOf(a));
+      expect(jobs.map(thresholdOf)).toEqual([100, 80]);
+      for (const job of jobs) expect(await runJob(job, { now })).toBe("done");
+      await run([NOTIFICATION_EMAIL_KIND], later());
+      expect(mailOutbox.map((mail) => mail.subject)).toEqual([
+        expect.stringContaining("Storage is full"),
+      ]);
+      expect(await emails(olga.id)).toEqual([
+        [100, null],
+        [80, "superseded"],
+      ]);
+    });
+  });
+
+  // NOTE: fazer-ai/projects#1577. The choice is the person's in every organization, though the switch is
+  // offered only where they are an owner or admin.
+  test("a browser subscribed in another organization keeps push on storage alone; one who administers none starts with the defaults", async () => {
+    config.push = {
+      publicKey: "",
+      privateKey: "",
+      subject: "mailto:ops@example.com",
+      endpointHosts: ["push.example.test"],
+    };
+    await person("olga", "owner");
+    const ana = await person("ana", "admin");
+    const other = await openOrganization();
+    await prisma.organizationMember.create({
+      data: { orgId: other.id, userId: ana.id, role: "member" },
+    });
+    const subscribeThere = async (browser: string) => {
+      const answer = await json(
+        "/api/v1/me/push-subscription",
+        "PUT",
+        {
+          endpoint: `https://push.example.test/sub/${browser}`,
+          expirationTime: null,
+          keys: { p256dh: "BPublicKeyOfTheBrowser", auth: "authsecret" },
+        },
+        {
+          ...ana.headers,
+          "X-Organization": "outra",
+          "X-Organization-Id": `outra:${other.id}`,
+        },
+      );
+      expect(answer.status).toBe(200);
+      const { pushKinds, storageThresholdPush } =
+        await prisma.notificationPreference.findUniqueOrThrow({
+          where: { userId: ana.id },
+        });
+      return { pushKinds: [...pushKinds].sort(), storageThresholdPush };
+    };
+    // NOTE: administering an organization with a limit is no choice by itself.
+    expect((await subscribeThere("zero")).pushKinds).toEqual([
+      "mention",
+      "reminder",
+    ]);
+    await okJson(
+      await json(
+        PREFERENCES,
+        "PATCH",
+        {
+          channels: {
+            storage_threshold: { push: true },
+            mention: { push: false },
+            reminder: { push: false },
+          },
+        },
+        ana.headers,
+      ),
+    );
+    expect(await subscribeThere("one")).toEqual({
+      pushKinds: [],
+      storageThresholdPush: true,
+    });
+    config.limits.orgStorageBytes = null;
+    expect((await subscribeThere("two")).pushKinds).toEqual([
+      "mention",
+      "reminder",
+    ]);
+    await prisma.notificationPreference.update({
+      where: { userId: ana.id },
+      data: { pushKinds: [] },
+    });
+    config.limits.orgStorageBytes = 1000n;
+    await prisma.organizationMember.updateMany({
+      where: { userId: ana.id },
+      data: { role: "member" },
+    });
+    // NOTE: an organization already deleted tells nobody.
+    const gone = await openOrganization(3n, "terceira");
+    await prisma.organizationMember.create({
+      data: { orgId: gone.id, userId: ana.id, role: "admin" },
+    });
+    await prisma.organization.update({
+      where: { id: gone.id },
+      data: { deletedAt: new Date() },
+    });
+    expect((await subscribeThere("three")).pushKinds).toEqual([
+      "mention",
+      "reminder",
+    ]);
   });
 });

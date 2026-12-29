@@ -250,6 +250,23 @@ async function claimBatch(
       );
       return keepers.has(row.userId);
     };
+    // NOTE: fazer-ai/projects#1577. Only the last crossing says how the storage is: an older one stays
+    // unsent once a later one was written, on any channel and seen or not.
+    const crossedAgain = async (row: EmailRow): Promise<boolean> => {
+      const { crossedAt } = record(record(row.payload).storage);
+      if (row.kind !== "storage_threshold" || typeof crossedAt !== "string")
+        return false;
+      const later = await tx.notification.findFirst({
+        where: {
+          userId: row.userId,
+          orgId: row.orgId,
+          kind: "storage_threshold",
+          payload: { path: ["storage", "crossedAt"], gt: crossedAt },
+        },
+        select: { id: true },
+      });
+      return later !== null;
+    };
     const demoted: bigint[] = [];
     const judge = async (
       row: EmailRow,
@@ -263,6 +280,7 @@ async function claimBatch(
       }
       if (typeof comment === "string") return comment;
       if (await seen(row, kind)) return EMAIL_SEEN;
+      if (await crossedAgain(row)) return "superseded";
       const since = isNotificationEmailKind(kind)
         ? preferences.emailSince[kind]
         : undefined;
@@ -396,13 +414,16 @@ export async function deliverNotificationEmail(
         : null,
     ) ??
     "/inbox";
+  const home = `${base}${organization ? `/${organization.slug}` : ""}`;
   const mail = inLocale(locale, () =>
     notificationEmail({
       entries,
       organization: organization?.name ?? "",
       isTask: lead.entityType === "TASK",
-      url: `${base}${organization ? `/${organization.slug}` : ""}${path}`,
-      settingsUrl: `${base}${SETTINGS_PATH}`,
+      url: `${home}${path}`,
+      // NOTE: fazer-ai/projects#1577. The storage's switch exists only where the person is an owner or
+      // admin; the others are the same in every organization.
+      settingsUrl: `${lead.kind === "storage_threshold" ? home : base}${SETTINGS_PATH}`,
     }),
   );
   try {

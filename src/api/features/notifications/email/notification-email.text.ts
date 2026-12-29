@@ -108,8 +108,8 @@ function footerOf(entries: readonly EmailEntry[], settingsUrl: string) {
   };
 }
 
-// NOTE: fazer-ai/projects#843. The storage names no task: the organization is the subject, and of two
-// thresholds in the same five minutes only the last one still says how things are.
+// NOTE: fazer-ai/projects#843. The storage names no task: the organization is the subject. An
+// older threshold left the batch before it (`crossedAgain`).
 function storageEmail(
   entry: EmailEntry,
   params: { organization: string; url: string; settingsUrl: string },

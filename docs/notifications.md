@@ -62,9 +62,11 @@ A WEB row is written already delivered (`sentAt` = now). A PUSH row is written u
 
 **`merged` tells a follower that the task they followed was merged into another** (fazer-ai/projects#1241, [`collaboration.md`](collaboration.md) "Merging tasks"): the merge subscribes the source's followers to the target, and each of them, one who already followed the target included, gets one `merged` notification (the person who merged excepted), from the target's `task.merged_here` (`meta.notifyUserIds`), on the target, with `mergedFrom: { id }` in the payload. Like `bug_report`, its channels live in the preferences' own columns (`merged_web`, on by default, and `merged_push`), never in the kind lists.
 
-**`storage_threshold` tells an organization's owners and admins that its storage is filling up** (fazer-ai/projects#843, [`attachments.md`](attachments.md) "Storage quota"). A job writes it (`storage_notice`), never an activity, with no actor, task or project. The payload keeps `storage: { threshold, usedBytes, allowedBytes }` as they were then, and `path` is `/settings/usage`.
+**`storage_threshold` tells an organization's owners and admins that its storage is filling up** (fazer-ai/projects#843, [`attachments.md`](attachments.md) "Storage quota"). A job writes it (`storage_notice`), never an activity, with no actor, task or project. The payload keeps `storage: { threshold, usedBytes, allowedBytes, crossedAt }` as they were then, and `path` is `/settings/usage`.
 
-The preferences offer it only to an owner or admin of the current organization, and only while that organization has a storage limit. Its web and push channels are columns of their own, like `merged`. A push or an email still waiting when the person stops being an owner or admin does not go. Two thresholds within five minutes go as one email, about the last.
+The preferences offer it only to an owner or admin of the current organization, and only while that organization has a storage limit. Its web and push channels are columns of their own, like `merged`. A push or an email still waiting when the person stops being an owner or admin does not go. Two thresholds within five minutes go as one email, about the last to be crossed (`crossedAt` in the payload, not the order the rows were written in). An older threshold is never emailed once a later one was written, even when the later one was already read (fazer-ai/projects#1577).
+
+The email's link to the preferences names the organization, since the switch exists only where the person is an owner or admin. An image rollback past this release leaves the Inbox of whoever has one of these notices failing until they are removed (`DELETE FROM notifications WHERE kind = 'storage_threshold'`).
 
 ## Email
 

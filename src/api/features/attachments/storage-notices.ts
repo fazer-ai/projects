@@ -51,6 +51,9 @@ async function tell(
       threshold,
       usedBytes: usedBytes.toString(),
       allowedBytes: allowedBytes.toString(),
+      // NOTE: fazer-ai/projects#1577. Under the organization's row lock, so it orders two crossings
+      // whose jobs run at the same time; the notifications' ids do not.
+      crossedAt: now.toISOString(),
     },
     runAt: now,
     orgId,
@@ -172,6 +175,7 @@ const runNotice: JobHandler = async (job, { now }) => {
               threshold,
               usedBytes: Number(payload?.usedBytes ?? 0),
               allowedBytes: Number(payload?.allowedBytes ?? 0),
+              crossedAt: payload?.crossedAt ?? null,
             },
           },
         })),
