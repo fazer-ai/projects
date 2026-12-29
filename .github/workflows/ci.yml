@@ -17,9 +17,11 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# A newer push on the same ref supersedes the run in progress.
+# A newer commit of a pull request supersedes the run in progress. A push to main is never
+# cancelled: a release waits for the CI of its own commit (fazer-ai/projects#1618), which the next push
+# would leave cancelled for good.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'push' && format('-{0}', github.sha) || '' }}
   cancel-in-progress: true
 
 jobs:
