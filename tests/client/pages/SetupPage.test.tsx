@@ -27,6 +27,7 @@ let authState: {
 };
 
 await stubModule("@/client/contexts/AuthContext", {
+  settlePendingLogout: async () => {},
   // NOTE: fazer-ai/projects#1032. The two switches default to the template's on, as AuthContext's state
   // does; a test of the off state sets them in `authState`.
   useAuth: () => ({

@@ -200,6 +200,11 @@ await stubModule("@/client/lib/api", {
 // NOTE: `signInExclusive` counted: a sign-in from the form runs under the lock every logout takes
 // (Codex r1 on #642). The lock itself is tested in AuthContext's own files.
 let exclusiveRuns = 0;
+// NOTE: fazer-ai/projects#1566. What a sign-in that leaves the page waits for first, a sign-out left pending.
+const pendingLogout: { settle: () => Promise<void> } = {
+  settle: async () => {},
+};
+
 await stubModule("@/client/contexts/AuthContext", {
   // NOTE: fazer-ai/projects#1032. The two switches default to the template's on, as AuthContext's state
   // does; a test of the off state sets them in `authState`.
@@ -211,6 +216,7 @@ await stubModule("@/client/contexts/AuthContext", {
     ...authState,
   }),
   AuthProvider: ({ children }: { children: ReactNode }) => children,
+  settlePendingLogout: () => pendingLogout.settle(),
   signInExclusive: <T,>(run: (signal: AbortSignal) => Promise<T>) => {
     exclusiveRuns += 1;
     return run(new AbortController().signal);

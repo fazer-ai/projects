@@ -381,17 +381,22 @@ export function setSignInWaitForTests(ms: number | null): void {
   signInWaitMs = ms ?? SIGN_IN_WAIT_MS;
 }
 
-export async function signInExclusive<T>(
-  run: (signal: AbortSignal) => Promise<T>,
-): Promise<T> {
+// NOTE: fazer-ai/projects#1548. A sign-out the server has not recorded goes before any sign-in, whose cookie
+// replaces the only one that names that session: signed in over it, the session could never be ended, and
+// any other copy of its cookie would go on being extended. Rejects when it still is not recorded. A
+// sign-in that leaves the page (the OpenID provider's, fazer-ai/projects#1566) calls this before leaving.
+export async function settlePendingLogout(): Promise<void> {
   // NOTE: this tab's own logout settles before the lock is asked for, never while holding it: one
   // queued behind this sign-in would wait for it forever (Codex r43 on #437).
   await localLogoutSettled();
-  // NOTE: fazer-ai/projects#1548. A sign-out the server has not recorded goes before the sign-in, whose
-  // cookie replaces the only one that names that session: signed in over it, the session could never be
-  // ended, and any other copy of its cookie would go on being extended.
   if (logoutPending() && !(await sendLogout(true)))
     throw new Error("The pending sign-out was not recorded");
+}
+
+export async function signInExclusive<T>(
+  run: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  await settlePendingLogout();
   // NOTE: and the sign-in is cut past `SIGN_IN_WAIT_MS`, so one that hangs does not hold every tab's
   // logout and sign-in behind it (Codex r44 on #437).
   return underLogoutLock(async () => {
