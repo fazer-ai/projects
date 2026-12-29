@@ -200,6 +200,39 @@ describeIntegration("comments realtime", () => {
     }
   });
 
+  // NOTE: fazer-ai/projects#1564. A project's thread reads its list again with its comments.
+  test("a follower of a project's thread added or removed reaches a reader of the project, and a repeat announces nothing", async () => {
+    const { lucas, cookies } = await people();
+    const asGabriel = withCookie(cookies.gabriel);
+    const project = await createProject(asGabriel, { title: "Time" });
+    const reader = subscribe(cookies.lucas);
+    await reader.opened;
+    try {
+      const id = lucas.id.toString();
+      const path = `/api/v1/projects/${project.id}`;
+      for (const [route, method] of [
+        [`${path}/subscribers/${id}`, "PUT"],
+        [`${path}/subscribers/${id}`, "PUT"],
+        [`${path}/subscribers/${id}`, "DELETE"],
+        [`${path}/subscribers/${id}`, "DELETE"],
+        [`${path}/subscription`, "PUT"],
+        [`${path}/subscription`, "DELETE"],
+      ] as const)
+        expect((await json(route, method, {}, asGabriel)).status).toBe(200);
+      await marker(asGabriel, project.id, [reader]);
+      expect(
+        reader.projectEvents.filter((event) => event.action === "comments"),
+      ).toEqual(
+        Array.from({ length: 4 }, () => ({
+          projectId: project.id,
+          action: "comments",
+        })),
+      );
+    } finally {
+      reader.ws.close(1000, "test");
+    }
+  });
+
   // NOTE: fazer-ai/projects#736. Who follows the task is on its panel too.
   test("a follower added or removed reaches a reader of the task, and a repeat announces nothing", async () => {
     const { lucas, cookies } = await people();

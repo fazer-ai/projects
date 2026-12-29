@@ -335,3 +335,27 @@ export async function waitForLockAttempt(timeoutMs = 10_000): Promise<void> {
   }
   throw new Error("no backend tried the dispatcher's lock");
 }
+
+// NOTE: fazer-ai/projects#1564: on a project's comment thread.
+export const followProject = (
+  headers: Headers,
+  projectId: string,
+  userId: string,
+) =>
+  json(
+    `/api/v1/projects/${projectId}/subscribers/${userId}`,
+    "PUT",
+    {},
+    headers,
+  );
+export const unfollowProject = (
+  headers: Headers,
+  projectId: string,
+  userId: string,
+) =>
+  json(
+    `/api/v1/projects/${projectId}/subscribers/${userId}`,
+    "DELETE",
+    {},
+    headers,
+  );

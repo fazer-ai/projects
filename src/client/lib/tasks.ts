@@ -1220,28 +1220,52 @@ export async function removeReminder(
 
 export type Follower = NonNullable<Task["followers"]>[number];
 
+// NOTE: a task, or a project's comment thread (fazer-ai/projects#1564).
+export interface FollowTarget {
+  type: "TASK" | "PROJECT";
+  id: string;
+}
+
+export async function fetchProjectFollowers(id: string): Promise<Follower[]> {
+  return unwrap(await api.api.v1.projects({ id }).subscribers.get()).data;
+}
+
 export async function addFollower(
-  taskId: string,
+  { type, id }: FollowTarget,
   userId: string,
 ): Promise<Follower> {
-  return unwrap(
-    await api.api.v1
-      .tasks({ id: taskId })
-      .subscribers({ userId })
-      .put({}, idempotencyHeaders()),
-  );
+  const headers = idempotencyHeaders();
+  return type === "TASK"
+    ? unwrap(
+        await api.api.v1.tasks({ id }).subscribers({ userId }).put({}, headers),
+      )
+    : unwrap(
+        await api.api.v1
+          .projects({ id })
+          .subscribers({ userId })
+          .put({}, headers),
+      );
 }
 
 export async function removeFollower(
-  taskId: string,
+  { type, id }: FollowTarget,
   userId: string,
 ): Promise<void> {
-  unwrap(
-    await api.api.v1
-      .tasks({ id: taskId })
-      .subscribers({ userId })
-      .delete({}, idempotencyHeaders()),
-  );
+  const headers = idempotencyHeaders();
+  if (type === "TASK")
+    unwrap(
+      await api.api.v1
+        .tasks({ id })
+        .subscribers({ userId })
+        .delete({}, headers),
+    );
+  else
+    unwrap(
+      await api.api.v1
+        .projects({ id })
+        .subscribers({ userId })
+        .delete({}, headers),
+    );
 }
 
 export async function setRecurrence(

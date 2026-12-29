@@ -188,7 +188,7 @@ fazer-ai/projects#1345. An organization writes rules for every agent that works 
 | `task_subscribers` | read | who follows a task, with each person's reasons | `GET /tasks/:id/subscribers` |
 | `task_subscribe` | write | follow a task yourself, or stop with `unsubscribe: true`; with `personId` or `personHandle`, the same for someone else | `PUT`/`DELETE /tasks/:id/subscription` and `/tasks/:id/subscribers/:userId` |
 | `project_subscribers` | read | who follows a project's comment thread | `GET /projects/:id/subscribers` |
-| `project_subscribe` | write | follow a project's comment thread yourself, or leave it with `unsubscribe: true` | `PUT`/`DELETE /projects/:id/subscription` |
+| `project_subscribe` | write | follow a project's comment thread yourself, or leave it with `unsubscribe: true`; with `personId` or `personHandle`, the same for someone else | `PUT`/`DELETE /projects/:id/subscription` and `/projects/:id/subscribers/:userId` |
 | `attachment_limits` | read | whether attachments are on, and the limits this server enforces | `GET /attachments/limits` |
 | `task_attachments_list` | read | a task's files | `GET /tasks/:id/attachments` |
 | `attachment_upload_begin` | write | declare a file on disk and get a presigned PUT plus a ready `curl -T` line, full limit | `POST /tasks/:id/attachments` |
@@ -1007,7 +1007,7 @@ The people a new comment on the project is announced to, with the reasons a proj
 { "before": { "user": { "id": "7", "handle": "gabriel-claude", "name": "Claude do Gabriel", "kind": "AGENT" }, "reason": "COMMENTER", "reasons": ["COMMENTER"], "createdAt": "2026-10-22T16:41:10.000Z" }, "after": null }
 ```
 
-`task_subscribe` on the project's comment thread: the same `MANUAL` reason, the same `unsubscribe: true`, idempotent both ways, and the project reauthorized by privacy before the idempotency ledger, as a comment on it is. Leaving the thread keeps every subscription to the project's tasks; a later comment or mention on the project subscribes the key again.
+`task_subscribe` on the project's comment thread: the same `personId` or `personHandle` for someone else, the same `MANUAL` reason, the same `unsubscribe: true`, idempotent both ways, and the project reauthorized by privacy before the idempotency ledger, as a comment on it is. Leaving the thread keeps every subscription to the project's tasks; a later comment or mention on the project subscribes the key again.
 
 ### `attachment_limits`
 

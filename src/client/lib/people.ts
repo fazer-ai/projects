@@ -1,4 +1,5 @@
 import { api } from "@/client/lib/api";
+import type { FollowTarget } from "@/client/lib/tasks";
 
 type PeopleResponse = Awaited<ReturnType<typeof api.api.v1.people.get>>["data"];
 // NOTE: the `{ error }` member comes from the auth macro, which can answer before the handler; a
@@ -127,10 +128,16 @@ export function searchApprovers(taskId: string): SearchPeople {
 }
 
 // `GET /api/v1/tasks/:id/subscribers/candidates`: the same search among who sees the task, the reader
-// included, which is who can be put on the list of its followers (fazer-ai/projects#736).
-export function searchFollowerCandidates(taskId: string): SearchPeople {
+// included, which is who can be put on the list of its followers (fazer-ai/projects#736), or who sees
+// the project for its comment thread (#1564).
+export function searchFollowerCandidates({
+  type,
+  id,
+}: FollowTarget): SearchPeople {
   return bothKinds((query) =>
-    api.api.v1.tasks({ id: taskId }).subscribers.candidates.get({ query }),
+    type === "TASK"
+      ? api.api.v1.tasks({ id }).subscribers.candidates.get({ query })
+      : api.api.v1.projects({ id }).subscribers.candidates.get({ query }),
   );
 }
 

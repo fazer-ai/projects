@@ -2068,6 +2068,11 @@
       "theStatusesInTheirNew": "Os status na nova ordem."
     },
     "subscriptions": {
+      "addAProjectSubscriber": {
+        "description": "Faz uma pessoa ou um agente seguir os comentários do projeto, com o motivo `MANUAL` ao lado de qualquer outro. Responde 404 para quem não enxerga o projeto. Repetir o pedido não tem efeito adicional.",
+        "response": "A inscrição da pessoa, no formato de `GET /projects/{id}/subscribers`.",
+        "summary": "Inscrever alguém em um projeto"
+      },
       "addASubscriber": {
         "description": "Faz uma pessoa ou um agente seguir a tarefa, com o motivo `MANUAL` ao lado de qualquer outro. Responde 404 para quem não enxerga a tarefa. Repetir o pedido não tem efeito adicional.",
         "response": "A inscrição da pessoa, no formato de `GET /tasks/{id}/subscribers`.",
@@ -2081,6 +2086,10 @@
       "listATaskSSubscribers": {
         "description": "Lista os usuários ativos inscritos na tarefa, da inscrição mais antiga à mais recente. Esses usuários recebem notificações de novos comentários.",
         "summary": "Listar os inscritos de uma tarefa"
+      },
+      "removeAProjectSubscriber": {
+        "description": "Tira a pessoa de quem segue os comentários do projeto, quaisquer que sejam os motivos. Uma menção ou um comentário posterior pode inscrevê-la de novo. Para quem não segue o projeto, a resposta é o mesmo sucesso.",
+        "summary": "Tirar alguém de quem segue um projeto"
       },
       "removeASubscriber": {
         "description": "Tira a pessoa de quem segue a tarefa, quaisquer que sejam os motivos. Uma atribuição, menção ou comentário posterior pode inscrevê-la de novo. Para quem não segue a tarefa, a resposta é o mesmo sucesso.",
@@ -2107,6 +2116,10 @@
       "unsubscribeFromATask": {
         "description": "Remove a inscrição de quem faz a chamada, independentemente do motivo da inscrição. Uma atribuição, menção ou comentário posterior pode voltar a inscrever a pessoa na tarefa.",
         "summary": "Cancelar a inscrição em uma tarefa"
+      },
+      "whoCanFollowAProject": {
+        "description": "Lista as pessoas e os agentes ativos que enxergam o projeto, com a busca e a paginação de `GET /people`. Um agente enxerga o que o dono enxerga.",
+        "summary": "Quem pode seguir um projeto"
       },
       "whoCanFollowATask": {
         "description": "Lista as pessoas e os agentes ativos que enxergam a tarefa, com a busca e a paginação de `GET /people`. Um agente enxerga o que o dono enxerga.",

@@ -2068,6 +2068,11 @@
       "theStatusesInTheirNew": "The statuses, in their new order."
     },
     "subscriptions": {
+      "addAProjectSubscriber": {
+        "description": "Makes a person or an agent follow the comments of the project, with the reason `MANUAL` kept next to any other. Answers 404 for someone who cannot see the project. Repeating the request has no additional effect.",
+        "response": "The person's subscription, in the shape of `GET /projects/{id}/subscribers`.",
+        "summary": "Add a subscriber to a project"
+      },
       "addASubscriber": {
         "description": "Makes a person or an agent follow the task, with the reason `MANUAL` kept next to any other. Answers 404 for someone who cannot see the task. Repeating the request has no additional effect.",
         "response": "The person's subscription, in the shape of `GET /tasks/{id}/subscribers`.",
@@ -2081,6 +2086,10 @@
       "listATaskSSubscribers": {
         "description": "Lists active subscribers to the task, oldest subscription first. These subscribers are notified when a new comment is posted.",
         "summary": "List a task's subscribers"
+      },
+      "removeAProjectSubscriber": {
+        "description": "Removes a person from the project's subscribers, whatever their reasons. A later mention or comment can subscribe them again. Someone who does not follow the comments of the project answers the same success.",
+        "summary": "Remove a subscriber from a project"
       },
       "removeASubscriber": {
         "description": "Removes a person from the task's subscribers, whatever their reasons. A later assignment, mention or comment can subscribe them again. Someone who does not follow the task answers the same success.",
@@ -2107,6 +2116,10 @@
       "unsubscribeFromATask": {
         "description": "Unsubscribes the caller from the task regardless of why they were subscribed. A later assignment, mention or comment can subscribe them again.",
         "summary": "Unsubscribe from a task"
+      },
+      "whoCanFollowAProject": {
+        "description": "Lists the active people and agents who can see the project, with the search and pagination of `GET /people`. An agent sees what its owner sees.",
+        "summary": "Who can follow a project"
       },
       "whoCanFollowATask": {
         "description": "Lists the active people and agents who can see the task, with the search and pagination of `GET /people`. An agent sees what its owner sees.",

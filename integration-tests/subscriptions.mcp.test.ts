@@ -147,6 +147,59 @@ describeIntegration("subscriptions over MCP", () => {
     ).toBe(1);
   });
 
+  // NOTE: fazer-ai/projects#1564.
+  test("project_subscribe with personHandle or personId adds and removes someone else, and refuses who cannot see the project", async () => {
+    const { write: token } = await keysFor("ana");
+    await keysFor("bia");
+    const { id } = await prisma.user.findFirstOrThrow({
+      where: { handle: "bia" },
+      select: { id: true },
+    });
+    const personId = id.toString();
+    const projectId = (
+      await toolData<{ created: { id: string } }>(token, "project_create", {
+        title: "Aberto",
+        access: "PUBLIC",
+      })
+    ).created.id;
+    const added = await toolData<SubscriptionWrite>(
+      token,
+      "project_subscribe",
+      { projectId, personHandle: "@bia" },
+    );
+    expect(added.before).toBeNull();
+    expect(added.after).toMatchObject({
+      user: { id: personId, handle: "bia" },
+      reasons: ["MANUAL"],
+    });
+    expect(
+      await toolData<SubscriptionWrite>(token, "project_subscribe", {
+        projectId,
+        personId,
+        unsubscribe: true,
+      }),
+    ).toEqual({ before: added.after, after: null });
+    expect(
+      (
+        await toolError(token, "project_subscribe", {
+          projectId,
+          personId,
+          personHandle: "bia",
+        })
+      ).code,
+    ).toBe("invalid_arguments");
+    const mine = await newProject(token, "Só meu");
+    for (const person of [{ personHandle: "bia" }, { personHandle: "ninguem" }])
+      expect(
+        (
+          await toolError(token, "project_subscribe", {
+            projectId: mine,
+            ...person,
+          })
+        ).code,
+      ).toBe("not_found");
+  });
+
   test("task_subscribe with personHandle or personId adds and removes someone else, and refuses who cannot see the task", async () => {
     const { write: token } = await keysFor("ana");
     await keysFor("bia");

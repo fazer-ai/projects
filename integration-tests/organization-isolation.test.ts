@@ -243,6 +243,7 @@ const PARAM_KIND: Record<string, IdKind> = {
   "tasks.reminderId": "reminder",
   // NOTE: fazer-ai/projects#736. Someone of B put on, or taken off, the list of who follows a task.
   "tasks.userId": "user",
+  "projects.userId": "user",
   "projects.id": "project",
   "labels.id": "label",
   "comments.id": "comment",
@@ -1331,20 +1332,28 @@ describeIntegration("an organization never reaches another's data", () => {
       a.headers,
     );
     expect(followed.status).toBe(404);
+    // NOTE: fazer-ai/projects#1564. Nor to those of a project's comment thread.
+    const ofProject = await json(
+      `/api/v1/projects/${open.id}/subscribers/${beto.id}`,
+      "PUT",
+      {},
+      a.headers,
+    );
+    expect(ofProject.status).toBe(404);
     const token = a.headers.Authorization?.replace("Bearer ", "") as string;
-    for (const unsubscribe of [false, true]) {
-      const [foreign, unknown] = await Promise.all(
-        ["beto-b", "ninguem-aqui"].map((personHandle) =>
-          callTool(token, "task_subscribe", {
-            taskId: seen.id,
-            personHandle,
-            unsubscribe,
-          }),
-        ),
-      );
-      expect(foreign?.isError).toBe(true);
-      expect(foreign?.content).toEqual(unknown?.content as never);
-    }
+    for (const [tool, entity] of [
+      ["task_subscribe", { taskId: seen.id }],
+      ["project_subscribe", { projectId: open.id }],
+    ] as const)
+      for (const unsubscribe of [false, true]) {
+        const [foreign, unknown] = await Promise.all(
+          ["beto-b", "ninguem-aqui"].map((personHandle) =>
+            callTool(token, tool, { ...entity, personHandle, unsubscribe }),
+          ),
+        );
+        expect(foreign?.isError).toBe(true);
+        expect(foreign?.content).toEqual(unknown?.content as never);
+      }
     expect(
       await prisma.entitySubscription.count({ where: { userId: beto.id } }),
     ).toBe(before);

@@ -11,11 +11,21 @@ import {
 } from "@/client/components/tasks/PickerPopover";
 import { personOption } from "@/client/components/tasks/personOption";
 import { useMe } from "@/client/contexts/MeContext";
-import { useTasksLive } from "@/client/contexts/TasksLiveContext";
+import {
+  projectCommentsKey,
+  useTasksLive,
+} from "@/client/contexts/TasksLiveContext";
+import { useResource } from "@/client/hooks/useResource";
 import { searchFollowerCandidates } from "@/client/lib/people";
 import { personLabel } from "@/client/lib/reviews";
 import { tick } from "@/client/lib/taskParts";
-import { addFollower, type Follower, removeFollower } from "@/client/lib/tasks";
+import {
+  addFollower,
+  type Follower,
+  type FollowTarget,
+  fetchProjectFollowers,
+  removeFollower,
+} from "@/client/lib/tasks";
 import { cn, errorMessage } from "@/client/lib/utils";
 
 const FACES = 4;
@@ -26,13 +36,44 @@ const FACES = 4;
 // request (fazer-ai/projects#297); `asOf` is when that read started.
 export function TaskFollowers({
   taskId,
-  followers,
-  asOf,
+  ...props
 }: {
   taskId: string;
   followers: Follower[] | undefined;
   asOf: number | undefined;
 }) {
+  return <Followers target={{ type: "TASK", id: taskId }} {...props} />;
+}
+
+// NOTE: fazer-ai/projects#1564. Who follows a project's comment thread, under it. The project's page does
+// not carry the list, so it is read when the thread opens, and again with the thread's comments, since
+// a comment subscribes whoever wrote it. A read that failed leaves the line out: the thread over it
+// says what went wrong.
+export function ProjectFollowers({ projectId }: { projectId: string }) {
+  const read = useResource(async () => {
+    const asOf = tick();
+    return { followers: await fetchProjectFollowers(projectId), asOf };
+  }, [projectId]);
+  useTasksLive(read.reload, { commentsOf: projectCommentsKey(projectId) });
+  return (
+    <Followers
+      target={{ type: "PROJECT", id: projectId }}
+      followers={read.data?.followers}
+      asOf={read.data?.asOf}
+    />
+  );
+}
+
+function Followers({
+  target,
+  followers,
+  asOf,
+}: {
+  target: FollowTarget;
+  followers: Follower[] | undefined;
+  asOf: number | undefined;
+}) {
+  const ofTask = target.type === "TASK";
   const { t } = useTranslation();
   const { showToast } = useToast();
   const me = useMe().me?.user;
@@ -85,13 +126,13 @@ export function TaskFollowers({
     setBusy((now) => new Set(now).add(person.id));
     try {
       if (add) {
-        const added = await addFollower(taskId, person.id);
+        const added = await addFollower(target, person.id);
         write([
           ...(known.current ?? []).filter(({ user }) => user.id !== person.id),
           added,
         ]);
       } else {
-        await removeFollower(taskId, person.id);
+        await removeFollower(target, person.id);
         write(
           (known.current ?? []).filter(({ user }) => user.id !== person.id),
         );
@@ -112,8 +153,8 @@ export function TaskFollowers({
         "error",
       );
     } finally {
-      // NOTE: the task and its activity, a refusal included: the list it was about may have moved.
-      invalidateComments(taskId);
+      // NOTE: the task and its activity, or the project's thread, a refusal included: the list it was about may have moved.
+      invalidateComments(ofTask ? target.id : projectCommentsKey(target.id));
       setBusy((now) => {
         const left = new Set(now);
         left.delete(person.id);
@@ -122,14 +163,17 @@ export function TaskFollowers({
     }
   };
   const load = async (query: string): Promise<PickerOption[]> =>
-    (await searchFollowerCandidates(taskId)(query)).map((person) =>
+    (await searchFollowerCandidates(target)(query)).map((person) =>
       personOption(person, t),
     );
 
   return (
     <section
       aria-label={t("task.followers.title", "Followers")}
-      className="flex flex-col gap-2 border-t border-border pt-3"
+      // NOTE: the panel's column spaces its sections, and the thread's sheet does not.
+      className={cn("flex flex-col gap-2 border-t border-border pt-3", {
+        "mt-4": !ofTask,
+      })}
       data-task-followers
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -163,10 +207,23 @@ export function TaskFollowers({
           )}
           <span className="truncate">
             {list.length === 0
-              ? t("task.followers.none", "Nobody follows this task")
-              : t("task.followers.count", "{{count}} people follow this task", {
-                  count: list.length,
-                })}
+              ? ofTask
+                ? t("task.followers.none", "Nobody follows this task")
+                : t(
+                    "projects.followers.none",
+                    "Nobody follows this conversation",
+                  )
+              : ofTask
+                ? t(
+                    "task.followers.count",
+                    "{{count}} people follow this task",
+                    { count: list.length },
+                  )
+                : t(
+                    "projects.followers.count",
+                    "{{count}} people follow this conversation",
+                    { count: list.length },
+                  )}
           </span>
         </button>
         {me && (
@@ -231,14 +288,18 @@ export function TaskFollowers({
             </ul>
           )}
           <PickerPopover
-            title={t("task.followers.pick", "Who follows the task")}
+            title={
+              ofTask
+                ? t("task.followers.pick", "Who follows the task")
+                : t("projects.followers.pick", "Who follows the conversation")
+            }
             trigger={
               <Button size="sm" variant="secondary" className="self-start">
                 <Plus aria-hidden="true" />
                 {t("task.followers.add", "Add person")}
               </Button>
             }
-            about={taskId}
+            about={target.id}
             selectedIds={ids}
             load={load}
             onToggle={set}

@@ -290,6 +290,11 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   "POST /api/v1/projects/:id/comments": { tool: "project_comment" },
   "GET /api/v1/projects/:id/tasks": { tool: "tasks_search" },
   "GET /api/v1/projects/:id/subscribers": { tool: "project_subscribers" },
+  "GET /api/v1/projects/:id/subscribers/candidates": { none: PICKER },
+  "PUT /api/v1/projects/:id/subscribers/:userId": { tool: "project_subscribe" },
+  "DELETE /api/v1/projects/:id/subscribers/:userId": {
+    tool: "project_subscribe",
+  },
   "PUT /api/v1/projects/:id/subscription": { tool: "project_subscribe" },
   "DELETE /api/v1/projects/:id/subscription": { tool: "project_subscribe" },
 

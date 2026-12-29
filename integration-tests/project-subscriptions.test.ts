@@ -3,12 +3,14 @@ import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import {
   activitiesOf,
   type Comment,
+  followProject,
   people,
   postProjectComment,
   projectReasonsByHandle,
   projectSubscribers,
   type Subscriber,
   subscribeToProject,
+  unfollowProject,
   unsubscribeFromProject,
 } from "./helpers/collaboration";
 import {
@@ -22,6 +24,7 @@ import {
 } from "./helpers/principals";
 import {
   adminKeyOf,
+  agentWithKey,
   createProject,
   okJson,
   resetTaskFixtures,
@@ -215,5 +218,120 @@ describeIntegration("project subscriptions through the real app", () => {
       expect(replay.status).toBe(404);
       expect(replay.headers.get("idempotent-replayed")).not.toBe("true");
     }
+  });
+
+  // NOTE: fazer-ai/projects#1564.
+  test("a person is added and removed by another, once each, and the changes feed says who did it to whom", async () => {
+    const { ana, asGabriel, asLucas, asAna } = await people();
+    const project = await createProject(asGabriel, { title: "P" });
+    const anaId = ana.id.toString();
+    const added = await okJson<Subscriber>(
+      await followProject(asLucas, project.id, anaId),
+    );
+    expect(added).toMatchObject({
+      user: { id: anaId, handle: "ana" },
+      reasons: ["MANUAL"],
+    });
+    expect(
+      await okJson<Subscriber>(
+        await followProject(asGabriel, project.id, anaId),
+      ),
+    ).toEqual(added);
+    // NOTE: being added is no notification.
+    expect(await prisma.notification.count({ where: { userId: ana.id } })).toBe(
+      0,
+    );
+    for (const _ of [1, 2]) {
+      const removed = await unfollowProject(asGabriel, project.id, anaId);
+      expect(removed.status).toBe(200);
+      expect(await removed.json()).toEqual({ success: true });
+    }
+    expect(await projectReasonsByHandle(asGabriel, project.id)).toEqual({});
+    const marks = async (action: string) =>
+      (await activitiesOf("PROJECT", project.id, action)).map(
+        (row) => row.meta,
+      );
+    expect(await marks("subscription.added")).toEqual([
+      { userId: anaId, reason: "MANUAL", byAnother: true },
+    ]);
+    expect(await marks("subscription.removed")).toEqual([
+      { userId: anaId, byAnother: true },
+    ]);
+    // NOTE: what a person does about themselves carries no mark, by either route.
+    await okJson(await followProject(asAna, project.id, anaId));
+    expect((await marks("subscription.added")).at(-1)).toEqual({
+      userId: anaId,
+      reason: "MANUAL",
+    });
+    await okJson(await unfollowProject(asAna, project.id, anaId));
+    // NOTE: a comment subscribes a removed person again.
+    await okJson(
+      await postProjectComment(asAna, project.id, { body: "de volta" }),
+      201,
+    );
+    expect(await projectReasonsByHandle(asGabriel, project.id)).toEqual({
+      ana: ["COMMENTER"],
+    });
+  });
+
+  test("only someone who sees the project is offered and added, anyone else is one 404, and who lost access can be taken off", async () => {
+    const { lucas, ana, admin, asGabriel, asLucas, asAna } = await people();
+    const secret = await createProject(asGabriel, {
+      title: "Segredo",
+      isPrivate: true,
+    });
+    const membership = await prisma.projectMember.create({
+      data: {
+        ...(await prisma.project
+          .findFirstOrThrow({ where: { title: "Segredo" } })
+          .then(({ id, orgId }) => ({ projectId: id, orgId }))),
+        userId: lucas.id,
+      },
+    });
+    const ofLucas = await agentWithKey(asLucas, "lucas-bot");
+    const ofAna = await agentWithKey(asAna, "ana-bot");
+    const candidates = `/api/v1/projects/${secret.id}/subscribers/candidates`;
+    const handles = (
+      await okJson<{ data: { handle: string }[] }>(
+        await api(candidates, { headers: asGabriel }),
+      )
+    ).data.map((person) => person.handle);
+    for (const seen of ["gabriel", "lucas", "lucas-bot", "admin"])
+      expect(handles).toContain(seen);
+    for (const unseen of ["ana", "ana-bot"])
+      expect(handles).not.toContain(unseen);
+
+    for (const id of [lucas.id.toString(), ofLucas.id, admin.id.toString()])
+      expect((await followProject(asGabriel, secret.id, id)).status).toBe(200);
+    const refusals = new Set<string>();
+    for (const id of [ana.id.toString(), ofAna.id, "999999"]) {
+      const res = await followProject(asGabriel, secret.id, id);
+      refusals.add(JSON.stringify([res.status, await res.text()]));
+    }
+    expect(refusals.size).toBe(1);
+    expect([...refusals][0]).toStartWith("[404,");
+
+    // NOTE: the caller has to see the project too, on all three.
+    const mine = ana.id.toString();
+    expect((await followProject(asAna, secret.id, mine)).status).toBe(404);
+    expect(
+      (await unfollowProject(asAna, secret.id, lucas.id.toString())).status,
+    ).toBe(404);
+    expect((await api(candidates, { headers: asAna })).status).toBe(404);
+
+    await prisma.projectMember.delete({
+      where: {
+        projectId_userId: {
+          projectId: membership.projectId,
+          userId: membership.userId,
+        },
+      },
+    });
+    expect(
+      (await unfollowProject(asGabriel, secret.id, lucas.id.toString())).status,
+    ).toBe(200);
+    expect(
+      Object.keys(await projectReasonsByHandle(asGabriel, secret.id)).sort(),
+    ).toEqual(["admin", "lucas-bot"]);
   });
 });

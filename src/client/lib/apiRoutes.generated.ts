@@ -172,6 +172,8 @@ export const API_ROUTE_PATTERNS: readonly string[] = [
   "/api/v1/projects/:id/move",
   "/api/v1/projects/:id/people",
   "/api/v1/projects/:id/subscribers",
+  "/api/v1/projects/:id/subscribers/:userId",
+  "/api/v1/projects/:id/subscribers/candidates",
   "/api/v1/projects/:id/subscription",
   "/api/v1/projects/:id/tasks",
   "/api/v1/projects/:id/unarchive",

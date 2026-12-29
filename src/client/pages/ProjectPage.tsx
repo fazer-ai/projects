@@ -48,6 +48,7 @@ import { ProjectGlyph } from "@/client/components/projects/ProjectGlyph";
 import { ProjectMenuButton } from "@/client/components/projects/ProjectMenu";
 import { useToast } from "@/client/components/Toast";
 import { ProjectComments } from "@/client/components/tasks/TaskComments";
+import { ProjectFollowers } from "@/client/components/tasks/TaskFollowers";
 import { usePageTrail } from "@/client/contexts/PageTrailContext";
 import { useProjectTree } from "@/client/contexts/ProjectTreeContext";
 import { useQuickCaptureTarget } from "@/client/contexts/QuickCaptureContext";
@@ -530,6 +531,7 @@ function ProjectCommentsSheet({ project }: { project: ProjectDetail }) {
           }
         }}
       />
+      <ProjectFollowers projectId={project.id} />
     </Modal>
   );
 }

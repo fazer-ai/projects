@@ -5,7 +5,10 @@ import {
 } from "@/api/features/core/principals/principals.http";
 import { searchPeople } from "@/api/features/core/principals/principals.service";
 import { viewerOf } from "@/api/features/tasks/projects/projects.service";
-import { followerCandidatesWhere } from "@/api/features/tasks/reviews/approvers.service";
+import {
+  followerCandidatesWhere,
+  projectFollowerCandidatesWhere,
+} from "@/api/features/tasks/reviews/approvers.service";
 import {
   authorizeProjectSubscription,
   listProjectSubscribers,
@@ -340,6 +343,16 @@ async function authorizedProject(
   return id;
 }
 
+async function authorizedProjectFollower(
+  actor: TaskActor,
+  params: { id: string; userId: string },
+): Promise<{ id: bigint; userId: bigint }> {
+  const id = await authorizedProject(actor, params.id);
+  const userId = parseId(params.userId);
+  if (userId === null) throw new TaskNotFoundError("person");
+  return { id, userId };
+}
+
 // NOTE: fazer-ai/projects#26. Who follows a project's comment thread, and the caller's own
 // subscription to it. The automatic ones are written by a comment on the project: its author
 // (COMMENTER) and each person it mentions (MENTIONED).
@@ -400,7 +413,8 @@ export const projectSubscriptionsController = new Elysia({
         { principal, request, headers, body, set },
         200,
         () => authorizedProject(actor, params.id),
-        (tx, id) => subscribeToProject(id, actor, tx),
+        (tx, id, changes) =>
+          subscribeToProject(id, actor, tx, actor.viewer.userId, changes),
       );
     },
     {
@@ -439,8 +453,14 @@ export const projectSubscriptionsController = new Elysia({
         { principal, request, headers, body, set },
         200,
         () => authorizedProject(actor, params.id),
-        async (tx, id) => {
-          await unsubscribeFromProject(id, actor, tx);
+        async (tx, id, changes) => {
+          await unsubscribeFromProject(
+            id,
+            actor,
+            tx,
+            actor.viewer.userId,
+            changes,
+          );
           return { success: true as const };
         },
       );
@@ -470,5 +490,138 @@ export const projectSubscriptionsController = new Elysia({
         ...idempotencyKeyHeader(),
       },
       response: errors(401, 403, 404, 409, 422, 503),
+    },
+  )
+  // NOTE: fazer-ai/projects#1564. For someone else, as on a task.
+  .get(
+    "/projects/:id/subscribers/candidates",
+    async ({ requirePrincipal, params, query, set }) => {
+      const principal = await requirePrincipal();
+      const id = await projectRef(principal.orgId, params.id);
+      const among =
+        id === null
+          ? null
+          : await projectFollowerCandidatesWhere(viewerOf(principal), id);
+      if (!among) {
+        set.status = 404;
+        return {
+          error: translate("errors.projectNotFound", "Project not found"),
+        };
+      }
+      return serializePeoplePage(
+        await searchPeople({
+          orgId: principal.orgId,
+          q: query.q,
+          kind: query.kind,
+          limit: query.limit,
+          offset: query.offset,
+          among,
+        }),
+      );
+    },
+    {
+      requireScope: "read",
+      params: IdParam,
+      query: PEOPLE_QUERY,
+      detail: {
+        ...doc(
+          docText(
+            "openapi.subscriptions.whoCanFollowAProject.summary",
+            "Who can follow a project",
+          ),
+          docText(
+            "openapi.subscriptions.whoCanFollowAProject.description",
+            "Lists the active people and agents who can see the project, with the search and pagination of `GET /people`. An agent sees what its owner sees.",
+          ),
+        ),
+        ...successResponses({
+          200: jsonResponse(
+            docText("openapi.subscriptions.aPageOfPeople", "A page of people."),
+          ),
+        }),
+      },
+      response: errors(401, 403, 404, 503),
+    },
+  )
+  .put(
+    "/projects/:id/subscribers/:userId",
+    async ({ requirePrincipal, params, body, set, headers, request }) => {
+      const principal = await requirePrincipal();
+      const actor = actorOf(principal);
+      return taskWrite(
+        { principal, request, headers, body, set },
+        200,
+        () => authorizedProjectFollower(actor, params),
+        (tx, { id, userId }, changes) =>
+          subscribeToProject(id, actor, tx, userId, changes),
+      );
+    },
+    {
+      requireScope: "write",
+      params: FOLLOWER_PARAMS,
+      detail: {
+        ...doc(
+          docText(
+            "openapi.subscriptions.addAProjectSubscriber.summary",
+            "Add a subscriber to a project",
+          ),
+          docText(
+            "openapi.subscriptions.addAProjectSubscriber.description",
+            "Makes a person or an agent follow the comments of the project, with the reason `MANUAL` kept next to any other. Answers 404 for someone who cannot see the project. Repeating the request has no additional effect.",
+          ),
+        ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.subscriptions.addAProjectSubscriber.response",
+              "The person's subscription, in the shape of `GET /projects/{id}/subscribers`.",
+            ),
+          ),
+        }),
+        ...idempotencyKeyHeader(),
+      },
+      response: taskWriteErrors(401, 403, 404, 422, 503),
+    },
+  )
+  .delete(
+    "/projects/:id/subscribers/:userId",
+    async ({ requirePrincipal, params, body, set, headers, request }) => {
+      const principal = await requirePrincipal();
+      const actor = actorOf(principal);
+      return taskWrite(
+        { principal, request, headers, body, set },
+        200,
+        () => authorizedProjectFollower(actor, params),
+        async (tx, { id, userId }, changes) => {
+          await unsubscribeFromProject(id, actor, tx, userId, changes);
+          return { success: true as const };
+        },
+      );
+    },
+    {
+      requireScope: "write",
+      params: FOLLOWER_PARAMS,
+      detail: {
+        ...doc(
+          docText(
+            "openapi.subscriptions.removeAProjectSubscriber.summary",
+            "Remove a subscriber from a project",
+          ),
+          docText(
+            "openapi.subscriptions.removeAProjectSubscriber.description",
+            "Removes a person from the project's subscribers, whatever their reasons. A later mention or comment can subscribe them again. Someone who does not follow the comments of the project answers the same success.",
+          ),
+        ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.subscriptions.thePersonIsNoLonger",
+              "The person is no longer subscribed.",
+            ),
+          ),
+        }),
+        ...idempotencyKeyHeader(),
+      },
+      response: taskWriteErrors(401, 403, 404, 422, 503),
     },
   );

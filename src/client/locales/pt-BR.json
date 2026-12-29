@@ -2073,6 +2073,13 @@
       "sharing": "Não foi possível salvar a privacidade e os membros.",
       "unarchive": "Não foi possível desarquivar o projeto."
     },
+    "followers": {
+      "count_one": "{{count}} pessoa segue esta conversa",
+      "count_many": "{{count}} pessoas seguem esta conversa",
+      "count_other": "{{count}} pessoas seguem esta conversa",
+      "none": "Ninguém segue esta conversa",
+      "pick": "Quem segue a conversa"
+    },
     "form": {
       "color": "Cor",
       "create": "Criar",

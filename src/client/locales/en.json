@@ -2032,6 +2032,12 @@
       "sharing": "Could not save privacy and members.",
       "unarchive": "Could not unarchive the project."
     },
+    "followers": {
+      "count_one": "{{count}} person follows this conversation",
+      "count_other": "{{count}} people follow this conversation",
+      "none": "Nobody follows this conversation",
+      "pick": "Who follows the conversation"
+    },
     "form": {
       "color": "Color",
       "create": "Create",

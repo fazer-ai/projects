@@ -538,7 +538,7 @@ const SUBSCRIBER_FIELDS =
 
 // NOTE: The subscription as it is now, read inside the write's transaction, then the same service the
 // REST PUT or DELETE calls, so `before` and `after` bracket exactly that write. It is the caller's own,
-// or a person's, on a task (fazer-ai/projects#736).
+// or another person's (fazer-ai/projects#736).
 async function writeSubscription(
   entity: SubscribedEntity,
   unsubscribe: boolean,
@@ -580,7 +580,7 @@ const TASK_SUBSCRIBERS = defineTool({
 const personNotFound = () => new TaskNotFoundError("person");
 
 // NOTE: handles are looked up across organizations, so one from outside this organization that is not on
-// the task's list answers as an unknown one, on the way out too, where nothing else checks the person.
+// the task's list, or the project's, answers as an unknown one, on the way out too, where nothing else checks the person.
 async function followerNamed(
   args: { personId?: string | number; personHandle?: string },
   entity: SubscribedEntity,
@@ -600,6 +600,35 @@ async function followerNamed(
   return id;
 }
 
+const PERSON_ARGS = {
+  personId: Type.Optional(
+    IdArg("The person or agent to add or remove, by user id."),
+  ),
+  personHandle: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 64,
+      description:
+        "The person or agent to add or remove, by handle, with or without the @.",
+    }),
+  ),
+};
+
+function requireOnePerson(args: {
+  personId?: unknown;
+  personHandle?: unknown;
+}): void {
+  if (args.personId !== undefined && args.personHandle !== undefined) {
+    throw new McpToolError(
+      "invalid_arguments",
+      translate(
+        "errors.mcpFollower",
+        "Name the person with personId or personHandle, not both",
+      ),
+    );
+  }
+}
+
 const TASK_SUBSCRIBE = defineTool({
   name: "task_subscribe",
   description: `Follow a task yourself, with the reason MANUAL kept next to any reason you already had, or stop following it with unsubscribe: true, whatever your reasons (a later assignment, mention or comment subscribes you again). With personId or personHandle, one of them, the same for someone else: a person or an agent, who must see the task to be added; the task's activity says who did it. Both are idempotent. Returns { before, after }: the subscription, ${SUBSCRIBER_FIELDS}, or null when that person does not follow the task (after is always null for unsubscribe). A task you cannot see, and a person who is unknown or cannot see it, is not_found. Same rules as PUT and DELETE /api/v1/tasks/:id/subscription, and /api/v1/tasks/:id/subscribers/:userId for someone else.`,
@@ -608,28 +637,10 @@ const TASK_SUBSCRIBE = defineTool({
   input: Type.Object({
     taskId: TaskIdArg,
     unsubscribe: Type.Optional(Type.Boolean()),
-    personId: Type.Optional(
-      IdArg("The person or agent to add or remove, by user id."),
-    ),
-    personHandle: Type.Optional(
-      Type.String({
-        minLength: 1,
-        maxLength: 64,
-        description:
-          "The person or agent to add or remove, by handle, with or without the @.",
-      }),
-    ),
+    ...PERSON_ARGS,
   }),
   prepare: async (args, { principal }) => {
-    if (args.personId !== undefined && args.personHandle !== undefined) {
-      throw new McpToolError(
-        "invalid_arguments",
-        translate(
-          "errors.mcpFollower",
-          "Name the person with personId or personHandle, not both",
-        ),
-      );
-    }
+    requireOnePerson(args);
     const id = await requireTaskToolId(
       principal.orgId,
       args.taskId,
@@ -672,14 +683,16 @@ const PROJECT_SUBSCRIBERS = defineTool({
 
 const PROJECT_SUBSCRIBE = defineTool({
   name: "project_subscribe",
-  description: `Follow a project's comment thread yourself, with the reason MANUAL kept next to any reason you already had, or leave it with unsubscribe: true, whatever your reasons (a later comment or mention subscribes you again). It does not touch your subscriptions to the project's tasks. Both are idempotent. Returns { before, after }: your own subscription, ${SUBSCRIBER_FIELDS}, or null when you do not follow the project (after is always null for unsubscribe). A project you cannot see is not_found. Same rules as PUT and DELETE /api/v1/projects/:id/subscription.`,
+  description: `Follow a project's comment thread yourself, with the reason MANUAL kept next to any reason you already had, or leave it with unsubscribe: true, whatever your reasons (a later comment or mention subscribes you again). With personId or personHandle, one of them, the same for someone else: a person or an agent, who must see the project to be added; changes_since says who did it. It does not touch any subscription to the project's tasks. Both are idempotent. Returns { before, after }: the subscription, ${SUBSCRIBER_FIELDS}, or null when that person does not follow the project (after is always null for unsubscribe). A project you cannot see, and a person who is unknown or cannot see it, is not_found. Same rules as PUT and DELETE /api/v1/projects/:id/subscription, and /api/v1/projects/:id/subscribers/:userId for someone else.`,
   mode: "write",
   scope: "write",
   input: Type.Object({
     projectId: ProjectIdArg,
     unsubscribe: Type.Optional(Type.Boolean()),
+    ...PERSON_ARGS,
   }),
   prepare: async (args, { principal }) => {
+    requireOnePerson(args);
     const id = await requireProjectToolId(
       principal.orgId,
       args.projectId,
@@ -688,13 +701,16 @@ const PROJECT_SUBSCRIBE = defineTool({
     await authorizeProjectSubscription(viewerOf(principal), id);
     return id;
   },
-  handler: async (args, context) =>
-    writeSubscription(
-      { type: "PROJECT", id: context.prepared },
+  handler: async (args, context) => {
+    const entity: SubscribedEntity = { type: "PROJECT", id: context.prepared };
+    return writeSubscription(
+      entity,
       args.unsubscribe === true,
       context,
       { subscribe: subscribeToProject, unsubscribe: unsubscribeFromProject },
-    ),
+      await followerNamed(args, entity, context),
+    );
+  },
 });
 
 export const COLLABORATION_TOOLS = [

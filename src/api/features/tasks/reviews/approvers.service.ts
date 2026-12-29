@@ -1,5 +1,6 @@
 import type { Prisma } from "@/../generated/prisma/client";
 import {
+  isProjectVisible,
   type ProjectViewer,
   projectAudiences,
 } from "@/api/features/tasks/projects/projects.service";
@@ -54,4 +55,12 @@ export async function followerCandidatesWhere(
     select: { projectId: true },
   });
   return task && seesProjectWhere(task.projectId);
+}
+
+// NOTE: fazer-ai/projects#1564. The same for a project's comment thread.
+export async function projectFollowerCandidatesWhere(
+  viewer: ProjectViewer,
+  id: bigint,
+): Promise<Prisma.UserWhereInput | null> {
+  return (await isProjectVisible(viewer, id)) ? seesProjectWhere(id) : null;
 }
