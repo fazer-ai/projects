@@ -24,7 +24,10 @@ import {
   projectAudienceSnapshots,
   projectAudiences,
 } from "@/api/features/tasks/projects/projects.service";
-import { cancelReminderJobs } from "@/api/features/tasks/reminders/reminders.schedule";
+import {
+  cancelReminderJobs,
+  lockTaskStatuses,
+} from "@/api/features/tasks/reminders/reminders.schedule";
 // NOTE: A deliberate import cycle, as the tasks service has with the reviews service.
 import { settleReviews } from "@/api/features/tasks/reviews/reviews.service";
 import { SUBSCRIPTION_LOCK_KEY } from "@/api/features/tasks/subscriptions/subscriptions.store";
@@ -986,6 +989,9 @@ export async function mergeTask(
   const { viewer } = actor;
   return inTransaction(client, changes, async (tx, emit) => {
     const { source, target } = await preparePair(tx, viewer, id, intoId);
+    // NOTE: fazer-ai/projects#1360. The statuses their reminders are re-planned by at the end, before the
+    // tree's lock: a linked create holds its status while it waits for the tree.
+    await lockTaskStatuses(tx, [id, intoId]);
     // NOTE: the SUBTASK_OF tree's lock, after the tasks as `createTaskLink` takes it: the cycle check
     // below holds only while nobody else changes the tree.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${TASK_LINK_TREE_LOCK_KEY}::bigint)`;
@@ -1688,6 +1694,8 @@ export async function unmergeTask(
     if (head.mergedIntoId !== intoId) throw new TaskMergeError("target_merged");
     const { source, target } = await lockPair(tx, viewer, id, intoId);
     if (target.mergedIntoId !== null) throw new TaskMergeError("target_merged");
+    // NOTE: before the tree's lock, as in the merge.
+    await lockTaskStatuses(tx, [id, intoId]);
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${TASK_LINK_TREE_LOCK_KEY}::bigint)`;
     const mergedAt = new Date(manifest.mergedAt);
     const comments = ids(manifest.comments);

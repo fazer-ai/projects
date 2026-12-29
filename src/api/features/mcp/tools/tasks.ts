@@ -339,18 +339,22 @@ const TASK_CREATE = defineTool({
     // rule, and the linked tasks locked first, as on the REST route (Codex r2 on #1346).
     const tx = writeClient({ client });
     return activitiesLast(tx, async () => {
-      await lockLinkTargets(
-        tx,
-        viewerOf(principal),
-        prepared.links,
-        prepared.projectId,
-      );
+      const place = {
+        projectId: prepared.projectId,
+        statusId: statusOf(args.statusId),
+        labelIds: await labelsOf(
+          args.labelIds,
+          args.labels,
+          client,
+          principal.orgId,
+        ),
+      };
+      await lockLinkTargets(tx, viewerOf(principal), prepared.links, place);
       const actor = actorOf(principal);
       const { withoutAccess, ...task } = await createTask(
         {
+          ...place,
           title: args.title,
-          projectId: prepared.projectId,
-          statusId: statusOf(args.statusId),
           description: args.description,
           priority: args.priority,
           ...datesOf(args),
@@ -359,12 +363,6 @@ const TASK_CREATE = defineTool({
             args.assigneeIds,
             args.assigneeHandles,
             client,
-          ),
-          labelIds: await labelsOf(
-            args.labelIds,
-            args.labels,
-            client,
-            principal.orgId,
           ),
         },
         actor,

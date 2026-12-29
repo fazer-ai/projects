@@ -249,22 +249,25 @@ export const tasksController = new Elysia({
         // linked tasks are locked first, before the create's own locks (`lockLinkTargets`).
         async (tx, { projectId, links }, changes) =>
           activitiesLast(tx, async () => {
-            await lockLinkTargets(tx, actor.viewer, links, projectId);
+            const place = {
+              projectId,
+              statusId:
+                body.statusId === undefined
+                  ? undefined
+                  : parseRef(body.statusId, "unknown_status"),
+              labelIds: parseRefs(body.labelIds, "unknown_label"),
+            };
+            await lockLinkTargets(tx, actor.viewer, links, place);
             const created = await createTask(
               {
+                ...place,
                 title: body.title,
-                projectId,
-                statusId:
-                  body.statusId === undefined
-                    ? undefined
-                    : parseRef(body.statusId, "unknown_status"),
                 description: body.description,
                 priority: body.priority,
                 startAt: body.startAt,
                 dueAt: body.dueAt,
                 timezone: body.timezone,
                 assigneeIds: parseRefs(body.assigneeIds, "unknown_assignee"),
-                labelIds: parseRefs(body.labelIds, "unknown_label"),
               },
               actor,
               tx,

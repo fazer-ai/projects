@@ -238,6 +238,8 @@ describe("reorderTasks", () => {
     // recurring, so both come back empty.
     mockQueryRaw
       .mockResolvedValueOnce([] as never) // datesAndRollSeqFor(seen)
+      .mockResolvedValueOnce([] as never) // FOR SHARE lock on the project
+      .mockResolvedValueOnce([] as never) // FOR SHARE lock on the workflow's statuses
       .mockResolvedValueOnce([] as never) // FOR UPDATE lock on the project's tasks
       .mockResolvedValueOnce([] as never) // datesAndRollSeqFor(locked)
       .mockResolvedValueOnce([

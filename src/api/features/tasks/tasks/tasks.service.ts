@@ -77,7 +77,10 @@ import {
   type RecurrenceView,
   serializeRecurrence,
 } from "@/api/features/tasks/recurrence/recurrence.rules";
-import { syncTaskReminders } from "@/api/features/tasks/reminders/reminders.schedule";
+import {
+  lockTaskStatuses,
+  syncTaskReminders,
+} from "@/api/features/tasks/reminders/reminders.schedule";
 import {
   APPROVAL_SELECT,
   type ApprovalView,
@@ -1419,22 +1422,81 @@ export async function authorizeDestination(
 // which touch `sortOrder`: this lock covers only the operations that actually write it. Negated, so
 // a lock keyed by a real (always positive) project id can never collide with a fixed key like
 // `PROJECT_TREE_LOCK_KEY` or `SETUP_ADVISORY_LOCK_KEY`.
-// NOTE: fazer-ai/projects#1242. The destination's locks a create takes, in its order (the project's
-// row, then its order lock), for a linked create that must take them before it locks the tasks its
-// links name (`lockLinkTargets`).
-export async function lockCreateDestination(
-  tx: TransactionClient,
-  projectId: bigint,
-): Promise<void> {
-  await lockDestination(tx, projectId);
-  await lockTaskOrder(tx, projectId);
-}
-
+// NOTE: fazer-ai/projects#1360. The order lock comes after the statuses a write picks from, in every
+// write that takes both holding the project FOR SHARE (a create, a move, a restore, a reorder), the
+// status of a task whose reminders are re-planned at the end included: a replacement of the statuses holds one and waits for the next, so one write holding the
+// order lock and asking for a status, with another holding a status and asking for the order lock,
+// closes a cycle through it. A project merge holds the project FOR UPDATE, so none runs beside it.
 async function lockTaskOrder(
   tx: TransactionClient,
   projectId: bigint,
 ): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(${-projectId}::bigint)`;
+}
+
+// NOTE: fazer-ai/projects#1242. The locks `createTask` takes before its insert, in its order, for a
+// linked create that must take them before it locks the tasks its links name (`lockLinkTargets`).
+// Answers the project, null when it is an Inbox that does not exist yet.
+export interface CreatePlace {
+  projectId: bigint | null;
+  statusId?: bigint;
+  labelIds?: readonly bigint[];
+}
+
+export async function lockCreateDestination(
+  tx: TransactionClient,
+  viewer: ProjectViewer,
+  place: CreatePlace,
+): Promise<bigint | null> {
+  const { projectId } = await lockPlace(tx, viewer, place);
+  await requireLabels(tx, dedupe(place.labelIds) ?? [], viewer.orgId);
+  if (projectId !== null) await lockTaskOrder(tx, projectId);
+  return projectId;
+}
+
+// NOTE: where a new task lands: the project's row, its workflow and the status, locked in that order.
+async function lockPlace(
+  tx: TransactionClient,
+  viewer: ProjectViewer,
+  place: CreatePlace,
+): Promise<{
+  projectId: bigint | null;
+  workflowId: bigint;
+  status: StatusRow;
+}> {
+  let projectId: bigint | null;
+  if (place.projectId === null) {
+    // NOTE: A task without a project is captured in the Inbox of whoever the caller sees as: a
+    // person's own, and for an agent its owner's (fazer-ai/projects#80). The task is still
+    // authored by the agent. An Inbox that does not exist yet is created after the status, people
+    // and label locks: its insert takes the organization's number counter, held to the commit, and
+    // a capture waiting on a label with the counter held closed a cycle with a label delete and a
+    // restore (Codex r8 on #730). It is born in the default workflow.
+    const inbox = await findInbox(viewer.visibleAs, viewer.orgId, tx);
+    if (inbox) await lockDestination(tx, inbox.id);
+    projectId = inbox?.id ?? null;
+  } else {
+    projectId = await requireTaskProject(tx, viewer, place.projectId);
+  }
+  // NOTE: the default workflow key-share locked before its status, the order the Inbox's insert
+  // takes them in: a status replacement holds the workflow and waits on its statuses, so a status
+  // held first would wait on it from the insert and close a cycle (Codex r9 on #730).
+  const workflowId =
+    projectId === null
+      ? await lockDefaultWorkflow(tx, viewer.orgId)
+      : await projectWorkflow(tx, projectId);
+  const status = await statusIn(tx, place.statusId, workflowId);
+  return { projectId, workflowId, status };
+}
+
+function statusIn(
+  tx: TransactionClient,
+  statusId: bigint | undefined,
+  workflowId: bigint,
+): Promise<StatusRow> {
+  return statusId === undefined
+    ? defaultStatus(tx, workflowId)
+    : requireStatus(tx, statusId, workflowId);
 }
 
 async function lastSortOrder(
@@ -1945,7 +2007,9 @@ export async function inTransaction<T>(
   const runThenReplan = async (tx: TransactionClient, events: TaskEvent[]) =>
     activitiesLast(tx, async () => {
       const result = await run(tx, (event) => {
-        touched.add(event.taskId);
+        // NOTE: fazer-ai/projects#1360. A link moves no date and closes nothing, and the re-plan would
+        // ask for the status of a linked task nobody locked, holding the subtask tree.
+        if (event.action !== "links") touched.add(event.taskId);
         events.push(event);
       });
       await replan(tx);
@@ -2151,36 +2215,15 @@ export async function createTask(
   const timezone = canonicalTimezone(input.timezone ?? actor.timezone);
   const { viewer } = actor;
   return inTransaction(client, changes, async (tx, emit) => {
-    let projectId: bigint | null;
+    const place = await lockPlace(tx, viewer, {
+      projectId: input.projectId ?? null,
+      statusId: input.statusId,
+    });
+    let { projectId, status } = place;
     // NOTE: The Inbox's OWN `project.created`, if this call is what creates it, deferred until
     // every blocking operation below (the status and label locks) is done: see the NOTE on
     // `recordInboxCreated`.
     let newInboxOwnerId: bigint | null = null;
-    if (input.projectId == null) {
-      // NOTE: A task without a project is captured in the Inbox of whoever the caller sees as: a
-      // person's own, and for an agent its owner's (fazer-ai/projects#80). The task is still
-      // authored by the agent. An Inbox that does not exist yet is created after the status, people
-      // and label locks below: its insert takes the organization's number counter, held to the
-      // commit, and a capture waiting on a label with the counter held closed a cycle with a label
-      // delete and a restore (Codex r8 on #730). It is born in the default workflow.
-      const inbox = await findInbox(viewer.visibleAs, viewer.orgId, tx);
-      if (inbox) await lockDestination(tx, inbox.id);
-      projectId = inbox?.id ?? null;
-    } else {
-      projectId = await requireTaskProject(tx, viewer, input.projectId);
-    }
-    // NOTE: the default workflow key-share locked before its status, the order the Inbox's insert
-    // takes them in: a status replacement holds the workflow and waits on its statuses, so a status
-    // held first would wait on it from the insert and close a cycle (Codex r9 on #730).
-    const workflowId =
-      projectId === null
-        ? await lockDefaultWorkflow(tx, viewer.orgId)
-        : await projectWorkflow(tx, projectId);
-    const statusIn = (workflow: bigint) =>
-      input.statusId === undefined
-        ? defaultStatus(tx, workflow)
-        : requireStatus(tx, input.statusId, workflow);
-    let status = await statusIn(workflowId);
     const dates = resolveDates({
       current: {
         startAt: null,
@@ -2208,8 +2251,8 @@ export async function createTask(
       // NOTE: an Inbox someone else created meanwhile may already be in another workflow, and the
       // status has to be one of its own (Codex r9 on #730).
       const inboxWorkflowId = await projectWorkflow(tx, projectId);
-      if (inboxWorkflowId !== workflowId)
-        status = await statusIn(inboxWorkflowId);
+      if (inboxWorkflowId !== place.workflowId)
+        status = await statusIn(tx, input.statusId, inboxWorkflowId);
     }
     const priority = input.priority ?? 0;
     // NOTE: A task created straight into a DONE status is born completed.
@@ -3193,8 +3236,9 @@ export async function moveTask(
     const row = await lockVisibleTask(tx, viewer, id);
     const target = await requireTaskProject(tx, viewer, projectId);
     if (target === row.projectId) return detailOf(tx, viewer, row);
-    const sortOrder = await reserveSortOrders(tx, target, 1);
     const status = await statusForProject(tx, row.statusId, target);
+    if (status === null) await lockTaskStatuses(tx, [id]);
+    const sortOrder = await reserveSortOrders(tx, target, 1);
     await tx.task.update({
       where: { id },
       data: { projectId: target, sortOrder, ...statusData(status) },
@@ -3294,6 +3338,13 @@ export async function reorderTasks(
     // under the locks, where it can no longer change.
     const { projectId } = seen[0] as { projectId: bigint };
 
+    // NOTE: fazer-ai/projects#1360. The statuses before the order lock, as every write takes them (the
+    // NOTE on `lockTaskOrder`), all of the workflow in id order: the target's, the one a recurring
+    // task's roll picks, and those the tasks' reminders are planned by. The project share-locked
+    // first, so its workflow cannot change. The target is checked below, once the tasks are.
+    await lockDestination(tx, projectId);
+    const workflowId = await projectWorkflow(tx, projectId);
+    await lockStatusesForRemap(tx, workflowId, []);
     // NOTE: Same lock `reserveSortOrders` takes: without it, a concurrent create/move/merge append
     // can read the order this reorder is about to change and land its new task's row between two
     // this reorder just moved (see the NOTE on `lockTaskOrder`).
@@ -3321,11 +3372,7 @@ export async function reorderTasks(
     const moves = new Map<bigint, StatusMove>();
     const outcomes = new Map<bigint, OccurrenceOutcome>();
     if (statusId !== undefined) {
-      const status = await requireStatus(
-        tx,
-        statusId,
-        await projectWorkflow(tx, projectId),
-      );
+      const status = await requireStatus(tx, statusId, workflowId);
       const rows = await tx.task.findMany({
         where: { id: { in: ids } },
         select: {
@@ -3737,12 +3784,14 @@ async function restoreTarget(
   }
   // NOTE: a Pessoal that does not exist yet takes the organization's number counter when it is
   // inserted, held to the commit, so the statuses the restore remaps through are locked first, in
-  // the default workflow the Pessoal is born in (Codex r11 on #730); `restoreTask` ranks them later
-  // under the locks this already holds.
+  // the default workflow the Pessoal is born in (Codex r11 on #730), or the task's own when it keeps
+  // it (#1360); `restoreTask` asks for them later under the locks this already holds.
   if (!(await findInbox(viewer.visibleAs, viewer.orgId, tx))) {
     const workflowId = await lockDefaultWorkflow(tx, viewer.orgId);
     if ((await statusWorkflow(tx, row.statusId)) !== workflowId)
       await lockStatusesForRemap(tx, workflowId, [row.statusId]);
+    else
+      await tx.$queryRaw`SELECT "id" FROM "task_statuses" WHERE "id" = ${row.statusId} FOR SHARE`;
   }
   const inbox = await ensureInbox(viewer.visibleAs, viewer.orgId, tx);
   if (!inbox) throw new TaskNotFoundError("project");
@@ -3793,12 +3842,13 @@ export async function restoreTask(
     }
     const target = await restoreTarget(tx, viewer, row);
     const moved = target !== row.projectId;
-    const sortOrder = moved
-      ? await reserveSortOrders(tx, target, 1)
-      : undefined;
     const status = moved
       ? await statusForProject(tx, row.statusId, target)
       : null;
+    if (status === null) await lockTaskStatuses(tx, [id]);
+    const sortOrder = moved
+      ? await reserveSortOrders(tx, target, 1)
+      : undefined;
     await tx.task.update({
       where: { id },
       data: {

@@ -76,8 +76,8 @@ Four properties hold it together, each with a test in `integration-tests/reviews
 | caller | locks it may hold when it settles | does the settling wait | how its activities are held | publishes `tasks.changed` |
 | --- | --- | --- | --- | --- |
 | `updateTask`, `completeTask`, `deleteTask` | its task `FOR UPDATE`; a project row and status and label rows `FOR SHARE` | no: it settles its own task, which it holds | `inTransaction` of the tasks service | yes: the write's own event for each task it settles (it settles no other) |
-| `moveTask` | its task; the target project `FOR SHARE` and its order lock | no: its own task | the same | the same |
-| `reorderTasks` | the project's order lock and every task of the project, `FOR UPDATE` | no: its own tasks | the same | the same |
+| `moveTask` | the target project `FOR SHARE`; its task; the statuses it is remapped through; the target's order lock | no: its own task | the same | the same |
+| `reorderTasks` | the project `FOR SHARE` and its workflow's statuses; the project's order lock and every task of the project, `FOR UPDATE` | no: its own tasks | the same | the same |
 | `requestReview`, `cancelReview`, `requestReviewChanges` | the task (they do not settle: they answer under it) | no | `inTransaction` of the tasks service | yes: the write's own event |
 | `approveReview` | the task, then what `completeTask` takes | no | its own `activitiesLast`, around the completion | yes: the completion's event |
 | `updateProject` | the project row; no task | no: `SKIP LOCKED` | `inTransaction` of the projects service | yes: the events `settleProjectReviews` returns, as `{ task }` entries of the write's `ProjectChange` list |

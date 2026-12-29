@@ -14,12 +14,14 @@ import {
   LinkRuleError,
 } from "@/api/features/tasks/links/links.rules";
 import {
-  findInbox,
+  ensureInbox,
   type ProjectViewer,
   privacyWhere,
+  recordInboxCreated,
 } from "@/api/features/tasks/projects/projects.service";
 import { compareIds } from "@/api/features/tasks/tasks/tasks.rules";
 import {
+  type CreatePlace,
   isTaskVisible,
   lockCreateDestination,
   requireVisibleTask,
@@ -231,56 +233,68 @@ export interface NewTaskLink {
   taskId: bigint;
 }
 
-// NOTE: the locks of a linked create, taken before the create's own: the destination project's row
-// and its order lock, as `createTask` takes them, and every task a link names, FOR SHARE. The other
+// NOTE: the locks of a linked create, taken before the create's own: the ones `createTask` takes, in
+// its order, down to the destination's order lock, and every task a link names, FOR SHARE. The other
 // writes take these same locks in orders that contradict each other (a move holds its task and then
 // the order lock, a reorder holds the order lock and then every task of the project, a merge holds
 // its two tasks in id order wherever they are), so no fixed order fits all three
-// (fazer-ai/projects#1356). The create waits for the destination holding nothing else, and then
-// takes the tasks without waiting. When one is held it lets go of everything, waits for that one
-// alone, lets go of it too and starts again: it never waits for one of these while holding another,
-// so none of those writes can deadlock with it. The destination it waited for is kept, never let go
-// and tried again: each of several creates queued behind one order lock would hand it to the next
-// in the queue and go back to its end (Codex r1 on #1358).
+// (fazer-ai/projects#1356). The create waits for the order lock as a plain create does, with only its
+// project, status and labels held, and then takes the tasks without waiting. When one is held it lets
+// go of everything, waits for that one alone, lets go of it too and starts again: it never waits for
+// the order lock or a task while holding the other, so none of those writes can deadlock with it. The
+// order lock it waited for is kept, never let go and tried again: each of several creates queued
+// behind one would hand it to the next in the queue and go back to its end (Codex r1 on #1358).
 // Each target is checked visible once held (the check `createTaskLink` runs). A create with no
-// project goes to the Inbox, whose locks are these too. An Inbox that does not exist yet has no
-// order for anyone to hold.
+// project goes to the Inbox, whose locks are these too.
 // The subtask tree's lock comes after them when a link is a SUBTASK_OF, as a merge holds its tasks,
 // then that lock, then the subscriptions' one, which the create takes later.
+// NOTE: fazer-ai/projects#1360. An Inbox that does not exist yet has no order to hold, and it is
+// created last, so its insert's number counter is never held while waiting for the tree. One born
+// meanwhile may have its order held by a create that waits for the tree this one holds, so this one
+// starts again with it. One created here is seen by nobody until the commit.
 // `createTask` and `linkCreatedTask` take these locks again, which a transaction already holding
-// them passes straight through.
+// them passes straight through. The caller runs all of it in one `activitiesLast`, which holds the
+// Inbox's own activity to the end.
 export async function lockLinkTargets(
   tx: TransactionClient,
   viewer: ProjectViewer,
   links: readonly NewTaskLink[],
-  projectId: bigint | null,
+  place: CreatePlace,
 ): Promise<void> {
   if (links.length === 0) return;
   const ids = [...new Set(links.map((link) => link.taskId))].sort(compareIds);
-  const destination =
-    projectId ??
-    (await findInbox(viewer.visibleAs, viewer.orgId, tx))?.id ??
-    null;
   // NOTE: rolling back to a savepoint is what releases a lock before the transaction ends.
   await tx.$executeRaw`SAVEPOINT linked_create`;
   for (;;) {
-    if (destination !== null) await lockCreateDestination(tx, destination);
+    const destination = await lockCreateDestination(tx, viewer, place);
     const rows = await tx.$queryRaw<
       Array<{ id: bigint }>
     >`SELECT "id" FROM "tasks" WHERE "id" = ANY(${ids}::bigint[]) ORDER BY "id" FOR SHARE SKIP LOCKED`;
     const held = new Set(rows.map((row) => row.id));
     const busy = ids.find((id) => !held.has(id));
-    if (busy === undefined) break;
-    await tx.$executeRaw`ROLLBACK TO SAVEPOINT linked_create`;
-    // NOTE: a task that is gone is refused here, since it would never be free.
-    await requireVisibleTask(tx, viewer, busy);
+    if (busy !== undefined) {
+      await tx.$executeRaw`ROLLBACK TO SAVEPOINT linked_create`;
+      // NOTE: a task that is gone is refused here, since it would never be free.
+      await requireVisibleTask(tx, viewer, busy);
+      await tx.$executeRaw`ROLLBACK TO SAVEPOINT linked_create`;
+      continue;
+    }
+    for (const id of ids) await requireVisibleTask(tx, viewer, id);
+    if (links.some((link) => isSubtaskLink(link.kind))) {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${TASK_LINK_TREE_LOCK_KEY}::bigint)`;
+    }
+    if (destination !== null) break;
+    const { visibleAs, orgId } = viewer;
+    const inbox = await ensureInbox(visibleAs, orgId, tx);
+    // NOTE: none for an agent with no person behind it, which `createTask` refuses.
+    if (inbox === null) break;
+    if (inbox.created) {
+      await recordInboxCreated(tx, inbox.id, visibleAs, orgId);
+      break;
+    }
     await tx.$executeRaw`ROLLBACK TO SAVEPOINT linked_create`;
   }
   await tx.$executeRaw`RELEASE SAVEPOINT linked_create`;
-  for (const id of ids) await requireVisibleTask(tx, viewer, id);
-  if (links.some((link) => isSubtaskLink(link.kind))) {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${TASK_LINK_TREE_LOCK_KEY}::bigint)`;
-  }
 }
 
 function isSubtaskLink(kind: LinkKindInput): boolean {
