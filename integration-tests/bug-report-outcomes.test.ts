@@ -22,7 +22,7 @@ import {
   withCookie,
 } from "./helpers/principals";
 
-// NOTE: fazer-ai/projects#1103, the port of the template's tests (fazer-ai/fullstack-master#1108). The outcome bar of the Admin's
+// NOTE: fazer-ai/projects#1103, the port of the template's tests (fazer-ai/fullstack#1108). The outcome bar of the Admin's
 // reports: what each outcome stores, who it emails, the duplicate that follows its original, in its
 // organization or another, and the report an operator opens for the first time turning Triaged. Through
 // the real routes and database.

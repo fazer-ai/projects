@@ -2000,7 +2000,7 @@ test("a direct outcome that fails keeps the reply typed in another one on screen
   expect(reply().value).toBe("That is your keyboard.");
 });
 
-// NOTE: fullstack-master#1117. A reply typed in one outcome was lost without a word when another click took its place.
+// NOTE: fullstack#1117. A reply typed in one outcome was lost without a word when another click took its place.
 describe("an outcome clicked with a reply typed in another", () => {
   const field = () =>
     screen.queryByLabelText(

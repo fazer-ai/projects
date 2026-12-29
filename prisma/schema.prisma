@@ -2848,7 +2848,7 @@ model OidcSession {
 // NOTE: every back-channel logout accepted, kept for as long as a sign-in that started before it can
 // still record its session (the authorization request's life plus the "Continue as" wait): a logout
 // that lands while the callback is exchanging the code finds no session to end yet, and the sign-in
-// checks this table before it records one (fullstack-master#1130).
+// checks this table before it records one (fullstack#1130).
 model OidcLogout {
   id         BigInt   @id @default(autoincrement())
   issuer     String
