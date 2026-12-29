@@ -46,13 +46,10 @@ permissions:
 jobs:
   # NOTE: whether tonight's run sweeps. A manual run always does. A scheduled one sweeps when the failure
   # issue is open, so a failure that went away on its own is closed the next night, and when main moved a
-  # file the sweep renders (the client, the sweep itself, the static files and stylesheet the page loads,
-  # Bun's build config, which wires the CSS build, the dependency manifest and lockfile, since a bump of
-  # a UI library like Radix changes the screens with no file of the client touched, and this workflow,
-  # in both flavors;
-  # here also `src/shared/`, which the client imports, the server code the framing tests import (the
-  # CSP and the security headers, layout-tests/helpers/frame-servers.ts) and the integration helpers
-  # and database utility the sweep shares, the list the PR CI's classifier had) since the commit
+  # file the sweep can reach (fazer-ai/projects#845). The sweep boots the whole app on a real database, so
+  # `is_screen` names what cannot reach it (documentation, other tests, deploy files, tooling) and any
+  # other path sweeps, a new directory included. tests/scripts/layout-nightly.test.ts asks the import
+  # graph (scripts/lib/test-selection.ts) that nothing named there reaches a layout test. Counted since the commit
   # the last successful run of this workflow covered. With no such run on record the base is main as it
   # was 25 hours ago; a covered commit main no longer contains (a rewritten history) sweeps. Measuring from the last covered commit keeps a
   # night the schedule skipped from dropping a change. A repository that did not move pays for nothing.
@@ -101,11 +98,13 @@ jobs:
         run: |
           is_screen() {
             case "$1" in
-              src/client/*|src/shared/*|layout-tests/*|public/*|*.css|bunfig.toml) return 0 ;;
-              package.json|bun.lock|.forgejo/workflows/layout-nightly.yml|.github/workflows/layout-nightly.yml) return 0 ;;
-              src/api/lib/csp.ts|src/api/lib/security-headers.ts|src/api/features/core/principals/avatar.ts) return 0 ;;
-              integration-tests/helpers/*|tests/utils/integration-db.ts) return 0 ;;
-              *) return 1 ;;
+              src/*|public/*|prisma/*|layout-tests/*) return 0 ;;
+              .forgejo/workflows/layout-nightly.yml|.github/workflows/layout-nightly.yml) return 0 ;;
+              tests/*.test.ts|tests/*.test.tsx|integration-tests/*.test.ts|tests/fixtures/*) return 1 ;;
+              real-module-tests/*|real-i18n-tests/*|test-timings/*) return 1 ;;
+              docs/*|deploy/*|licensing/*|tooling/*|workers/*|biome-plugins/*) return 1 ;;
+              .claude/*|.forgejo/*|.github/*|.husky/*|.vscode/*|*.md) return 1 ;;
+              *) return 0 ;;
             esac
           }
           sweep=true

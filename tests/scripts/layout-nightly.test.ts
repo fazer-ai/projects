@@ -6,6 +6,8 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { selectTests } from "../../scripts/lib/test-selection";
+import { readIndex } from "../../scripts/test-staged";
 import {
   evaluateCondition,
   evaluateTemplate,
@@ -401,7 +403,7 @@ describe("the gate of the nightly sweep", () => {
   };
 
   // NOTE: the runner's own invocation for `run:` (`bash --noprofile --norc -eo pipefail {0}`).
-  const decide = (env: Record<string, string>) => {
+  const run = (env: Record<string, string>) => {
     const dir = scratchDir();
     const file = join(dir, "step.sh");
     const output = join(dir, "out");
@@ -421,17 +423,23 @@ describe("the gate of the nightly sweep", () => {
       },
     );
     expect(proc.exitCode).toBe(0);
-    return Bun.spawnSync(["cat", output])
-      .stdout.toString()
-      .match(/^sweep=(.*)$/m)?.[1];
+    return {
+      sweep: Bun.spawnSync(["cat", output])
+        .stdout.toString()
+        .match(/^sweep=(.*)$/m)?.[1],
+      log: proc.stdout.toString(),
+    };
   };
+  const decide = (env: Record<string, string>) => run(env).sweep;
+  const sweptIn = (log: string) =>
+    [...log.matchAll(/^screen: (.*)$/gm)].map(([, path]) => path ?? "");
   const scheduled = (processed: string) => ({
     EVENT: "schedule",
     OPEN: "false",
     PROCESSED: processed,
   });
   const [screen = "", , css = ""] = PATHS.screens;
-  const [api = "", prose = ""] = PATHS.notScreens;
+  const [prose = "", rootProse = ""] = PATHS.notScreens;
 
   test("a manual run always sweeps", async () => {
     const [only = ""] = await history([prose]);
@@ -519,24 +527,55 @@ describe("the gate of the nightly sweep", () => {
     expect(decide(scheduled(side))).toBe("true");
   });
 
-  // NOTE: a test per path, each with a history of its own: the one test of all of them passed 30 s on a
-  // loaded machine (fazer-ai/projects#669).
-  test.each([
-    ...PATHS.screens.map((path) => [path, "true"]),
-    [".github/workflows/layout-nightly.yml", "true"],
-    ...PATHS.notScreens.map((path) => [path, "false"]),
-  ] as [string, string][])(
-    "a change to %s since the last covered commit: sweeps is %s",
-    async (path, expected) => {
-      const [covered = ""] = await history(["old.txt", path]);
-      expect(decide(scheduled(covered))).toBe(expected);
-    },
-  );
+  test("a change since the last covered commit that reaches the screens sweeps, and any other does not", async () => {
+    const [covered = ""] = await history(["old.txt"]);
+    const commit = async (paths: string[]) => {
+      for (const path of paths) await Bun.write(join(repo, path), path);
+      git(now, "add", "-A", "-f");
+      git(now, "commit", "-q", "-m", "paths");
+    };
+    await commit(PATHS.notScreens);
+    expect(run(scheduled(covered))).toMatchObject({ sweep: "false" });
+    await commit(PATHS.screens);
+    const { sweep, log } = run(scheduled(covered));
+    expect(sweep).toBe("true");
+    expect(sweptIn(log).sort()).toEqual([...PATHS.screens].sort());
+  });
+
+  // NOTE: fazer-ai/projects#845. The gate names the paths that cannot reach the sweep, and a list written by
+  // hand goes stale: every tracked path goes through the gate's own shell, and the ones it would skip
+  // must reach no layout test in the import graph the pre-commit hook selects by.
+  test("no tracked path the gate skips reaches a layout test in the import graph", async () => {
+    const files = await readIndex();
+    const tracked = [...files.keys()];
+    const [covered = ""] = await history(["old.txt"]);
+    for (const path of tracked) await Bun.write(join(repo, path), path);
+    git(now, "add", "-A", "-f");
+    git(now, "commit", "-q", "-m", "the whole tree");
+    const swept = new Set(sweptIn(run(scheduled(covered)).log));
+    const layoutTestsReachedBy = (paths: string[]) => {
+      const staged = paths.map((path) => ({ path, deleted: false }));
+      const layout = selectTests({ files, staged }).roots.find(
+        ({ root }) => root.name === "layout",
+      );
+      return {
+        whole: layout?.whole ?? null,
+        files: [...(layout?.files ?? [])],
+      };
+    };
+    const skipped = tracked.filter((path) => !swept.has(path));
+    expect(skipped.length).toBeGreaterThan(0);
+    expect(layoutTestsReachedBy(skipped)).toEqual({ whole: null, files: [] });
+    // NOTE: the graph does see what the sweep boots, so an empty answer above is not a blind one.
+    expect(layoutTestsReachedBy(["src/app.ts"]).files.length).toBeGreaterThan(
+      0,
+    );
+  }, 60_000);
 
   // NOTE: the case a fixed window drops: the schedule skipped a night, so the screen change is older
   // than a day, and it is still swept because the last covered commit is older still.
   test("a screen change behind later commits that do not reach the screens still sweeps", async () => {
-    const [covered = ""] = await history(["old.txt", screen, api, prose]);
+    const [covered = ""] = await history(["old.txt", screen, rootProse, prose]);
     expect(decide(scheduled(covered))).toBe("true");
   });
 

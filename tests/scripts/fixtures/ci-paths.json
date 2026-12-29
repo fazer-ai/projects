@@ -69,15 +69,26 @@
     ".github/workflows/layout-nightly.yml",
     "src/api/features/core/principals/avatar.ts",
     "package.json",
-    "bun.lock"
-  ],
-  "notScreens": [
+    "bun.lock",
     "src/app.ts",
     "src/api/features/tasks/index.ts",
     "prisma/schema.prisma",
-    "tests/scripts/ci-required-contexts.test.ts",
-    ".forgejo/workflows/ci.yml",
+    "scripts/test-db-setup.ts",
+    "tests/setup.ts",
+    "tests/utils/clock-guard.ts",
+    "tsconfig.json",
+    "new-directory/file.ts"
+  ],
+  "notScreens": [
     "docs/testing.md",
-    "README.md"
+    "README.md",
+    "docs/site/en/index.mdx",
+    "tests/scripts/ci-required-contexts.test.ts",
+    "tests/client/components/TaskBoard.test.tsx",
+    "integration-tests/labels.mcp.test.ts",
+    ".forgejo/workflows/ci.yml",
+    ".github/workflows/ci.yml",
+    "deploy/compose.yaml",
+    "tooling/derivation/package.json"
   ]
 }
