@@ -1347,6 +1347,9 @@ describe("parseQuickAdd: hours and minutes from now", () => {
   test("spelled minutes make a length as digits do, and a count keeps the hour", () => {
     for (const title of [
       "Correr em uma hora vinte de esteira",
+      "Assistir em uma hora vinte de um filme",
+      "Estudar em uma hora vinte de uma aula",
+      "Correr em uma hora e cinco de uma prova",
       "Entregar em uma hora vinte ou menos",
       "Correr em uma hora e cinco de esteira",
     ])
@@ -1365,8 +1368,16 @@ describe("parseQuickAdd: hours and minutes from now", () => {
       "dez de vinte pessoas chegam",
       "dez de alguns clientes ligam",
       "dez de duas turmas chegam",
-      "dez de uma turma chegam",
       "dez de mil pessoas chegam",
+      "dez de cento e vinte pessoas chegam",
+      "dez de duzentas pessoas chegam",
+      "dez de trezentos clientes chegam",
+      "dez de quatrocentas pessoas chegam",
+      "dez de quinhentos alunos chegam",
+      "dez de seiscentas pessoas chegam",
+      "dez de setecentos alunos chegam",
+      "dez de oitocentas pessoas chegam",
+      "dez de novecentos clientes chegam",
     ])
       expect(read(`Em 2 horas ${title}`, at)).toMatchObject({
         title,

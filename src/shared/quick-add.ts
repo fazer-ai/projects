@@ -783,10 +783,10 @@ function extractFromNow(
   const number = pt
     ? `(?:\\d|(?:${word}|sessenta|setenta|oitenta|noventa|cem)${E})`
     : `(?:\\d|(?:${word}|sixty|seventy|eighty|ninety|(?:an?\\s+)?hundred)${E})`;
-  // NOTE: fazer-ai/projects#1573. Only after "de"/"of": elsewhere "uma" is an article ("e cinco com uma
-  // cliente").
+  // NOTE: fazer-ai/projects#1573. Only after "de"/"of". "Um" is an article there, as "uma" is: "uma hora vinte
+  // de um filme" is a length (fazer-ai/projects#1593).
   const count = pt
-    ? `(?:${number}|(?:uma|duas|mil)${E})`
+    ? `(?!um${E})(?:${number}|(?:duas|mil|cento|(?:duz|trez|quatroc|quinh|seisc|setec|oitoc|novec)ent[ao]s)${E})`
     : `(?:${number}|(?:an?\\s+)?thousand${E})`;
   const unreadMinutes = new RegExp(
     `^\\s+(?:(?:${and}\\s+)?(?:\\d|${words}\\s*${min}${E})|${and}\\s+${word}${E}|${words}(?!-?[\\p{L}\\p{N}_]|\\s+[\\p{L}\\p{N}])|${linked}(?![\\p{L}\\p{N}_-]))`,
