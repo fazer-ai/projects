@@ -211,6 +211,7 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
 
   "GET /api/v1/me": { tool: "whoami" },
   "GET /api/v1/organization/usage": { tool: "organization_usage" },
+  "GET /api/v1/organization/storage": { tool: "organization_usage" },
   "PATCH /api/v1/me": { tool: "profile_update" },
   "PUT /api/v1/me/photo": { tool: "profile_update" },
   "DELETE /api/v1/me/photo": { tool: "profile_update" },

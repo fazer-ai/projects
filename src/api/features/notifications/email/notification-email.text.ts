@@ -1,4 +1,7 @@
-import { eventLine } from "@/api/features/notifications/push/push.text";
+import {
+  eventLine,
+  storageText,
+} from "@/api/features/notifications/push/push.text";
 import { translate } from "@/api/lib/i18n";
 import {
   type EmailBlock,
@@ -60,6 +63,11 @@ function kindLabel(kind: NotificationEmailKind): string {
         "email.notification.kinds.merged",
         "A task I follow merged into another",
       );
+    case "storage_threshold":
+      return translate(
+        "email.notification.kinds.storage_threshold",
+        "Storage filling up",
+      );
   }
 }
 
@@ -82,13 +90,72 @@ function subjectOf(entries: readonly EmailEntry[], title: string): string {
   return `${title}: ${eventLine(first)}`;
 }
 
+function footerOf(entries: readonly EmailEntry[], settingsUrl: string) {
+  const kinds = [...new Set(entries.map((entry) => entry.kind))].map(kindLabel);
+  return {
+    footer: translate(
+      "email.notification.footer",
+      "You received this email because you turned on email for: {{kinds}}.",
+      { kinds: kinds.join(", ") },
+    ),
+    footerLink: {
+      label: translate(
+        "email.notification.settings",
+        "Change which notifications reach you by email",
+      ),
+      url: settingsUrl,
+    },
+  };
+}
+
+// NOTE: fazer-ai/projects#843. The storage names no task: the organization is the subject, and of two
+// thresholds in the same five minutes only the last one still says how things are.
+function storageEmail(
+  entry: EmailEntry,
+  params: { organization: string; url: string; settingsUrl: string },
+): RenderedEmail {
+  const { title, usage, consequence } = storageText(entry.payload);
+  return renderEmail({
+    subject: `${clip(params.organization, SUBJECT_TITLE_MAX)}: ${title}`,
+    preheader: usage,
+    blocks: [
+      { type: "heading", text: title },
+      {
+        type: "note",
+        text: translate(
+          "email.notification.storage.organization",
+          "Organization: {{organization}}",
+          { organization: params.organization },
+        ),
+      },
+      { type: "paragraph", text: `${usage} ${consequence}` },
+      {
+        type: "paragraph",
+        text: translate(
+          "email.notification.storage.freeUp",
+          "To free up space, delete files and tasks you no longer need. What is in the trash still counts until it is removed for good.",
+        ),
+      },
+      {
+        type: "button",
+        label: translate("email.notification.storage.open", "See the usage"),
+        url: params.url,
+      },
+    ],
+    ...footerOf([entry], params.settingsUrl),
+  });
+}
+
 export function notificationEmail(params: {
   entries: readonly EmailEntry[];
+  organization: string;
   isTask: boolean;
   url: string;
   settingsUrl: string;
 }): RenderedEmail {
   const { entries } = params;
+  const last = entries.at(-1);
+  if (last?.kind === "storage_threshold") return storageEmail(last, params);
   // NOTE: the newest entry carries the title as it was last.
   const latest = entries.at(-1)?.payload;
   const task = titleOf(latest?.task);
@@ -129,7 +196,6 @@ export function notificationEmail(params: {
       : translate("email.notification.openProject", "Open the project"),
     url: params.url,
   });
-  const kinds = [...new Set(entries.map((entry) => entry.kind))].map(kindLabel);
   const [first] = shown;
   return renderEmail({
     subject: subjectOf(entries, clip(title, SUBJECT_TITLE_MAX)),
@@ -137,17 +203,6 @@ export function notificationEmail(params: {
       ? [eventLine(first), excerptOf(first)].filter(Boolean).join(": ")
       : title,
     blocks,
-    footer: translate(
-      "email.notification.footer",
-      "You received this email because you turned on email for: {{kinds}}.",
-      { kinds: kinds.join(", ") },
-    ),
-    footerLink: {
-      label: translate(
-        "email.notification.settings",
-        "Change which notifications reach you by email",
-      ),
-      url: params.settingsUrl,
-    },
+    ...footerOf(entries, params.settingsUrl),
   });
 }

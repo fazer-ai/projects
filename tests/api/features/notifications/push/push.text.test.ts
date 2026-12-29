@@ -49,6 +49,28 @@ describe("pushText", () => {
     ).toEqual({ title: "Site", body: "@bot commented" });
   });
 
+  // NOTE: fazer-ai/projects#843.
+  test("a storage notice says how full, the use in numbers and what happens at the limit", () => {
+    const row = (threshold: number, usedBytes: number) => ({
+      kind: "storage_threshold" as const,
+      payload: { storage: { threshold, usedBytes, allowedBytes: 5e9 } },
+      actor: null,
+    });
+    expect(inLocale("en", () => pushText(row(80, 4.1e9)))).toEqual({
+      title: "Storage at 80%",
+      body: "4.1 GB of 5 GB in use. At 100%, new attachments are refused. Nothing is deleted.",
+    });
+    expect(inLocale("pt-BR", () => pushText(row(100, 5e9)))).toEqual({
+      title: "O armazenamento está cheio",
+      body: "5 GB de 5 GB em uso. Novos anexos são recusados até liberar espaço. Nada foi apagado.",
+    });
+    // NOTE: a file refused with room left: "full" would contradict the numbers.
+    expect(inLocale("en", () => pushText(row(100, 4.9e9)))).toEqual({
+      title: "An attachment did not fit in the storage",
+      body: "4.9 GB of 5 GB in use. Attachments larger than the room left are refused. Nothing was deleted.",
+    });
+  });
+
   test("a review event names the person a reminder is about, and a row with nothing to title it says Notifications", () => {
     expect(
       inLocale("pt-BR", () =>

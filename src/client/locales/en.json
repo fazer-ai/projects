@@ -1297,7 +1297,8 @@
       "merged": "Merged tasks",
       "other": "Other notifications",
       "reminder": "Reminders",
-      "review": "Reviews"
+      "review": "Reviews",
+      "storage_threshold": "Storage"
     },
     "kind": "Kind",
     "kinds": {
@@ -1331,6 +1332,11 @@
         "returned": "approved your request and returned the task to you",
         "stalled": "Your review request is still waiting",
         "stalledWith": "Your review request is still waiting with {{person}}"
+      },
+      "storage_threshold": {
+        "didNotFit": "An attachment did not fit in the storage",
+        "full": "Storage is full",
+        "reached": "Storage at {{threshold}}%"
       }
     },
     "loadMore": "Load more",
@@ -1348,6 +1354,9 @@
     "showAll": "All",
     "showArchived": "Archived",
     "showUnread": "Unread",
+    "storage": {
+      "target": "{{used}} of {{allowed}} in use"
+    },
     "title": "Inbox",
     "unread": "Unread"
   },
@@ -1680,7 +1689,8 @@
       "mention": "Mentions",
       "merged": "A task I follow merged into another",
       "reminder": "Reminders",
-      "review": "Review requests"
+      "review": "Review requests",
+      "storage_threshold": "Storage filling up"
     },
     "onWeb": "{{event}} on the web",
     "push": "Push",
@@ -2609,6 +2619,14 @@
     "tokenHint": "Printed in the server log on first start.",
     "tokenLabel": "Setup token",
     "tokenMissing": "Enter the setup token from the server log."
+  },
+  "storageNotice": {
+    "almostFull": "The organization's storage is almost full: {{used}} of {{allowed}} in use. At 100%, new attachments are refused. Nothing is deleted.",
+    "dismiss": "Dismiss",
+    "full": "The organization's storage is full: {{used}} of {{allowed}} in use. New attachments are refused until there is room. Nothing is deleted.",
+    "label": "Organization storage",
+    "openTrash": "Open the trash",
+    "seeUsage": "See the usage"
   },
   "task": {
     "actions": {

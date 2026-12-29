@@ -1324,7 +1324,8 @@
       "merged": "Tarefas mescladas",
       "other": "Outras notificações",
       "reminder": "Lembretes",
-      "review": "Revisões"
+      "review": "Revisões",
+      "storage_threshold": "Armazenamento"
     },
     "kind": "Tipo",
     "kinds": {
@@ -1358,6 +1359,11 @@
         "returned": "aprovou seu pedido e devolveu a tarefa para você",
         "stalled": "Seu pedido de revisão continua esperando",
         "stalledWith": "Seu pedido de revisão continua esperando com {{person}}"
+      },
+      "storage_threshold": {
+        "didNotFit": "Um anexo não coube no armazenamento",
+        "full": "O armazenamento está cheio",
+        "reached": "Armazenamento em {{threshold}}%"
       }
     },
     "loadMore": "Carregar mais",
@@ -1376,6 +1382,9 @@
     "showAll": "Todas",
     "showArchived": "Arquivadas",
     "showUnread": "Não lidas",
+    "storage": {
+      "target": "{{used}} de {{allowed}} em uso"
+    },
     "title": "Caixa de entrada",
     "unread": "Não lida"
   },
@@ -1716,7 +1725,8 @@
       "mention": "Menções",
       "merged": "Tarefa que sigo mesclada em outra",
       "reminder": "Lembretes",
-      "review": "Pedidos de revisão"
+      "review": "Pedidos de revisão",
+      "storage_threshold": "Armazenamento enchendo"
     },
     "onWeb": "{{event}} na web",
     "push": "Push",
@@ -2668,6 +2678,14 @@
     "tokenHint": "Exibido no log do servidor na primeira inicialização.",
     "tokenLabel": "Token de configuração",
     "tokenMissing": "Informe o token de configuração do log do servidor."
+  },
+  "storageNotice": {
+    "almostFull": "O armazenamento da organização está quase cheio: {{used}} de {{allowed}} em uso. Em 100%, novos anexos são recusados. Nada é apagado.",
+    "dismiss": "Dispensar",
+    "full": "O armazenamento da organização está cheio: {{used}} de {{allowed}} em uso. Novos anexos são recusados até liberar espaço. Nada é apagado.",
+    "label": "Armazenamento da organização",
+    "openTrash": "Abrir a lixeira",
+    "seeUsage": "Ver o uso"
   },
   "task": {
     "actions": {

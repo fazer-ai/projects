@@ -6,6 +6,7 @@ import {
   expect,
   test,
 } from "bun:test";
+import { backgroundSettled } from "@/api/lib/background";
 import config from "@/config";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import {
@@ -129,6 +130,31 @@ describeWithBucket("organization storage quota", () => {
       // NOTE: the exact fit goes in.
       await uploadFile(asGabriel, task.id, file(400, 4));
       expect(await used()).toBe(1000n);
+    });
+
+    // NOTE: fazer-ai/projects#843. The rest of the notice is in `storage-notices.test.ts`, with no bucket.
+    test("a real upload that crosses 80% leaves one notice of it, and a refused one tells the storage is full", async () => {
+      const { asGabriel, task } = await setting();
+      const told = async () => {
+        await backgroundSettled();
+        return prisma.job.count({
+          where: { kind: { in: ["storage_notice", "storage_refused"] } },
+        });
+      };
+      const before = await told();
+      await uploadFile(asGabriel, task.id, file(799));
+      expect(await told()).toBe(before);
+      await uploadFile(asGabriel, task.id, file(161, 4));
+      expect(await told()).toBe(before + 1);
+      const bytes = bytesOf(100, 9);
+      const refused = await beginUpload(asGabriel, task.id, {
+        fileName: "big.bin",
+        contentType: "application/octet-stream",
+        size: 100,
+        sha256: sha256Hex(bytes),
+      });
+      expect(refused.status).toBe(413);
+      expect(await told()).toBe(before + 2);
     });
 
     test("two uploads that each fit alone but not together: the second complete is refused and the counter holds only the first", async () => {

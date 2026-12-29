@@ -68,6 +68,10 @@ describe("SettingsUsagePage", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.getByText("250 MB of 1 GB")).toBeInTheDocument();
+    // NOTE: fazer-ai/projects#843.
+    expect(
+      screen.getByRole("progressbar", { name: "File storage" }),
+    ).toHaveAttribute("aria-valuenow", "25");
     expect(screen.getByText("4 of 10")).toBeInTheDocument();
     expect(screen.getByText("500")).toBeInTheDocument();
     expect(

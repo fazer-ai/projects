@@ -8,6 +8,7 @@ import {
   useBrowserPermission,
   writeBrowserPrefs,
 } from "@/client/lib/browserNotifications";
+import { useHearsOfStorage } from "@/client/lib/organizationStorage";
 import {
   type NotificationEventKind,
   offeredKinds,
@@ -27,6 +28,7 @@ export function BrowserNotificationsSection({
   const { user } = useAuth();
   // NOTE: fazer-ai/projects#1251. Only the kinds this person can receive.
   const bugReportsEnabled = useBugReportsEnabled();
+  const storage = useHearsOfStorage();
   const userId = user?.id ?? null;
   const prefs = useBrowserNotificationPrefs(userId);
   const permission = useBrowserPermission();
@@ -114,7 +116,7 @@ export function BrowserNotificationsSection({
           onCheckedChange={(next) => void toggle(next)}
         />
       </SettingsRow>
-      {offeredKinds(user?.role, { bugReports: bugReportsEnabled }).map(
+      {offeredKinds(user?.role, { bugReports: bugReportsEnabled, storage }).map(
         (kind) => (
           <SettingsRow key={kind} label={kindLabel(kind)}>
             <Switch

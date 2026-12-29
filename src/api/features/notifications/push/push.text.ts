@@ -1,6 +1,8 @@
 import type { NotificationKind } from "@/../generated/prisma/client";
-import { translate } from "@/api/lib/i18n";
+import { requestLocale, translate } from "@/api/lib/i18n";
+import { formatDecimalBytes } from "@/shared/bytes";
 import { REVIEW_EVENTS } from "@/shared/notifications";
+import { storageDidNotFit } from "@/shared/storage-thresholds";
 
 // NOTE: What a push says (fazer-ai/projects#705), in the locale `translate` answers in (the
 // delivery runs it under the subscription's, `inLocale`). The same sentences the Inbox and the tab
@@ -139,10 +141,66 @@ function verb(
         "push.kinds.export_request",
         "asked you to export your Pessoal",
       );
+    // NOTE: fazer-ai/projects#843. The push says the numbers under it (`storageText`).
+    case "storage_threshold":
+      return storageText(payload).title;
     default:
       kind satisfies never;
       return translate("push.kinds.other", "sent you a notification");
   }
+}
+
+// NOTE: fazer-ai/projects#843. The organization's storage reached a threshold: how full it is, the use in
+// numbers and what happens at the limit, the same words by push and by email.
+export function storageText(payload: Record<string, unknown>): {
+  title: string;
+  usage: string;
+  consequence: string;
+} {
+  const storage = record(payload.storage);
+  const locale = requestLocale();
+  const full = storage.threshold === 100;
+  const didNotFit = storageDidNotFit({
+    threshold: Number(storage.threshold ?? 0),
+    usedBytes: Number(storage.usedBytes ?? 0),
+    allowedBytes: Number(storage.allowedBytes ?? 0),
+  });
+  return {
+    title: didNotFit
+      ? translate(
+          "push.kinds.storage_threshold.didNotFit",
+          "An attachment did not fit in the storage",
+        )
+      : full
+        ? translate("push.kinds.storage_threshold.full", "Storage is full")
+        : translate(
+            "push.kinds.storage_threshold.title",
+            "Storage at {{threshold}}%",
+            { threshold: Number(storage.threshold ?? 0) },
+          ),
+    usage: translate(
+      "push.kinds.storage_threshold.usage",
+      "{{used}} of {{allowed}} in use.",
+      {
+        used: formatDecimalBytes(Number(storage.usedBytes ?? 0), locale),
+        allowed: formatDecimalBytes(Number(storage.allowedBytes ?? 0), locale),
+      },
+    ),
+    consequence: didNotFit
+      ? translate(
+          "push.kinds.storage_threshold.refusingLarger",
+          "Attachments larger than the room left are refused. Nothing was deleted.",
+        )
+      : full
+        ? translate(
+            "push.kinds.storage_threshold.refusing",
+            "New attachments are refused until there is room. Nothing was deleted.",
+          )
+        : translate(
+            "push.kinds.storage_threshold.willRefuse",
+            "At 100%, new attachments are refused. Nothing is deleted.",
+          ),
+  };
 }
 
 // NOTE: fazer-ai/projects#1377. Who did what, the first line of the push's body and of each entry of
@@ -183,6 +241,10 @@ export function pushText(row: {
       ),
       body: translate("push.kinds.bug_report_update.body", "Open it to read."),
     };
+  }
+  if (row.kind === "storage_threshold") {
+    const { title, usage, consequence } = storageText(row.payload);
+    return { title, body: `${usage} ${consequence}` };
   }
   const task = record(row.payload.task);
   const project = record(row.payload.project);

@@ -210,7 +210,7 @@ export const notificationsController = new Elysia({
         return {
           error: translate(
             "errors.notificationKindUnknown",
-            "kind must be a comma-separated list of mention, assignment, agent_created, comment, reminder, review, merged, export_request, bug_report, bug_report_update",
+            "kind must be a comma-separated list of mention, assignment, agent_created, comment, reminder, review, merged, export_request, bug_report, bug_report_update, storage_threshold",
           ),
         };
       }

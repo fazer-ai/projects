@@ -215,6 +215,9 @@ model Organization {
   // attachments still in the bucket (READY, object not deleted yet), kept by the `attachments_storage_bytes`
   // trigger and recounted nightly by `storage_recount`; the upload's quota reads it.
   storageBytes                 BigInt    @default(0) @map("storage_bytes")
+  // NOTE: fazer-ai/projects#843. The last threshold of the storage limit its owners and admins were told
+  // of (80, 95 or 100), 0 for none; it falls with the use, so a threshold left behind is told again.
+  storageNoticedPercent        Int       @default(0) @map("storage_noticed_percent")
   // NOTE: fazer-ai/projects#851. The suggestion after a Cloud sign-up (name the organization, change
   // its generated address) is still to be shown; cleared when it is.
   namingOfferPending           Boolean   @default(false) @map("naming_offer_pending")
@@ -1606,6 +1609,9 @@ enum NotificationKind {
   // NOTE: fazer-ai/projects#1374: the team answered a bug report or moved its status, told to whoever
   // sent it (docs/bug-reports.md, "The reporter is told in the app").
   bug_report_update
+  // NOTE: fazer-ai/projects#843: the organization's storage reached 80%, 95% or 100% of its limit, told to
+  // its owners and admins (docs/attachments.md, "The notice before it is full").
+  storage_threshold
 }
 
 // NOTE: One row per recipient, channel and event. `dedupeKey` names that triple (the activity or the
@@ -1670,6 +1676,10 @@ model NotificationPreference {
   bugReportUpdateWeb   Boolean            @default(true) @map("bug_report_update_web")
   bugReportUpdatePush  Boolean            @default(false) @map("bug_report_update_push")
   bugReportUpdateEmail Boolean            @default(false) @map("bug_report_update_email")
+  // NOTE: fazer-ai/projects#843. The channels of `storage_threshold`, in columns of their own for the
+  // reason `bugReportWeb` is; its email is in `emailSince` like any other.
+  storageThresholdWeb  Boolean            @default(true) @map("storage_threshold_web")
+  storageThresholdPush Boolean            @default(false) @map("storage_threshold_push")
   // NOTE: fazer-ai/projects#1377. The kinds the person turned on for email, each with the instant it
   // was turned on: `{ "mention": "2026-12-24T12:00:00.000Z" }`. Off is absent, the default. The
   // instant keeps a notification from before it out of any email, so turning a kind off cancels what

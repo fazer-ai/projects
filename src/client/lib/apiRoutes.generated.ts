@@ -150,6 +150,7 @@ export const API_ROUTE_PATTERNS: readonly string[] = [
   "/api/v1/organization/members",
   "/api/v1/organization/members/:userId",
   "/api/v1/organization/naming-offer",
+  "/api/v1/organization/storage",
   "/api/v1/organization/usage",
   "/api/v1/organizations",
   "/api/v1/people",

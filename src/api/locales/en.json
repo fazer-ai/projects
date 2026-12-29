@@ -96,13 +96,19 @@
         "mention": "Mentions",
         "merged": "A task I follow merged into another",
         "reminder": "Reminders",
-        "review": "Review requests"
+        "review": "Review requests",
+        "storage_threshold": "Storage filling up"
       },
       "more": "And {{total}} more.",
       "openProject": "Open the project",
       "openTask": "Open the task",
       "project": "Project: {{project}}",
       "settings": "Change which notifications reach you by email",
+      "storage": {
+        "freeUp": "To free up space, delete files and tasks you no longer need. What is in the trash still counts until it is removed for good.",
+        "open": "See the usage",
+        "organization": "Organization: {{organization}}"
+      },
       "subjectMany": "{{title}}: {{total}} updates",
       "subjectReminder": "Reminder: {{title}}",
       "untitled": "Notifications"
@@ -414,7 +420,7 @@
     "notAMember": "Everyone named must be a member of the organization, or an agent of one",
     "notificationCursorUnreadFirst": "before and through follow the newest-first order, so they do not combine with unreadFirst",
     "notificationIdsInvalid": "ids must be a comma-separated list of at most {{max}} ids",
-    "notificationKindUnknown": "kind must be a comma-separated list of mention, assignment, agent_created, comment, reminder, review, merged, export_request, bug_report, bug_report_update",
+    "notificationKindUnknown": "kind must be a comma-separated list of mention, assignment, agent_created, comment, reminder, review, merged, export_request, bug_report, bug_report_update, storage_threshold",
     "notificationReadTarget": "Send either ids or all: true",
     "onlyAgentHasOwner": "Only an agent's key has an owner to change",
     "organizationAdminOnly": "Only an owner or admin of the organization can do this",
@@ -2235,10 +2241,15 @@
       }
     },
     "usage": {
+      "readTheOrganizationSStorage": {
+        "description": "Returns how much attachment storage the organization uses and its limit. Every member can read it. Use `GET /organization/usage` for the other limits.",
+        "summary": "Read the organization's storage"
+      },
       "readTheOrganizationSUsage": {
         "description": "Compares organization usage with limits for seats, attachment storage, agents and API requests. API usage covers the last 30 days in UTC and excludes browser sessions. Owners and admins can see usage for everyone who made API requests during that period.",
         "summary": "Read the organization's usage"
       },
+      "theOrganizationSStorage": "`usedBytes` includes files in the trash until they are removed for good. A null `allowedBytes` indicates no limit.",
       "theOrganizationSUsage": "Seat counts include owners, admins and members in `occupied`, and their open invitations in `reserved`. A null `seats.allowed` or `storage.allowedBytes` indicates no limit, and `agents.highestPerPerson` is the largest active agent count owned by one member. `requests.days` counts requests and quota refusals for all agent credentials of the person the caller is or represents. The per-person budget `perMinutePerPerson` is null if unlimited, and `people` is null for callers without organization owner or admin access."
     },
     "views": {
@@ -2427,6 +2438,15 @@
         "returned": "approved your request and returned the task to you",
         "stalled": "Your review request is still waiting",
         "stalledWith": "Your review request is still waiting with {{person}}"
+      },
+      "storage_threshold": {
+        "didNotFit": "An attachment did not fit in the storage",
+        "full": "Storage is full",
+        "refusing": "New attachments are refused until there is room. Nothing was deleted.",
+        "refusingLarger": "Attachments larger than the room left are refused. Nothing was deleted.",
+        "title": "Storage at {{threshold}}%",
+        "usage": "{{used}} of {{allowed}} in use.",
+        "willRefuse": "At 100%, new attachments are refused. Nothing is deleted."
       }
     },
     "notifications": "Notifications",

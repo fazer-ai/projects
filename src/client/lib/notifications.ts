@@ -4,7 +4,9 @@ import type { LanguageCode } from "@/client/lib/languages";
 import { reviewVerb } from "@/client/lib/reviews";
 import { idempotencyHeaders, unwrap } from "@/client/lib/tasks";
 import { formatDate } from "@/client/lib/utils";
+import { formatDecimalBytes } from "@/shared/bytes";
 import type { NotificationKindName } from "@/shared/notifications";
+import { storageDidNotFit } from "@/shared/storage-thresholds";
 
 // The client's side of the notification API (fazer-ai/projects#88): the Inbox, its unread count,
 // and the preferences. Types come from the Eden treaty (docs/eden-treaty.md).
@@ -33,6 +35,7 @@ export function notificationVerb(
     kind: Notification["kind"];
     review: Parameters<typeof reviewVerb>[0];
     bugReportUpdate?: Notification["bugReportUpdate"];
+    storage?: Notification["storage"];
   },
   t: TFunction,
 ): string {
@@ -61,6 +64,18 @@ export function notificationVerb(
       return bugReportUpdateVerb(notification.bugReportUpdate, t);
     case "merged":
       return t("inbox.kinds.merged", "merged a task you follow into this one");
+    case "storage_threshold":
+      if (notification.storage && storageDidNotFit(notification.storage))
+        return t(
+          "inbox.kinds.storage_threshold.didNotFit",
+          "An attachment did not fit in the storage",
+        );
+      return (notification.storage?.threshold ?? 0) >= 100
+        ? t("inbox.kinds.storage_threshold.full", "Storage is full")
+        : t("inbox.kinds.storage_threshold.reached", {
+            threshold: notification.storage?.threshold ?? 0,
+            defaultValue: "Storage at {{threshold}}%",
+          });
     default:
       kind satisfies never;
       return t("inbox.kinds.other", "sent you a notification");
@@ -83,6 +98,20 @@ export function exportRequestTarget(
       { date: formatDate(request.deletionDueAt, locale) },
     );
   return t("inbox.exportRequest.target", "Export my Pessoal");
+}
+
+// NOTE: fazer-ai/projects#843. The use when the threshold was reached, in numbers.
+export function storageTarget(
+  notification: Pick<Notification, "storage">,
+  t: TFunction,
+  locale: string,
+): string | null {
+  const { storage } = notification;
+  if (!storage) return null;
+  return t("inbox.storage.target", "{{used}} of {{allowed}} in use", {
+    used: formatDecimalBytes(storage.usedBytes, locale),
+    allowed: formatDecimalBytes(storage.allowedBytes, locale),
+  });
 }
 
 // NOTE: fazer-ai/projects#1251. What a new bug report's line names: the start of the report, which the

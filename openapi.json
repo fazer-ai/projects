@@ -13261,6 +13261,96 @@
         "operationId": "getV1OrganizationUsage"
       }
     },
+    "/v1/organization/storage": {
+      "get": {
+        "tags": [
+          "Usage"
+        ],
+        "summary": "Read the organization's storage",
+        "description": "Returns how much attachment storage the organization uses and its limit. Every member can read it. Use `GET /organization/usage` for the other limits.",
+        "responses": {
+          "200": {
+            "description": "`usedBytes` includes files in the trash until they are removed for good. A null `allowedBytes` indicates no limit."
+          },
+          "401": {
+            "description": "Unauthorized: missing or invalid credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Unauthorized: missing or invalid credentials.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden: authenticated but not allowed, or the action is disabled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Forbidden: authenticated but not allowed, or the action is disabled.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests: a budget is exhausted. Every /api path is under RATE_LIMIT_PER_MIN per client IP, or USER_RATE_LIMIT_PER_MIN per person for a verified session, or API_KEY_RATE_LIMIT_PER_MIN per key for a valid API key; the credential endpoint (POST /auth/google) carries a second, tighter STRICT_RATE_LIMIT_PER_MIN budget per IP on top of it. Answered by the rate limiter before the route runs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable: a dependency is down, retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Service unavailable: a dependency is down, retry.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getV1OrganizationStorage"
+      }
+    },
     "/v1/agents": {
       "get": {
         "tags": [
@@ -46720,7 +46810,7 @@
                   },
                   "kinds": {
                     "minItems": 1,
-                    "maxItems": 10,
+                    "maxItems": 11,
                     "description": "With `{ all: true }`, mark only unread notifications of these kinds. Ignored when `ids` is supplied.",
                     "type": "array",
                     "items": {
@@ -46735,6 +46825,7 @@
                         "merged",
                         "bug_report",
                         "bug_report_update",
+                        "storage_threshold",
                         "export_request"
                       ]
                     }
@@ -46761,7 +46852,7 @@
                   },
                   "kinds": {
                     "minItems": 1,
-                    "maxItems": 10,
+                    "maxItems": 11,
                     "description": "With `{ all: true }`, mark only unread notifications of these kinds. Ignored when `ids` is supplied.",
                     "type": "array",
                     "items": {
@@ -46776,6 +46867,7 @@
                         "merged",
                         "bug_report",
                         "bug_report_update",
+                        "storage_threshold",
                         "export_request"
                       ]
                     }
@@ -46802,7 +46894,7 @@
                   },
                   "kinds": {
                     "minItems": 1,
-                    "maxItems": 10,
+                    "maxItems": 11,
                     "description": "With `{ all: true }`, mark only unread notifications of these kinds. Ignored when `ids` is supplied.",
                     "type": "array",
                     "items": {
@@ -46817,6 +46909,7 @@
                         "merged",
                         "bug_report",
                         "bug_report_update",
+                        "storage_threshold",
                         "export_request"
                       ]
                     }
@@ -47664,6 +47757,21 @@
                             "type": "boolean"
                           }
                         }
+                      },
+                      "storage_threshold": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "properties": {
+                          "web": {
+                            "type": "boolean"
+                          },
+                          "push": {
+                            "type": "boolean"
+                          },
+                          "email": {
+                            "type": "boolean"
+                          }
+                        }
                       }
                     }
                   },
@@ -47817,6 +47925,21 @@
                             "type": "boolean"
                           }
                         }
+                      },
+                      "storage_threshold": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "properties": {
+                          "web": {
+                            "type": "boolean"
+                          },
+                          "push": {
+                            "type": "boolean"
+                          },
+                          "email": {
+                            "type": "boolean"
+                          }
+                        }
                       }
                     }
                   },
@@ -47957,6 +48080,21 @@
                         }
                       },
                       "bug_report_update": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "properties": {
+                          "web": {
+                            "type": "boolean"
+                          },
+                          "push": {
+                            "type": "boolean"
+                          },
+                          "email": {
+                            "type": "boolean"
+                          }
+                        }
+                      },
+                      "storage_threshold": {
                         "additionalProperties": false,
                         "type": "object",
                         "properties": {

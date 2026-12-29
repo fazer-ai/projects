@@ -31,6 +31,7 @@ import {
   markNotificationsRead,
   type Notification,
 } from "@/client/lib/notifications";
+import { useHearsOfStorage } from "@/client/lib/organizationStorage";
 import {
   NOTIFICATION_EVENT_KINDS,
   type NotificationEventKind,
@@ -64,6 +65,8 @@ function kindFilterLabel(kind: NotificationEventKind, t: TFunction): string {
       return t("inbox.filter.bug_report_update", "Updates on my reports");
     case "merged":
       return t("inbox.filter.merged", "Merged tasks");
+    case "storage_threshold":
+      return t("inbox.filter.storage_threshold", "Storage");
     default:
       kind satisfies never;
       return t("inbox.filter.other", "Other notifications");
@@ -94,6 +97,7 @@ export function InboxPage() {
   const show = parseShow(params.get("show"));
   const kindFilters = offeredKinds(useInstanceOperator() ? "ADMIN" : "USER", {
     bugReports: useBugReportsEnabled(),
+    storage: useHearsOfStorage(),
   });
   // NOTE: fazer-ai/projects#1251. A kind this person is no longer offered (a saved link to bug reports
   // after a demotion, or with the reports off) reads as all kinds, so the select and the list agree.

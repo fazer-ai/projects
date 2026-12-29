@@ -11,6 +11,7 @@ import { PasskeyOffer } from "@/client/components/PasskeyOffer";
 import { ProjectActionsProvider } from "@/client/components/projects/ProjectActions";
 import { ProjectTree } from "@/client/components/projects/ProjectTree";
 import { Sidebar, type SidebarSections } from "@/client/components/Sidebar";
+import { StorageBanner } from "@/client/components/StorageBanner";
 import {
   useQuickCaptureListSubmit,
   useQuickCaptureSubmit,
@@ -79,6 +80,7 @@ export function Layout({ children }: LayoutProps) {
                   <UpdateBanner />
                   <OrganizationDeletionBanner />
                   <AccountDeletionBanner />
+                  <StorageBanner />
                   <ForgeConnectOutcome />
                   {/* NOTE: `relative` makes the scroller the containing block of what it scrolls.
                     Without it an absolutely placed element inside (every `sr-only` label of a

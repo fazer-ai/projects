@@ -33,6 +33,7 @@ import { SettingsSection } from "./SettingsSection";
 // t('notificationSettings.kinds.bug_report', 'New bug reports')
 // t('notificationSettings.kinds.bug_report_update', 'Updates on my reports')
 // t('notificationSettings.kinds.merged', 'A task I follow merged into another')
+// t('notificationSettings.kinds.storage_threshold', 'Storage filling up')
 // NOTE: the English default rides along with each key, so the label is right even where no catalog
 // is loaded (a test that stubs react-i18next).
 const KIND_LABELS: Record<NotificationEventKind, [string, string]> = {
@@ -53,6 +54,10 @@ const KIND_LABELS: Record<NotificationEventKind, [string, string]> = {
   merged: [
     "notificationSettings.kinds.merged",
     "A task I follow merged into another",
+  ],
+  storage_threshold: [
+    "notificationSettings.kinds.storage_threshold",
+    "Storage filling up",
   ],
 };
 

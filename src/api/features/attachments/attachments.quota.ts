@@ -1,4 +1,8 @@
 import { StorageQuotaError } from "@/api/features/attachments/attachments.model";
+import {
+  noteStorageRefusal,
+  noteStorageUse,
+} from "@/api/features/attachments/storage-notices";
 import { entitlementsOf } from "@/api/features/plans/plans";
 import type { TransactionClient } from "@/api/lib/tx";
 
@@ -25,10 +29,11 @@ export async function assertStorageRoom(
 ): Promise<void> {
   const { storageBytes: allowed } = await entitlementsOf(orgId, db);
   if (allowed === null) return;
-  const [row] = await db.$queryRaw<Array<{ used: bigint }>>`
-    SELECT storage_bytes AS used FROM organizations WHERE id = ${orgId}
+  const [row] = await db.$queryRaw<Use[]>`
+    SELECT storage_bytes AS used, storage_noticed_percent AS told
+    FROM organizations WHERE id = ${orgId}
   `;
-  check(row?.used ?? 0n, bytes, allowed);
+  check(orgId, row, bytes, allowed);
 }
 
 // NOTE: `FOR NO KEY UPDATE` (as `lockOrganization`): the counter's trigger updates a non-key column, so
@@ -45,17 +50,39 @@ export async function holdStorageRoom(
 ): Promise<void> {
   // NOTE: with no ceiling there is nothing to lock for.
   if ((await entitlementsOf(orgId, tx)).storageBytes === null) return;
-  const [row] = await tx.$queryRaw<Array<{ used: bigint }>>`
-    SELECT storage_bytes AS used FROM organizations WHERE id = ${orgId} FOR NO KEY UPDATE
+  const [row] = await tx.$queryRaw<Use[]>`
+    SELECT storage_bytes AS used, storage_noticed_percent AS told
+    FROM organizations WHERE id = ${orgId} FOR NO KEY UPDATE
   `;
   // NOTE: the ceiling read again under the lock (Codex r3 on #786): a plan that drops (C8's grant
   // ending) takes the same lock, so what was read before waiting may be gone.
   const { storageBytes: allowed } = await entitlementsOf(orgId, tx);
   if (allowed === null) return;
-  check(row?.used ?? 0n, bytes, allowed);
+  check(orgId, row, bytes, allowed);
+  // NOTE: fazer-ai/projects#843. Every way in passes here, so this is where a threshold is crossed.
+  if (row)
+    await noteStorageUse(tx, orgId, {
+      told: row.told,
+      before: row.used,
+      after: row.used + BigInt(bytes),
+      allowed,
+    });
 }
 
-function check(used: bigint, bytes: number, allowed: bigint): void {
-  if (used + BigInt(bytes) > allowed)
-    throw new StorageQuotaError(used, allowed);
+interface Use {
+  used: bigint;
+  // NOTE: the last threshold told (fazer-ai/projects#843, storage-notices.ts).
+  told: number;
+}
+
+function check(
+  orgId: bigint,
+  row: Use | undefined,
+  bytes: number,
+  allowed: bigint,
+): void {
+  const { used, told } = row ?? { used: 0n, told: 0 };
+  if (used + BigInt(bytes) <= allowed) return;
+  noteStorageRefusal(orgId, { told, used, allowed });
+  throw new StorageQuotaError(used, allowed);
 }

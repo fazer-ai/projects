@@ -13261,6 +13261,96 @@
         "operationId": "getV1OrganizationUsage"
       }
     },
+    "/v1/organization/storage": {
+      "get": {
+        "tags": [
+          "Usage"
+        ],
+        "summary": "Consultar o armazenamento da organização",
+        "description": "Retorna quanto a organização usa do armazenamento de anexos e o limite dela. Qualquer membro pode consultar. Use `GET /organization/usage` para os outros limites.",
+        "responses": {
+          "200": {
+            "description": "`usedBytes` inclui os arquivos na lixeira até saírem de vez. `allowedBytes` nulo indica que não há limite."
+          },
+          "401": {
+            "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Acesso proibido. Há autenticação, mas falta permissão, ou a ação está desativada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Acesso proibido. Há autenticação, mas falta permissão, ou a ação está desativada.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Requisições demais. Um dos limites foi atingido. Cada caminho sob /api está sujeito a RATE_LIMIT_PER_MIN por IP do cliente, a USER_RATE_LIMIT_PER_MIN por pessoa para uma sessão verificada ou a API_KEY_RATE_LIMIT_PER_MIN por chave de API válida. O endpoint de credenciais (POST /auth/google) também está sujeito ao limite adicional mais restrito STRICT_RATE_LIMIT_PER_MIN por IP. O limitador de requisições envia a resposta antes da execução da rota.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Serviço indisponível. Uma dependência está fora do ar. Tente novamente.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Serviço indisponível. Uma dependência está fora do ar. Tente novamente.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getV1OrganizationStorage"
+      }
+    },
     "/v1/agents": {
       "get": {
         "tags": [
@@ -46720,7 +46810,7 @@
                   },
                   "kinds": {
                     "minItems": 1,
-                    "maxItems": 10,
+                    "maxItems": 11,
                     "description": "Com `{ all: true }`, marca apenas as notificações não lidas dos tipos informados. Este campo é ignorado quando `ids` é informado.",
                     "type": "array",
                     "items": {
@@ -46735,6 +46825,7 @@
                         "merged",
                         "bug_report",
                         "bug_report_update",
+                        "storage_threshold",
                         "export_request"
                       ]
                     }
@@ -46761,7 +46852,7 @@
                   },
                   "kinds": {
                     "minItems": 1,
-                    "maxItems": 10,
+                    "maxItems": 11,
                     "description": "Com `{ all: true }`, marca apenas as notificações não lidas dos tipos informados. Este campo é ignorado quando `ids` é informado.",
                     "type": "array",
                     "items": {
@@ -46776,6 +46867,7 @@
                         "merged",
                         "bug_report",
                         "bug_report_update",
+                        "storage_threshold",
                         "export_request"
                       ]
                     }
@@ -46802,7 +46894,7 @@
                   },
                   "kinds": {
                     "minItems": 1,
-                    "maxItems": 10,
+                    "maxItems": 11,
                     "description": "Com `{ all: true }`, marca apenas as notificações não lidas dos tipos informados. Este campo é ignorado quando `ids` é informado.",
                     "type": "array",
                     "items": {
@@ -46817,6 +46909,7 @@
                         "merged",
                         "bug_report",
                         "bug_report_update",
+                        "storage_threshold",
                         "export_request"
                       ]
                     }
@@ -47664,6 +47757,21 @@
                             "type": "boolean"
                           }
                         }
+                      },
+                      "storage_threshold": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "properties": {
+                          "web": {
+                            "type": "boolean"
+                          },
+                          "push": {
+                            "type": "boolean"
+                          },
+                          "email": {
+                            "type": "boolean"
+                          }
+                        }
                       }
                     }
                   },
@@ -47817,6 +47925,21 @@
                             "type": "boolean"
                           }
                         }
+                      },
+                      "storage_threshold": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "properties": {
+                          "web": {
+                            "type": "boolean"
+                          },
+                          "push": {
+                            "type": "boolean"
+                          },
+                          "email": {
+                            "type": "boolean"
+                          }
+                        }
                       }
                     }
                   },
@@ -47957,6 +48080,21 @@
                         }
                       },
                       "bug_report_update": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "properties": {
+                          "web": {
+                            "type": "boolean"
+                          },
+                          "push": {
+                            "type": "boolean"
+                          },
+                          "email": {
+                            "type": "boolean"
+                          }
+                        }
+                      },
+                      "storage_threshold": {
                         "additionalProperties": false,
                         "type": "object",
                         "properties": {

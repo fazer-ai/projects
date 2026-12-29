@@ -10,7 +10,10 @@ import {
   type EmailEntry,
   notificationEmail,
 } from "@/api/features/notifications/email/notification-email.text";
-import { notificationPath } from "@/api/features/notifications/notifications.service";
+import {
+  notificationPath,
+  STORAGE_NOTICE_PATH,
+} from "@/api/features/notifications/notifications.service";
 import {
   DEFAULT_EMAIL_LOCALE,
   preferencesFor,
@@ -378,22 +381,25 @@ export async function deliverNotificationEmail(
   const ids = entries.map((entry) => entry.row.id);
   const organization = await prisma.organization.findUnique({
     where: { id: lead.orgId },
-    select: { slug: true },
+    select: { slug: true, name: true },
   });
   const base = config.publicUrl.replace(/\/$/, "");
   // NOTE: the first entry's place in the task, the oldest thing the person has not seen.
   const [first] = entries;
   const path =
+    (lead.kind === "storage_threshold" ? STORAGE_NOTICE_PATH : null) ??
     notificationPath(
       lead.entityType,
       lead.entityNumber,
       first
         ? notificationFragment(first.kind, lead.entityType, first.payload)
         : null,
-    ) ?? "/inbox";
+    ) ??
+    "/inbox";
   const mail = inLocale(locale, () =>
     notificationEmail({
       entries,
+      organization: organization?.name ?? "",
       isTask: lead.entityType === "TASK",
       url: `${base}${organization ? `/${organization.slug}` : ""}${path}`,
       settingsUrl: `${base}${SETTINGS_PATH}`,

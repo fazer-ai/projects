@@ -20,6 +20,9 @@ export const NOTIFICATION_EVENT_KINDS = [
   // NOTE: fazer-ai/projects#1374 (template #982): the team answered a bug report of the person's own, or
   // moved its status. Offered to everyone, only while bug reports are on.
   "bug_report_update",
+  // NOTE: fazer-ai/projects#843: the organization's storage is filling up. Offered to its owners and
+  // admins, only while it has a limit.
+  "storage_threshold",
 ] as const;
 
 export type NotificationEventKind = (typeof NOTIFICATION_EVENT_KINDS)[number];
@@ -38,10 +41,13 @@ const BUG_REPORT_KINDS: readonly NotificationEventKind[] = [
 
 export function offeredKinds(
   role: string | null | undefined,
-  features: { bugReports: boolean },
+  // NOTE: `storage` is whether the person is told of the storage of the organization they are in: an
+  // owner or admin of one with a limit (fazer-ai/projects#843).
+  features: { bugReports: boolean; storage: boolean },
 ): NotificationEventKind[] {
   return NOTIFICATION_EVENT_KINDS.filter((kind) => {
     if (BUG_REPORT_KINDS.includes(kind) && !features.bugReports) return false;
+    if (kind === "storage_threshold" && !features.storage) return false;
     return role === "ADMIN" || !OPERATOR_ONLY_KINDS.includes(kind);
   });
 }

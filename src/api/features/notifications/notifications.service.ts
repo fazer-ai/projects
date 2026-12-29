@@ -616,6 +616,23 @@ export interface BugReportReading {
   excerpts: Map<string, string>;
 }
 
+// NOTE: fazer-ai/projects#843. Where the organization's use is shown against its limits.
+export const STORAGE_NOTICE_PATH = "/settings/usage";
+
+// NOTE: the threshold reached, with the use and the limit as they were then.
+export function storageNoticeOf(payload: Record<string, unknown>): {
+  threshold: number;
+  usedBytes: number;
+  allowedBytes: number;
+} {
+  const { threshold, usedBytes, allowedBytes } = snapshot(payload.storage);
+  return {
+    threshold: Number(threshold ?? 0),
+    usedBytes: Number(usedBytes ?? 0),
+    allowedBytes: Number(allowedBytes ?? 0),
+  };
+}
+
 export function serializeNotification(
   row: NotificationRow,
   nudges: Map<string, Nudge> = new Map(),
@@ -660,11 +677,13 @@ export function serializeNotification(
           ? myBugReportPath(payload.reportId)
           : row.kind === "export_request"
             ? PERSONAL_EXPORT_PATH
-            : notificationPath(
-                row.entityType,
-                wireEntity(row),
-                notificationFragment(row.kind, row.entityType, payload),
-              ),
+            : row.kind === "storage_threshold"
+              ? STORAGE_NOTICE_PATH
+              : notificationPath(
+                  row.entityType,
+                  wireEntity(row),
+                  notificationFragment(row.kind, row.entityType, payload),
+                ),
     task: (payload.task as SnapshotTask | undefined) ?? null,
     project: (payload.project as SnapshotProject | undefined) ?? null,
     excerpt: typeof payload.excerpt === "string" ? payload.excerpt : null,
@@ -694,6 +713,8 @@ export function serializeNotification(
               : null,
           },
     bugReportUpdate: bugReportUpdateOf(row, updates),
+    // NOTE: fazer-ai/projects#843. For a `storage_threshold`, the threshold and the use then.
+    storage: row.kind === "storage_threshold" ? storageNoticeOf(payload) : null,
     readAt: row.readAt?.toISOString() ?? null,
     archivedAt: row.archivedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),

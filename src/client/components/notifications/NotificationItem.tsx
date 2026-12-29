@@ -1,4 +1,4 @@
-import { AlarmClock, Bug } from "lucide-react";
+import { AlarmClock, Bug, HardDrive } from "lucide-react";
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { PersonAvatar } from "@/client/components/Avatar";
@@ -15,6 +15,7 @@ import {
   exportRequestTarget,
   type Notification,
   notificationVerb,
+  storageTarget,
 } from "@/client/lib/notifications";
 import { toldTodayLabel } from "@/client/lib/reviews";
 import { cn } from "@/client/lib/utils";
@@ -50,6 +51,7 @@ export function NotificationItem({
       exportRequestTarget(notification, t, i18n.language) ??
       bugReportTarget(notification, t) ??
       bugReportUpdateTarget(notification, t) ??
+      storageTarget(notification, t, i18n.language) ??
       "");
   const headId = useId();
   const excerptId = useId();
@@ -135,6 +137,8 @@ export function NotificationItem({
             {notification.kind === "bug_report" ||
             notification.kind === "bug_report_update" ? (
               <Bug />
+            ) : notification.kind === "storage_threshold" ? (
+              <HardDrive />
             ) : (
               <AlarmClock />
             )}

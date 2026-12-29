@@ -1,5 +1,7 @@
 import type { NotificationKind } from "@/../generated/prisma/client";
+import { entitlementsOf } from "@/api/features/plans/plans";
 import type { Locale } from "@/api/lib/i18n";
+import { currentOrgContext } from "@/api/lib/org-context";
 import prisma from "@/api/lib/prisma";
 import type { TransactionClient } from "@/api/lib/tx";
 import config from "@/config";
@@ -12,6 +14,10 @@ import {
   type NotificationEventKind,
   offeredKinds,
 } from "@/shared/notifications";
+import {
+  isOrganizationAdmin,
+  organizationRoleOf,
+} from "@/shared/organizations";
 
 type Db = TransactionClient | typeof prisma;
 
@@ -80,11 +86,13 @@ function eventKinds(
 // NOTE: fazer-ai/projects#1251. `bug_report` is never written to the lists of kinds: its channels are
 // the row's `bugReportWeb` and `bugReportPush` (prisma/schema.prisma says why). `merged`
 // (fazer-ai/projects#1241) the same, in `mergedWeb` and `mergedPush`, and `bug_report_update`
-// (fazer-ai/projects#1374) in `bugReportUpdateWeb`, `bugReportUpdatePush` and `bugReportUpdateEmail`.
+// (fazer-ai/projects#1374) in `bugReportUpdateWeb`, `bugReportUpdatePush` and `bugReportUpdateEmail`, and
+// `storage_threshold` (fazer-ai/projects#843) in `storageThresholdWeb` and `storageThresholdPush`.
 const COLUMN_KINDS: readonly NotificationEventKind[] = [
   "bug_report",
   "merged",
   "bug_report_update",
+  "storage_threshold",
 ];
 
 function listKinds(
@@ -107,11 +115,13 @@ function columnKinds(flags: {
   bugReport: boolean;
   merged: boolean;
   bugReportUpdate: boolean;
+  storageThreshold: boolean;
 }): Set<NotificationEventKind> {
   const on = new Set<NotificationEventKind>();
   if (flags.bugReport) on.add("bug_report");
   if (flags.merged) on.add("merged");
   if (flags.bugReportUpdate) on.add("bug_report_update");
+  if (flags.storageThreshold) on.add("storage_threshold");
   return on;
 }
 
@@ -140,6 +150,7 @@ export async function preferencesOf(
                   bugReport: row.bugReportWeb,
                   merged: row.mergedWeb,
                   bugReportUpdate: row.bugReportUpdateWeb,
+                  storageThreshold: row.storageThresholdWeb,
                 }),
               ),
               pushKinds: withColumnKinds(
@@ -148,6 +159,7 @@ export async function preferencesOf(
                   bugReport: row.bugReportPush,
                   merged: row.mergedPush,
                   bugReportUpdate: row.bugReportUpdatePush,
+                  storageThreshold: row.storageThresholdPush,
                 }),
               ),
               emailKinds: emailKindsOf(
@@ -239,7 +251,20 @@ export async function offeredTo(
     where: { id: userId },
     select: { role: true },
   });
-  return offeredKinds(person?.role, { bugReports: config.bugReports.enabled });
+  return offeredKinds(person?.role, {
+    bugReports: config.bugReports.enabled,
+    storage: await hearsOfStorage(userId, db),
+  });
+}
+
+// NOTE: fazer-ai/projects#843. In the organization of the request: the preferences are the person's
+// everywhere, but the storage one is offered only where it can reach them.
+async function hearsOfStorage(userId: bigint, db: Db): Promise<boolean> {
+  const orgId = currentOrgContext()?.orgId ?? null;
+  if (orgId === null) return false;
+  if (!isOrganizationAdmin(await organizationRoleOf(db, orgId, userId)))
+    return false;
+  return (await entitlementsOf(orgId, db)).storageBytes !== null;
 }
 
 // NOTE: Partial like every PATCH here: an event or a channel left out keeps its value. Returns the
@@ -306,6 +331,8 @@ export async function updatePreferences(
       bugReportUpdateWeb: after.webKinds.includes("bug_report_update"),
       bugReportUpdatePush: after.pushKinds.includes("bug_report_update"),
       bugReportUpdateEmail: after.emailKinds.includes("bug_report_update"),
+      storageThresholdWeb: after.webKinds.includes("storage_threshold"),
+      storageThresholdPush: after.pushKinds.includes("storage_threshold"),
       emailSince: Object.fromEntries(
         Object.entries(emailSince).map(([kind, since]) => [
           kind,

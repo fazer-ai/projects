@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { DataBoundary } from "@/client/components/DataBoundary";
 import { EmptyState } from "@/client/components/EmptyState";
 import { Skeleton } from "@/client/components/Skeleton";
+import { UsageBar } from "@/client/components/UsageBar";
 import { api } from "@/client/lib/api";
 import { cn } from "@/client/lib/utils";
 import { formatDecimalBytes } from "@/shared/bytes";
@@ -127,22 +128,31 @@ export function SettingsUsagePage() {
               </span>
             </SettingsRow>
             <SettingsRow
+              stacked={usage.storage.allowedBytes !== null}
               label={t("settings.usage.storage", "File storage")}
               description={t(
                 "settings.usage.storageHint",
                 "The files attached to tasks, trash included until it is emptied.",
               )}
             >
-              <span className="text-sm text-text-secondary tabular-nums">
-                {usage.storage.allowedBytes === null
-                  ? t("settings.usage.usedNoLimit", "{{used}}, no limit", {
-                      used: bytes(usage.storage.usedBytes),
-                    })
-                  : t("settings.usage.usedOf", "{{used}} of {{allowed}}", {
-                      used: bytes(usage.storage.usedBytes),
-                      allowed: bytes(usage.storage.allowedBytes),
-                    })}
-              </span>
+              {usage.storage.allowedBytes === null ? (
+                <span className="text-sm text-text-secondary tabular-nums">
+                  {t("settings.usage.usedNoLimit", "{{used}}, no limit", {
+                    used: bytes(usage.storage.usedBytes),
+                  })}
+                </span>
+              ) : (
+                <UsageBar
+                  storage
+                  label={t("settings.usage.storage", "File storage")}
+                  used={usage.storage.usedBytes}
+                  allowed={usage.storage.allowedBytes}
+                  text={t("settings.usage.usedOf", "{{used}} of {{allowed}}", {
+                    used: bytes(usage.storage.usedBytes),
+                    allowed: bytes(usage.storage.allowedBytes),
+                  })}
+                />
+              )}
             </SettingsRow>
             <SettingsRow
               label={t("settings.usage.agents", "Agents per person")}

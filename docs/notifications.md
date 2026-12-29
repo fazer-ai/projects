@@ -62,6 +62,10 @@ A WEB row is written already delivered (`sentAt` = now). A PUSH row is written u
 
 **`merged` tells a follower that the task they followed was merged into another** (fazer-ai/projects#1241, [`collaboration.md`](collaboration.md) "Merging tasks"): the merge subscribes the source's followers to the target, and each of them, one who already followed the target included, gets one `merged` notification (the person who merged excepted), from the target's `task.merged_here` (`meta.notifyUserIds`), on the target, with `mergedFrom: { id }` in the payload. Like `bug_report`, its channels live in the preferences' own columns (`merged_web`, on by default, and `merged_push`), never in the kind lists.
 
+**`storage_threshold` tells an organization's owners and admins that its storage is filling up** (fazer-ai/projects#843, [`attachments.md`](attachments.md) "Storage quota"). A job writes it (`storage_notice`), never an activity, with no actor, task or project. The payload keeps `storage: { threshold, usedBytes, allowedBytes }` as they were then, and `path` is `/settings/usage`.
+
+The preferences offer it only to an owner or admin of the current organization, and only while that organization has a storage limit. Its web and push channels are columns of their own, like `merged`. A push or an email still waiting when the person stops being an owner or admin does not go. Two thresholds within five minutes go as one email, about the last.
+
 ## Email
 
 Every event but `bug_report` (whose emails are the destinations an operator sets in the Admin) has an `email` switch (fazer-ai/projects#1377), off until the person turns it on. `available.email` tells whether this server sends email. When it does not, Settings → Notifications keeps the column with its switches off and disabled, and a note above the list says why (fazer-ai/projects#1419). What the person had chosen stays saved. `email/notification-email.service.ts` sends them:

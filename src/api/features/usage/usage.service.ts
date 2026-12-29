@@ -35,6 +35,22 @@ export function usageDays(now: Date): string[] {
   );
 }
 
+// NOTE: fazer-ai/projects#843. The storage alone, for the banner over the app and the screens that ask
+// whether the organization has a limit at all: the whole usage counts requests per person.
+export async function organizationStorage(orgId: bigint) {
+  const [{ storageBytes: allowed }, organization] = await Promise.all([
+    entitlementsOf(orgId, prisma),
+    prisma.organization.findUnique({
+      where: { id: orgId },
+      select: { storageBytes: true },
+    }),
+  ]);
+  return {
+    usedBytes: Number(organization?.storageBytes ?? 0n),
+    allowedBytes: allowed === null ? null : Number(allowed),
+  };
+}
+
 interface DayCount {
   requests: number;
   refused: number;

@@ -1,5 +1,6 @@
 import { api, appFetch } from "@/client/lib/api";
 import { withOrganizationParam } from "@/client/lib/pageOrganization";
+import { announceStorageChanged } from "@/client/lib/storageChanged";
 import { changingPart } from "@/client/lib/taskParts";
 import { ApiError, idempotencyHeaders, unwrap } from "@/client/lib/tasks";
 
@@ -123,7 +124,8 @@ export function uploadAttachment(
   onProgress: (fraction: number) => void = () => {},
 ): Promise<Attachment> {
   return changingPart(taskId, "attachments", () =>
-    upload(taskId, file, onProgress),
+    // NOTE: fazer-ai/projects#843. Sent or refused, the storage banner reads the use again.
+    upload(taskId, file, onProgress).finally(announceStorageChanged),
   );
 }
 

@@ -8,6 +8,7 @@ import {
   myBugReportPath,
   notificationPath,
   recipientViewer,
+  STORAGE_NOTICE_PATH,
 } from "@/api/features/notifications/notifications.service";
 import { pushEndpointAllowed } from "@/api/features/notifications/push/push.settings";
 import { pushText } from "@/api/features/notifications/push/push.text";
@@ -26,7 +27,10 @@ import prisma from "@/api/lib/prisma";
 import type { TransactionClient } from "@/api/lib/tx";
 import config from "@/config";
 import { notificationFragment } from "@/shared/deepLinks";
-import { organizationRoleOf } from "@/shared/organizations";
+import {
+  isOrganizationAdmin,
+  organizationRoleOf,
+} from "@/shared/organizations";
 
 // Web Push (fazer-ai/projects#705, docs/notifications.md, "Web Push"). A browser subscribes from
 // Settings → Notifications; the dispatcher writes a PUSH row for each event a person keeps on push
@@ -253,6 +257,10 @@ export async function reasonNotToSend(
     const reason = await bugReportReason(row.kind, row.userId, row.payload);
     if (reason) return reason;
   }
+  // NOTE: fazer-ai/projects#843. The storage is its owners' and admins' to free: one who stopped being
+  // either while this waited is told nothing.
+  if (row.kind === "storage_threshold" && !isOrganizationAdmin(role))
+    return "not_an_admin";
   const viewer = recipientViewer(row.userId, role, row.orgId);
   if (row.entityType === "TASK" && row.entityId !== null) {
     const visible = await prisma.task.count({
@@ -430,6 +438,7 @@ export function pushPayloadOf(
     (row.kind === "bug_report_update"
       ? myBugReportPath(payload.reportId)
       : null) ??
+    (row.kind === "storage_threshold" ? STORAGE_NOTICE_PATH : null) ??
     notificationPath(
       row.entityType,
       entity,

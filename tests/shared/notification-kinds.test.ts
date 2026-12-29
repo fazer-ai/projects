@@ -10,16 +10,35 @@ describe("offeredKinds", () => {
     const others = NOTIFICATION_EVENT_KINDS.filter(
       (kind) => kind !== "bug_report",
     );
-    expect(offeredKinds("ADMIN", { bugReports: true })).toEqual([
+    expect(offeredKinds("ADMIN", { bugReports: true, storage: true })).toEqual([
       ...NOTIFICATION_EVENT_KINDS,
     ]);
     // NOTE: fazer-ai/projects#1374. The news on one's own report is everyone's, while the reports are on.
     expect(others).toContain("bug_report_update");
     const off = others.filter((kind) => kind !== "bug_report_update");
-    expect(offeredKinds("ADMIN", { bugReports: false })).toEqual(off);
-    expect(offeredKinds("USER", { bugReports: false })).toEqual(off);
-    expect(offeredKinds("USER", { bugReports: true })).toEqual(others);
-    expect(offeredKinds(null, { bugReports: true })).toEqual(others);
+    expect(offeredKinds("ADMIN", { bugReports: false, storage: true })).toEqual(
+      off,
+    );
+    expect(offeredKinds("USER", { bugReports: false, storage: true })).toEqual(
+      off,
+    );
+    expect(offeredKinds("USER", { bugReports: true, storage: true })).toEqual(
+      others,
+    );
+    expect(offeredKinds(null, { bugReports: true, storage: true })).toEqual(
+      others,
+    );
+  });
+
+  // NOTE: fazer-ai/projects#843.
+  test("the storage notice is offered only to who gets it", () => {
+    const kinds = offeredKinds("USER", { bugReports: true, storage: false });
+    expect(kinds).not.toContain("storage_threshold");
+    expect([...kinds, "storage_threshold"].toSorted()).toEqual(
+      [
+        ...offeredKinds("USER", { bugReports: true, storage: true }),
+      ].toSorted() as string[],
+    );
   });
 });
 

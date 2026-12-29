@@ -96,13 +96,19 @@
         "mention": "Menções",
         "merged": "Tarefa que sigo mesclada em outra",
         "reminder": "Lembretes",
-        "review": "Pedidos de revisão"
+        "review": "Pedidos de revisão",
+        "storage_threshold": "Armazenamento enchendo"
       },
       "more": "E mais {{total}}.",
       "openProject": "Abrir o projeto",
       "openTask": "Abrir a tarefa",
       "project": "Projeto: {{project}}",
       "settings": "Mudar quais avisos chegam por e-mail",
+      "storage": {
+        "freeUp": "Para liberar espaço, exclua arquivos e tarefas de que você não precisa mais. O que está na lixeira ainda conta até sair de vez.",
+        "open": "Ver o uso",
+        "organization": "Organização: {{organization}}"
+      },
       "subjectMany": "{{title}}: {{total}} novidades",
       "subjectReminder": "Lembrete: {{title}}",
       "untitled": "Notificações"
@@ -414,7 +420,7 @@
     "notAMember": "Todas as pessoas citadas precisam ser membros da organização, ou agentes de um membro",
     "notificationCursorUnreadFirst": "before e through seguem a ordem das mais recentes primeiro, então não se combinam com unreadFirst",
     "notificationIdsInvalid": "ids deve ser uma lista separada por vírgulas de no máximo {{max}} ids",
-    "notificationKindUnknown": "kind deve ser uma lista separada por vírgulas de mention, assignment, agent_created, comment, reminder, review, merged, export_request, bug_report, bug_report_update",
+    "notificationKindUnknown": "kind deve ser uma lista separada por vírgulas de mention, assignment, agent_created, comment, reminder, review, merged, export_request, bug_report, bug_report_update, storage_threshold",
     "notificationReadTarget": "Envie ids ou all: true, um dos dois",
     "onlyAgentHasOwner": "Só a chave de um agente tem um dono a alterar",
     "organizationAdminOnly": "Só um dono ou administrador da organização pode fazer isso",
@@ -2235,10 +2241,15 @@
       }
     },
     "usage": {
+      "readTheOrganizationSStorage": {
+        "description": "Retorna quanto a organização usa do armazenamento de anexos e o limite dela. Qualquer membro pode consultar. Use `GET /organization/usage` para os outros limites.",
+        "summary": "Consultar o armazenamento da organização"
+      },
       "readTheOrganizationSUsage": {
         "description": "Compara o uso da organização com os limites de assentos, armazenamento de anexos, agentes e requisições de API. O uso da API cobre os últimos 30 dias em UTC e exclui sessões de navegador. Donos e admins podem ver o uso de todas as pessoas que fizeram requisições de API nesse período.",
         "summary": "Consultar o uso da organização"
       },
+      "theOrganizationSStorage": "`usedBytes` inclui os arquivos na lixeira até saírem de vez. `allowedBytes` nulo indica que não há limite.",
       "theOrganizationSUsage": "A contagem de assentos inclui donos, admins e membros em `occupied`, e os convites em aberto para esses papéis em `reserved`. Um valor nulo em `seats.allowed` ou `storage.allowedBytes` indica ausência de limite, e `agents.highestPerPerson` é o maior número de agentes ativos de um único membro. `requests.days` conta as requisições e as recusas por cota de todas as credenciais de agentes da pessoa que faz a chamada ou em nome de quem ela é feita. A cota individual `perMinutePerPerson` é nula quando não há limite, e `people` é nulo para quem não tem acesso de dono ou admin da organização."
     },
     "views": {
@@ -2427,6 +2438,15 @@
         "returned": "aprovou seu pedido e devolveu a tarefa para você",
         "stalled": "Seu pedido de revisão continua esperando",
         "stalledWith": "Seu pedido de revisão continua esperando com {{person}}"
+      },
+      "storage_threshold": {
+        "didNotFit": "Um anexo não coube no armazenamento",
+        "full": "O armazenamento está cheio",
+        "refusing": "Novos anexos são recusados até liberar espaço. Nada foi apagado.",
+        "refusingLarger": "Anexos maiores que o espaço livre são recusados. Nada foi apagado.",
+        "title": "Armazenamento em {{threshold}}%",
+        "usage": "{{used}} de {{allowed}} em uso.",
+        "willRefuse": "Em 100%, novos anexos são recusados. Nada é apagado."
       }
     },
     "notifications": "Notificações",

@@ -72,7 +72,7 @@ Attachments stay disabled unless you set the first four variables. While attachm
 | `ATTACHMENTS_S3_REGION` | Defaults to `auto` for R2. For an AWS bucket, use the bucket's region. |
 | `ATTACHMENTS_MAX_BYTES` | Maximum file size. Defaults to 100 MB. |
 | `ATTACHMENTS_INLINE_MAX_BYTES` | Maximum size of an attachment sent over MCP in base64. Defaults to 5 MB. |
-| `ATTACHMENTS_ORG_MAX_BYTES` | Maximum storage for one organization in the bucket. Leave empty for unlimited storage. |
+| `ATTACHMENTS_ORG_MAX_BYTES` | Maximum storage for one organization in the bucket. Leave empty for unlimited storage. Owners and admins are told when it reaches 80%, 95% and 100%. |
 
 The browser uploads files directly to the bucket, so the bucket needs a CORS rule allowing `PUT` from `https://DOMAIN` with the `content-type` and `x-amz-checksum-sha256` headers.
 
