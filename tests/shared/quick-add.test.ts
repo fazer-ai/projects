@@ -1324,6 +1324,16 @@ describe("parseQuickAdd: hours and minutes from now", () => {
     for (const [text, title, time] of [
       ["Ligar em uma hora quinze de novo", "Ligar de novo", "11:30"],
       ["Ligar em uma hora e cinco com Ana", "Ligar com Ana", "11:20"],
+      [
+        "Ligar em uma hora e cinco com uma cliente",
+        "Ligar com uma cliente",
+        "11:20",
+      ],
+      [
+        "Ligar em uma hora e cinco, uma dúvida rápida",
+        "Ligar, uma dúvida rápida",
+        "11:20",
+      ],
       ["Ligar em uma hora e cinco de novo", "Ligar de novo", "11:20"],
     ])
       expect(read(text ?? "", at)).toMatchObject({ title, time });
@@ -1352,6 +1362,11 @@ describe("parseQuickAdd: hours and minutes from now", () => {
       "dez de nosso time chegam",
       "dez de suas tarefas vencem",
       "dez de 20 pessoas chegam",
+      "dez de vinte pessoas chegam",
+      "dez de alguns clientes ligam",
+      "dez de duas turmas chegam",
+      "dez de uma turma chegam",
+      "dez de mil pessoas chegam",
     ])
       expect(read(`Em 2 horas ${title}`, at)).toMatchObject({
         title,
@@ -1362,6 +1377,10 @@ describe("parseQuickAdd: hours and minutes from now", () => {
       "ten of your clients arrive",
       "ten of Ana's clients arrive",
       "ten of 20 people arrive",
+      "ten of twenty people arrive",
+      "ten of all calls",
+      "ten of some clients call",
+      "ten of a thousand people arrive",
     ])
       expect(readEn(`In 2 hours ${title}`, at)).toMatchObject({
         title,

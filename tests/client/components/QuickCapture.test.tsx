@@ -1538,6 +1538,77 @@ describe("QuickCapture", () => {
       expect(sent[5]?.[0]?.submission.time).toBe("15:20");
     });
 
+    // NOTE: fazer-ai/projects#1573.
+    test("a lost line sent again with another priority counts from this paste, and twice in the list only one goes as it was", async () => {
+      const answers: ReturnType<QuickCaptureListSubmit>[] = [];
+      const sent = await opened(answers);
+      let failAt = (_: {
+        key: string;
+        error: string;
+        unanswered?: boolean;
+      }) => {};
+      answers.push(
+        new Promise((resolve) => {
+          failAt = resolve;
+        }),
+      );
+      const timeOf = (at: number, row: number) =>
+        sent[at]?.[row]?.submission.time;
+      paste("Call in 2 hours\nTwo");
+      await press(/^Create /);
+      const key = sent[0]?.[0]?.key ?? "";
+      expect(timeOf(0, 0)).toBe("15:00");
+      await act(async () =>
+        failAt({ key, error: "Gateway timeout", unanswered: true }),
+      );
+      await press("Back");
+      setSystemTime(new Date("2026-12-09T13:20:00-03:00"));
+      await press("Priority: No priority");
+      await press("Low");
+      paste("Call in 2 hours\nTwo");
+      expect(rows()[0]).toContain("15:20");
+      await press("Back");
+      await press("Priority: Low");
+      await press("No priority");
+      // NOTE: other words are another line, though they read the same.
+      paste("Call in two hours\nTwo");
+      expect(rows()[0]).toContain("15:20");
+      await press("Back");
+      paste("Call in 2 hours\nCall in 2 hours");
+      expect(rows()[0]).toContain("15:00");
+      expect(rows()[1]).toContain("15:20");
+      // NOTE: the one that stood for the lost answer taken out, the other keeps its time.
+      fireEvent.click(
+        screen.getAllByRole("button", {
+          name: "Remove Call",
+        })[0] as HTMLElement,
+      );
+      expect(rows()).toHaveLength(1);
+      expect(rows()[0]).toContain("15:20");
+      await press("Back");
+      paste("Call in 2 hours\nCall in 2 hours");
+      expect(rows()[0]).toContain("15:00");
+      let refuse = (_: { key: string; error: string }) => {};
+      answers.push(
+        new Promise((resolve) => {
+          refuse = resolve;
+        }),
+      );
+      await press(/^Create /);
+      expect(sent[1]?.[0]?.key).toBe(key);
+      expect(sent[1]?.[1]?.key).not.toBe(key);
+      expect([timeOf(1, 0), timeOf(1, 1)]).toEqual(["15:00", "15:20"]);
+      // NOTE: the first is made, and the one that stays is still counted from this paste.
+      const second = sent[1]?.[1]?.key ?? "";
+      await act(async () =>
+        refuse({ key: second, error: "Too many requests" }),
+      );
+      expect(rows()).toHaveLength(1);
+      expect(rows()[0]).toContain("15:20");
+      await press(/^Create /);
+      expect(sent[2]).toEqual(sent[1]?.slice(1));
+    });
+
     test("closing with a list asks first, before and after part of it was created", async () => {
       const answers: ReturnType<QuickCaptureListSubmit>[] = [];
       const sent = await opened(answers);

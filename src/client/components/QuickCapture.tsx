@@ -139,6 +139,13 @@ const IS_MAC = typeof navigator !== "undefined" && isMacPlatform(navigator);
 const CONTINUE_KEYS = IS_MAC ? "⌘↵" : "Ctrl+↵";
 const DESCRIPTION_KEYS = IS_MAC ? "⇧↵" : "Shift+↵";
 
+interface LostLine {
+  what: string;
+  key: string;
+  text: string;
+  at: Date;
+}
+
 export function QuickCapture({
   modal,
   onSubmit,
@@ -170,7 +177,8 @@ export function QuickCapture({
   // NOTE: fazer-ai/projects#1558. A pasted list being asked about, in place of the form, which stays
   // mounted under it with its line and its caret.
   const [pasted, setPasted] = useState<{
-    lines: (PastedLine & { key: string; at: Date })[];
+    // `lost`: the ones with this text whose answer never came.
+    lines: (PastedLine & { key: string; at: Date; lost: LostLine[] })[];
     // Who pasted it: nobody else creates it.
     madeBy: number;
     single: { text: string; caret: number };
@@ -180,11 +188,10 @@ export function QuickCapture({
   const previewRef = useRef<HTMLDivElement>(null);
   const caretOnReturn = useRef<number | null>(null);
   // NOTE: fazer-ai/projects#1569. The lines whose answer was lost: the server may have made the task, so the
-  // same line pasted again goes under the same key. One counted from now ("em 2 horas") is counted from when it
-  // was first pasted, which the list shows, since the same key with another body is refused.
-  const unanswered = useRef<
-    { what: string; key: string; text: string; at: Date }[]
-  >([]);
+  // same line pasted again goes under the same key. One counted from now ("em 2 horas") is then counted from when
+  // it was first pasted, which the list shows, since the same key with another body is refused; with
+  // any other field changed it is another task, counted from this paste.
+  const unanswered = useRef<LostLine[]>([]);
   // NOTE: the × pressed leaves with its line, so the focus goes to the one that takes its place.
   const rowOnRemoval = useRef<number | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: after the line left the screen
@@ -585,95 +592,103 @@ export function QuickCapture({
       startTime: from && (picked.startTime ?? own.time),
     };
   };
+  // NOTE: fazer-ai/projects#1569. The line as a task counted from `at`.
+  const itemOf = (line: PastedLine & { key: string }, at: Date) => {
+    const reading = read(line.text, { ignored: line.ignored, at });
+    const repeat = reading.recurrence ?? manual.recurrence ?? null;
+    let when = onPickedDay(reading);
+    if (repeat !== null && when === null)
+      when = {
+        date: today,
+        time: null,
+        startDate: null,
+        startTime: null,
+      };
+    const fields = {
+      projectId: reading.projectId ?? listProjectId,
+      date: when,
+      recurrence: repeat,
+      priority: reading.priority ?? manual.priority ?? 0,
+      assigneeIds: [...new Set([...reading.assigneeIds, ...added])],
+      labelIds: [...new Set([...reading.labelIds, ...addedLabels])],
+    };
+    const tag = reading.unresolvedTag;
+    const issue = quickAddProblem(reading);
+    const blocked =
+      issue === "empty"
+        ? t(
+            "quickCapture.list.empty",
+            "Nothing is left for the title. Take this line out.",
+          )
+        : issue === "tooLong"
+          ? t(
+              "quickCapture.list.tooLong",
+              "The title goes over {{max}} characters. Take this line out.",
+              { max: TASK_TITLE_MAX_LENGTH },
+            )
+          : tag?.shared
+            ? t(
+                "quickCapture.list.sharedProject",
+                "More than one project is called {{tag}}. Take this line out and create the task on its own.",
+                { tag: tag.text },
+              )
+            : tag && sources.projectsFailed
+              ? t(
+                  "quickCapture.list.projectsFailed",
+                  "Your projects did not load, so {{tag}} could not be checked. Go back and retry, or take this line out.",
+                  { tag: tag.text },
+                )
+              : undefined;
+    return {
+      key: line.key,
+      text: line.text,
+      blocked,
+      at,
+      submission: submissionOf(reading, fields, at),
+      row: {
+        ...fields,
+        key: line.key,
+        title: reading.title || line.text.trim(),
+        // NOTE: the project every line goes to is said once, above the list.
+        projectId:
+          fields.projectId === listProjectId
+            ? null
+            : (fields.projectId ?? sources.personalId),
+        error:
+          blocked ??
+          (pasted?.failed?.key === line.key ? pasted.failed.error : undefined),
+      } satisfies PastedRow,
+    };
+  };
+  // NOTE: one lost answer is one task: a second line with the same words is counted from this paste.
+  const takenUp = new Set<string>();
   const items =
     !asking || overLimit
       ? []
       : pasted.lines.map((line) => {
-          const reading = read(line.text, {
-            ignored: line.ignored,
-            at: line.at,
-          });
-          const repeat = reading.recurrence ?? manual.recurrence ?? null;
-          let when = onPickedDay(reading);
-          if (repeat !== null && when === null)
-            when = {
-              date: today,
-              time: null,
-              startDate: null,
-              startTime: null,
-            };
-          const fields = {
-            projectId: reading.projectId ?? listProjectId,
-            date: when,
-            recurrence: repeat,
-            priority: reading.priority ?? manual.priority ?? 0,
-            assigneeIds: [...new Set([...reading.assigneeIds, ...added])],
-            labelIds: [...new Set([...reading.labelIds, ...addedLabels])],
-          };
-          const tag = reading.unresolvedTag;
-          const issue = quickAddProblem(reading);
-          const blocked =
-            issue === "empty"
-              ? t(
-                  "quickCapture.list.empty",
-                  "Nothing is left for the title. Take this line out.",
-                )
-              : issue === "tooLong"
-                ? t(
-                    "quickCapture.list.tooLong",
-                    "The title goes over {{max}} characters. Take this line out.",
-                    { max: TASK_TITLE_MAX_LENGTH },
-                  )
-                : tag?.shared
-                  ? t(
-                      "quickCapture.list.sharedProject",
-                      "More than one project is called {{tag}}. Take this line out and create the task on its own.",
-                      { tag: tag.text },
-                    )
-                  : tag && sources.projectsFailed
-                    ? t(
-                        "quickCapture.list.projectsFailed",
-                        "Your projects did not load, so {{tag}} could not be checked. Go back and retry, or take this line out.",
-                        { tag: tag.text },
-                      )
-                    : undefined;
-          return {
-            key: line.key,
-            text: line.text,
-            blocked,
-            at: line.at,
-            submission: submissionOf(reading, fields, line.at),
-            row: {
-              ...fields,
-              key: line.key,
-              title: reading.title || line.text.trim(),
-              // NOTE: the project every line goes to is said once, above the list.
-              projectId:
-                fields.projectId === listProjectId
-                  ? null
-                  : (fields.projectId ?? sources.personalId),
-              error:
-                blocked ??
-                (pasted.failed?.key === line.key
-                  ? pasted.failed.error
-                  : undefined),
-            } satisfies PastedRow,
-          };
+          for (const { key, at, what } of line.lost) {
+            if (takenUp.has(key)) continue;
+            const again = itemOf(line, at);
+            if (JSON.stringify(again.submission) !== what) continue;
+            takenUp.add(key);
+            return { ...again, took: key };
+          }
+          return { ...itemOf(line, line.at), took: null };
         });
   const paste = (raw: string, from: number, to: number) => {
     if (!onSubmitList) return false;
     const list = splitPastedList(text, from, to, raw, ignored);
     if (!list) return false;
     const at = new Date();
-    const lost = [...unanswered.current];
     setNow(at);
     setPasted({
       madeBy: offlineIdentity(),
-      lines: list.lines.map((line) => {
-        const same = lost.findIndex((sent) => sent.text === line.text);
-        const [sent] = same < 0 ? [] : lost.splice(same, 1);
-        return { ...line, key: newKey(), at: sent?.at ?? at };
-      }),
+      lines: list.lines.map((line) => ({
+        ...line,
+        key: newKey(),
+        at,
+        lost: unanswered.current.filter((sent) => sent.text === line.text),
+      })),
       single: list.single,
       started: false,
       failed: null,
@@ -691,7 +706,15 @@ export function QuickCapture({
   };
   const takeOut = (key: string) => {
     if (!pasted) return;
-    const lines = pasted.lines.filter((line) => line.key !== key);
+    // NOTE: fazer-ai/projects#1573. The lost answer it stood for goes with it, so the time another line
+    // with its words shows stays.
+    const took = items.find((item) => item.key === key)?.took;
+    const lines = pasted.lines
+      .filter((line) => line.key !== key)
+      .map((line) => ({
+        ...line,
+        lost: line.lost.filter((sent) => sent.key !== took),
+      }));
     if (lines.length === 0 && pasted.started) {
       modal.close();
       return;
@@ -737,7 +760,13 @@ export function QuickCapture({
             current && {
               ...current,
               started: true,
-              lines: current.lines.filter((line) => line.key !== made),
+              // NOTE: what was lost is made now, so another line with its words is a task of its own.
+              lines: current.lines
+                .filter((line) => line.key !== made)
+                .map((line) => ({
+                  ...line,
+                  lost: line.lost.filter((sent) => sent.key !== key),
+                })),
             },
         );
       },

@@ -780,6 +780,14 @@ function extractFromNow(
   const linked = pt
     ? `${tens}(?:\\s+(?:e\\s+)?${word})?\\s+(?:${links}|e(?!\\s+(?:\\d|duas|uma|${word}${E}|(?:pouc|tant)[ao]s\\s+(?!${min}${E}|(?:${links})${E})\\p{L})))`
     : `${tens}(?:[\\s-]+${word})?\\s+(?:${links}|(?:to|by|and)(?!\\s+(?:\\d|sixty|seventy|eighty|ninety|(?:an?\\s+)?(?:hundred|thousand)|${word}${E})))`;
+  const number = pt
+    ? `(?:\\d|(?:${word}|sessenta|setenta|oitenta|noventa|cem)${E})`
+    : `(?:\\d|(?:${word}|sixty|seventy|eighty|ninety|(?:an?\\s+)?hundred)${E})`;
+  // NOTE: fazer-ai/projects#1573. Only after "de"/"of": elsewhere "uma" is an article ("e cinco com uma
+  // cliente").
+  const count = pt
+    ? `(?:${number}|(?:uma|duas|mil)${E})`
+    : `(?:${number}|(?:an?\\s+)?thousand${E})`;
   const unreadMinutes = new RegExp(
     `^\\s+(?:(?:${and}\\s+)?(?:\\d|${words}\\s*${min}${E})|${and}\\s+${word}${E}|${words}(?!-?[\\p{L}\\p{N}_]|\\s+[\\p{L}\\p{N}])|${linked}(?![\\p{L}\\p{N}_-]))`,
     "u",
@@ -789,12 +797,9 @@ function extractFromNow(
   // NOTE: fazer-ai/projects#1569. A pause with another number after it is no pause ("dez, quinze pessoas"),
   // "de novo" says nothing of the minutes, and what makes a length of them is read below with the hour's.
   // With "e" they are the minutes from one up ("uma hora e cinco com Ana").
-  const number = pt
-    ? `(?:\\d|(?:${word}|sessenta|setenta|oitenta|noventa|cem)${E})`
-    : `(?:\\d|(?:${word}|sixty|seventy|eighty|ninety|(?:an?\\s+)?hundred)${E})`;
   const goesOn = pt
-    ? "\\s+(?:de\\s+(?!(?:nos|voces|(?:noss|vari)[ao]s?|(?:seu|teu|meu|sua|tua|minha)s?|cada|todos|todas)\\b|\\d)|ou\\s+menos\\b)"
-    : "\\s+(?:again\\b|of\\s+(?!(?:us|you|them|our|your|my|his|her|its|their|the|these|those|\\p{L}+['’]s)\\b|\\d)|or\\s+less\\b)";
+    ? `\\s+(?:de\\s+(?!(?:nos|voces|(?:noss|vari)[ao]s?|(?:seu|teu|meu|sua|tua|minha)s?|cada|todos|todas|algu(?:ns|mas))\\b|${count})|ou\\s+menos\\b)`
+    : `\\s+(?:again\\b|of\\s+(?!(?:us|you|them|our|your|my|his|her|its|their|the|these|those|all|some|\\p{L}+['’]s)\\b|${count})|or\\s+less\\b)`;
   const ends = `(?=\\s*(?:$|[,.;:!?)])|\\s+[-–—#@!+(])(?!\\s*[,–—-]\\s*${number})`;
   const spelled = new RegExp(
     `^(?:\\s+(?:${and}\\s+)?(?:(${words})(?:\\s*${min}${E}|${ends})|(?=${linked}(?![\\p{L}\\p{N}_-])|${tens}(?:[\\s-]+(?:e\\s+)?${word})?${goesOn})(${words})${E})|\\s+${and}\\s+(${words})(?=\\s+(?:${links})\\s+(?!${number})|${goesOn}))`,
