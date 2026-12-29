@@ -2349,6 +2349,11 @@
         "response": "With `flat=true` or pagination, `order` lists the IDs returned across the three main groups. A paginated response also includes `total` for those groups. Without pagination, each list contains up to 200 tasks, and `counts` gives the full filtered counts.",
         "summary": "My tasks: Today"
       },
+      "peopleTasksToday": {
+        "description": "Reads the `overdue` and `today` groups of `GET /people/{handle}/tasks/today` for up to {{max}} people or agents in one request. Counts and tasks include only what the caller can see.",
+        "summary": "Today of several people"
+      },
+      "peopleTodayEntries": "Returns `{ data, meta: { tz } }`, with one entry in `data` per requested handle, in the same order: `{ handle, person, counts, overdue, today }`. `counts` covers every task, while `overdue` and `today` together list the first {{listed}}, overdue tasks first. For a handle that `GET /people/{handle}` does not find, `person` and `counts` are `null`.",
       "personCompletedPage": "Returns `{ data, total, limit, offset, meta: { resolved, tz } }`. Each row has `completedAt`, the time of delivery, and `completionId`, the ID of a recurring completion that advanced the task or `null` for a final completion. Cancelled tasks are excluded.",
       "personOpenTasksAgents": "Set `agents=true` to also include open tasks assigned to the person's agents, subject to the same visibility rules.",
       "personTaskCounts": "Returns `{ person, includeAgents, assigneeIds, counts }`. `assigneeIds` starts with the person or agent's ID, followed by the IDs of any included agents. `includeAgents` is `false` for an agent. `counts` contains `overdue`, `today`, `todayTotal` (the sum of `overdue` and `today`), `upcoming`, `all` (open tasks) and `completed` (deliveries in the last seven days).",

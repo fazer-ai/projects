@@ -229,6 +229,27 @@ export async function getPersonByHandle(
   return person;
 }
 
+// NOTE: fazer-ai/projects#870. `getPersonByHandle` for many handles in one query, in the order asked:
+// null where that one refuses.
+export async function getPeopleByHandles(
+  handles: readonly string[],
+  orgId: bigint,
+): Promise<(PersonProfile | null)[]> {
+  const wanted = handles.map((handle) =>
+    normalizeHandle(handle.replace(/^\s*@/, "")),
+  );
+  const people = await prisma.user.findMany({
+    where: {
+      handle: { in: [...new Set(wanted)] },
+      ...ACTIVE_USER_WHERE,
+      AND: [memberWhere(orgId)],
+    },
+    select: { ...PERSON_SELECT, timezone: true },
+  });
+  const byHandle = new Map(people.map((person) => [person.handle, person]));
+  return wanted.map((handle) => byHandle.get(handle) ?? null);
+}
+
 // NOTE: The agents a person owns, deactivated ones included: a task assigned to an agent that was
 // switched off is still work on that person's plate.
 export async function agentIdsOf(

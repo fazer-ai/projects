@@ -130,6 +130,7 @@ const REGISTERED_TOOLS = [
   "saved_view_delete",
   // NOTE: fazer-ai/projects#248: a person's page.
   "person_tasks",
+  "people_today",
   "labels_list",
   "label_create",
   "label_update",

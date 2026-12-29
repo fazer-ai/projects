@@ -226,6 +226,7 @@ fazer-ai/projects#1345. An organization writes rules for every agent that works 
 | `saved_view_update` | write | change a saved view, partially | `PATCH /saved-views/:id` |
 | `saved_view_delete` | write, confirm | delete a saved view; the tasks it showed are untouched | `DELETE /saved-views/:id` |
 | `person_tasks` | read | what a person is working on, by handle, as far as the key can see | `GET /people/:handle/tasks...` |
+| `people_today` | read | Today of up to 50 people at once: the counts and the first tasks of each | `POST /people/tasks/today` |
 | `labels_list` | read | every label | `GET /labels` |
 | `label_create` | write | a label, shared by everybody | `POST /labels` |
 | `label_update` | write | rename or recolor a label, on every task that has it | `PATCH /labels/:id` |
@@ -1462,6 +1463,30 @@ The view leaves every list and every route; the tasks it showed are untouched. W
 A person's page (fazer-ai/projects#248), so "what is Lucas working on" has one answer on the web and here. The tasks are the ones **assigned** to the person named by `handle` (a human or an agent, with or without the `@`); unlike "mine", a task they created with nobody assigned is not theirs here. `includeAgents: true` adds the tasks assigned to their agents, and `assigneeIds` says whose tasks were read. `view` picks what `tasks` holds: `all` (default, the `views_mine` shape), `today` (the `views_today` shape), `upcoming` (the `views_upcoming` shape, 7 days) or `completed` (a search page of what they delivered since the start of the day 7 days ago, newest first: each task closed for good, and each completion of a recurring task that rolled to its next date, the same task once per completion; every row carries `completedAt`, when that delivery happened, and `completionId`, the completion of a roll or null; a cancelled task is not in it). `counts` always carries the size of every list, counted over the same filters. `filter` narrows every list and every number in `counts` alike, so a count is always the size of its list as filtered (0 everywhere for a search that matches nothing the key can see); `sort` orders `all`, `today` and `upcoming`; `limit` and `offset` page `all` and `completed`.
 
 **Anyone can ask about anyone, and the answer holds only what the key can see.** The lists and the counters compile with the caller's own project visibility, like every search: a task in the person's Personal project, or in a private project the caller is not in, or in a sub-project that inherits from one or is restricted to people the caller is not among, is in no list and in no number, and nothing else about it is returned. So the numbers can be smaller than the ones the person reads in `views_counts`. Dates are read in `tz`, the caller's zone by default. A handle nobody has and a deactivated account are both `not_found`.
+
+### `people_today`
+
+```json
+{ "name": "people_today", "arguments": { "handles": ["lucas", "ana"] } }
+```
+
+```json
+{
+  "data": [
+    {
+      "handle": "lucas",
+      "person": { "id": "3", "handle": "lucas", "name": "Lucas" },
+      "counts": { "overdue": 1, "today": 2, "todayTotal": 3 },
+      "overdue": [{ "id": "12", "title": "enviar proposta", "project": { "id": "4", "title": "Comercial" }, "dueAt": "2026-09-22T12:00:00-03:00", "startAt": null, "allDay": true, "timezone": "America/Sao_Paulo", "status": { "name": "A fazer", "category": "TODO" } }],
+      "today": []
+    },
+    { "handle": "ana", "person": null, "counts": null, "overdue": [], "today": [] }
+  ],
+  "meta": { "tz": "America/Sao_Paulo" }
+}
+```
+
+The `overdue` and `today` of `person_tasks` with `view: today`, for up to 50 handles in one call (fazer-ai/projects#870). `data` has one entry per handle, in the order asked. `counts` is of all the tasks, and `overdue` and `today` list the first 10 of them together, overdue first. A task assigned to two of the people is in both entries. The visibility and the time zone are `person_tasks`' own, and the person's agents are not included. A handle nobody has, a deactivated account and someone of another organization do not refuse the call: their entry has `person` and `counts` null.
 
 ### `labels_list`
 

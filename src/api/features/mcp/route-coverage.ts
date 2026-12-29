@@ -269,6 +269,7 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   "PUT /api/v1/me/last-organization": { none: SWITCHER },
   "POST /api/v1/organizations": { none: ORGANIZATION_SESSION },
   "GET /api/v1/people/:handle": { tool: "people_search" },
+  "POST /api/v1/people/tasks/today": { tool: "people_today" },
   "GET /api/v1/people/:handle/tasks": { tool: "person_tasks" },
   "GET /api/v1/people/:handle/tasks/completed": { tool: "person_tasks" },
   "GET /api/v1/people/:handle/tasks/counts": { tool: "person_tasks" },

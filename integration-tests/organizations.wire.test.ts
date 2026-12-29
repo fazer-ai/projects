@@ -104,6 +104,38 @@ describeIntegration(
             })
           ).id;
 
+    test("Today of several people names each task and its project by number", async () => {
+      const { asB } = await world();
+      const project = await created("/api/v1/projects", { title: "Raiz" }, asB);
+      const beto = await prisma.user.findFirstOrThrow({
+        where: { handle: "beto" },
+      });
+      const task = await created(
+        "/api/v1/tasks",
+        {
+          projectId: project,
+          title: "atrasada",
+          dueAt: "2020-01-02",
+          assigneeIds: [beto.id.toString()],
+        },
+        asB,
+      );
+      const answer = await okJson<{
+        data: { overdue: { id: string; project: { id: string } }[] }[];
+      }>(
+        await json(
+          "/api/v1/people/tasks/today",
+          "POST",
+          { handles: ["beto"] },
+          asB,
+        ),
+      );
+      expect(answer.data[0]?.overdue).toMatchObject([
+        { id: task, project: { id: project } },
+      ]);
+      expect(await internalOf("task", task)).not.toBe(BigInt(task));
+    });
+
     test("the project tree is written and read by number: parent, move, order and merge", async () => {
       const { asB } = await world();
       const root = await created("/api/v1/projects", { title: "Raiz" }, asB);

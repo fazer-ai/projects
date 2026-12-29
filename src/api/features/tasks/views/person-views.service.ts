@@ -1,6 +1,8 @@
 import type { Prisma } from "@/../generated/prisma/client";
+import type { StatusCategory } from "@/../generated/prisma/enums";
 import {
   agentIdsOf,
+  getPeopleByHandles,
   getPersonByHandle,
   type PersonProfile,
 } from "@/api/features/core/principals/principals.service";
@@ -18,12 +20,13 @@ import {
   todayView,
   type UpcomingView,
   upcomingView,
+  VIEW_ORDER,
   type ViewNarrowing,
 } from "@/api/features/tasks/views/views.service";
 import { numbersOfIds } from "@/api/lib/entity-numbers";
 import prisma from "@/api/lib/prisma";
 import type { TransactionClient } from "@/api/lib/tx";
-import { resolveDateValue } from "@/shared/dates";
+import { formatInstant, resolveDateValue } from "@/shared/dates";
 import type { FilterNode, SortSpec } from "@/shared/filter-dsl";
 import {
   assignedToFilter,
@@ -294,4 +297,142 @@ export async function personCountsView(
     all: all ?? 0,
     completed: completed ?? 0,
   };
+}
+
+// NOTE: fazer-ai/projects#870. Today of many people in one read, for a client that shows a number by
+// each of them (the collab's desks). Each entry is `personTodayView`'s overdue and today buckets for
+// that handle, same filters and same order: the counts are of the whole buckets, and only the first
+// tasks are listed. The number of queries does not depend on how many handles are asked.
+export const PEOPLE_TODAY_MAX_HANDLES = 50;
+export const PEOPLE_TODAY_LISTED = 10;
+
+const PEOPLE_TODAY_TASK = {
+  id: true,
+  number: true,
+  title: true,
+  dueAt: true,
+  startAt: true,
+  allDay: true,
+  timezone: true,
+  project: { select: { number: true, title: true } },
+  status: { select: { name: true, category: true } },
+} as const;
+
+export interface PeopleTodayTask {
+  id: string;
+  title: string;
+  project: { id: string; title: string };
+  dueAt: string | null;
+  startAt: string | null;
+  allDay: boolean;
+  // NOTE: the task's own, whose offset its dates carry: a whole day is noon there, so its day is only
+  // read right with it (docs/data-model.md).
+  timezone: string;
+  status: { name: string; category: StatusCategory };
+}
+
+export interface PeopleTodayEntry {
+  // NOTE: as it was asked, so a client matches its own list.
+  handle: string;
+  person: { id: string; handle: string; name: string | null } | null;
+  counts: { overdue: number; today: number; todayTotal: number } | null;
+  overdue: PeopleTodayTask[];
+  today: PeopleTodayTask[];
+}
+
+export async function peopleTodayView(
+  ctx: FilterContext,
+  handles: readonly string[],
+): Promise<{ data: PeopleTodayEntry[]; meta: { tz: string } }> {
+  const people = await getPeopleByHandles(handles, ctx.viewer.orgId);
+  const ids = [
+    ...new Set(people.flatMap((person) => (person ? [person.id] : []))),
+  ];
+  const { late, due, tasks } = await prisma.$transaction(
+    async (tx) => {
+      const whose = assignedToFilter(ids.map(String));
+      // NOTE: every task of the bucket by id alone, in the view's order, split by assignee.
+      const bucketOf = async (filter: FilterNode) => {
+        const mine = new Map(ids.map((id): [bigint, bigint[]] => [id, []]));
+        const { where } = await compileOrRefuse(filter, ctx, tx);
+        const rows = await tx.task.findMany({
+          where,
+          orderBy: VIEW_ORDER,
+          select: {
+            id: true,
+            assignees: {
+              where: { userId: { in: ids } },
+              select: { userId: true },
+            },
+          },
+        });
+        for (const row of rows)
+          for (const { userId } of row.assignees)
+            mine.get(userId)?.push(row.id);
+        return mine;
+      };
+      const [late, due] = await Promise.all([
+        bucketOf(overdueFilter(whose)),
+        bucketOf(todayBucketFilter(whose)),
+      ]);
+      const listed = ids.flatMap((id) =>
+        [...(late.get(id) ?? []), ...(due.get(id) ?? [])].slice(
+          0,
+          PEOPLE_TODAY_LISTED,
+        ),
+      );
+      const rows = await tx.task.findMany({
+        where: { id: { in: [...new Set(listed)] } },
+        select: PEOPLE_TODAY_TASK,
+      });
+      return { late, due, tasks: new Map(rows.map((row) => [row.id, row])) };
+    },
+    { isolationLevel: "RepeatableRead" },
+  );
+  const listed = (taskIds: bigint[]): PeopleTodayTask[] =>
+    taskIds.flatMap((id) => {
+      const task = tasks.get(id);
+      return task
+        ? [
+            {
+              id: task.number.toString(),
+              title: task.title,
+              project: {
+                id: task.project.number.toString(),
+                title: task.project.title,
+              },
+              dueAt: task.dueAt && formatInstant(task.dueAt, task.timezone),
+              startAt:
+                task.startAt && formatInstant(task.startAt, task.timezone),
+              allDay: task.allDay,
+              timezone: task.timezone,
+              status: task.status,
+            },
+          ]
+        : [];
+    });
+  const data = handles.map((handle, at): PeopleTodayEntry => {
+    const person = people[at];
+    if (!person)
+      return { handle, person: null, counts: null, overdue: [], today: [] };
+    const overdue = late.get(person.id) ?? [];
+    const today = due.get(person.id) ?? [];
+    const first = overdue.slice(0, PEOPLE_TODAY_LISTED);
+    return {
+      handle,
+      person: {
+        id: person.id.toString(),
+        handle: person.handle,
+        name: person.name,
+      },
+      counts: {
+        overdue: overdue.length,
+        today: today.length,
+        todayTotal: overdue.length + today.length,
+      },
+      overdue: listed(first),
+      today: listed(today.slice(0, PEOPLE_TODAY_LISTED - first.length)),
+    };
+  });
+  return { data, meta: { tz: ctx.timeZone } };
 }

@@ -46017,6 +46017,217 @@
         "operationId": "getV1ViewsReviews"
       }
     },
+    "/v1/people/tasks/today": {
+      "post": {
+        "tags": [
+          "Search"
+        ],
+        "summary": "Today of several people",
+        "description": "Reads the `overdue` and `today` groups of `GET /people/{handle}/tasks/today` for up to 50 people or agents in one request. Counts and tasks include only what the caller can see.",
+        "parameters": [
+          {
+            "name": "tz",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Timezone used to resolve relative dates and `YYYY-MM-DD` values in the filter. Defaults to the caller's timezone. In task search, the resolved values are returned in `meta.resolved`.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "handles"
+                ],
+                "properties": {
+                  "handles": {
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "minLength": 1,
+                      "maxLength": 33,
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "handles"
+                ],
+                "properties": {
+                  "handles": {
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "minLength": 1,
+                      "maxLength": 33,
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "handles"
+                ],
+                "properties": {
+                  "handles": {
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "minLength": 1,
+                      "maxLength": 33,
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Returns `{ data, meta: { tz } }`, with one entry in `data` per requested handle, in the same order: `{ handle, person, counts, overdue, today }`. `counts` covers every task, while `overdue` and `today` together list the first 10, overdue tasks first. For a handle that `GET /people/{handle}` does not find, `person` and `counts` are `null`."
+          },
+          "400": {
+            "description": "Bad request: the body could not be parsed as JSON. Answered before the route runs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized: missing or invalid credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Unauthorized: missing or invalid credentials.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden: authenticated but not allowed, or the action is disabled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Forbidden: authenticated but not allowed, or the action is disabled.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable: a field failed validation, or the filter, sort or tz cannot be read (`path` points at it, `code` says why).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Unprocessable: a field failed validation, or the filter, sort or tz cannot be read (`path` points at it, `code` says why).",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests: a budget is exhausted. Every /api path is under RATE_LIMIT_PER_MIN per client IP, or USER_RATE_LIMIT_PER_MIN per person for a verified session, or API_KEY_RATE_LIMIT_PER_MIN per key for a valid API key; the credential endpoint (POST /auth/google) carries a second, tighter STRICT_RATE_LIMIT_PER_MIN budget per IP on top of it. Answered by the rate limiter before the route runs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable: a dependency is down, retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Service unavailable: a dependency is down, retry.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postV1PeopleTasksToday"
+      }
+    },
     "/v1/people/{handle}/tasks": {
       "get": {
         "tags": [

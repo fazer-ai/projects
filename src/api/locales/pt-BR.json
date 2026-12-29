@@ -2349,6 +2349,11 @@
         "response": "Com `flat=true` ou paginação, `order` lista os IDs retornados nos três grupos principais. Uma resposta paginada também inclui o `total` desses grupos. Sem paginação, cada lista contém até 200 tarefas, e `counts` informa os totais completos após aplicar o filtro.",
         "summary": "Listar Minhas tarefas de Hoje"
       },
+      "peopleTasksToday": {
+        "description": "Lê os grupos `overdue` e `today` de `GET /people/{handle}/tasks/today` de até {{max}} pessoas ou agentes numa única requisição. As contagens e as tarefas incluem só o que quem chama pode ver.",
+        "summary": "Hoje de várias pessoas"
+      },
+      "peopleTodayEntries": "Retorna `{ data, meta: { tz } }`, com um item em `data` por handle pedido, na mesma ordem: `{ handle, person, counts, overdue, today }`. `counts` cobre todas as tarefas, enquanto `overdue` e `today` listam juntos as {{listed}} primeiras, com as atrasadas antes. Para um handle que `GET /people/{handle}` não encontra, `person` e `counts` são `null`.",
       "personCompletedPage": "Retorna `{ data, total, limit, offset, meta: { resolved, tz } }`. Cada item inclui `completedAt`, o momento da entrega, e `completionId`, o ID da conclusão que avançou uma tarefa recorrente ou `null` na conclusão definitiva. Tarefas canceladas ficam de fora.",
       "personOpenTasksAgents": "Use `agents=true` para incluir também as tarefas abertas atribuídas aos agentes da pessoa, com as mesmas regras de visibilidade.",
       "personTaskCounts": "Retorna `{ person, includeAgents, assigneeIds, counts }`. `assigneeIds` começa com o ID da pessoa ou do agente, seguido pelos IDs dos agentes incluídos. `includeAgents` é `false` para um agente. `counts` contém `overdue`, `today`, `todayTotal` (a soma de `overdue` e `today`), `upcoming`, `all` (tarefas abertas) e `completed` (entregas dos últimos sete dias).",

@@ -46017,6 +46017,217 @@
         "operationId": "getV1ViewsReviews"
       }
     },
+    "/v1/people/tasks/today": {
+      "post": {
+        "tags": [
+          "Search"
+        ],
+        "summary": "Hoje de várias pessoas",
+        "description": "Lê os grupos `overdue` e `today` de `GET /people/{handle}/tasks/today` de até 50 pessoas ou agentes numa única requisição. As contagens e as tarefas incluem só o que quem chama pode ver.",
+        "parameters": [
+          {
+            "name": "tz",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Fuso horário usado para resolver datas relativas e valores `YYYY-MM-DD` no filtro. O padrão é o fuso horário de quem chama. Na busca de tarefas, os valores resolvidos são retornados em `meta.resolved`.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "handles"
+                ],
+                "properties": {
+                  "handles": {
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "minLength": 1,
+                      "maxLength": 33,
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "handles"
+                ],
+                "properties": {
+                  "handles": {
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "minLength": 1,
+                      "maxLength": 33,
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "handles"
+                ],
+                "properties": {
+                  "handles": {
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "minLength": 1,
+                      "maxLength": 33,
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Retorna `{ data, meta: { tz } }`, com um item em `data` por handle pedido, na mesma ordem: `{ handle, person, counts, overdue, today }`. `counts` cobre todas as tarefas, enquanto `overdue` e `today` listam juntos as 10 primeiras, com as atrasadas antes. Para um handle que `GET /people/{handle}` não encontra, `person` e `counts` são `null`."
+          },
+          "400": {
+            "description": "Requisição inválida. Não foi possível interpretar o corpo como JSON. A resposta é enviada antes da execução da rota.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Acesso proibido. Há autenticação, mas falta permissão, ou a ação está desativada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Acesso proibido. Há autenticação, mas falta permissão, ou a ação está desativada.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Requisição não processável quando um campo falha na validação ou quando não é possível interpretar o filtro, a ordenação ou tz (`path` aponta o local e `code` informa o motivo).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Requisição não processável quando um campo falha na validação ou quando não é possível interpretar o filtro, a ordenação ou tz (`path` aponta o local e `code` informa o motivo).",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Requisições demais. Um dos limites foi atingido. Cada caminho sob /api está sujeito a RATE_LIMIT_PER_MIN por IP do cliente, a USER_RATE_LIMIT_PER_MIN por pessoa para uma sessão verificada ou a API_KEY_RATE_LIMIT_PER_MIN por chave de API válida. O endpoint de credenciais (POST /auth/google) também está sujeito ao limite adicional mais restrito STRICT_RATE_LIMIT_PER_MIN por IP. O limitador de requisições envia a resposta antes da execução da rota.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Serviço indisponível. Uma dependência está fora do ar. Tente novamente.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Serviço indisponível. Uma dependência está fora do ar. Tente novamente.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postV1PeopleTasksToday"
+      }
+    },
     "/v1/people/{handle}/tasks": {
       "get": {
         "tags": [

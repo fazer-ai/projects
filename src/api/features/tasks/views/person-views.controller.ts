@@ -5,7 +5,10 @@ import {
 } from "@/api/features/core/principals/principals.http";
 import { HANDLE_MAX_LENGTH } from "@/api/features/core/principals/principals.service";
 import {
+  PEOPLE_TODAY_LISTED,
+  PEOPLE_TODAY_MAX_HANDLES,
   type PersonScope,
+  peopleTodayView,
   personAllView,
   personCompletedView,
   personCountsView,
@@ -83,6 +86,49 @@ export const personViewsController = new Elysia({
   tags: ["Search"],
 })
   .use(authPlugin)
+  // NOTE: a POST because the list of handles goes in the body; it reads, like `POST /tasks/search`.
+  .post(
+    "/people/tasks/today",
+    async ({ requirePrincipal, body, query, set }) => {
+      const principal = await requirePrincipal();
+      return answer(set, () =>
+        peopleTodayView(searchContext(principal, query.tz), body.handles),
+      );
+    },
+    {
+      requireScope: "read",
+      body: t.Object({
+        handles: t.Array(HandleParam.properties.handle, {
+          minItems: 1,
+          maxItems: PEOPLE_TODAY_MAX_HANDLES,
+        }),
+      }),
+      query: t.Object({ tz: t.Optional(TimezoneQuery) }),
+      detail: {
+        ...doc(
+          docText(
+            "openapi.views.peopleTasksToday.summary",
+            "Today of several people",
+          ),
+          docText(
+            "openapi.views.peopleTasksToday.description",
+            "Reads the `overdue` and `today` groups of `GET /people/{handle}/tasks/today` for up to {{max}} people or agents in one request. Counts and tasks include only what the caller can see.",
+            { max: PEOPLE_TODAY_MAX_HANDLES },
+          ),
+        ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.views.peopleTodayEntries",
+              "Returns `{ data, meta: { tz } }`, with one entry in `data` per requested handle, in the same order: `{ handle, person, counts, overdue, today }`. `counts` covers every task, while `overdue` and `today` together list the first {{listed}}, overdue tasks first. For a handle that `GET /people/{handle}` does not find, `person` and `counts` are `null`.",
+              { listed: PEOPLE_TODAY_LISTED },
+            ),
+          ),
+        }),
+      },
+      response: searchErrors(401, 403, 503),
+    },
+  )
   .get(
     "/people/:handle/tasks",
     async ({ requirePrincipal, params, query, set }) => {

@@ -324,7 +324,7 @@ export interface TodayView {
 export const VIEW_BUCKET_LIMIT = TASKS_MAX_LIMIT;
 export const UPCOMING_LIMIT = 500;
 
-const VIEW_ORDER = compileSort([
+export const VIEW_ORDER = compileSort([
   { field: "dueAt", dir: "asc" },
   { field: "startAt", dir: "asc" },
   { field: "priority", dir: "desc" },

@@ -121,6 +121,7 @@ const ISSUE_TOOLS = [
   "saved_view_delete",
   // NOTE: fazer-ai/projects#248: a person's page.
   "person_tasks",
+  "people_today",
   "labels_list",
   // NOTE: Managing the labels over MCP, which used to be REST only (route-coverage.ts).
   "label_create",

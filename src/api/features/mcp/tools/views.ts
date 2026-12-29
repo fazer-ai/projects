@@ -11,6 +11,9 @@ import {
   TASKS_MAX_LIMIT,
 } from "@/api/features/tasks/tasks/tasks.service";
 import {
+  PEOPLE_TODAY_LISTED,
+  PEOPLE_TODAY_MAX_HANDLES,
+  peopleTodayView,
   personAllView,
   personCompletedView,
   personCountsView,
@@ -304,7 +307,27 @@ const PERSON_TASKS = defineTool({
   },
 });
 
-export const PERSON_TOOLS = [PERSON_TASKS];
+const PEOPLE_TODAY = defineTool({
+  name: "people_today",
+  description: `Today of several people at once, by handle: { data, meta: { tz } }, one entry of data per handle, in the order asked: { handle, person, counts, overdue, today }. counts (overdue, today, todayTotal) is of all their tasks, and overdue and today list the first ${PEOPLE_TODAY_LISTED} of them together, overdue first. They are the overdue and today of person_tasks with view: today, without the person's agents, and only what YOU can see. A handle nobody has comes with person and counts null. For one person's whole list, use person_tasks.`,
+  mode: "read",
+  scope: "read",
+  input: Type.Object({
+    handles: Type.Array(
+      Type.String({ minLength: 1, maxLength: HANDLE_MAX_LENGTH + 1 }),
+      {
+        minItems: 1,
+        maxItems: PEOPLE_TODAY_MAX_HANDLES,
+        description: "Handles, with or without the leading @.",
+      },
+    ),
+    tz: Type.Optional(TzArg),
+  }),
+  handler: (args, { principal }) =>
+    peopleTodayView(searchContext(principal, args.tz), args.handles),
+});
+
+export const PERSON_TOOLS = [PERSON_TASKS, PEOPLE_TODAY];
 export const SEARCH_TOOLS = [TASKS_SEARCH];
 export const VIEW_TOOLS = [
   VIEWS_MINE,
