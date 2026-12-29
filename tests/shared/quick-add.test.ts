@@ -241,7 +241,8 @@ describe("parseQuickAdd: a range is a start and a due date", () => {
       }
     }
     expect(wrong.slice(0, 3)).toEqual([]);
-  });
+    // NOTE: about 18 thousand readings, over the default 5 s on a loaded CI runner.
+  }, 30_000);
 
   test.each([
     [
