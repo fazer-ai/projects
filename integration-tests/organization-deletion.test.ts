@@ -1274,6 +1274,62 @@ describeIntegration("scheduled organization deletion", () => {
     ).toBe(1);
   });
 
+  // NOTE: fazer-ai/projects#1612.
+  test("an open request names the organization as it is now, with what it was called when requested, and a settled one stays as requested", async () => {
+    const { user: ana, orgId } = await signUp("ana@example.com", "time-b");
+    const asAna = await headersFor(ana, "time-b");
+    const { name } = await prisma.organization.findUniqueOrThrow({
+      where: { id: orgId },
+    });
+    expect((await schedule(asAna, "time-b")).status).toBe(201);
+    const listed = async () => {
+      const row = (await listDeletionRequests()).data[0];
+      return { name: row?.name, slug: row?.slug, as: row?.requestedAs };
+    };
+    const change = (data: { name?: string; slug?: string }) =>
+      prisma.organization.update({ where: { id: orgId }, data });
+    const asked = { name, slug: "time-b" };
+    expect(await listed()).toEqual({ ...asked, as: null });
+    await change({ name: "Padaria Nova" });
+    expect(await listed()).toEqual({
+      name: "Padaria Nova",
+      slug: "time-b",
+      as: asked,
+    });
+    await change({ name, slug: "padaria-nova" });
+    // NOTE: another organization takes the address the request was made with.
+    await signUp("bia@example.com", "time-b");
+    expect(await listed()).toEqual({ name, slug: "padaria-nova", as: asked });
+    // NOTE: hidden for its purge, it is still an open request.
+    await prisma.organization.update({
+      where: { id: orgId },
+      data: { deletedAt: new Date() },
+    });
+    expect(await listed()).toEqual({ name, slug: "padaria-nova", as: asked });
+    await prisma.deletionRequest.updateMany({
+      where: { orgId },
+      data: { canceledAt: new Date(), settledAt: new Date() },
+    });
+    expect(await listed()).toEqual({ ...asked, as: null });
+    // NOTE: and still does with another request of the same organization open.
+    await prisma.organization.update({
+      where: { id: orgId },
+      data: { deletedAt: null },
+    });
+    const again = await headersFor(ana, "padaria-nova");
+    expect((await schedule(again, "padaria-nova")).status).toBe(201);
+    expect(
+      (await listDeletionRequests()).data.map((r) => [
+        r.status,
+        r.slug,
+        r.requestedAs,
+      ]),
+    ).toEqual([
+      ["scheduled", "padaria-nova", null],
+      ["canceled", "time-b", null],
+    ]);
+  });
+
   test("the operator's list pages the settled requests by when they were settled", async () => {
     const { orgId } = await signUp("ana@example.com", "time-b");
     const operator = await createGoogleUser({

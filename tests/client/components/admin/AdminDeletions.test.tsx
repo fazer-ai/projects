@@ -67,6 +67,7 @@ function accountRow(status: "scheduled" | "canceled") {
     account: { id: "42", handle: "ana", name: "Ana Souza" },
     name: null,
     slug: null,
+    requestedAs: null,
     status,
     via: "operator",
     requestedBy: null,
@@ -105,6 +106,45 @@ async function fillAccount(query: string, reason: string) {
     fireEvent.click(submit);
   });
 }
+
+// NOTE: fazer-ai/projects#1612.
+test("an organization renamed since shows its current name, what it was when requested, and is cancelled by the current one", async () => {
+  const row = {
+    ...accountRow("scheduled"),
+    subject: "organization",
+    orgId: "7",
+    account: null,
+    name: "Padaria Nova",
+    slug: "padaria-nova",
+  };
+  const fake = installFakeApi({
+    "GET /api/admin/deletions": () => ({
+      data: [
+        { ...row, requestedAs: { name: "Padaria Sol", slug: "padaria-sol" } },
+        { ...row, id: "6", name: "Oficina", slug: "oficina" },
+      ],
+      total: 2,
+      page: 1,
+      pageSize: 20,
+      totalPages: 1,
+      mailEnabled: true,
+    }),
+  });
+  restore = fake.restore;
+  mount();
+  const li = (await screen.findByText("Padaria Nova")).closest(
+    "li",
+  ) as HTMLElement;
+  expect(within(li).getByText("/padaria-nova")).toBeInTheDocument();
+  expect(
+    within(li).getByText("When requested: Padaria Sol /padaria-sol"),
+  ).toBeInTheDocument();
+  expect(screen.getAllByText(/When requested/)).toHaveLength(1);
+  fireEvent.click(within(li).getByRole("button", { name: "Cancel" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent("Padaria Nova");
+  expect(dialog).not.toHaveTextContent("Padaria Sol");
+});
 
 // NOTE: fazer-ai/projects#944 (docs/deletion.md, section 8). The operator schedules an account's
 // deletion from a request received by e-mail: the account is looked up by handle or e-mail, confirmed

@@ -970,7 +970,7 @@ export const deletionAdminController = new Elysia({
           200: jsonResponse(
             docText(
               "openapi.deletion.theRequests",
-              "Returns `{ data, total, page, pageSize, totalPages, mailEnabled }`. Each request identifies its `subject`, who requested it and how, when it is due, and when it was settled if applicable. `objectsPending` indicates pending file deletion, and `objectsBucketChanged` gives the `stored` and `current` buckets if a configuration change is blocking that work. `mailEnabled` indicates whether changes can trigger email notifications.",
+              "Returns `{ data, total, page, pageSize, totalPages, mailEnabled }`. Each request identifies its `subject`, who requested it and how, when it is due, and when it was settled if applicable. For an open organization request, `name` and `slug` are the current ones, and `requestedAs` gives those at the time of the request if either has changed. `objectsPending` indicates pending file deletion, and `objectsBucketChanged` gives the `stored` and `current` buckets if a configuration change is blocking that work. `mailEnabled` indicates whether changes can trigger email notifications.",
             ),
           ),
         }),

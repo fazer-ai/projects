@@ -528,21 +528,39 @@ export async function listDeletionRequests(
       });
       const rows = page.items;
       const open = rows.filter((row) => row.settledAt === null);
-      // NOTE: an open request whose organization is hidden is being carried out: nobody can cancel it
-      // any more, so the list says so instead of offering a cancel that answers 404.
-      const hidden = new Set(
+      const organizations = new Map(
         (
           await tx.organization.findMany({
             where: {
               id: {
                 in: open.flatMap((r) => (r.orgId === null ? [] : [r.orgId])),
               },
-              deletedAt: { not: null },
             },
-            select: { id: true },
+            select: { id: true, name: true, slug: true, deletedAt: true },
           })
-        ).map((o) => o.id),
+        ).map((o) => [o.id, o]),
       );
+      // NOTE: an open request whose organization is hidden is being carried out: nobody can cancel it
+      // any more, so the list says so instead of offering a cancel that answers 404.
+      const hidden = new Set(
+        [...organizations.values()]
+          .filter((o) => o.deletedAt !== null)
+          .map((o) => o.id),
+      );
+      // NOTE: fazer-ai/projects#1612. In the 30 days the organization can change its name and address,
+      // and another can take the old address: an open request names it as it is now, and keeps the
+      // snapshot in `requestedAs` when they differ. A settled one is a record and stays as asked.
+      const namesOf = (r: (typeof rows)[number]) => {
+        const asked = { name: r.subjectName, slug: r.subjectSlug };
+        const current =
+          r.settledAt === null && r.orgId !== null
+            ? organizations.get(r.orgId)
+            : undefined;
+        if (!current) return { ...asked, requestedAs: null };
+        const { name, slug } = current;
+        const same = name === asked.name && slug === asked.slug;
+        return { name, slug, requestedAs: same ? null : asked };
+      };
       const ids = [
         ...new Set(
           rows.flatMap((r) =>
@@ -584,8 +602,7 @@ export async function listDeletionRequests(
         // NOTE: the account an account's request is about, by its id; once carried out the person's
         // row is gone and only the id is left (`handle` and `name` null), as the record keeps it.
         account: r.subject === "account" ? person(r.userId) : null,
-        name: r.subjectName,
-        slug: r.subjectSlug,
+        ...namesOf(r),
         status: r.executedAt
           ? ("executed" as const)
           : r.canceledAt

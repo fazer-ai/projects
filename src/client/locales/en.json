@@ -71,6 +71,7 @@
       "reasonHint": "Who asked and how, for example: request by e-mail from the owner on 20/11.",
       "reasonHintAccount": "How the request arrived, with no name or address, which the deletion erases: for example, request by e-mail on 20/11, ticket 4821.",
       "requested": "Asked by {{name}} on {{date}}",
+      "requestedAs": "When requested: {{name}} /{{slug}}",
       "schedule": "Schedule deletion",
       "scheduleAccountMessage": "The account of {{email}}. In 30 days the person's name, e-mail, ways of signing in, photo and preferences are deleted for good, and what they wrote in organizations with other people stays, signed as a deleted account. The person gets an e-mail now and can cancel until then.",
       "scheduleAccountMessageNoMail": "The account of {{email}}. In 30 days the person's name, e-mail, ways of signing in, photo and preferences are deleted for good, and what they wrote in organizations with other people stays, signed as a deleted account. The person can cancel until then. This instance sends no e-mail, so tell them yourself.",

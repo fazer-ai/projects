@@ -73,6 +73,7 @@
       "reasonHint": "Registre quem fez o pedido e como ele chegou. Exemplo: o dono pediu por e-mail em 20/11.",
       "reasonHintAccount": "Registre como o pedido chegou, sem nome nem e-mail da pessoa, que a exclusão apaga. Exemplo: pedido por e-mail em 20/11, chamado 4821.",
       "requested": "Pedido de {{name}} em {{date}}",
+      "requestedAs": "No pedido: {{name}} /{{slug}}",
       "schedule": "Agendar exclusão",
       "scheduleAccountMessage": "A conta de {{email}}. Em 30 dias, o nome, o e-mail, as formas de acesso, a foto e as preferências da pessoa serão apagados de vez. As tarefas e os comentários que ela escreveu em organizações com outras pessoas continuam lá, com a autoria exibida como conta excluída. A pessoa recebe um e-mail agora e pode cancelar a exclusão até a data agendada.",
       "scheduleAccountMessageNoMail": "A conta de {{email}}. Em 30 dias, o nome, o e-mail, as formas de acesso, a foto e as preferências da pessoa serão apagados de vez. As tarefas e os comentários que ela escreveu em organizações com outras pessoas continuam lá, com a autoria exibida como conta excluída. A pessoa pode cancelar a exclusão até a data agendada. Esta instância não envia e-mail, então avise a pessoa diretamente.",

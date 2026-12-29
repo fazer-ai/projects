@@ -729,6 +729,18 @@ export function AdminDeletions() {
                         </Badge>
                       </div>
                       <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm text-text-muted">
+                        {row.requestedAs && (
+                          <span className="min-w-0 wrap-anywhere">
+                            {t(
+                              "admin.deletions.requestedAs",
+                              "When requested: {{name}} /{{slug}}",
+                              {
+                                name: row.requestedAs.name ?? "-",
+                                slug: row.requestedAs.slug ?? "-",
+                              },
+                            )}
+                          </span>
+                        )}
                         {/* NOTE: a requester's name and a reason may be one word longer than the
                             column (a pasted ticket URL): each breaks inside it. */}
                         <span className="min-w-0 wrap-anywhere">

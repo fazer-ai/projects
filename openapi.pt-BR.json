@@ -62397,7 +62397,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Retorna `{ data, total, page, pageSize, totalPages, mailEnabled }`. Cada pedido informa o tipo em `subject`, quem o fez e por qual canal, a data agendada e, quando aplicável, a data de cancelamento ou execução. `objectsPending` indica que ainda há arquivos a excluir e `objectsBucketChanged` informa os buckets `stored` e `current` se uma mudança de configuração impedir a exclusão. `mailEnabled` indica se as alterações podem gerar notificações por e-mail."
+            "description": "Retorna `{ data, total, page, pageSize, totalPages, mailEnabled }`. Cada pedido informa o tipo em `subject`, quem o fez e por qual canal, a data agendada e, quando aplicável, a data de cancelamento ou execução. Nos pedidos em aberto de uma organização, `name` e `slug` são os atuais, e `requestedAs` traz os de quando foi pedido se algum deles mudou. `objectsPending` indica que ainda há arquivos a excluir e `objectsBucketChanged` informa os buckets `stored` e `current` se uma mudança de configuração impedir a exclusão. `mailEnabled` indica se as alterações podem gerar notificações por e-mail."
           },
           "401": {
             "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
