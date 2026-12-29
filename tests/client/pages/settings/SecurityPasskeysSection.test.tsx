@@ -79,13 +79,17 @@ await stubModule("@/client/lib/api", {
 // NOTE: the real button needs Google's script; the stub hands the test the
 // credential callback, as LoginPage.test.tsx does.
 let googleOnCredential: ((credential: string) => void) | undefined;
+let googleOnError: (() => void) | undefined;
 await stubModule("@/client/components/GoogleSignInButton", {
   GoogleSignInButton: ({
     onCredential,
+    onError,
   }: {
     onCredential: (credential: string) => void;
+    onError: () => void;
   }) => {
     googleOnCredential = onCredential;
+    googleOnError = onError;
     return null;
   },
 });
@@ -505,6 +509,33 @@ test("an account without a password confirms with Google before creating", async
   expect(mockRegisterOptions).toHaveBeenLastCalledWith({
     googleCredential: "google-id-token",
   });
+});
+
+// NOTE: fazer-ai/projects#1624. The refused proof draws the button again, and a blocked script fails there.
+test("a Google button that fails to draw keeps the reason the passkey was refused", async () => {
+  stubWebAuthn(() => Promise.reject(new Error("must not be reached")));
+  mockRegisterOptions.mockImplementationOnce(async () => ({
+    data: null as never,
+    error: { status: 400, value: { error: "Could not confirm it is you." } },
+  }));
+  renderSection({ hasPassword: false, googleClientId: "cid" });
+  await waitFor(() => expect(screen.getByText("Work laptop")).toBeDefined());
+  fireEvent.click(screen.getByRole("button", { name: "Add passkey" }));
+  const dialog = await screen.findByRole("dialog");
+  act(() => googleOnError?.());
+  expect(within(dialog).getByRole("alert").textContent).toBe(
+    "Google sign-in failed",
+  );
+  act(() => googleOnCredential?.("google-id-token"));
+  await act(async () => {
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Create passkey" }),
+    );
+  });
+  act(() => googleOnError?.());
+  expect(within(dialog).getByRole("alert").textContent).toBe(
+    "Could not confirm it is you.",
+  );
 });
 
 test("closing the add dialog with a name typed asks before discarding it", async () => {

@@ -333,14 +333,19 @@ export function IdentityProofFields({
                   setFailure(null);
                   setConfirmed({ by: "google", googleCredential });
                 }}
+                // NOTE: fazer-ai/projects#1624. The button fails on its own when its script is blocked,
+                // each time it is drawn, so what the person's last try was answered stays.
                 onError={() =>
-                  setFailure({
-                    field: "other",
-                    message: t(
-                      "auth.googleSignInFailed",
-                      "Google sign-in failed",
-                    ),
-                  })
+                  setFailure(
+                    (last) =>
+                      last ?? {
+                        field: "other",
+                        message: t(
+                          "auth.googleSignInFailed",
+                          "Google sign-in failed",
+                        ),
+                      },
+                  )
                 }
               />
             )}

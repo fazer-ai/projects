@@ -232,9 +232,13 @@ function AddPasskeyModal({
                   clientId={googleClientId}
                   onCredential={setGoogleCredential}
                   disabled={saving}
+                  // NOTE: fazer-ai/projects#1624. It fails on its own when its script is blocked, each time
+                  // it is drawn, so the reason the passkey was refused stays.
                   onError={() =>
                     setError(
-                      t("auth.googleSignInFailed", "Google sign-in failed"),
+                      (last) =>
+                        last ||
+                        t("auth.googleSignInFailed", "Google sign-in failed"),
                     )
                   }
                 />

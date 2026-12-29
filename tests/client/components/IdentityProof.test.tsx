@@ -10,6 +10,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { useEffect } from "react";
 import { MemoryRouter } from "react-router";
 import { reactI18nextMock } from "@/tests/utils/fake-t";
 import { stubModule } from "@/tests/utils/stub-module";
@@ -25,16 +26,29 @@ await stubModule("@/client/contexts/AuthContext", {
 await stubModule("@/client/components/GoogleSignInButton", {
   GoogleSignInButton: ({
     onCredential,
+    onError,
+    disabled,
   }: {
     onCredential: (credential: string) => void;
-  }) => (
-    <button type="button" onClick={() => onCredential("from-google")}>
-      Google
-    </button>
-  ),
+    onError: () => void;
+    disabled: boolean;
+  }) => {
+    // NOTE: a blocked script fails each time the real button is drawn, and it is drawn again when it is
+    // enabled again.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: only when it is drawn.
+    useEffect(() => {
+      if (googleBlocked && !disabled) onError();
+    }, [disabled]);
+    return (
+      <button type="button" onClick={() => onCredential("from-google")}>
+        Google
+      </button>
+    );
+  },
 });
 let passkeyAnswer: () => Promise<unknown>;
 let supported: boolean;
+let googleBlocked = false;
 const { PasskeyCancelled } = await import("@/client/lib/passkey");
 await stubModule("@/client/lib/passkey", {
   passkeysSupported: () => supported,
@@ -60,6 +74,7 @@ let fake: ReturnType<typeof installFakeApi>;
 
 beforeEach(() => {
   supported = true;
+  googleBlocked = false;
   passkeyAnswer = async () => ({ challengeId: "c", response: { id: "k" } });
   answer = () =>
     reply(201, { deletion: null, goesWith: [], hiddenGoesWith: 0 });
@@ -197,6 +212,24 @@ test("Google and a passkey confirm first, and a refused one is asked again", asy
     { googleCredential: "from-google" },
     { passkey: { challengeId: "c", response: { id: "k" } } },
   ]);
+});
+
+// NOTE: fazer-ai/projects#1624. The refused proof draws the Google button again, and a blocked script
+// fails again there.
+test("a blocked Google script does not take the place of what the server refused", async () => {
+  googleBlocked = true;
+  const dialog = await openWith({
+    password: true,
+    google: true,
+    passkey: true,
+  });
+  const alert = () => dialog.getByRole("alert").textContent;
+  expect(alert()).toBe("Google sign-in failed");
+  await press(dialog.getByRole("button", { name: "Confirm with a passkey" }));
+  expect(dialog.queryByRole("alert")).toBeNull();
+  answer = refuse(400, "identity_passkey_expired", "Confirm again.");
+  await press(scheduleOf(dialog));
+  expect(alert()).toBe("Confirm again.");
 });
 
 test("an account with no way to confirm here is told to sign in again", async () => {
