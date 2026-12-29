@@ -16,7 +16,7 @@ The template is an installable web app with a service worker. This page covers w
 | Service worker | source `src/client/sw/`, built to `dist/sw.js`, served by the `/sw.js` route | Precaches the build so the installed app opens offline; announces new deploys |
 | Install UI | `UserMenu` item + `InstallAppModal` | Chromium's own dialog, or the steps for iOS and Safari on macOS |
 | Update UI | `ServiceWorkerUpdater` | Persistent toast with a Reload action when a new worker is waiting |
-| Offline UI | `OfflineBanner` in `Layout`; `ConnectionErrorScreen` from `AuthProvider` | Says why nothing saves; replaces the old "redirect to /login" when the boot never reached the server |
+| Offline UI | `OfflineBanner` in `Layout`; `ConnectionErrorScreen` from `AuthProvider` | Says that some changes cannot be saved, and how many wait to be sent; replaces the old "redirect to /login" when the boot never reached the server |
 
 ## Installability
 

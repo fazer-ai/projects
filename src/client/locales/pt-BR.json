@@ -2346,7 +2346,7 @@
     },
     "installApp": "Instalar app",
     "offline": {
-      "banner": "Sem conexão. Nada será salvo até ela voltar.",
+      "banner": "Sem conexão. Algumas mudanças só podem ser salvas quando ela voltar.",
       "description": "Verifique sua conexão com a internet. Esta página continua tentando e abre assim que conseguir.",
       "savedAt": "Mostrando dados salvos {{when}}.",
       "title": "Sem conexão"

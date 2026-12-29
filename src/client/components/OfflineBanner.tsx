@@ -12,7 +12,7 @@ import { useOfflineDataSince } from "@/client/lib/offlineCache";
 import { useQueuedWrites } from "@/client/lib/offlineQueue";
 
 // NOTE: The installed app opens with no network (the service worker serves the shell, see
-// docs/pwa.md), so the page has to say why nothing saves. It names the condition and stays out of
+// docs/pwa.md), so the page has to say that some changes fail while others wait (fazer-ai/projects#1559). It names the condition and stays out of
 // the way: no action to take, it leaves on its own when the connection comes back.
 export function OfflineBanner() {
   const { t } = useTranslation();
@@ -54,7 +54,7 @@ export function OfflineBanner() {
             <span>
               {t(
                 "pwa.offline.banner",
-                "No connection. Changes won't be saved until it comes back.",
+                "No connection. Some changes can't be saved until it comes back.",
               )}
             </span>
             {savedAt !== null && <SavedAt at={savedAt} />}

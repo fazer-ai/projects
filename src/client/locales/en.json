@@ -2296,7 +2296,7 @@
     },
     "installApp": "Install app",
     "offline": {
-      "banner": "No connection. Changes won't be saved until it comes back.",
+      "banner": "No connection. Some changes can't be saved until it comes back.",
       "description": "Check your internet connection. This page keeps trying and opens as soon as it gets through.",
       "savedAt": "Showing data saved {{when}}.",
       "title": "No connection"
