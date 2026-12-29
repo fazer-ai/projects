@@ -1182,6 +1182,13 @@ export async function eraseAccount(
   for (const photo of leftover)
     if (!photos.some((p) => p.id === photo.id))
       photos.push({ ...photo, storage: "BUCKET" });
+  // NOTE: Codex r3 on #962. The community benefit's owner check is keyed by the account's id.
+  await tx.job.deleteMany({
+    where: {
+      kind: COMMUNITY_GRANT_OWNER_KIND,
+      dedupeKey: { in: ids.map((id) => `user:${id}`) },
+    },
+  });
   // NOTE: fazer-ai/projects#1583. So is each e-mail about an organization's deletion, by its owner's: the
   // one still to go has nobody to reach, and a finished one is never swept.
   await tx.job.deleteMany({
@@ -1190,13 +1197,18 @@ export async function eraseAccount(
       OR: ids.map((id) => ({ dedupeKey: { endsWith: `:${id}` } })),
     },
   });
-  // NOTE: Codex r3 on #962. The community benefit's owner check is keyed by the account's id.
-  await tx.job.deleteMany({
-    where: {
-      kind: COMMUNITY_GRANT_OWNER_KIND,
-      dedupeKey: { in: ids.map((id) => `user:${id}`) },
-    },
-  });
+  // NOTE: fazer-ai/projects#1591. An operator's retry of one of those jobs wrote its key in the history.
+  // After the deletes above, which wait for a retry still open on the row, so its line is seen here. The
+  // owner's check has keys of an organization too (`org:57`), which are not the person's.
+  await tx.$executeRaw`
+    UPDATE activities SET meta = jsonb_set(
+      meta, '{dedupeKey}',
+      to_jsonb(regexp_replace(meta->>'dedupeKey', '[0-9]+$', ${tombstoneId.toString()})))
+    WHERE entity_type = 'JOB' AND action = 'job.retried'
+      AND ((meta->>'kind' = ${COMMUNITY_GRANT_OWNER_KIND}
+          AND meta->>'dedupeKey' = ANY(${ids.map((id) => `user:${id}`)}))
+        OR (meta->>'kind' = ${ORGANIZATION_DELETION_NOTICE_KIND}
+          AND substring(meta->>'dedupeKey' from ':([0-9]+)$') = ANY(${ids.map(String)})))`;
   await tx.organizationMember.deleteMany({ where: { userId: everyone } });
   // NOTE: fazer-ai/projects#1103. Someone else's report may be a duplicate of one that goes.
   const released = await releaseDuplicatesOfReporters(tx, ids);

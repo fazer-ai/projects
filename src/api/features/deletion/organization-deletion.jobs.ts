@@ -78,6 +78,7 @@ import { runInOrganization } from "@/api/lib/org-context";
 import prisma from "@/api/lib/prisma";
 import type { TransactionClient } from "@/api/lib/tx";
 import config from "@/config";
+import { lockOrganization } from "@/shared/organizations";
 
 export const DELETION_OBJECTS_KIND = "deletion_objects";
 // NOTE: the second delete of every key waits this long after the first, the attachments sweep's
@@ -1301,16 +1302,22 @@ const runWarning: JobHandler = async (job, { now }) => {
   if (left.length > 0 && settled === 0) return retry;
   await runInOrganization(orgId, null, () =>
     prisma.$transaction(async (tx) => {
+      // NOTE: fazer-ai/projects#1591. Under the lock an account's erasure takes first: an owner erased
+      // while the others were e-mailed gets no job, which would keep their id for good. Only with a job
+      // to plan, since a wait that ran out here would e-mail everyone again.
+      if (left.length > 0) await lockOrganization(tx, orgId);
       await tx.deletionRequest.updateMany({
         where: open,
         data: { warnedAt: now },
       });
+      if (left.length === 0) return;
+      const still = new Set(await activeOwnerIds(tx, orgId));
       await planOwnerNotices(
         tx,
         { id: requestId, orgId },
         "warning",
         retry.runAt,
-        left,
+        left.filter((ownerId) => still.has(ownerId)),
       );
     }),
   );

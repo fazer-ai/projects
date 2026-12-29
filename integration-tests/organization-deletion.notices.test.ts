@@ -422,6 +422,40 @@ describeIntegration("the owners' e-mails of a scheduled deletion", () => {
     expect((await lastRequest(orgId)).warnedAt).toBeNull();
   });
 
+  // NOTE: fazer-ai/projects#1591. A job planned for an owner whose account is gone would keep their id.
+  test("an owner gone while the warning goes out gets no job of their own", async () => {
+    const { ana, bia, orgId, headers } = await team();
+    expect((await schedule(headers)).status).toBe(201);
+    await run(new Date());
+    clearMailOutbox();
+    const { dueAt } = await lastRequest(orgId);
+    answers["ana@example.com"] = "retry";
+    answers["bia@example.com"] = "retry";
+    // NOTE: ana was refused already when the last owner's goes out, and leaves then.
+    const send = mailOutbox.push;
+    let leaving: Promise<unknown> | null = null;
+    mailOutbox.push = ((mail: (typeof mailOutbox)[number]) => {
+      const length = send(mail);
+      leaving ??= prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM organizations WHERE id = ${orgId} FOR NO KEY UPDATE`;
+        await Bun.sleep(300);
+        await tx.organizationMember.delete({
+          where: { orgId_userId: { orgId, userId: ana.id } },
+        });
+      });
+      return length;
+    }) as typeof mailOutbox.push;
+    await run(ago(dueAt, -7 * DAY + MINUTE));
+    await leaving;
+    expect(got()).toEqual(["caio warning"]);
+    const left = (await notices()).filter((job) =>
+      job.dedupeKey?.includes(":warning:"),
+    );
+    expect(left.map((job) => job.dedupeKey?.split(":").at(-1))).toEqual([
+      String(bia.id),
+    ]);
+  });
+
   test("a cancel that lands after the last warning went out does not stamp the request", async () => {
     const { headers, orgId } = await team();
     expect((await schedule(headers)).status).toBe(201);

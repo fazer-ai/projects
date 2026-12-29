@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
 import { createGoogleUser } from "@/api/features/auth/auth.service";
 import { accountSubject } from "@/api/features/auth/password-budget.service";
+import { retryJob } from "@/api/features/core/jobs/jobs.service";
 import {
   ACCOUNT_DELETION_OBJECTS_KIND,
   deleteAccountObjects,
@@ -1758,6 +1759,80 @@ describeIntegration("account erasure at the due date", () => {
       (await executeAccountDeletion(BigInt(deletion.id), new Date())).kind,
     ).toBe("executed");
     expect(await owners()).toEqual([String(bia.id), String(bia.id)]);
+    expect(await traces([ana.id], ["ana@example.com"])).toEqual([]);
+  });
+
+  // NOTE: fazer-ai/projects#1591. The retry's line in the history keeps the key of the job it retried.
+  test("a retried job keyed by them keeps no id of theirs in the history, and the other owner's line stays", async () => {
+    await prisma.$executeRaw`SELECT setval(pg_get_serial_sequence('users', 'id'), GREATEST(7370000000, (SELECT max(id) FROM users)))`;
+    const { user: ana } = await signUp("ana@example.com", "time-a");
+    const { user: bia, orgId } = await signUp("bia@example.com", "time-b");
+    await prisma.organizationMember.create({
+      data: { orgId, userId: ana.id, role: "owner" },
+    });
+    expect(
+      (
+        await json(
+          "/api/v1/organization/deletion",
+          "POST",
+          { confirm: "time-b" },
+          await headersFor(bia, "time-b"),
+        )
+      ).status,
+    ).toBe(201);
+    // NOTE: the second is an organization's own check, whose number happens to be the person's.
+    for (const dedupeKey of [`user:${ana.id}`, `org:${ana.id}`])
+      await prisma.job.create({
+        data: {
+          kind: "community_grant_owner",
+          dedupeKey,
+          payload: {},
+          runAt: new Date(),
+        },
+      });
+    const keyed = await prisma.job.findMany({
+      where: {
+        kind: { in: ["organization_deletion_notice", "community_grant_owner"] },
+      },
+      orderBy: { id: "asc" },
+    });
+    expect(keyed).toHaveLength(4);
+    for (const { id } of keyed) {
+      await prisma.job.update({ where: { id }, data: { status: "DEAD" } });
+      await retryJob(id, { id: bia.id, via: "WEB", orgId });
+    }
+
+    const { deletion } = await schedule(await headersFor(ana, "time-a"));
+    await makeDue(BigInt(deletion.id));
+    expect(
+      (await executeAccountDeletion(BigInt(deletion.id), new Date())).kind,
+    ).toBe("executed");
+    const tombstone = await prisma.user.findFirstOrThrow({
+      where: { handle: { startsWith: "excluida-" } },
+      orderBy: { id: "desc" },
+    });
+    const kept = await prisma.activity.findMany({
+      where: {
+        action: "job.retried",
+        entityId: { in: keyed.map((j) => j.id) },
+      },
+      orderBy: { id: "asc" },
+    });
+    expect(kept.map((line) => line.meta)).toEqual(
+      keyed.map(({ kind, dedupeKey }) => ({
+        kind,
+        dedupeKey: dedupeKey?.startsWith("org:")
+          ? dedupeKey
+          : dedupeKey?.replace(`:${ana.id}`, `:${tombstone.id}`),
+      })) as never,
+    );
+    expect(JSON.stringify(kept.map((l) => l.meta))).toContain(`:${bia.id}"`);
+    // NOTE: the organization's own check names nobody, so it leaves before the search for the number.
+    const own = keyed.find((j) => j.dedupeKey?.startsWith("org:"));
+    await prisma.activity.deleteMany({
+      where: { action: "job.retried", entityId: own?.id },
+    });
+    await prisma.job.deleteMany({ where: { id: own?.id } });
     expect(await traces([ana.id], ["ana@example.com"])).toEqual([]);
   });
 
