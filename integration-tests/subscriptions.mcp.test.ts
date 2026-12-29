@@ -189,15 +189,23 @@ describeIntegration("subscriptions over MCP", () => {
       ).code,
     ).toBe("invalid_arguments");
     const mine = await newProject(token, "Só meu");
-    for (const person of [{ personHandle: "bia" }, { personHandle: "ninguem" }])
+    // NOTE: fazer-ai/projects#1584. The refusal names the project, on the way in and on the way out.
+    for (const person of [
+      { personHandle: "bia" },
+      { personHandle: "ninguem" },
+      { personId: "999999" },
+      { personId: "99999999999999999999999" },
+      { personHandle: "ninguem", unsubscribe: true },
+    ])
       expect(
-        (
-          await toolError(token, "project_subscribe", {
-            projectId: mine,
-            ...person,
-          })
-        ).code,
-      ).toBe("not_found");
+        await toolError(token, "project_subscribe", {
+          projectId: mine,
+          ...person,
+        }),
+      ).toMatchObject({
+        code: "not_found",
+        message: "This person was not found or cannot see the project",
+      });
   });
 
   test("task_subscribe with personHandle or personId adds and removes someone else, and refuses who cannot see the task", async () => {
@@ -262,9 +270,11 @@ describeIntegration("subscriptions over MCP", () => {
     const mine = await newTask(token, "só minha");
     for (const person of [{ personHandle: "bia" }, { personHandle: "ninguem" }])
       expect(
-        (await toolError(token, "task_subscribe", { taskId: mine, ...person }))
-          .code,
-      ).toBe("not_found");
+        await toolError(token, "task_subscribe", { taskId: mine, ...person }),
+      ).toMatchObject({
+        code: "not_found",
+        message: "This person was not found or cannot see the task",
+      });
   });
 
   test("project_subscribers is GET /subscribers, and project_subscribe follows and leaves the thread as PUT and DELETE do", async () => {

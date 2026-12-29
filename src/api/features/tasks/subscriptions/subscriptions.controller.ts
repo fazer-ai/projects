@@ -349,7 +349,7 @@ async function authorizedProjectFollower(
 ): Promise<{ id: bigint; userId: bigint }> {
   const id = await authorizedProject(actor, params.id);
   const userId = parseId(params.userId);
-  if (userId === null) throw new TaskNotFoundError("person");
+  if (userId === null) throw new TaskNotFoundError("project_person");
   return { id, userId };
 }
 

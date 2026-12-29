@@ -472,6 +472,7 @@
     "projectBeforeNotSibling": "beforeId must be a sibling under the target parent",
     "projectCycle": "A project cannot be placed under itself or one of its descendants",
     "projectDeleteForbidden": "Only the project owner or an admin can delete a project",
+    "projectFollowerNotFound": "This person was not found or cannot see the project",
     "projectHasChildren": "A project with sub-projects cannot be deleted",
     "projectIconEmoji": "The icon must be a single emoji",
     "projectIconImageAlone": "An image icon is sent on its own, with no other field to change",

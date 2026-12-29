@@ -15,6 +15,7 @@ import {
   recordSubscriptionChanges,
   recordSubscriptionRemoved,
   removeSubscription,
+  type SubscribedEntity,
   type Subscriber,
 } from "@/api/features/tasks/subscriptions/subscriptions.store";
 import {
@@ -61,15 +62,18 @@ async function requireFollower(
   tx: TransactionClient,
   userId: bigint,
   orgId: bigint,
+  type: SubscribedEntity["type"],
   sees: (person: ProjectViewer) => Promise<boolean>,
 ): Promise<void> {
+  const refusal = () =>
+    new TaskNotFoundError(type === "TASK" ? "person" : "project_person");
   const user = await tx.user.findFirst({
     where: {
       AND: [{ id: userId }, ACTIVE_USER_WHERE, memberWhere(orgId)],
     },
     select: { id: true, ownerId: true },
   });
-  if (!user) throw new TaskNotFoundError("person");
+  if (!user) throw refusal();
   const personId = user.ownerId ?? user.id;
   const visible = await sees({
     userId: personId,
@@ -78,7 +82,7 @@ async function requireFollower(
     isAdmin: isOrganizationAdmin(await organizationRoleOf(tx, orgId, personId)),
     orgId,
   });
-  if (!visible) throw new TaskNotFoundError("person");
+  if (!visible) throw refusal();
 }
 
 // NOTE: `tasks.changed` after the commit, for the panels open on the task.
@@ -111,7 +115,7 @@ export async function subscribeToTask(
   const { viewer } = actor;
   await requireVisibleTask(tx, viewer, taskId);
   if (userId !== viewer.userId)
-    await requireFollower(tx, userId, viewer.orgId, (person) =>
+    await requireFollower(tx, userId, viewer.orgId, "TASK", (person) =>
       isTaskVisible(person, taskId, tx),
     );
   const entity = { type: "TASK" as const, id: taskId };
@@ -224,7 +228,7 @@ export async function subscribeToProject(
   const { viewer } = actor;
   await requireVisibleProject(tx, viewer, projectId);
   if (userId !== viewer.userId)
-    await requireFollower(tx, userId, viewer.orgId, (person) =>
+    await requireFollower(tx, userId, viewer.orgId, "PROJECT", (person) =>
       isProjectVisible(person, projectId, tx),
     );
   const entity = { type: "PROJECT" as const, id: projectId };

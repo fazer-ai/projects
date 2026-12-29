@@ -183,6 +183,14 @@ export function tasksRefusal(error: unknown): {
           "This person was not found or cannot see the task",
         ),
       };
+    if (error.which === "project_person")
+      return {
+        status: 404,
+        error: translate(
+          "errors.projectFollowerNotFound",
+          "This person was not found or cannot see the project",
+        ),
+      };
     return error.which === "project"
       ? {
           status: 404,

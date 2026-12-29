@@ -577,7 +577,8 @@ const TASK_SUBSCRIBERS = defineTool({
   },
 });
 
-const personNotFound = () => new TaskNotFoundError("person");
+const personNotFound = (entity: SubscribedEntity) => () =>
+  new TaskNotFoundError(entity.type === "TASK" ? "person" : "project_person");
 
 // NOTE: handles are looked up across organizations, so one from outside this organization that is not on
 // the task's list, or the project's, answers as an unknown one, on the way out too, where nothing else checks the person.
@@ -587,16 +588,16 @@ async function followerNamed(
   context: McpToolContext<unknown>,
 ): Promise<bigint | undefined> {
   if (args.personId !== undefined)
-    return requireToolId(args.personId, personNotFound);
+    return requireToolId(args.personId, personNotFound(entity));
   if (args.personHandle === undefined) return undefined;
   const tx = writeClient(context);
   const id = await idOfHandle(args.personHandle, tx);
-  if (id === null) throw personNotFound();
+  if (id === null) throw personNotFound(entity)();
   const member = await tx.user.count({
     where: { AND: [{ id }, memberWhere(context.principal.orgId)] },
   });
   if (member === 0 && !(await readSubscriber(tx, entity, id)))
-    throw personNotFound();
+    throw personNotFound(entity)();
   return id;
 }
 

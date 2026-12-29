@@ -304,12 +304,18 @@ describeIntegration("project subscriptions through the real app", () => {
     for (const id of [lucas.id.toString(), ofLucas.id, admin.id.toString()])
       expect((await followProject(asGabriel, secret.id, id)).status).toBe(200);
     const refusals = new Set<string>();
-    for (const id of [ana.id.toString(), ofAna.id, "999999"]) {
+    for (const id of [ana.id.toString(), ofAna.id, "999999", "9".repeat(23)]) {
       const res = await followProject(asGabriel, secret.id, id);
       refusals.add(JSON.stringify([res.status, await res.text()]));
     }
     expect(refusals.size).toBe(1);
-    expect([...refusals][0]).toStartWith("[404,");
+    // NOTE: fazer-ai/projects#1584. The refusal names the project.
+    expect(JSON.parse([...refusals][0] ?? "[]")).toEqual([
+      404,
+      JSON.stringify({
+        error: "This person was not found or cannot see the project",
+      }),
+    ]);
 
     // NOTE: the caller has to see the project too, on all three.
     const mine = ana.id.toString();

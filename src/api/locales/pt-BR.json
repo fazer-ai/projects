@@ -472,6 +472,7 @@
     "projectBeforeNotSibling": "beforeId precisa ser um irmão sob o pai de destino",
     "projectCycle": "Um projeto não pode ficar sob ele mesmo nem sob um de seus descendentes",
     "projectDeleteForbidden": "Só o dono do projeto ou um admin pode apagar um projeto",
+    "projectFollowerNotFound": "Esta pessoa não foi encontrada ou não enxerga o projeto",
     "projectHasChildren": "Um projeto com subprojetos não pode ser apagado",
     "projectIconEmoji": "O ícone precisa ser um único emoji",
     "projectIconImageAlone": "Um ícone de imagem vai sozinho, sem outro campo para mudar",
