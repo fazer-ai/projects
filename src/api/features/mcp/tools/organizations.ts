@@ -15,7 +15,6 @@ import {
   getOrganization,
   listMembers,
 } from "@/api/features/organizations/organizations.service";
-import { inBackground } from "@/api/lib/background";
 import { ORGANIZATION_AGENT_INSTRUCTIONS_MAX_LENGTH } from "@/shared/text-limits";
 
 // NOTE: fazer-ai/projects#649 (docs/organizations.md, section 8.2). The organization the credential
@@ -115,13 +114,11 @@ const ORGANIZATION_DELETION_SCHEDULE = defineTool({
     }),
   }),
   handler: async (args, context) => {
-    const scheduled = await scheduleOrganizationDeletion(
+    return scheduleOrganizationDeletion(
       context.principal,
       { confirm: args.confirmSlug },
       writeClient(context),
     );
-    context.afterCommit.push(() => inBackground(scheduled.notify));
-    return { deletion: scheduled.deletion };
   },
 });
 
@@ -144,13 +141,12 @@ const ORGANIZATION_DELETION_CANCEL = defineTool({
             args.requestId,
             () => new OrganizationDeletionError("not_scheduled"),
           );
-    const canceled = await cancelOrganizationDeletion(
+    await cancelOrganizationDeletion(
       context.principal,
       writeClient(context),
       undefined,
       requestId,
     );
-    context.afterCommit.push(() => inBackground(canceled.notify));
     return { canceled: true };
   },
 });

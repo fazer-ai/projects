@@ -11,32 +11,19 @@ import {
 } from "@/../generated/prisma/client";
 import { cancelJob, upsertJob } from "@/api/features/core/jobs/jobs.service";
 import {
-  organizationDeletionCanceledEmail,
-  organizationDeletionScheduledEmail,
-  organizationDeletionWarningEmail,
-} from "@/api/features/deletion/deletion.emails";
-import {
   bucketOf,
   DELETION_REASON_MAX_LENGTH,
   deletionDueAt,
   deletionViaOf,
   deletionWarningAt,
-  formatDeletionDate,
 } from "@/api/features/deletion/deletion.rules";
+import { planOwnerNotices } from "@/api/features/deletion/organization-deletion.notices";
 import { createPersonalExportRequest } from "@/api/features/portability/personal-export-requests";
 import type { Principal } from "@/api/lib/auth";
-import { inBackground } from "@/api/lib/background";
 import { instanceTransaction } from "@/api/lib/cross-org";
-import {
-  inLocale,
-  type Locale,
-  requestLocale,
-  translate,
-} from "@/api/lib/i18n";
-import logger from "@/api/lib/logger";
-import { isMailEnabled, MailDeliveryError, sendMail } from "@/api/lib/mail";
+import { type Locale, requestLocale } from "@/api/lib/i18n";
+import { isMailEnabled } from "@/api/lib/mail";
 import { offsetPage, readPageSize } from "@/api/lib/offset-page";
-import { runInOrganization } from "@/api/lib/org-context";
 import prisma from "@/api/lib/prisma";
 import type { TransactionClient } from "@/api/lib/tx";
 import config from "@/config";
@@ -153,12 +140,7 @@ export async function getOrganizationDeletion(principal: Principal) {
   };
 }
 
-type Scheduled = {
-  deletion: OrganizationDeletionView;
-  // NOTE: the owners' e-mail, sent once the transaction committed (a REST route awaits it, an MCP
-  // tool hands it to its runner's after-commit list).
-  notify: () => Promise<void>;
-};
+type Scheduled = { deletion: OrganizationDeletionView };
 
 async function scheduleIn(
   tx: TransactionClient,
@@ -234,6 +216,7 @@ async function scheduleIn(
       runAt: warnAt,
       orgId: null,
     });
+  await planOwnerNotices(tx, row, "scheduled", input.now);
   return row;
 }
 
@@ -289,17 +272,9 @@ export async function scheduleOrganizationDeletion(
       locale: requestLocale(),
       now,
     });
-    return { row, view: await viewOf(tx, row) };
+    return { deletion: await viewOf(tx, row) };
   };
-  const { row, view } = client
-    ? await run(client)
-    : await prisma.$transaction(run);
-  return {
-    deletion: view,
-    notify: async () => {
-      await notifyOwners(row, "scheduled", personOf(principal));
-    },
-  };
+  return client ? run(client) : prisma.$transaction(run);
 }
 
 // NOTE: `requestId`, when the caller names the request it saw (the settings screen does), is the
@@ -309,24 +284,19 @@ export async function cancelOrganizationDeletion(
   client?: TransactionClient,
   now: Date = new Date(),
   requestId?: bigint,
-): Promise<{ notify: () => Promise<void> }> {
+): Promise<void> {
   const orgId = principal.orgId;
   const run = async (tx: TransactionClient) => {
     await lockOrganization(tx, orgId);
     await requireOwner(tx, orgId, principal);
-    return cancelOpenIn(tx, orgId, {
+    await cancelOpenIn(tx, orgId, {
       canceledById: personOf(principal),
       via: deletionViaOf(principal.via),
       now,
       requestId,
     });
   };
-  const row = client ? await run(client) : await prisma.$transaction(run);
-  return {
-    notify: async () => {
-      await notifyOwners(row, "canceled", personOf(principal));
-    },
-  };
+  await (client ? run(client) : prisma.$transaction(run));
 }
 
 // NOTE: `requestId`, when given, is the one request to cancel (the operator picked it from the list):
@@ -345,7 +315,7 @@ async function cancelOpenIn(
     now: Date;
     requestId?: bigint;
   },
-): Promise<DeletionRequest> {
+): Promise<void> {
   const open = await tx.deletionRequest.findFirst({
     where: {
       subject: "organization",
@@ -374,7 +344,7 @@ async function cancelOpenIn(
     },
   });
   await cancelJobsOf(tx, row.id);
-  return row;
+  await planOwnerNotices(tx, row, "canceled", input.now);
 }
 
 // NOTE: the operator's half (`requireOperator` routes). A request received by e-mail is scheduled on
@@ -449,9 +419,6 @@ export async function scheduleOrganizationDeletionAsOperator(
       now,
     });
   });
-  inBackground(async () => {
-    await notifyOwners(row, "scheduled", null);
-  });
   return { id: row.id.toString(), dueAt: row.dueAt.toISOString() };
 }
 
@@ -460,7 +427,7 @@ export async function cancelOrganizationDeletionAsOperator(
   requestId: bigint,
   now: Date = new Date(),
 ): Promise<void> {
-  const row = await instanceTransaction(async (tx) => {
+  await instanceTransaction(async (tx) => {
     const request = await tx.deletionRequest.findUnique({
       where: { id: requestId },
       omit: LIST_OMIT,
@@ -477,15 +444,12 @@ export async function cancelOrganizationDeletionAsOperator(
       SELECT id FROM organizations WHERE id = ${request.orgId} FOR NO KEY UPDATE`;
     if (locked.length === 0)
       throw new OrganizationDeletionError("not_scheduled");
-    return cancelOpenIn(tx, request.orgId, {
+    await cancelOpenIn(tx, request.orgId, {
       canceledById: operatorId,
       via: "operator",
       now,
       requestId,
     });
-  });
-  inBackground(async () => {
-    await notifyOwners(row, "canceled", null);
   });
 }
 
@@ -661,145 +625,4 @@ export async function listDeletionRequests(
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
   );
-}
-
-// NOTE: the owners' e-mail. Never fails the request or the job that triggers it: a refused message
-// is logged (without the address, which is personal data) and the flow goes on, as every other
-// message here. Off without mail.
-type Notice = "scheduled" | "canceled" | "warning";
-
-// NOTE: who acted, named only while still a member of the organization (the same rule the settings
-// view follows); one who left meanwhile is "former", never their current name.
-async function displayName(
-  orgId: bigint,
-  actorId: bigint | null,
-): Promise<{ name: string } | { former: true } | null> {
-  if (actorId === null) return null;
-  const member = await prisma.organizationMember.findFirst({
-    where: { orgId, userId: actorId },
-    select: { user: { select: { name: true, handle: true } } },
-  });
-  return member
-    ? { name: member.user.name ?? `@${member.user.handle}` }
-    : { former: true };
-}
-
-export async function notifyOwners(
-  row: Pick<
-    DeletionRequest,
-    "id" | "orgId" | "subjectName" | "subjectSlug" | "dueAt" | "locale"
-  >,
-  notice: Notice,
-  actorId: bigint | null,
-): Promise<boolean> {
-  if (!isMailEnabled() || row.orgId === null) return true;
-  const orgId = row.orgId;
-  try {
-    const reached = await runInOrganization(orgId, null, async () => {
-      const [owners, actor, organization] = await Promise.all([
-        prisma.organizationMember.findMany({
-          where: {
-            orgId,
-            role: "owner",
-            user: { deactivatedAt: null, kind: "HUMAN", email: { not: null } },
-          },
-          select: {
-            user: { select: { id: true, email: true, timezone: true } },
-          },
-        }),
-        displayName(orgId, actorId),
-        prisma.organization.findUnique({
-          where: { id: orgId },
-          select: { slug: true, name: true },
-        }),
-      ]);
-      // NOTE: the organization's address now, not the one on the record: a rename during the 30 days
-      // leaves no alias behind, so the old address would lead nowhere (or to someone else's).
-      const slug = organization?.slug ?? row.subjectSlug;
-      const url = `${config.publicUrl.replace(/\/$/, "")}/${slug}/settings/organization`;
-      const locale = (row.locale === "en" ? "en" : "pt-BR") as Locale;
-      let delivered = 0;
-      let lost = 0;
-      for (const owner of owners) {
-        const email = owner.user.email as string;
-        const message = inLocale(locale, () => {
-          const base = {
-            // NOTE: the name now too, so the e-mail names the organization its link opens.
-            organizationName: organization?.name ?? row.subjectName ?? "",
-            dueDate: formatDeletionDate(row.dueAt, locale, owner.user.timezone),
-            url,
-          };
-          const support = translate(
-            "email.organizationDeletion.support",
-            "The support team",
-          );
-          const named =
-            actor === null
-              ? null
-              : "former" in actor
-                ? translate(
-                    "email.organizationDeletion.formerOwner",
-                    "An owner who has since left the organization",
-                  )
-                : actor.name;
-          if (notice === "scheduled")
-            return organizationDeletionScheduledEmail({
-              ...base,
-              requestedBy: named ?? support,
-            });
-          if (notice === "canceled")
-            return organizationDeletionCanceledEmail({
-              ...base,
-              canceledBy: named ?? support,
-            });
-          return organizationDeletionWarningEmail(base);
-        });
-        try {
-          await sendMail({
-            to: email,
-            ...message,
-            // NOTE: the owner's id, not the address: the provider caps the key's length, and an
-            // address can be up to 254 characters.
-            idempotencyKey: `organization-deletion:${row.id}:${notice}:${owner.user.id}`,
-          });
-          delivered++;
-        } catch (error) {
-          if (!(error instanceof MailDeliveryError && error.retryable)) lost++;
-          logger.warn(
-            { ...safeMailError(error), requestId: row.id.toString(), notice },
-            "organization deletion: an owner's e-mail was not sent",
-          );
-        }
-      }
-      // NOTE: false only when no owner got it and every failure provably never reached the
-      // provider (a retryable delivery error), so the caller's retry cannot repeat a message
-      // someone already received. Any delivery, or a failure that may have delivered, counts.
-      return owners.length === 0 || delivered > 0 || lost > 0;
-    });
-    return reached;
-  } catch (error) {
-    logger.warn(
-      { ...safeMailError(error), requestId: row.id.toString(), notice },
-      "organization deletion: the owners' e-mail could not be prepared",
-    );
-    return false;
-  }
-}
-
-// NOTE: what a failure says without the address: a provider's or relay's message can echo the
-// recipient, so only the error's kind and status go to the log.
-function safeMailError(error: unknown): Record<string, unknown> {
-  const value = error as {
-    name?: unknown;
-    status?: unknown;
-    retryable?: unknown;
-    code?: unknown;
-  } | null;
-  return {
-    errorName: typeof value?.name === "string" ? value.name : typeof error,
-    errorStatus: typeof value?.status === "number" ? value.status : undefined,
-    errorCode: typeof value?.code === "string" ? value.code : undefined,
-    retryable:
-      typeof value?.retryable === "boolean" ? value.retryable : undefined,
-  };
 }

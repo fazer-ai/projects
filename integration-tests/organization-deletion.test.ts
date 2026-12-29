@@ -57,6 +57,9 @@ const {
   deleteRowBatches,
   DELETION_WARNING_RETRY_MS,
 } = await import("@/api/features/deletion/organization-deletion.jobs");
+const { ORGANIZATION_DELETION_NOTICE_KIND, runOwnerNotice } = await import(
+  "@/api/features/deletion/organization-deletion.notices"
+);
 const { liveAgent } = await import("@/api/features/mcp/oauth/tokens");
 const { deliverPush } = await import(
   "@/api/features/notifications/push/push.service"
@@ -76,10 +79,16 @@ const DAY = 24 * 60 * 60_000;
 // over, outlives the 30 s every test of the suite gets.
 const PURGE_TEST_TIMEOUT_MS = 120_000;
 
-// NOTE: the owners' e-mails go past the response (`inBackground`): what was sent once that work
-// settled.
+// NOTE: the owners' e-mails are a job each (`organization-deletion.notices.test.ts`): what was sent once
+// the pending ones ran, apart from the rest of the queue, whose clock each test drives.
 async function sent() {
   await backgroundSettled();
+  for (const job of await prisma.job.findMany({
+    where: { kind: ORGANIZATION_DELETION_NOTICE_KIND, status: "PENDING" },
+  })) {
+    await runOwnerNotice(job as never, { now: new Date() });
+    await prisma.job.delete({ where: { id: job.id } });
+  }
   return mailOutbox;
 }
 const original = { organizationsMode: config.organizationsMode };
@@ -356,7 +365,7 @@ describeIntegration("scheduled organization deletion", () => {
     const request = await prisma.deletionRequest.findFirstOrThrow({
       where: { orgId },
     });
-    await backgroundSettled();
+    await sent();
     clearMailOutbox();
     expect((await cancel(asAna)).status).toBe(204);
     expect((await sent()).map((m) => m.to)).toEqual(["ana@example.com"]);
@@ -1182,7 +1191,7 @@ describeIntegration("scheduled organization deletion", () => {
     const first = await schedule(withKey, "time-b");
     expect(first.status).toBe(201);
     expect((await cancel(asAna)).status).toBe(204);
-    await backgroundSettled();
+    await sent();
     clearMailOutbox();
     const retry = await schedule(withKey, "time-b");
     expect(retry.status).toBe(201);
@@ -1350,13 +1359,13 @@ describeIntegration("scheduled organization deletion", () => {
     };
     expect(seen.deletion.via).toBe("web");
     expect(seen.deletion.requestedBy).toBeNull();
-    await backgroundSettled();
+    await sent();
     clearMailOutbox();
     const publicUrl = config.publicUrl;
     config.publicUrl = "https://projetos.example.com/";
     try {
       expect((await cancel(asBia)).status).toBe(204);
-      await backgroundSettled();
+      await sent();
     } finally {
       config.publicUrl = publicUrl;
     }

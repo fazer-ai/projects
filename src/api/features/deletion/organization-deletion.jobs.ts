@@ -19,7 +19,8 @@
 //   them from the request; it keeps trying while the bucket refuses;
 // - in both, only a trouble that passes (`willPass`) sends the job back with its attempts untouched;
 //   any other error is the queue's to retry and then to show as DEAD (docs/jobs.md);
-// - `organization_deletion_warning` a week before the due date: the owners' e-mail.
+// - `organization_deletion_warning` a week before the due date: the owners' e-mail;
+// - `organization_deletion_notice` one owner's e-mail (`organization-deletion.notices.ts`).
 // The jobs name no organization (`org_id` null): the purge deletes every job of the organization, and
 // these must outlive it. Each runs its work in the organization, under its row-level policies, so a
 // bug in a statement cannot reach another organization's rows. No bucket I/O happens inside a
@@ -43,8 +44,14 @@ import {
 } from "@/api/features/core/principals/photos.service";
 import { bucketOf } from "@/api/features/deletion/deletion.rules";
 import {
+  activeOwnerIds,
+  ORGANIZATION_DELETION_NOTICE_KIND,
+  planOwnerNotices,
+  runOwnerNotice,
+  sendOwnerNotice,
+} from "@/api/features/deletion/organization-deletion.notices";
+import {
   deletionJobKey,
-  notifyOwners,
   ORGANIZATION_DELETION_KIND,
   ORGANIZATION_DELETION_WARNING_KIND,
 } from "@/api/features/deletion/organization-deletion.service";
@@ -1240,53 +1247,79 @@ const runObjects: JobHandler = async (job, { now }) => {
 
 export const DELETION_WARNING_RETRY_MS = 15 * 60_000;
 
+// NOTE: `warned_at` says some owner was told a week before, which the purge waits for. The owners go one
+// at a time, each from what is true at that moment, so a cancel in between tells nobody else. Nobody
+// reached and every refusal one to retry: the whole warning comes back later, unstamped. Somebody
+// reached: it is stamped, and each owner left gets a job of their own (fazer-ai/projects#1579).
 const runWarning: JobHandler = async (job, { now }) => {
   const payload = payloadOf(job.payload);
   if (!payload) return { result: "fail", error: "bad payload" };
-  // NOTE: the e-mail goes before `warned_at` is stamped, so a worker that dies in between leaves the
-  // request unwarned and the reaper's retry sends it; a message sent twice that way carries the same
-  // idempotency key per address, which the provider deduplicates.
+  const { requestId, orgId } = payload;
+  // NOTE: not a failure of the job: a relay that is down for an hour would spend every attempt and
+  // leave the owners unwarned with days left. Tried again every 15 minutes, until it goes out or
+  // the request is cancelled or due (the read below then ends the job).
   const retry = {
     result: "reschedule" as const,
     runAt: new Date(now.getTime() + DELETION_WARNING_RETRY_MS),
   };
-  return runInOrganization(payload.orgId, null, async () => {
-    // NOTE: a read that fails (the app's pool down while the queue's is up) sent nothing, so it is
-    // tried again like an unreached warning instead of spending the job's attempts.
-    const row = await prisma.deletionRequest
-      .findFirst({
-        where: {
-          id: payload.requestId,
-          warnedAt: null,
-          canceledAt: null,
-          executedAt: null,
-          dueAt: { gt: now },
-        },
-        omit: { objectKeys: true },
-      })
-      .catch((error: unknown) => {
-        logger.warn(
-          { err: error, requestId: payload.requestId.toString() },
-          "organization deletion: the warning could not read its request",
-        );
-        return "retry" as const;
+  const open = {
+    id: requestId,
+    warnedAt: null,
+    canceledAt: null,
+    executedAt: null,
+    dueAt: { gt: now },
+  };
+  // NOTE: a read that fails (the app's pool down while the queue's is up) sent nothing, so it counts as
+  // a send to try again.
+  const unread = (error: unknown) => {
+    logger.warn(
+      { err: error, requestId: requestId.toString() },
+      "organization deletion: the warning could not be prepared",
+    );
+    return "retry" as const;
+  };
+  const owners = await runInOrganization(orgId, null, async () =>
+    (await prisma.deletionRequest.findFirst({
+      where: open,
+      select: { id: true },
+    }))
+      ? activeOwnerIds(prisma, orgId)
+      : null,
+  ).catch(unread);
+  if (owners === "retry") return retry;
+  if (!owners) return { result: "done" };
+  const left: bigint[] = [];
+  let settled = 0;
+  for (const ownerId of owners) {
+    const outcome = await sendOwnerNotice(
+      { requestId, orgId, notice: "warning", ownerId },
+      now,
+    ).catch(unread);
+    if (outcome === "retry") left.push(ownerId);
+    else if (outcome !== "dropped") settled++;
+  }
+  if (left.length > 0 && settled === 0) return retry;
+  await runInOrganization(orgId, null, () =>
+    prisma.$transaction(async (tx) => {
+      await tx.deletionRequest.updateMany({
+        where: open,
+        data: { warnedAt: now },
       });
-    if (row === "retry") return retry;
-    if (!row) return { result: "done" as const };
-    // NOTE: not a failure of the job: a relay that is down for an hour would spend every attempt and
-    // leave the owners unwarned with days left. Tried again every 15 minutes, until it goes out or
-    // the request is cancelled or due (the read above then ends the job).
-    if (!(await notifyOwners(row, "warning", null))) return retry;
-    await prisma.deletionRequest.updateMany({
-      where: { id: row.id, warnedAt: null },
-      data: { warnedAt: now },
-    });
-    return { result: "done" as const };
-  });
+      await planOwnerNotices(
+        tx,
+        { id: requestId, orgId },
+        "warning",
+        retry.runAt,
+        left,
+      );
+    }),
+  );
+  return { result: "done" };
 };
 
 export function registerOrganizationDeletionJobs(): void {
   registerJobHandler(ORGANIZATION_DELETION_KIND, runPurge);
   registerJobHandler(ORGANIZATION_DELETION_WARNING_KIND, runWarning);
+  registerJobHandler(ORGANIZATION_DELETION_NOTICE_KIND, runOwnerNotice);
   registerJobHandler(DELETION_OBJECTS_KIND, runObjects);
 }

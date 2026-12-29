@@ -345,12 +345,12 @@ async function idempotentWrite<T>(
   status: number,
   run: (
     tx: TransactionClient,
-  ) => Promise<{ body: T; notify: () => Promise<void> }>,
+  ) => Promise<{ body: T; notify?: () => Promise<void> }>,
   // NOTE: fazer-ai/projects#942. The person's own account reaches every organization they are in: the
   // change and its recorded answer commit in the system client's transaction.
   instanceWide = false,
 ) {
-  let notify: (() => Promise<void>) | null = null;
+  let notify: (() => Promise<void>) | undefined;
   try {
     const result = await withRequestIdempotency({
       principalUserId: ctx.principal.user.id,
@@ -424,14 +424,8 @@ export const organizationDeletionController = new Elysia({
         { principal, request, headers, body, set },
         201,
         async (tx) => {
-          const scheduled = await scheduleOrganizationDeletion(
-            principal,
-            body,
-            tx,
-          );
           return {
-            body: { deletion: scheduled.deletion },
-            notify: scheduled.notify,
+            body: await scheduleOrganizationDeletion(principal, body, tx),
           };
         },
       );
@@ -481,13 +475,8 @@ export const organizationDeletionController = new Elysia({
             query.id === undefined ? undefined : parseId(query.id);
           if (requestId === null)
             throw new OrganizationDeletionError("not_scheduled");
-          const canceled = await cancelOrganizationDeletion(
-            principal,
-            tx,
-            undefined,
-            requestId,
-          );
-          return { body: null, notify: canceled.notify };
+          await cancelOrganizationDeletion(principal, tx, undefined, requestId);
+          return { body: null };
         },
       );
     },
