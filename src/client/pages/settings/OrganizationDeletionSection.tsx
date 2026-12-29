@@ -20,6 +20,10 @@ import {
   useToast,
 } from "@/client/components";
 import { DataBoundary } from "@/client/components/DataBoundary";
+import {
+  IdentityProofFields,
+  useIdentityProof,
+} from "@/client/components/IdentityProof";
 import { useOrganizationDeletion } from "@/client/contexts/OrganizationDeletionContext";
 import { api } from "@/client/lib/api";
 import {
@@ -367,6 +371,7 @@ function ScheduleDeletionModal({
   // NOTE: the Idempotency-Key of this confirmation, kept across a retry after a lost answer, so a
   // retry finds the schedule the server already made instead of making another.
   const [keys] = useState(() => new SubmissionKeys());
+  const identity = useIdentityProof(modal);
 
   useOnModalOpen(modal, () => {
     keys.reset();
@@ -380,21 +385,27 @@ function ScheduleDeletionModal({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!matches || submittingRef.current) return;
+    if (!matches || !identity.ready || submittingRef.current) return;
     submittingRef.current = true;
     setSaving(true);
     setError("");
+    identity.clearFailure();
     const confirmed = typed.trim().toLowerCase();
     const attempt = keys.for(confirmed);
     try {
       const { data, error: apiError } =
         await api.api.v1.organization.deletion.post(
-          { confirm: confirmed },
+          { confirm: confirmed, proof: identity.body() },
           { headers: { "idempotency-key": attempt.key } },
         );
       attempt.finish(
         apiError ? isRetryableIdempotentWriteStatus(apiError.status) : false,
       );
+      if (apiError && identity.refused(apiError)) {
+        submittingRef.current = false;
+        setSaving(false);
+        return;
+      }
       if (apiError || !data || !("deletion" in data)) {
         setError(
           apiErrorMessage(
@@ -432,8 +443,8 @@ function ScheduleDeletionModal({
         "organizations.deletion.modalDescription",
         "In 30 days every project, task, comment and file of this organization is deleted for good. Until then it works as usual, every member sees the date, and any owner can cancel. Everyone, you included, is asked to export their own Pessoal.",
       )}
-      closeDisabled={saving}
-      unsavedChanges={typed !== ""}
+      closeDisabled={saving || identity.asking}
+      unsavedChanges={typed !== "" || identity.dirty}
       footer={({ requestClose }) => (
         <div className="flex justify-end gap-2">
           <Button
@@ -450,7 +461,7 @@ function ScheduleDeletionModal({
             form="organization-deletion"
             variant="danger"
             loading={saving}
-            disabled={!matches}
+            disabled={!matches || !identity.ready}
           >
             {t("organizations.deletion.confirm", "Schedule deletion")}
           </Button>
@@ -487,6 +498,7 @@ function ScheduleDeletionModal({
             }}
           />
         </FormField>
+        <IdentityProofFields identity={identity} disabled={saving} />
       </form>
     </Modal>
   );

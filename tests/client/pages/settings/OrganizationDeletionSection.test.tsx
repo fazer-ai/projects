@@ -53,9 +53,28 @@ let held: Promise<void> | null;
 let onSchedule: () => Answer;
 let onCancel: () => Answer;
 
+await stubModule("@/client/contexts/AuthContext", {
+  useAuth: () => ({ providers: {} }),
+});
 await stubModule("@/client/lib/api", {
   api: {
     api: {
+      auth: {
+        // NOTE: a sign-in of the last minutes, so the dialog asks for no proof
+        // (IdentityProof.test.tsx).
+        "identity-proof": {
+          get: async () => ({
+            data: {
+              recentSignIn: true,
+              password: true,
+              twoFactor: false,
+              google: false,
+              passkey: false,
+            },
+            error: null,
+          }),
+        },
+      },
       v1: {
         organization: {
           deletion: {

@@ -61,7 +61,7 @@ const CREDENTIAL_ID_MAX_LENGTH = 1364;
 // NOTE: the browser's answer (`startRegistration`/`startAuthentication`) has
 // WebAuthn's own shape; the schema only checks the envelope and caps its
 // size, the library validates the rest.
-const Credential = t.Object(
+export const Credential = t.Object(
   {
     id: t.String({ minLength: 1, maxLength: CREDENTIAL_ID_MAX_LENGTH }),
     rawId: t.String({ minLength: 1, maxLength: CREDENTIAL_ID_MAX_LENGTH }),
@@ -76,7 +76,7 @@ const Credential = t.Object(
 // NOTE: a registration challenge is a row id (uuid) and a sign-in one a signed
 // token; one shape for both, so a challenge presented on the wrong path is a
 // 400 "challenge" like any other bad one, not a 422.
-const ChallengeId = t.String({ minLength: 1, maxLength: 1024 });
+export const ChallengeId = t.String({ minLength: 1, maxLength: 1024 });
 const PasskeyIdParams = t.Object({
   id: t.String({ minLength: 1, maxLength: CREDENTIAL_ID_MAX_LENGTH }),
 });

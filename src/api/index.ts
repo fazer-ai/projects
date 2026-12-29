@@ -5,6 +5,7 @@ import { adminController } from "@/api/features/admin/admin.controller";
 import { agentSessionsController } from "@/api/features/agent-sessions/agent-sessions.controller";
 import { attachmentsController } from "@/api/features/attachments/attachments.controller";
 import { authController } from "@/api/features/auth/auth.controller";
+import { identityProofController } from "@/api/features/auth/identity-proof.controller";
 import { twoFactorController } from "@/api/features/auth/two-factor.controller";
 import {
   adminBugReportsController,
@@ -299,6 +300,7 @@ const api = new Elysia()
   .use(authController)
   .use(twoFactorController)
   .use(passkeysController)
+  .use(identityProofController)
   .use(forgesController)
   .use(principalsController)
   .use(organizationsController)

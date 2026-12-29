@@ -6181,6 +6181,82 @@
         "operationId": "deleteAuthPasskeysById"
       }
     },
+    "/auth/identity-proof": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Listar as formas de confirmar que sou eu",
+        "description": "Devolve o que esta conta pode usar para confirmar quem está pedindo antes de agendar uma exclusão. Com `recentSignIn` verdadeiro, não é preciso mais nada.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Devolve `{ recentSignIn, password, twoFactor, google, passkey }`, todos booleanos."
+          },
+          "401": {
+            "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Requisições demais. Um dos limites foi atingido. Cada caminho sob /api está sujeito a RATE_LIMIT_PER_MIN por IP do cliente, a USER_RATE_LIMIT_PER_MIN por pessoa para uma sessão verificada ou a API_KEY_RATE_LIMIT_PER_MIN por chave de API válida. O endpoint de credenciais (POST /auth/google) também está sujeito ao limite adicional mais restrito STRICT_RATE_LIMIT_PER_MIN por IP. O limitador de requisições envia a resposta antes da execução da rota.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Serviço indisponível. Uma dependência está fora do ar. Tente novamente.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Serviço indisponível. Uma dependência está fora do ar. Tente novamente.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getAuthIdentity-proof"
+      }
+    },
     "/forges": {
       "get": {
         "tags": [
@@ -11023,6 +11099,78 @@
                     "maxLength": 64,
                     "description": "Digite novamente o endereço da organização para confirmar o pedido de exclusão.",
                     "type": "string"
+                  },
+                  "proof": {
+                    "description": "Confirma quem está pedindo, só para a sessão do navegador: `password` (com `code` quando a verificação em duas etapas está ligada), `googleCredential` ou `passkey`. Pode ficar de fora até 5 minutos depois de entrar. Uma chave de API ou um app autorizado nunca envia.",
+                    "type": "object",
+                    "properties": {
+                      "password": {
+                        "type": "string"
+                      },
+                      "code": {
+                        "maxLength": 32,
+                        "type": "string"
+                      },
+                      "googleCredential": {
+                        "maxLength": 8192,
+                        "type": "string"
+                      },
+                      "passkey": {
+                        "type": "object",
+                        "required": [
+                          "challengeId",
+                          "response"
+                        ],
+                        "properties": {
+                          "challengeId": {
+                            "minLength": 1,
+                            "maxLength": 1024,
+                            "type": "string"
+                          },
+                          "response": {
+                            "additionalProperties": true,
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "rawId",
+                              "type",
+                              "response",
+                              "clientExtensionResults"
+                            ],
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "maxLength": 1364,
+                                "type": "string"
+                              },
+                              "rawId": {
+                                "minLength": 1,
+                                "maxLength": 1364,
+                                "type": "string"
+                              },
+                              "type": {
+                                "const": "public-key",
+                                "type": "string"
+                              },
+                              "response": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "properties": {}
+                              },
+                              "clientExtensionResults": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "properties": {}
+                              },
+                              "authenticatorAttachment": {
+                                "maxLength": 32,
+                                "type": "string"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
                   }
                 }
               }
@@ -11039,6 +11187,78 @@
                     "maxLength": 64,
                     "description": "Digite novamente o endereço da organização para confirmar o pedido de exclusão.",
                     "type": "string"
+                  },
+                  "proof": {
+                    "description": "Confirma quem está pedindo, só para a sessão do navegador: `password` (com `code` quando a verificação em duas etapas está ligada), `googleCredential` ou `passkey`. Pode ficar de fora até 5 minutos depois de entrar. Uma chave de API ou um app autorizado nunca envia.",
+                    "type": "object",
+                    "properties": {
+                      "password": {
+                        "type": "string"
+                      },
+                      "code": {
+                        "maxLength": 32,
+                        "type": "string"
+                      },
+                      "googleCredential": {
+                        "maxLength": 8192,
+                        "type": "string"
+                      },
+                      "passkey": {
+                        "type": "object",
+                        "required": [
+                          "challengeId",
+                          "response"
+                        ],
+                        "properties": {
+                          "challengeId": {
+                            "minLength": 1,
+                            "maxLength": 1024,
+                            "type": "string"
+                          },
+                          "response": {
+                            "additionalProperties": true,
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "rawId",
+                              "type",
+                              "response",
+                              "clientExtensionResults"
+                            ],
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "maxLength": 1364,
+                                "type": "string"
+                              },
+                              "rawId": {
+                                "minLength": 1,
+                                "maxLength": 1364,
+                                "type": "string"
+                              },
+                              "type": {
+                                "const": "public-key",
+                                "type": "string"
+                              },
+                              "response": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "properties": {}
+                              },
+                              "clientExtensionResults": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "properties": {}
+                              },
+                              "authenticatorAttachment": {
+                                "maxLength": 32,
+                                "type": "string"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
                   }
                 }
               }
@@ -11055,6 +11275,78 @@
                     "maxLength": 64,
                     "description": "Digite novamente o endereço da organização para confirmar o pedido de exclusão.",
                     "type": "string"
+                  },
+                  "proof": {
+                    "description": "Confirma quem está pedindo, só para a sessão do navegador: `password` (com `code` quando a verificação em duas etapas está ligada), `googleCredential` ou `passkey`. Pode ficar de fora até 5 minutos depois de entrar. Uma chave de API ou um app autorizado nunca envia.",
+                    "type": "object",
+                    "properties": {
+                      "password": {
+                        "type": "string"
+                      },
+                      "code": {
+                        "maxLength": 32,
+                        "type": "string"
+                      },
+                      "googleCredential": {
+                        "maxLength": 8192,
+                        "type": "string"
+                      },
+                      "passkey": {
+                        "type": "object",
+                        "required": [
+                          "challengeId",
+                          "response"
+                        ],
+                        "properties": {
+                          "challengeId": {
+                            "minLength": 1,
+                            "maxLength": 1024,
+                            "type": "string"
+                          },
+                          "response": {
+                            "additionalProperties": true,
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "rawId",
+                              "type",
+                              "response",
+                              "clientExtensionResults"
+                            ],
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "maxLength": 1364,
+                                "type": "string"
+                              },
+                              "rawId": {
+                                "minLength": 1,
+                                "maxLength": 1364,
+                                "type": "string"
+                              },
+                              "type": {
+                                "const": "public-key",
+                                "type": "string"
+                              },
+                              "response": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "properties": {}
+                              },
+                              "clientExtensionResults": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "properties": {}
+                              },
+                              "authenticatorAttachment": {
+                                "maxLength": 32,
+                                "type": "string"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
                   }
                 }
               }
@@ -11066,11 +11358,11 @@
             "description": "A exclusão agendada."
           },
           "400": {
-            "description": "Requisição inválida. A validação falhou ou a entrada está malformada.",
+            "description": "Pedido inválido: a entrada está malformada, ou a prova de quem está pedindo foi recusada (`identity_wrong_password`, `identity_wrong_google`, `identity_wrong_passkey`, `identity_wrong_code`).",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Requisição inválida. A validação falhou ou a entrada está malformada.",
+                  "description": "Pedido inválido: a entrada está malformada, ou a prova de quem está pedindo foi recusada (`identity_wrong_password`, `identity_wrong_google`, `identity_wrong_passkey`, `identity_wrong_code`).",
                   "type": "object",
                   "required": [
                     "error"
@@ -11078,6 +11370,38 @@
                   "properties": {
                     "error": {
                       "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "organizations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "slug",
+                          "name",
+                          "suspended"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "suspended": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "hiddenOrganizations": {
+                      "type": "number"
                     }
                   }
                 }
@@ -11104,11 +11428,11 @@
             }
           },
           "403": {
-            "description": "Acesso proibido (`code: not_owner` para administradores. A sessão de um membro não tem o escopo `admin` e recebe o erro genérico de escopo).",
+            "description": "Proibido (`not_owner`), ou falta a sessão do navegador provar quem está pedindo (`identity_required`, `identity_code_locked`, `identity_password_off`).",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Acesso proibido (`code: not_owner` para administradores. A sessão de um membro não tem o escopo `admin` e recebe o erro genérico de escopo).",
+                  "description": "Proibido (`not_owner`), ou falta a sessão do navegador provar quem está pedindo (`identity_required`, `identity_code_locked`, `identity_password_off`).",
                   "type": "object",
                   "required": [
                     "error"
@@ -11308,19 +11632,52 @@
             }
           },
           "429": {
-            "description": "Requisições demais. Um dos limites foi atingido. Cada caminho sob /api está sujeito a RATE_LIMIT_PER_MIN por IP do cliente, a USER_RATE_LIMIT_PER_MIN por pessoa para uma sessão verificada ou a API_KEY_RATE_LIMIT_PER_MIN por chave de API válida. O endpoint de credenciais (POST /auth/google) também está sujeito ao limite adicional mais restrito STRICT_RATE_LIMIT_PER_MIN por IP. O limitador de requisições envia a resposta antes da execução da rota.",
+            "description": "Muitas requisições: um limite se esgotou. Todo caminho de /api tem um limite por IP, ou por pessoa numa sessão verificada, ou por chave numa chave de API válida, e as rotas de credencial têm um limite por IP mais apertado por cima. Aqui a conta também tem um limite de senhas erradas (20 em uma hora, 100 em um dia), que recusa até a senha certa até a janela andar.",
             "content": {
               "application/json": {
                 "schema": {
+                  "description": "Muitas requisições: um limite se esgotou. Todo caminho de /api tem um limite por IP, ou por pessoa numa sessão verificada, ou por chave numa chave de API válida, e as rotas de credencial têm um limite por IP mais apertado por cima. Aqui a conta também tem um limite de senhas erradas (20 em uma hora, 100 em um dia), que recusa até a senha certa até a janela andar.",
                   "type": "object",
+                  "required": [
+                    "error"
+                  ],
                   "properties": {
                     "error": {
                       "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "organizations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "slug",
+                          "name",
+                          "suspended"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "suspended": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "hiddenOrganizations": {
+                      "type": "number"
                     }
-                  },
-                  "required": [
-                    "error"
-                  ]
+                  }
                 }
               }
             }
@@ -11916,6 +12273,78 @@
                       "maxLength": 20,
                       "type": "string"
                     }
+                  },
+                  "proof": {
+                    "description": "Confirma quem está pedindo, só para a sessão do navegador: `password` (com `code` quando a verificação em duas etapas está ligada), `googleCredential` ou `passkey`. Pode ficar de fora até 5 minutos depois de entrar. Uma chave de API ou um app autorizado nunca envia.",
+                    "type": "object",
+                    "properties": {
+                      "password": {
+                        "type": "string"
+                      },
+                      "code": {
+                        "maxLength": 32,
+                        "type": "string"
+                      },
+                      "googleCredential": {
+                        "maxLength": 8192,
+                        "type": "string"
+                      },
+                      "passkey": {
+                        "type": "object",
+                        "required": [
+                          "challengeId",
+                          "response"
+                        ],
+                        "properties": {
+                          "challengeId": {
+                            "minLength": 1,
+                            "maxLength": 1024,
+                            "type": "string"
+                          },
+                          "response": {
+                            "additionalProperties": true,
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "rawId",
+                              "type",
+                              "response",
+                              "clientExtensionResults"
+                            ],
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "maxLength": 1364,
+                                "type": "string"
+                              },
+                              "rawId": {
+                                "minLength": 1,
+                                "maxLength": 1364,
+                                "type": "string"
+                              },
+                              "type": {
+                                "const": "public-key",
+                                "type": "string"
+                              },
+                              "response": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "properties": {}
+                              },
+                              "clientExtensionResults": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "properties": {}
+                              },
+                              "authenticatorAttachment": {
+                                "maxLength": 32,
+                                "type": "string"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
                   }
                 }
               }
@@ -11941,6 +12370,78 @@
                       "minLength": 1,
                       "maxLength": 20,
                       "type": "string"
+                    }
+                  },
+                  "proof": {
+                    "description": "Confirma quem está pedindo, só para a sessão do navegador: `password` (com `code` quando a verificação em duas etapas está ligada), `googleCredential` ou `passkey`. Pode ficar de fora até 5 minutos depois de entrar. Uma chave de API ou um app autorizado nunca envia.",
+                    "type": "object",
+                    "properties": {
+                      "password": {
+                        "type": "string"
+                      },
+                      "code": {
+                        "maxLength": 32,
+                        "type": "string"
+                      },
+                      "googleCredential": {
+                        "maxLength": 8192,
+                        "type": "string"
+                      },
+                      "passkey": {
+                        "type": "object",
+                        "required": [
+                          "challengeId",
+                          "response"
+                        ],
+                        "properties": {
+                          "challengeId": {
+                            "minLength": 1,
+                            "maxLength": 1024,
+                            "type": "string"
+                          },
+                          "response": {
+                            "additionalProperties": true,
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "rawId",
+                              "type",
+                              "response",
+                              "clientExtensionResults"
+                            ],
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "maxLength": 1364,
+                                "type": "string"
+                              },
+                              "rawId": {
+                                "minLength": 1,
+                                "maxLength": 1364,
+                                "type": "string"
+                              },
+                              "type": {
+                                "const": "public-key",
+                                "type": "string"
+                              },
+                              "response": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "properties": {}
+                              },
+                              "clientExtensionResults": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "properties": {}
+                              },
+                              "authenticatorAttachment": {
+                                "maxLength": 32,
+                                "type": "string"
+                              }
+                            }
+                          }
+                        }
+                      }
                     }
                   }
                 }
@@ -11968,6 +12469,78 @@
                       "maxLength": 20,
                       "type": "string"
                     }
+                  },
+                  "proof": {
+                    "description": "Confirma quem está pedindo, só para a sessão do navegador: `password` (com `code` quando a verificação em duas etapas está ligada), `googleCredential` ou `passkey`. Pode ficar de fora até 5 minutos depois de entrar. Uma chave de API ou um app autorizado nunca envia.",
+                    "type": "object",
+                    "properties": {
+                      "password": {
+                        "type": "string"
+                      },
+                      "code": {
+                        "maxLength": 32,
+                        "type": "string"
+                      },
+                      "googleCredential": {
+                        "maxLength": 8192,
+                        "type": "string"
+                      },
+                      "passkey": {
+                        "type": "object",
+                        "required": [
+                          "challengeId",
+                          "response"
+                        ],
+                        "properties": {
+                          "challengeId": {
+                            "minLength": 1,
+                            "maxLength": 1024,
+                            "type": "string"
+                          },
+                          "response": {
+                            "additionalProperties": true,
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "rawId",
+                              "type",
+                              "response",
+                              "clientExtensionResults"
+                            ],
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "maxLength": 1364,
+                                "type": "string"
+                              },
+                              "rawId": {
+                                "minLength": 1,
+                                "maxLength": 1364,
+                                "type": "string"
+                              },
+                              "type": {
+                                "const": "public-key",
+                                "type": "string"
+                              },
+                              "response": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "properties": {}
+                              },
+                              "clientExtensionResults": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "properties": {}
+                              },
+                              "authenticatorAttachment": {
+                                "maxLength": 32,
+                                "type": "string"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
                   }
                 }
               }
@@ -11979,11 +12552,11 @@
             "description": "Retorna o pedido agendado em `deletion`, as organizações que serão excluídas com a conta em `goesWith` e a contagem das organizações omitidas em `hiddenGoesWith`."
           },
           "400": {
-            "description": "Requisição inválida. A validação falhou ou a entrada está malformada.",
+            "description": "Pedido inválido: a entrada está malformada, ou a prova de quem está pedindo foi recusada (`identity_wrong_password`, `identity_wrong_google`, `identity_wrong_passkey`, `identity_wrong_code`).",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Requisição inválida. A validação falhou ou a entrada está malformada.",
+                  "description": "Pedido inválido: a entrada está malformada, ou a prova de quem está pedindo foi recusada (`identity_wrong_password`, `identity_wrong_google`, `identity_wrong_passkey`, `identity_wrong_code`).",
                   "type": "object",
                   "required": [
                     "error"
@@ -11991,6 +12564,38 @@
                   "properties": {
                     "error": {
                       "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "organizations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "slug",
+                          "name",
+                          "suspended"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "suspended": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "hiddenOrganizations": {
+                      "type": "number"
                     }
                   }
                 }
@@ -12017,11 +12622,11 @@
             }
           },
           "403": {
-            "description": "Acesso proibido (`code: not_owner` para administradores. A sessão de um membro não tem o escopo `admin` e recebe o erro genérico de escopo).",
+            "description": "Proibido (`not_owner`), ou falta a sessão do navegador provar quem está pedindo (`identity_required`, `identity_code_locked`, `identity_password_off`).",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Acesso proibido (`code: not_owner` para administradores. A sessão de um membro não tem o escopo `admin` e recebe o erro genérico de escopo).",
+                  "description": "Proibido (`not_owner`), ou falta a sessão do navegador provar quem está pedindo (`identity_required`, `identity_code_locked`, `identity_password_off`).",
                   "type": "object",
                   "required": [
                     "error"
@@ -12221,19 +12826,52 @@
             }
           },
           "429": {
-            "description": "Requisições demais. Um dos limites foi atingido. Cada caminho sob /api está sujeito a RATE_LIMIT_PER_MIN por IP do cliente, a USER_RATE_LIMIT_PER_MIN por pessoa para uma sessão verificada ou a API_KEY_RATE_LIMIT_PER_MIN por chave de API válida. O endpoint de credenciais (POST /auth/google) também está sujeito ao limite adicional mais restrito STRICT_RATE_LIMIT_PER_MIN por IP. O limitador de requisições envia a resposta antes da execução da rota.",
+            "description": "Muitas requisições: um limite se esgotou. Todo caminho de /api tem um limite por IP, ou por pessoa numa sessão verificada, ou por chave numa chave de API válida, e as rotas de credencial têm um limite por IP mais apertado por cima. Aqui a conta também tem um limite de senhas erradas (20 em uma hora, 100 em um dia), que recusa até a senha certa até a janela andar.",
             "content": {
               "application/json": {
                 "schema": {
+                  "description": "Muitas requisições: um limite se esgotou. Todo caminho de /api tem um limite por IP, ou por pessoa numa sessão verificada, ou por chave numa chave de API válida, e as rotas de credencial têm um limite por IP mais apertado por cima. Aqui a conta também tem um limite de senhas erradas (20 em uma hora, 100 em um dia), que recusa até a senha certa até a janela andar.",
                   "type": "object",
+                  "required": [
+                    "error"
+                  ],
                   "properties": {
                     "error": {
                       "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "organizations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "slug",
+                          "name",
+                          "suspended"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "suspended": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "hiddenOrganizations": {
+                      "type": "number"
                     }
-                  },
-                  "required": [
-                    "error"
-                  ]
+                  }
                 }
               }
             }

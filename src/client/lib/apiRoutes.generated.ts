@@ -38,6 +38,7 @@ export const API_ROUTE_PATTERNS: readonly string[] = [
   "/api/auth/code/verify",
   "/api/auth/google",
   "/api/auth/google/code",
+  "/api/auth/identity-proof",
   "/api/auth/invites/:token",
   "/api/auth/invites/:token/accept",
   "/api/auth/login",

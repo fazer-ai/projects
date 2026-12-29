@@ -326,6 +326,9 @@ const CREDENTIAL_PATHS = new Set([
   "/api/auth/2fa/enroll/confirm",
   "/api/auth/2fa/disable",
   "/api/auth/2fa/recovery-codes",
+  // NOTE: fazer-ai/projects#1216. Both take the current password and a code as proof of who asks.
+  "/api/v1/organization/deletion",
+  "/api/v1/me/deletion",
   "/api/mcp/oauth/register",
 ]);
 

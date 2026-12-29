@@ -16,6 +16,9 @@ import { stubModule } from "@/tests/utils/stub-module";
 import { installFakeApi, reply } from "../../utils/fakeApi";
 
 await stubModule("react-i18next", reactI18nextMock());
+await stubModule("@/client/contexts/AuthContext", {
+  useAuth: () => ({ providers: {} }),
+});
 
 const { AccountDeletionSection } = await import(
   "@/client/pages/settings/AccountDeletionSection"
@@ -44,6 +47,14 @@ const org = (id: string, name: string) => ({
 test("the dialog sends the organizations it shows, and shows one that joined them before asking again", async () => {
   let goesWith: ReturnType<typeof org>[] = [];
   const fake = installFakeApi({
+    // NOTE: a sign-in of the last minutes, so the dialog asks for no proof (IdentityProof.test.tsx).
+    "GET /api/auth/identity-proof": () => ({
+      recentSignIn: true,
+      password: true,
+      twoFactor: false,
+      google: false,
+      passkey: false,
+    }),
     "GET /api/v1/me/deletion": () => ({
       deletion: null,
       blockers: [],

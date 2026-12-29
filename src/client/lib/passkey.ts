@@ -158,6 +158,26 @@ async function signInWithPasskeyNow(
   return verifyUnderLock(challengeId, response, commit);
 }
 
+// NOTE: fazer-ai/projects#1216, from the collab. The answer of one of the account's passkeys as proof of
+// who asks, not a sign-in: the route it is sent to verifies it against the same single-use challenge
+// and that it is the session's account.
+export function passkeyProof() {
+  return asForeground(async (ensureCurrent) => {
+    const o = await api.api.auth.passkeys.login.options.post();
+    if (o.error || !o.data) {
+      throw new PasskeyFailed(serverMessage(o.error?.value), o.error?.status);
+    }
+    const { challengeId, options } = o.data;
+    ensureCurrent();
+    const response = await inBrowser(() => {
+      claimSlot();
+      return startAuthentication({ optionsJSON: options });
+    });
+    ensureCurrent();
+    return { challengeId, response };
+  });
+}
+
 /** The browser can offer passkeys in the email field's autofill. */
 export const passkeyAutofillSupported = () =>
   browserSupportsWebAuthnAutofill().catch(() => false);

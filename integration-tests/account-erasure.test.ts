@@ -70,7 +70,7 @@ async function signUp(email: string, slug: string) {
 }
 
 async function headersFor(user: Person, slug: string) {
-  return withCookie(await sessionCookieFor(user), {
+  return withCookie(await sessionCookieFor(user, "google"), {
     "X-Organization": slug,
     "X-Organization-Id": `${slug}:`,
   });

@@ -82,6 +82,7 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   "POST /api/auth/passkeys/login/options": { none: AUTH },
   "POST /api/auth/passkeys/login": { none: AUTH },
   "GET /api/auth/passkeys": { none: AUTH },
+  "GET /api/auth/identity-proof": { none: AUTH },
   "POST /api/auth/passkeys/register/options": { none: AUTH },
   "POST /api/auth/passkeys/register": { none: AUTH },
   "GET /api/auth/passkeys/offer": { none: AUTH },

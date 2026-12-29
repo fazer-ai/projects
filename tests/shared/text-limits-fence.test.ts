@@ -190,6 +190,7 @@ const LIMITS: Record<string, Limit> = {
     ],
     mcp: [],
     client: {
+      "src/client/components/IdentityProof.tsx": 1,
       "src/client/pages/login/TwoFactorStep.tsx": 1,
       "src/client/pages/settings/SecurityPasskeysSection.tsx": 1,
       "src/client/pages/settings/SecurityTwoFactorSection.tsx": 1,

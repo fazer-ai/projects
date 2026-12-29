@@ -173,6 +173,7 @@ describe("OpenAPI docs", () => {
       // NOTE: fazer-ai/projects#1033. The resume command is one the person runs: only they change it.
       "patch /v1/me/resume-command-templates",
       "get /auth/passkeys",
+      "get /auth/identity-proof",
       // NOTE: fazer-ai/projects#649: changing the organization and its members, the person's alone.
       "patch /v1/organization",
       "post /v1/organization/naming-offer",

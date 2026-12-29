@@ -1093,6 +1093,16 @@
     "viewRendered": "Formatado",
     "wrapLines": "Quebrar linhas"
   },
+  "identityProof": {
+    "ask": "Confirme que é você para agendar a exclusão.",
+    "confirmed": "Identidade confirmada. Agende a exclusão para concluir.",
+    "failed": "Não foi possível confirmar que é você.",
+    "newTab": "Confirmar em outra aba",
+    "none": "Para agendar a exclusão, saia, entre de novo e volte aqui em até 5 minutos. Esta conta não tem senha, Google nem chave de acesso para confirmar que é você.",
+    "passkeyFailed": "O navegador não conseguiu usar a chave de acesso. Tente de novo ou confirme de outra forma.",
+    "title": "Confirme que é você",
+    "withPasskey": "Confirmar com chave de acesso"
+  },
   "imports": {
     "agentFollowsOwner": "agente: o que ele escreveu vai para a correspondência do dono, com o nome dele",
     "alreadyUndone": "Esta importação já foi desfeita, ou está sendo desfeita.",

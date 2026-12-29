@@ -1,4 +1,14 @@
-import { Elysia, t } from "elysia";
+import { type Context, Elysia, t } from "elysia";
+import {
+  identityProofBody,
+  identityProofOf,
+  identityProofRefusal,
+} from "@/api/features/auth/identity-proof.controller";
+import {
+  type IdentityProof,
+  IdentityProofError,
+  proveIdentity,
+} from "@/api/features/auth/identity-proof.service";
 import {
   AccountDeletionError,
   type AccountDeletionOrganization,
@@ -25,8 +35,10 @@ import {
   scheduleOrganizationDeletion,
   scheduleOrganizationDeletionAsOperator,
 } from "@/api/features/deletion/organization-deletion.service";
-import { authPlugin, type Principal } from "@/api/lib/auth";
+import { recentSignInProves } from "@/api/features/passkeys/offer";
+import { type AuthSession, authPlugin, type Principal } from "@/api/lib/auth";
 import { inBackground } from "@/api/lib/background";
+import { instanceTransaction } from "@/api/lib/cross-org";
 import { translate } from "@/api/lib/i18n";
 import { withRequestIdempotency } from "@/api/lib/idempotency";
 import {
@@ -36,10 +48,13 @@ import {
   idempotencyKeyHeader,
   jsonResponse,
   pageRefusalSchema,
+  passwordBudgetErrors,
   sessionDoc,
   successResponses,
 } from "@/api/lib/openapi";
+import { runInOrganization } from "@/api/lib/org-context";
 import { PAGE_QUERY, pageQueryDocs } from "@/api/lib/page-query";
+import prisma from "@/api/lib/prisma";
 import type { TransactionClient } from "@/api/lib/tx";
 import { ID_PATTERN, parseId } from "@/shared/ids";
 import { literalUnion } from "@/shared/literal-union";
@@ -383,11 +398,80 @@ function deletionErrors<const S extends readonly number[]>(
   return base as { [K in S[number]]: ReturnType<typeof DeletionErrorResponse> };
 }
 
-function refusal(error: unknown, set: { status?: number | string }) {
+// NOTE: fazer-ai/projects#1216. The refusals of the two routes that also ask a browser session for a
+// proof. The generic 400 carries no `code`, and a response schema drops what it does not name.
+function scheduleErrors() {
+  return {
+    ...deletionErrors(400, 401, 403, 404, 409, 422, 503),
+    400: DeletionErrorResponse(
+      docText(
+        "openapi.deletion.proofRefused",
+        "Bad request: the input was malformed, or the proof of who asks was refused (`identity_wrong_password`, `identity_wrong_google`, `identity_wrong_passkey`, `identity_wrong_code`).",
+      ),
+    ),
+    403: DeletionErrorResponse(
+      docText(
+        "openapi.deletion.proofForbidden",
+        "Forbidden (`not_owner`), or a browser session has yet to prove who asks (`identity_required`, `identity_code_locked`, `identity_password_off`).",
+      ),
+    ),
+    429: DeletionErrorResponse(passwordBudgetErrors()[429].description ?? ""),
+  };
+}
+
+function refusal(error: unknown, set: Context["set"]) {
+  const unproven = identityProofRefusal(error, set);
+  if (unproven) return unproven;
   const refused = deletionRefusal(error);
   if (!refused) throw error;
   set.status = refused.status;
   return { error: refused.error, code: refused.code, ...refused.extra };
+}
+
+type IdentityCheck = {
+  proof: IdentityProof | null;
+  session: () => Promise<AuthSession | null>;
+};
+
+// NOTE: fazer-ai/projects#1216 (docs/deletion.md). A browser session schedules only once the person
+// proved who they are; a key and an OAuth grant schedule as before. The write is rehearsed first, in a
+// transaction that never commits, so a deletion that would be refused anyway answers with its own
+// refusal and spends no passkey challenge or recovery code.
+async function requireIdentity(
+  principal: Principal,
+  { proof, session }: IdentityCheck,
+  rehearse: () => Promise<void>,
+) {
+  if (principal.via !== "WEB") return;
+  const userId = principal.user.id;
+  if (!proof) {
+    // NOTE: reading the session clears the organization of the request, which the write below runs in,
+    // so it is read in a context of its own.
+    const asking = await runInOrganization(principal.orgId, userId, session);
+    if (await recentSignInProves(userId, asking?.signIn ?? null)) return;
+  }
+  await rehearse();
+  if (!proof) throw new IdentityProofError("required");
+  await proveIdentity(userId, proof);
+}
+
+class Rehearsed extends Error {}
+
+async function rehearsal(
+  run: (tx: TransactionClient) => Promise<unknown>,
+  instanceWide: boolean,
+) {
+  const work = async (tx: TransactionClient) => {
+    await run(tx);
+    throw new Rehearsed();
+  };
+  try {
+    await (instanceWide
+      ? instanceTransaction(work)
+      : prisma.$transaction(work));
+  } catch (error) {
+    if (!(error instanceof Rehearsed)) throw error;
+  }
 }
 
 // NOTE: both owner writes go through the request ledger: a retry of a schedule whose answer was lost
@@ -401,7 +485,9 @@ async function idempotentWrite<T>(
     request: Request;
     headers: Record<string, string | undefined>;
     body?: unknown;
-    set: { status?: number | string; headers: Record<string, unknown> };
+    set: Context["set"];
+    // NOTE: fazer-ai/projects#1216. Never part of `body`, whose hash the ledger keeps.
+    identity?: IdentityCheck;
   },
   status: number,
   run: (
@@ -412,6 +498,7 @@ async function idempotentWrite<T>(
   instanceWide = false,
 ) {
   let notify: (() => Promise<void>) | undefined;
+  const { identity } = ctx;
   try {
     const result = await withRequestIdempotency({
       principalUserId: ctx.principal.user.id,
@@ -424,6 +511,13 @@ async function idempotentWrite<T>(
       body: ctx.body ?? null,
       translate,
       instanceWide,
+      // NOTE: after the key is reserved and before the write: a replay is not asked again.
+      outside:
+        identity &&
+        (() =>
+          requireIdentity(ctx.principal, identity, () =>
+            rehearsal(run, instanceWide),
+          )),
       run: async (tx) => {
         const done = await run(tx);
         notify = done.notify;
@@ -479,10 +573,21 @@ export const organizationDeletionController = new Elysia({
   )
   .post(
     "/organization/deletion",
-    async ({ requirePrincipal, body, set, request, headers }) => {
+    async ({
+      requirePrincipal,
+      getAuthSession,
+      body: { proof, ...body },
+      set,
+      request,
+      headers,
+    }) => {
       const principal = await requirePrincipal();
+      const identity = {
+        proof: identityProofOf(proof),
+        session: getAuthSession,
+      };
       return idempotentWrite(
-        { principal, request, headers, body, set },
+        { principal, request, headers, body, set, identity },
         201,
         async (tx) => {
           return {
@@ -502,6 +607,7 @@ export const organizationDeletionController = new Elysia({
             "Re-enter the organization's address to confirm the deletion request.",
           ),
         }),
+        proof: identityProofBody(),
       }),
       detail: {
         ...doc(
@@ -521,7 +627,7 @@ export const organizationDeletionController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: deletionErrors(400, 401, 403, 404, 409, 422, 503),
+      response: scheduleErrors(),
     },
   )
   .delete(
@@ -609,10 +715,21 @@ export const organizationDeletionController = new Elysia({
   )
   .post(
     "/me/deletion",
-    async ({ requirePrincipal, body, set, request, headers }) => {
+    async ({
+      requirePrincipal,
+      getAuthSession,
+      body: { proof, ...body },
+      set,
+      request,
+      headers,
+    }) => {
       const principal = await requirePrincipal();
+      const identity = {
+        proof: identityProofOf(proof),
+        session: getAuthSession,
+      };
       return idempotentWrite(
-        { principal, request, headers, body, set },
+        { principal, request, headers, body, set, identity },
         201,
         async (tx) => {
           const scheduled = await scheduleAccountDeletion(principal, body, tx);
@@ -648,6 +765,7 @@ export const organizationDeletionController = new Elysia({
             ),
           }),
         ),
+        proof: identityProofBody(),
       }),
       detail: {
         ...doc(
@@ -670,7 +788,7 @@ export const organizationDeletionController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: deletionErrors(400, 401, 403, 404, 409, 422, 503),
+      response: scheduleErrors(),
     },
   )
   .delete(

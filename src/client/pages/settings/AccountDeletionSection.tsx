@@ -22,6 +22,10 @@ import {
   announceAccountDeletionChanged,
 } from "@/client/components/AccountDeletionBanner";
 import { DataBoundary } from "@/client/components/DataBoundary";
+import {
+  IdentityProofFields,
+  useIdentityProof,
+} from "@/client/components/IdentityProof";
 import { useRefreshInView } from "@/client/hooks/useRefreshInView";
 import { api } from "@/client/lib/api";
 import {
@@ -334,6 +338,7 @@ function ScheduleAccountDeletionModal({
   // NOTE: the Idempotency-Key of this confirmation, kept across a retry after a lost answer, so a
   // retry finds the schedule the server already made instead of making another.
   const [keys] = useState(() => new SubmissionKeys());
+  const identity = useIdentityProof(modal);
 
   useOnModalOpen(modal, () => {
     keys.reset();
@@ -349,20 +354,26 @@ function ScheduleAccountDeletionModal({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!matches || submittingRef.current) return;
+    if (!matches || !identity.ready || submittingRef.current) return;
     submittingRef.current = true;
     setSaving(true);
     setError("");
+    identity.clearFailure();
     const ids = shown.map((organization) => organization.id);
     const attempt = keys.for([confirmed, ...ids].join(" "));
     try {
       const { error: apiError } = await api.api.v1.me.deletion.post(
-        { confirm: confirmed, goesWith: ids },
+        { confirm: confirmed, goesWith: ids, proof: identity.body() },
         { headers: { "idempotency-key": attempt.key } },
       );
       attempt.finish(
         apiError ? isRetryableIdempotentWriteStatus(apiError.status) : false,
       );
+      if (apiError && identity.refused(apiError)) {
+        submittingRef.current = false;
+        setSaving(false);
+        return;
+      }
       if (apiError) {
         setError(
           apiErrorMessage(
@@ -409,8 +420,8 @@ function ScheduleAccountDeletionModal({
         "account.deletion.modalDescription",
         "In 30 days your account is deleted for good. Until then it works as usual, and you can cancel in your profile settings or from the notice on every page.",
       )}
-      closeDisabled={saving}
-      unsavedChanges={typed !== ""}
+      closeDisabled={saving || identity.asking}
+      unsavedChanges={typed !== "" || identity.dirty}
       footer={({ requestClose }) => (
         <div className="flex justify-end gap-2">
           <Button
@@ -427,7 +438,7 @@ function ScheduleAccountDeletionModal({
             form="account-deletion"
             variant="danger"
             loading={saving}
-            disabled={!matches}
+            disabled={!matches || !identity.ready}
           >
             {t("account.deletion.confirm", "Schedule deletion")}
           </Button>
@@ -464,6 +475,7 @@ function ScheduleAccountDeletionModal({
             }}
           />
         </FormField>
+        <IdentityProofFields identity={identity} disabled={saving} />
       </form>
     </Modal>
   );

@@ -1,5 +1,9 @@
 import { Elysia } from "elysia";
-import { authPlugin, LEGACY_COOKIE_NAME } from "@/api/lib/auth";
+import {
+  authPlugin,
+  LEGACY_COOKIE_NAME,
+  type SignInMethod,
+} from "@/api/lib/auth";
 import { createDefaultAgent } from "@/shared/default-agent";
 import { DEFAULT_ORGANIZATION_ID } from "@/shared/organizations";
 import { prisma } from "@/tests/utils/integration-db";
@@ -128,21 +132,30 @@ export async function createAgentFor(
 const cookieMinter = new Elysia()
   .use(authPlugin)
   .post("/mint", async ({ setAuthCookie, body }) => ({
-    token: await setAuthCookie(body as Parameters<typeof setAuthCookie>[0]),
+    token: await setAuthCookie(
+      body as Parameters<typeof setAuthCookie>[0],
+      undefined,
+      (body as { method?: SignInMethod }).method,
+    ),
   }));
 
-export async function sessionCookieFor(user: {
-  id: bigint;
-  email: string | null;
-  name: string | null;
-  role: "USER" | "ADMIN";
-  googleId: string | null;
-}): Promise<string> {
+// NOTE: `method` makes it a sign-in of now, which stands in for the proof of a scheduled deletion
+// (fazer-ai/projects#1216); without it the session says nothing of how it was opened.
+export async function sessionCookieFor(
+  user: {
+    id: bigint;
+    email: string | null;
+    name: string | null;
+    role: "USER" | "ADMIN";
+    googleId: string | null;
+  },
+  method?: SignInMethod,
+): Promise<string> {
   const res = await cookieMinter.handle(
     new Request("http://localhost/mint", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ...user, id: user.id.toString() }),
+      body: JSON.stringify({ ...user, id: user.id.toString(), method }),
     }),
   );
   const { token } = (await res.json()) as { token: string };

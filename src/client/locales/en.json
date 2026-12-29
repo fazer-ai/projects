@@ -1078,6 +1078,16 @@
     "viewRendered": "Formatted",
     "wrapLines": "Wrap lines"
   },
+  "identityProof": {
+    "ask": "Confirm it is you to schedule the deletion.",
+    "confirmed": "Identity confirmed. Schedule the deletion to finish.",
+    "failed": "Could not confirm it is you.",
+    "newTab": "Confirm in a new tab",
+    "none": "To schedule the deletion, sign out, sign in again and come back here within 5 minutes. This account has no password, Google or passkey to confirm it is you.",
+    "passkeyFailed": "The browser could not use the passkey. Try again, or confirm another way.",
+    "title": "Confirm it is you",
+    "withPasskey": "Confirm with a passkey"
+  },
   "imports": {
     "agentFollowsOwner": "agent: what it wrote goes to its owner's match, with its name on it",
     "alreadyUndone": "This import was already undone, or is being undone.",

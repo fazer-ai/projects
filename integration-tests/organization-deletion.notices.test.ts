@@ -73,7 +73,7 @@ async function team() {
   await prisma.organizationMember.createMany({
     data: [bia, caio].map(({ id }) => ({ orgId, userId: id, role: "owner" })),
   });
-  const headers = withCookie(await sessionCookieFor(ana), {
+  const headers = withCookie(await sessionCookieFor(ana, "google"), {
     "X-Organization": "time-b",
     "X-Organization-Id": "time-b:",
   });

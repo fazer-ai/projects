@@ -350,6 +350,9 @@
     "idempotencyKeyInFlight": "Uma requisição com esta Idempotency-Key ainda está em andamento",
     "idempotencyKeyInvalid": "Idempotency-Key precisa ter de 1 a 128 caracteres",
     "idempotencyKeyReused": "Esta Idempotency-Key já foi usada em outra requisição",
+    "identityRequired": "Confirme que é você para continuar. Se esta conta não tem como confirmar por aqui, saia e entre de novo.",
+    "identityWrongGoogle": "O Google não confirmou que é você. Use a conta Google vinculada a esta.",
+    "identityWrongPasskey": "A chave de acesso não confirmou que é você. Use uma das chaves desta conta.",
     "importAlreadyApplying": "Outra importação desta organização está sendo aplicada",
     "importAlreadyUndoing": "Esta importação já está sendo desfeita",
     "importArchiveTooLarge": "O arquivo passa do limite da importação ({{size}} bytes, o limite é {{limit}}): archive_too_large",
@@ -1199,6 +1202,8 @@
         "description": "Permite ao operador cancelar uma exclusão agendada de organização ou de conta. Os donos da organização ou a pessoa titular da conta recebem um e-mail.",
         "summary": "Cancelar uma exclusão agendada"
       },
+      "proofForbidden": "Proibido (`not_owner`), ou falta a sessão do navegador provar quem está pedindo (`identity_required`, `identity_code_locked`, `identity_password_off`).",
+      "proofRefused": "Pedido inválido: a entrada está malformada, ou a prova de quem está pedindo foi recusada (`identity_wrong_password`, `identity_wrong_google`, `identity_wrong_passkey`, `identity_wrong_code`).",
       "read": {
         "description": "Permite que qualquer membro verifique se a organização pode ser excluída e se há um pedido em aberto. Qualquer dono pode cancelar um pedido em aberto antes da exclusão agendada.",
         "summary": "Consultar a exclusão agendada da organização"
@@ -1353,6 +1358,14 @@
         "summary": "Listar os idiomas em que o servidor pode responder"
       },
       "theAvailableLanguageCodes": "Os códigos dos idiomas disponíveis."
+    },
+    "identityProof": {
+      "body": "Confirma quem está pedindo, só para a sessão do navegador: `password` (com `code` quando a verificação em duas etapas está ligada), `googleCredential` ou `passkey`. Pode ficar de fora até 5 minutos depois de entrar. Uma chave de API ou um app autorizado nunca envia.",
+      "options": {
+        "description": "Devolve o que esta conta pode usar para confirmar quem está pedindo antes de agendar uma exclusão. Com `recentSignIn` verdadeiro, não é preciso mais nada.",
+        "result": "Devolve `{ recentSignIn, password, twoFactor, google, passkey }`, todos booleanos.",
+        "summary": "Listar as formas de confirmar que sou eu"
+      }
     },
     "imports": {
       "apply": {
