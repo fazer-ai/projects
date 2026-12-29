@@ -565,6 +565,174 @@ describeIntegration("scheduled account deletion", () => {
     expect((await schedule(asAna, "ana")).status).toBe(201);
   });
 
+  describe("taking the administrator role (fazer-ai/projects#1588)", () => {
+    async function administrators(...names: string[]) {
+      const people: Array<{ user: Person; headers: Record<string, string> }> =
+        [];
+      for (const name of names) {
+        const { user } = await signUp(`${name}@example.com`, `time-${name}`);
+        people.push({ user, headers: await headersFor(user, `time-${name}`) });
+      }
+      const ids = people.map((person) => person.user.id);
+      await prisma.user.updateMany({
+        where: { role: "ADMIN", id: { notIn: ids } },
+        data: { role: "USER" },
+      });
+      await prisma.user.updateMany({
+        where: { id: { in: ids } },
+        data: { role: "ADMIN" },
+      });
+      return people as [
+        { user: Person; headers: Record<string, string> },
+        { user: Person; headers: Record<string, string> },
+      ];
+    }
+    const setRole = (
+      headers: Record<string, string>,
+      user: Person,
+      role: "USER" | "ADMIN",
+    ) => json(`/api/admin/users/${user.id}/role`, "PATCH", { role }, headers);
+    const roleOf = async (user: Person) =>
+      (await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).role;
+
+    test("is refused while the only other one's account is being deleted", async () => {
+      const [ana, bia] = await administrators("ana", "bia");
+      expect((await schedule(ana.headers, "ana")).status).toBe(201);
+      const refused = await setRole(ana.headers, bia.user, "USER");
+      expect(refused.status).toBe(409);
+      expect(((await refused.json()) as { code: string }).code).toBe(
+        "last_operator",
+      );
+      expect(await roleOf(bia.user)).toBe("ADMIN");
+
+      // NOTE: giving it again to who has it ends nobody.
+      expect((await setRole(ana.headers, bia.user, "ADMIN")).status).toBe(200);
+      // NOTE: judged by what the instance holds, not by what the person asking may see.
+      const { updateUserRole } = await import(
+        "@/api/features/admin/admin.service"
+      );
+      await expect(updateUserRole(bia.user.id, "USER")).rejects.toThrow(
+        "no administrator would be left",
+      );
+
+      expect((await cancel(ana.headers)).status).toBe(204);
+      expect((await setRole(ana.headers, bia.user, "USER")).status).toBe(200);
+      expect(await roleOf(bia.user)).toBe("USER");
+    });
+
+    test("goes on with a third administrator who stays, and giving the role is never refused", async () => {
+      const [ana, bia] = await administrators("ana", "bia", "caio");
+      expect((await schedule(ana.headers, "ana")).status).toBe(201);
+      expect((await setRole(ana.headers, bia.user, "USER")).status).toBe(200);
+      // NOTE: a role taken from who has none ends no administrator.
+      expect((await setRole(ana.headers, bia.user, "USER")).status).toBe(200);
+      expect((await setRole(ana.headers, bia.user, "ADMIN")).status).toBe(200);
+    });
+
+    test("a role that was not there is not refused, even with nobody staying", async () => {
+      const [ana, bia] = await administrators("ana", "bia");
+      const { user: davi } = await signUp("davi@example.com", "time-davi");
+      expect((await schedule(ana.headers, "ana")).status).toBe(201);
+      await prisma.user.update({
+        where: { id: bia.user.id },
+        data: { role: "USER" },
+      });
+      expect((await setRole(ana.headers, davi, "USER")).status).toBe(200);
+    });
+
+    test("changes neither role with a single organization", async () => {
+      const [ana, bia] = await administrators("ana", "bia");
+      expect((await schedule(ana.headers, "ana")).status).toBe(201);
+      await prisma.organizationMember.createMany({
+        data: [
+          { orgId: 1n, userId: ana.user.id, role: "owner" },
+          { orgId: 1n, userId: bia.user.id, role: "admin" },
+        ],
+      });
+      config.organizationsMode = "single";
+      const refused = await setRole(
+        withCookie(await sessionCookieFor(ana.user)),
+        bia.user,
+        "USER",
+      );
+      expect(refused.status).toBe(409);
+      expect(((await refused.json()) as { code?: string }).code).toBe(
+        "last_operator",
+      );
+      const membership = await prisma.organizationMember.findUniqueOrThrow({
+        where: { orgId_userId: { orgId: 1n, userId: bia.user.id } },
+      });
+      expect(membership.role).toBe("admin");
+    });
+
+    test("a role given meanwhile is judged, not taken away unseen", async () => {
+      const [ana, bia] = await administrators("ana", "bia");
+      expect((await schedule(ana.headers, "ana")).status).toBe(201);
+      await prisma.user.update({
+        where: { id: bia.user.id },
+        data: { role: "USER" },
+      });
+      const { updateUserRole } = await import(
+        "@/api/features/admin/admin.service"
+      );
+      let taken: Promise<unknown> = Promise.resolve();
+      await prisma.$transaction(async (tx) => {
+        await tx.user.update({
+          where: { id: bia.user.id },
+          data: { role: "ADMIN" },
+        });
+        taken = updateUserRole(bia.user.id, "USER").then(
+          () => "taken",
+          () => "refused",
+        );
+        await Bun.sleep(300);
+      });
+      expect(await taken).toBe("refused");
+      expect(await roleOf(bia.user)).toBe("ADMIN");
+    });
+
+    test("two who take it from each other at once leave one", async () => {
+      const [ana, bia] = await administrators("ana", "bia");
+      const { updateUserRole } = await import(
+        "@/api/features/admin/admin.service"
+      );
+      for (let round = 0; round < 5; round++) {
+        await prisma.user.updateMany({
+          where: { id: { in: [ana.user.id, bia.user.id] } },
+          data: { role: "ADMIN" },
+        });
+        const done = await Promise.allSettled([
+          updateUserRole(bia.user.id, "USER"),
+          updateUserRole(ana.user.id, "USER"),
+        ]);
+        expect(done.filter((one) => one.status === "fulfilled")).toHaveLength(
+          1,
+        );
+      }
+    });
+
+    test("one taken away while the other's deletion is being scheduled leaves one who stays", async () => {
+      const [ana, bia] = await administrators("ana", "bia");
+      const { updateUserRole } = await import(
+        "@/api/features/admin/admin.service"
+      );
+      for (let round = 0; round < 5; round++) {
+        const [scheduled, taken] = await Promise.allSettled([
+          schedule(ana.headers, "ana"),
+          updateUserRole(bia.user.id, "USER"),
+        ]);
+        const asked =
+          scheduled.status === "fulfilled" && scheduled.value.status === 201;
+        expect(asked).not.toBe(taken.status === "fulfilled");
+        if (asked) await cancel(ana.headers);
+        await prisma.user.update({
+          where: { id: bia.user.id },
+          data: { role: "ADMIN" },
+        });
+      }
+    });
+  });
+
   test("the due date is 30 days after the moment asked, by the clock the service is given", async () => {
     const { user: ana } = await signUp("ana@example.com", "time-a");
     const now = new Date("2026-12-01T15:00:00.000Z");

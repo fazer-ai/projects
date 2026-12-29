@@ -7,12 +7,14 @@ import {
   AVATAR_SELECT,
   avatarUrlOf,
 } from "@/api/features/core/principals/avatar";
+import { anotherOperatorStays } from "@/api/features/deletion/account-deletion.service";
 import { setOrganizationLimit } from "@/api/features/plans/organization-limit";
 import { defaultOrganizationLimit } from "@/api/features/plans/plans";
 import { takeSeat } from "@/api/features/plans/seats";
 import { instanceTransaction } from "@/api/lib/cross-org";
 import { offsetPage, readPageSize } from "@/api/lib/offset-page";
 import prisma from "@/api/lib/prisma";
+import type { TransactionClient } from "@/api/lib/tx";
 import config from "@/config";
 import {
   changeMemberRole,
@@ -212,8 +214,18 @@ export class UnprovenAddressError extends Error {
   }
 }
 
+// NOTE: fazer-ai/projects#1588. Nobody would be left to run the instance: every other administrator is
+// deactivated or has the deletion of their account scheduled.
+export class LastOperatorError extends Error {
+  constructor() {
+    super("no administrator would be left to run the instance");
+    this.name = "LastOperatorError";
+  }
+}
+
 export async function updateUserRole(userId: bigint, role: "USER" | "ADMIN") {
-  const user = await prisma.$transaction(async (tx) => {
+  // NOTE: the instance's transaction, since only it sees whose account deletion is scheduled.
+  const user = await instanceTransaction(async (tx) => {
     if (role === "ADMIN") {
       // NOTE: under the row's lock, which a verification's update waits for. A password an invite's link
       // set with no code proves no mailbox either (fazer-ai/projects#1053): the role waits for the owner's
@@ -226,6 +238,13 @@ export async function updateUserRole(userId: bigint, role: "USER" | "ADMIN") {
       if (row?.pending) throw new UnprovenAddressError("pending");
       if (row?.unproven) throw new UnprovenAddressError("unproven-password");
     }
+    // NOTE: under the row's lock, so a role given meanwhile is not taken away unjudged.
+    const endsAnOperator =
+      role === "USER" &&
+      (
+        await tx.$queryRaw<{ role: string }[]>`
+          SELECT role FROM users WHERE id = ${userId} FOR NO KEY UPDATE`
+      )[0]?.role === "ADMIN";
     // NOTE: fazer-ai/projects#651. In `multi` the instance role is the operator's alone and moves no
     // role in any organization (docs/organizations.md, section 2.3): each organization's own screen
     // does that.
@@ -235,26 +254,36 @@ export async function updateUserRole(userId: bigint, role: "USER" | "ADMIN") {
       data: { role },
       select: ADMIN_USER_SELECT,
     });
-    if (multi) return updated;
-    if (role === "ADMIN") {
-      // NOTE: a promotion that adds the person takes a seat (fazer-ai/projects#695); `bun set-admin`
-      // is the operator's way past a full plan.
-      await promoteInDefaultOrganization(tx, userId, {
-        takeSeat: (orgId) => takeSeat(tx, orgId),
-      });
-    } else {
-      const current = await organizationRoleOf(
-        tx,
-        DEFAULT_ORGANIZATION_ID,
-        userId,
-      );
-      if (current !== null && current !== "member") {
-        await changeMemberRole(tx, DEFAULT_ORGANIZATION_ID, userId, "member");
-      }
-    }
+    if (!multi) await moveDefaultOrganizationRole(tx, userId, role);
+    // NOTE: after every row lock above, the order the scheduling of an account's deletion takes them in.
+    if (endsAnOperator && !(await anotherOperatorStays(tx, userId)))
+      throw new LastOperatorError();
     return updated;
   });
   return serializeAdminUser(user);
+}
+
+async function moveDefaultOrganizationRole(
+  tx: TransactionClient,
+  userId: bigint,
+  role: "USER" | "ADMIN",
+) {
+  if (role === "ADMIN") {
+    // NOTE: a promotion that adds the person takes a seat (fazer-ai/projects#695); `bun set-admin`
+    // is the operator's way past a full plan.
+    await promoteInDefaultOrganization(tx, userId, {
+      takeSeat: (orgId) => takeSeat(tx, orgId),
+    });
+  } else {
+    const current = await organizationRoleOf(
+      tx,
+      DEFAULT_ORGANIZATION_ID,
+      userId,
+    );
+    if (current !== null && current !== "member") {
+      await changeMemberRole(tx, DEFAULT_ORGANIZATION_ID, userId, "member");
+    }
+  }
 }
 
 // NOTE: fazer-ai/projects#694. The instance's limits as the operator reads them on the Admin page:

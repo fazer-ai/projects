@@ -390,6 +390,7 @@
     "labelNotFound": "Label not found",
     "labelTitleBlank": "Title cannot be blank",
     "labelTitleTaken": "A label with this title already exists (titles are compared without case)",
+    "lastOperator": "This instance would be left with no administrator. Name another one first, or cancel the scheduled deletion of an administrator's account.",
     "lastOwner": "The organization would be left with no active owner",
     "linkCycle": "This SUBTASK_OF would make a task a subtask of itself",
     "linkNotFound": "Link not found",
@@ -637,7 +638,7 @@
         "description": "Changes a user's instance role. When there is a single organization, the change also makes the user an organization admin for `ADMIN` or a member for `USER`.",
         "summary": "Change a user's role"
       },
-      "changeUserRoleConflict": "Conflict when demoting the organization's last active owner or assigning `ADMIN` to a pending account. Verify the pending account before assigning `ADMIN`.",
+      "changeUserRoleConflict": "Conflict when demoting the organization's last active owner or the last administrator who stays (`last_operator`), or when assigning `ADMIN` to a pending account. An administrator whose account deletion is scheduled does not count as staying. Verify the pending account before assigning `ADMIN`.",
       "countPendingUsers": {
         "description": "`{ pending }`: the accounts a password sign-up created with ACCOUNT_VERIFICATION=admin that no administrator verified yet.",
         "summary": "Count the pending accounts"

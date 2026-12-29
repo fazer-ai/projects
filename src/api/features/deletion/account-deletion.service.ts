@@ -206,10 +206,14 @@ export async function standingOf(
   return { blockers, goesWith, orgIds };
 }
 
-// NOTE: the instance's operator (`users.role = ADMIN`) is who runs the Admin page; the last one
-// deleting their account would leave the instance with nobody to run it. Counted under an advisory
-// lock, so two operators asking at once cannot both be "not the last".
-export async function requireAnotherOperator(tx: Tx, personId: bigint) {
+// NOTE: the instance's operator (`users.role = ADMIN`) is who runs the Admin page. Every write that ends
+// one, a deletion of their account or the role taken away (fazer-ai/projects#1588), asks here whether
+// another one stays, after its row locks and in the transaction that writes. The advisory lock is held
+// to the commit, so two such writes at once cannot both count on the other's operator.
+export async function anotherOperatorStays(
+  tx: Tx,
+  personId: bigint,
+): Promise<boolean> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('account_deletion_operators'))`;
   const counted = await tx.$queryRaw<{ others: bigint }[]>`
     SELECT count(*) AS others FROM users u
@@ -219,7 +223,11 @@ export async function requireAnotherOperator(tx: Tx, personId: bigint) {
         WHERE d.subject = 'account' AND d.user_id = u.id
           AND d.canceled_at IS NULL AND d.executed_at IS NULL
       )`;
-  if (Number(counted[0]?.others ?? 0) === 0)
+  return Number(counted[0]?.others ?? 0) > 0;
+}
+
+export async function requireAnotherOperator(tx: Tx, personId: bigint) {
+  if (!(await anotherOperatorStays(tx, personId)))
     throw new AccountDeletionError("last_operator");
 }
 

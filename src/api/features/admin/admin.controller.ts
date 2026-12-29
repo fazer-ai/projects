@@ -29,6 +29,7 @@ import {
   getAdminStats,
   getInstanceLimits,
   getUsers,
+  LastOperatorError,
   PendingAccountError,
   rejectPendingUser,
   UnprovenAddressError,
@@ -545,6 +546,16 @@ export const adminController = new Elysia({
             ),
           };
         }
+        if (error instanceof LastOperatorError) {
+          set.status = 409;
+          return {
+            error: translate(
+              "errors.lastOperator",
+              "This instance would be left with no administrator. Name another one first, or cancel the scheduled deletion of an administrator's account.",
+            ),
+            code: "last_operator",
+          };
+        }
         // NOTE: a promotion that adds the person to a full plan (#695): the 409 `seat_limit` of
         // `handleApiError`, with the plan and its seats.
         if (error instanceof SeatLimitError) throw error;
@@ -574,11 +585,11 @@ export const adminController = new Elysia({
       response: {
         ...errors(401, 403, 404, 503),
         409: t.Object(
-          { error: t.String() },
+          { error: t.String(), code: t.Optional(t.String()) },
           {
             description: docText(
               "openapi.admin.changeUserRoleConflict",
-              "Conflict when demoting the organization's last active owner or assigning `ADMIN` to a pending account. Verify the pending account before assigning `ADMIN`.",
+              "Conflict when demoting the organization's last active owner or the last administrator who stays (`last_operator`), or when assigning `ADMIN` to a pending account. An administrator whose account deletion is scheduled does not count as staying. Verify the pending account before assigning `ADMIN`.",
             ),
           },
         ),

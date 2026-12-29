@@ -390,6 +390,7 @@
     "labelNotFound": "Etiqueta não encontrada",
     "labelTitleBlank": "O título não pode ficar em branco",
     "labelTitleTaken": "Já existe uma etiqueta com esse título (a comparação ignora maiúsculas e minúsculas)",
+    "lastOperator": "A instância ficaria sem nenhum administrador. Dê esse acesso a outra pessoa antes ou cancele a exclusão agendada da conta de um administrador.",
     "lastOwner": "A organização ficaria sem nenhum dono ativo",
     "linkCycle": "Este SUBTASK_OF tornaria uma tarefa subtarefa de si mesma",
     "linkNotFound": "Vínculo não encontrado",
@@ -637,7 +638,7 @@
         "description": "Altera o papel de um usuário na instância. Quando há uma única organização, a alteração também torna o usuário administrador da organização com `ADMIN` ou membro com `USER`.",
         "summary": "Alterar o papel de um usuário"
       },
-      "changeUserRoleConflict": "Conflito ao reduzir as permissões do último dono ativo da organização ou atribuir `ADMIN` a uma conta pendente. Verifique a conta pendente antes de atribuir `ADMIN`.",
+      "changeUserRoleConflict": "Conflito ao reduzir as permissões do último dono ativo da organização ou do último administrador que fica (`last_operator`), ou ao atribuir `ADMIN` a uma conta pendente. Um administrador com a exclusão da conta agendada não conta como quem fica. Verifique a conta pendente antes de atribuir `ADMIN`.",
       "countPendingUsers": {
         "description": "`{ pending }`: as contas que um cadastro com senha criou com ACCOUNT_VERIFICATION=admin e que nenhum administrador verificou ainda.",
         "summary": "Contar as contas pendentes"

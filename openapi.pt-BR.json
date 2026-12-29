@@ -57208,17 +57208,20 @@
             }
           },
           "409": {
-            "description": "Conflito ao reduzir as permissões do último dono ativo da organização ou atribuir `ADMIN` a uma conta pendente. Verifique a conta pendente antes de atribuir `ADMIN`.",
+            "description": "Conflito ao reduzir as permissões do último dono ativo da organização ou do último administrador que fica (`last_operator`), ou ao atribuir `ADMIN` a uma conta pendente. Um administrador com a exclusão da conta agendada não conta como quem fica. Verifique a conta pendente antes de atribuir `ADMIN`.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflito ao reduzir as permissões do último dono ativo da organização ou atribuir `ADMIN` a uma conta pendente. Verifique a conta pendente antes de atribuir `ADMIN`.",
+                  "description": "Conflito ao reduzir as permissões do último dono ativo da organização ou do último administrador que fica (`last_operator`), ou ao atribuir `ADMIN` a uma conta pendente. Um administrador com a exclusão da conta agendada não conta como quem fica. Verifique a conta pendente antes de atribuir `ADMIN`.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
                       "type": "string"
                     }
                   }

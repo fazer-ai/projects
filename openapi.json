@@ -57208,17 +57208,20 @@
             }
           },
           "409": {
-            "description": "Conflict when demoting the organization's last active owner or assigning `ADMIN` to a pending account. Verify the pending account before assigning `ADMIN`.",
+            "description": "Conflict when demoting the organization's last active owner or the last administrator who stays (`last_operator`), or when assigning `ADMIN` to a pending account. An administrator whose account deletion is scheduled does not count as staying. Verify the pending account before assigning `ADMIN`.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Conflict when demoting the organization's last active owner or assigning `ADMIN` to a pending account. Verify the pending account before assigning `ADMIN`.",
+                  "description": "Conflict when demoting the organization's last active owner or the last administrator who stays (`last_operator`), or when assigning `ADMIN` to a pending account. An administrator whose account deletion is scheduled does not count as staying. Verify the pending account before assigning `ADMIN`.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
                       "type": "string"
                     }
                   }
