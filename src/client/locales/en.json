@@ -17,6 +17,7 @@
       "heldLabel": "The deletion waits until these organizations have another owner",
       "label": "Delete my account",
       "modalDescription": "In 30 days your account is deleted for good. Until then it works as usual, and you can cancel in your profile settings or from the notice on every page.",
+      "modalDescriptionNoOrganization": "In 30 days your account is deleted for good. Until then it works as usual, and you can cancel from the notice on this screen.",
       "modalTitle": "Delete your account?",
       "openSettings": "Open settings",
       "scheduledDescription": "Asked on {{date}}. Until then your account works as usual. Signing in does not cancel the deletion.",

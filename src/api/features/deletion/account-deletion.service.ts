@@ -100,15 +100,17 @@ function personOf(principal: Principal): bigint {
 const OPEN = { canceledAt: null, executedAt: null } as const;
 const OMIT = { objectKeys: true } as const;
 
+type Caller = Pick<Principal, "via"> & { orgId: bigint | null };
+
 // NOTE: the person's other organizations are theirs to see in the browser, but a key or an OAuth grant
 // acts in one organization and never learns of the others: it is told the ones of its own
 // organization by name and only how many others there are.
 function visibleTo(
-  principal: Principal,
+  caller: Caller,
   organizations: AccountDeletionOrganization[],
 ): { shown: AccountDeletionOrganization[]; hidden: number } {
-  if (principal.via === "WEB") return { shown: organizations, hidden: 0 };
-  const own = principal.orgId.toString();
+  if (caller.via === "WEB") return { shown: organizations, hidden: 0 };
+  const own = caller.orgId?.toString();
   const shown = organizations.filter((o) => o.id === own);
   return { shown, hidden: organizations.length - shown.length };
 }
@@ -403,13 +405,37 @@ export async function scheduleAccountDeletion(
   input: { confirm: string; goesWith?: string[] },
   client?: Tx,
   now: Date = new Date(),
+) {
+  return scheduleFor(personOf(principal), principal, input, client, now);
+}
+
+// NOTE: fazer-ai/projects#1627. The person of a browser session, who may be in no organization.
+export async function scheduleAccountDeletionOf(
+  personId: bigint,
+  input: { confirm: string; goesWith?: string[] },
+  client?: Tx,
+) {
+  return scheduleFor(
+    personId,
+    { via: "WEB", orgId: null },
+    input,
+    client,
+    new Date(),
+  );
+}
+
+async function scheduleFor(
+  personId: bigint,
+  caller: Caller,
+  input: { confirm: string; goesWith?: string[] },
+  client: Tx | undefined,
+  now: Date,
 ): Promise<{
   deletion: AccountDeletionView;
   goesWith: AccountDeletionOrganization[];
   hiddenGoesWith: number;
   notify: () => Promise<void>;
 }> {
-  const personId = personOf(principal);
   const locale = requestLocale();
   const { row, goesWith } = await inInstance(client, async (tx) => {
     const person = await tx.user.findUniqueOrThrow({
@@ -420,7 +446,7 @@ export async function scheduleAccountDeletion(
       throw new AccountDeletionError("confirmation_mismatch");
     const standing = await lockAndJudge(tx, personId);
     if (standing.blockers.length > 0) {
-      const blockers = visibleTo(principal, standing.blockers);
+      const blockers = visibleTo(caller, standing.blockers);
       throw new AccountDeletionError(
         "sole_owner",
         blockers.shown,
@@ -430,7 +456,7 @@ export async function scheduleAccountDeletion(
       );
     }
     if (person.role === "ADMIN") await requireAnotherOperator(tx, personId);
-    requireConfirmed(input.goesWith, visibleTo(principal, standing.goesWith));
+    requireConfirmed(input.goesWith, visibleTo(caller, standing.goesWith));
     try {
       const created = await tx.deletionRequest.create({
         data: {
@@ -439,7 +465,7 @@ export async function scheduleAccountDeletion(
           subjectName: null,
           subjectSlug: null,
           requestedById: personId,
-          requestedVia: deletionViaOf(principal.via),
+          requestedVia: deletionViaOf(caller.via),
           locale,
           requestedAt: now,
           dueAt: deletionDueAt(now),
@@ -454,7 +480,7 @@ export async function scheduleAccountDeletion(
       throw error;
     }
   });
-  const shown = visibleTo(principal, goesWith);
+  const shown = visibleTo(caller, goesWith);
   return {
     deletion: viewOf(row),
     goesWith: shown.shown,

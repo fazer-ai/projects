@@ -48,6 +48,11 @@ await stubModule("@/client/contexts/AuthContext", {
 const refreshSession = async () => {};
 await stubModule("@/client/components/AccountDeletionBanner", {
   AccountDeletionBanner: () => null,
+  useAccountDeletionNotice: () => ({
+    deletion: null,
+    timezone: "Pacific/Kiritimati",
+    handle: "op",
+  }),
 });
 await stubModule("@/client/contexts/ThemeContext", {
   useThemedAsset: (path: string) => ({ src: path }),
@@ -65,6 +70,7 @@ await stubModule("@/client/lib/adminBugReportSummary", {
   useAdminBugReportSummary: () => ({ new: 0, newReplies: 0 }),
 });
 
+const { useMe } = await import("@/client/contexts/MeContext");
 const { useUnsavedChanges } = await import("@/client/components/Modal");
 const { ToastProvider } = await import("@/client/components/Toast");
 const { NavGuardProvider } = await import("@/client/components/NavGuard");
@@ -82,6 +88,8 @@ afterEach(() => {
   authState = signedIn("ADMIN");
 });
 
+const Zone = () => <p>Zone {useMe().timezone}</p>;
+
 function renderAt(path: string) {
   return render(
     <ToastProvider>
@@ -89,6 +97,7 @@ function renderAt(path: string) {
         <Routes>
           <Route path="/admin" element={<OperatorAdmin />}>
             <Route path="users" element={<p>Users section</p>} />
+            <Route path="zone" element={<Zone />} />
           </Route>
           <Route path="/login" element={<p>Sign in</p>} />
           <Route path="*" element={<LegacyRedirect />} />
@@ -109,6 +118,12 @@ test("an operator with no organization opens the Admin's sections, none of an or
   expect(links).toContain("/admin/organizations");
   expect(links).not.toContain("/admin/agents");
   expect(screen.getByRole("button", { name: "Logout" })).toBeInTheDocument();
+});
+
+// NOTE: fazer-ai/projects#1626.
+test("the sections read the operator's own timezone, with no organization to ask", () => {
+  renderAt("/admin/zone");
+  expect(screen.getByText("Zone Pacific/Kiritimati")).toBeInTheDocument();
 });
 
 test("a person with no organization who is not the operator gets the no-organization screen", () => {

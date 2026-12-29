@@ -104,6 +104,24 @@ test("the account's notice takes the timezone from its own read, which needs no 
   expect(text()).toContain("will be deleted on Jan 5, 2027");
 });
 
+test("the account's notice follows a timezone just saved in the profile", async () => {
+  fakes({
+    "GET /api/v1/me/account-deletion": () => ({ deletion, timezone: "UTC" }),
+  });
+  await show(
+    <MeContext.Provider
+      value={{
+        me: { user: { timezone: ZONE } } as never,
+        timezone: ZONE,
+        refresh: async () => {},
+      }}
+    >
+      <AccountDeletionBanner />
+    </MeContext.Provider>,
+  );
+  expect(text()).toContain("will be deleted on Jan 5, 2027");
+});
+
 test("the profile's section shows both dates in the account's timezone", async () => {
   fakes({
     "GET /api/v1/me/deletion": () => ({

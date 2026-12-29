@@ -7,6 +7,7 @@ import {
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
+  Trash2,
 } from "lucide-react";
 import {
   type ReactNode,
@@ -17,7 +18,11 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, useLocation } from "react-router";
-import { AccountDeletionBanner } from "@/client/components/AccountDeletionBanner";
+import {
+  AccountDeletionBanner,
+  announceAccountDeletionChanged,
+  useAccountDeletionNotice,
+} from "@/client/components/AccountDeletionBanner";
 import { Badge } from "@/client/components/Badge";
 import { BrandLockup } from "@/client/components/BrandLockup";
 import { Button } from "@/client/components/Button";
@@ -28,6 +33,7 @@ import {
 import { CreateOrganizationModal } from "@/client/components/CreateOrganizationModal";
 import { useModalController } from "@/client/components/Modal";
 import { useConfirmLeave } from "@/client/components/NavGuard";
+import { ScheduleAccountDeletionModal } from "@/client/components/ScheduleAccountDeletionModal";
 import { useToast } from "@/client/components/Toast";
 import {
   type MemberOrganization,
@@ -214,9 +220,39 @@ function AdminLink() {
 // suspended, still sees the date and cancels it on the screens drawn outside the app's shell.
 function AccountDeletionNotice() {
   return (
-    <div className="w-full max-w-xl overflow-hidden rounded-lg empty:hidden">
+    <div className="w-full max-w-xl text-left overflow-hidden rounded-lg empty:hidden">
       <AccountDeletionBanner />
     </div>
+  );
+}
+
+// NOTE: fazer-ai/projects#1627. The profile, where an account's deletion is scheduled, lives inside an
+// organization's pages. Gone while one is scheduled: the notice above has the date and the cancel.
+function DeleteAccountAction() {
+  const { t } = useTranslation();
+  const notice = useAccountDeletionNotice();
+  const modal = useModalController();
+  return (
+    <>
+      {notice && !notice.deletion && (
+        <button
+          type="button"
+          onClick={() => modal.open()}
+          className="inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm text-text-secondary hover:bg-bg-hover hover:text-text-primary"
+        >
+          <Trash2 className="h-4 w-4" aria-hidden="true" />
+          {t("account.deletion.action", "Delete my account")}
+        </button>
+      )}
+      {/* NOTE: rendered unconditionally, see docs/modals.md (enforced by lint). */}
+      <ScheduleAccountDeletionModal
+        modal={modal}
+        handle={notice?.handle ?? ""}
+        goesWith={[]}
+        noOrganization
+        onDone={async () => announceAccountDeletionChanged()}
+      />
+    </>
   );
 }
 
@@ -263,6 +299,7 @@ function OrganizationNotFound({
         <AdminLink />
         <SignOut />
       </div>
+      {organizations.length === 0 && <DeleteAccountAction />}
     </main>
   );
 }
@@ -624,6 +661,7 @@ function NoOrganization() {
         <AdminLink />
         <SignOut />
       </div>
+      <DeleteAccountAction />
     </main>
   );
 }

@@ -13282,7 +13282,7 @@
           "Organizations"
         ],
         "summary": "Read the open deletion of my account (the web app's notice)",
-        "description": "The signed-in person's open account deletion (`{ deletion, timezone }`, `deletion` null when none), with no organization needed. `timezone` is the account's. The full state, with what blocks a new request, is `GET /v1/me/deletion`.",
+        "description": "The signed-in person's open account deletion (`{ deletion, timezone, handle }`, `deletion` null when none), with no organization needed. `timezone` and `handle` are the account's. The full state, with what blocks a new request, is `GET /v1/me/deletion`.",
         "security": [
           {
             "sessionCookie": []
@@ -13423,6 +13423,685 @@
           }
         },
         "operationId": "getV1MeAccount-deletion"
+      },
+      "post": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Schedule the deletion of my account with no organization (the web app)",
+        "description": "Schedules the signed-in person's account deletion under the rules of `POST /v1/me/deletion`, with no organization needed. The person gets an e-mail.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "confirm"
+                ],
+                "properties": {
+                  "confirm": {
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "description": "The handle of the account being deleted, typed again to confirm.",
+                    "type": "string"
+                  },
+                  "goesWith": {
+                    "maxItems": 1000,
+                    "description": "The ids of the organizations shown as deleted with the account. When another one would go too, nothing is scheduled and the answer is 409.",
+                    "type": "array",
+                    "items": {
+                      "minLength": 1,
+                      "maxLength": 20,
+                      "type": "string"
+                    }
+                  },
+                  "proof": {
+                    "description": "Confirms who is asking, for a browser session only: `password` (with `code` when two-step verification is on), `googleCredential` or `passkey`. It can be left out within 5 minutes of signing in. An API key or an authorized app never sends it.",
+                    "type": "object",
+                    "properties": {
+                      "password": {
+                        "type": "string"
+                      },
+                      "code": {
+                        "maxLength": 32,
+                        "type": "string"
+                      },
+                      "googleCredential": {
+                        "maxLength": 8192,
+                        "type": "string"
+                      },
+                      "passkey": {
+                        "type": "object",
+                        "required": [
+                          "challengeId",
+                          "response"
+                        ],
+                        "properties": {
+                          "challengeId": {
+                            "minLength": 1,
+                            "maxLength": 1024,
+                            "type": "string"
+                          },
+                          "response": {
+                            "additionalProperties": true,
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "rawId",
+                              "type",
+                              "response",
+                              "clientExtensionResults"
+                            ],
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "maxLength": 1364,
+                                "type": "string"
+                              },
+                              "rawId": {
+                                "minLength": 1,
+                                "maxLength": 1364,
+                                "type": "string"
+                              },
+                              "type": {
+                                "const": "public-key",
+                                "type": "string"
+                              },
+                              "response": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "properties": {}
+                              },
+                              "clientExtensionResults": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "properties": {}
+                              },
+                              "authenticatorAttachment": {
+                                "maxLength": 32,
+                                "type": "string"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "confirm"
+                ],
+                "properties": {
+                  "confirm": {
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "description": "The handle of the account being deleted, typed again to confirm.",
+                    "type": "string"
+                  },
+                  "goesWith": {
+                    "maxItems": 1000,
+                    "description": "The ids of the organizations shown as deleted with the account. When another one would go too, nothing is scheduled and the answer is 409.",
+                    "type": "array",
+                    "items": {
+                      "minLength": 1,
+                      "maxLength": 20,
+                      "type": "string"
+                    }
+                  },
+                  "proof": {
+                    "description": "Confirms who is asking, for a browser session only: `password` (with `code` when two-step verification is on), `googleCredential` or `passkey`. It can be left out within 5 minutes of signing in. An API key or an authorized app never sends it.",
+                    "type": "object",
+                    "properties": {
+                      "password": {
+                        "type": "string"
+                      },
+                      "code": {
+                        "maxLength": 32,
+                        "type": "string"
+                      },
+                      "googleCredential": {
+                        "maxLength": 8192,
+                        "type": "string"
+                      },
+                      "passkey": {
+                        "type": "object",
+                        "required": [
+                          "challengeId",
+                          "response"
+                        ],
+                        "properties": {
+                          "challengeId": {
+                            "minLength": 1,
+                            "maxLength": 1024,
+                            "type": "string"
+                          },
+                          "response": {
+                            "additionalProperties": true,
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "rawId",
+                              "type",
+                              "response",
+                              "clientExtensionResults"
+                            ],
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "maxLength": 1364,
+                                "type": "string"
+                              },
+                              "rawId": {
+                                "minLength": 1,
+                                "maxLength": 1364,
+                                "type": "string"
+                              },
+                              "type": {
+                                "const": "public-key",
+                                "type": "string"
+                              },
+                              "response": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "properties": {}
+                              },
+                              "clientExtensionResults": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "properties": {}
+                              },
+                              "authenticatorAttachment": {
+                                "maxLength": 32,
+                                "type": "string"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "confirm"
+                ],
+                "properties": {
+                  "confirm": {
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "description": "The handle of the account being deleted, typed again to confirm.",
+                    "type": "string"
+                  },
+                  "goesWith": {
+                    "maxItems": 1000,
+                    "description": "The ids of the organizations shown as deleted with the account. When another one would go too, nothing is scheduled and the answer is 409.",
+                    "type": "array",
+                    "items": {
+                      "minLength": 1,
+                      "maxLength": 20,
+                      "type": "string"
+                    }
+                  },
+                  "proof": {
+                    "description": "Confirms who is asking, for a browser session only: `password` (with `code` when two-step verification is on), `googleCredential` or `passkey`. It can be left out within 5 minutes of signing in. An API key or an authorized app never sends it.",
+                    "type": "object",
+                    "properties": {
+                      "password": {
+                        "type": "string"
+                      },
+                      "code": {
+                        "maxLength": 32,
+                        "type": "string"
+                      },
+                      "googleCredential": {
+                        "maxLength": 8192,
+                        "type": "string"
+                      },
+                      "passkey": {
+                        "type": "object",
+                        "required": [
+                          "challengeId",
+                          "response"
+                        ],
+                        "properties": {
+                          "challengeId": {
+                            "minLength": 1,
+                            "maxLength": 1024,
+                            "type": "string"
+                          },
+                          "response": {
+                            "additionalProperties": true,
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "rawId",
+                              "type",
+                              "response",
+                              "clientExtensionResults"
+                            ],
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "maxLength": 1364,
+                                "type": "string"
+                              },
+                              "rawId": {
+                                "minLength": 1,
+                                "maxLength": 1364,
+                                "type": "string"
+                              },
+                              "type": {
+                                "const": "public-key",
+                                "type": "string"
+                              },
+                              "response": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "properties": {}
+                              },
+                              "clientExtensionResults": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "properties": {}
+                              },
+                              "authenticatorAttachment": {
+                                "maxLength": 32,
+                                "type": "string"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Returns the scheduled request in `deletion`, the organizations to be deleted with the account in `goesWith`, and the count of omitted organizations in `hiddenGoesWith`."
+          },
+          "400": {
+            "description": "Bad request: the input was malformed, or the proof of who asks was refused (`identity_wrong_password`, `identity_wrong_google`, `identity_wrong_passkey`, `identity_passkey_expired`, `identity_wrong_code`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Bad request: the input was malformed, or the proof of who asks was refused (`identity_wrong_password`, `identity_wrong_google`, `identity_wrong_passkey`, `identity_passkey_expired`, `identity_wrong_code`).",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "organizations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "slug",
+                          "name",
+                          "suspended"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "suspended": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "hiddenOrganizations": {
+                      "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized: missing or invalid credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Unauthorized: missing or invalid credentials.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden: the request came from an API key or an OAuth client, or the session has yet to prove who asks (`identity_required`, `identity_code_locked`, `identity_password_off`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Forbidden: the request came from an API key or an OAuth client, or the session has yet to prove who asks (`identity_required`, `identity_code_locked`, `identity_password_off`).",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "organizations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "slug",
+                          "name",
+                          "suspended"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "suspended": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "hiddenOrganizations": {
+                      "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (`organization_deletion_not_scheduled`, `account_deletion_not_scheduled`, `organization_not_found`, `account_not_found`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Not found (`organization_deletion_not_scheduled`, `account_deletion_not_scheduled`, `organization_not_found`, `account_not_found`).",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "organizations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "slug",
+                          "name",
+                          "suspended"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "suspended": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "hiddenOrganizations": {
+                      "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Conflict (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` with the `organizations` that hold the account back, and `account_deletion_goes_with_changed` with the `organizations` that go with it now).",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "organizations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "slug",
+                          "name",
+                          "suspended"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "suspended": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "hiddenOrganizations": {
+                      "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable (`confirmation_mismatch`, `reason_required`, `page_size_too_large` with the ceiling in `max`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Unprocessable (`confirmation_mismatch`, `reason_required`, `page_size_too_large` with the ceiling in `max`).",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "organizations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "slug",
+                          "name",
+                          "suspended"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "suspended": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "hiddenOrganizations": {
+                      "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests: a budget is exhausted. Every /api path is under a per-IP budget, or a per-person one for a verified session, or a per-key one for a valid API key, and the credential routes carry a tighter per-IP budget on top. Here the account also has a budget of wrong passwords (20 in an hour, 100 in a day), which refuses even the right one until the window rolls.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Too many requests: a budget is exhausted. Every /api path is under a per-IP budget, or a per-person one for a verified session, or a per-key one for a valid API key, and the credential routes carry a tighter per-IP budget on top. Here the account also has a budget of wrong passwords (20 in an hour, 100 in a day), which refuses even the right one until the window rolls.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "organizations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "slug",
+                          "name",
+                          "suspended"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "suspended": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "hiddenOrganizations": {
+                      "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable: a dependency is down, retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Service unavailable: a dependency is down, retry.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postV1MeAccount-deletion"
       },
       "delete": {
         "tags": [

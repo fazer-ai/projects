@@ -13282,7 +13282,7 @@
           "Organizations"
         ],
         "summary": "Ler a exclusão aberta da minha conta (o aviso do app web)",
-        "description": "A exclusão de conta aberta da pessoa conectada (`{ deletion, timezone }`, `deletion` null quando não há), sem precisar de organização. `timezone` é o da conta. O estado completo, com o que impede um novo pedido, está em `GET /v1/me/deletion`.",
+        "description": "A exclusão de conta aberta da pessoa conectada (`{ deletion, timezone, handle }`, `deletion` null quando não há), sem precisar de organização. `timezone` e `handle` são os da conta. O estado completo, com o que impede um novo pedido, está em `GET /v1/me/deletion`.",
         "security": [
           {
             "sessionCookie": []
@@ -13423,6 +13423,685 @@
           }
         },
         "operationId": "getV1MeAccount-deletion"
+      },
+      "post": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Agendar a exclusão da minha conta sem organização (o app web)",
+        "description": "Agenda a exclusão da conta da pessoa conectada com as regras de `POST /v1/me/deletion`, sem precisar de organização. A pessoa recebe um e-mail.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "confirm"
+                ],
+                "properties": {
+                  "confirm": {
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "description": "O nome de usuário da conta que será excluída, digitado de novo para confirmar.",
+                    "type": "string"
+                  },
+                  "goesWith": {
+                    "maxItems": 1000,
+                    "description": "Os ids das organizações mostradas como excluídas junto com a conta. Se outra também fosse junto, nada é agendado e a resposta é 409.",
+                    "type": "array",
+                    "items": {
+                      "minLength": 1,
+                      "maxLength": 20,
+                      "type": "string"
+                    }
+                  },
+                  "proof": {
+                    "description": "Confirma quem está pedindo, só para a sessão do navegador: `password` (com `code` quando a verificação em duas etapas está ligada), `googleCredential` ou `passkey`. Pode ficar de fora até 5 minutos depois de entrar. Uma chave de API ou um app autorizado nunca envia.",
+                    "type": "object",
+                    "properties": {
+                      "password": {
+                        "type": "string"
+                      },
+                      "code": {
+                        "maxLength": 32,
+                        "type": "string"
+                      },
+                      "googleCredential": {
+                        "maxLength": 8192,
+                        "type": "string"
+                      },
+                      "passkey": {
+                        "type": "object",
+                        "required": [
+                          "challengeId",
+                          "response"
+                        ],
+                        "properties": {
+                          "challengeId": {
+                            "minLength": 1,
+                            "maxLength": 1024,
+                            "type": "string"
+                          },
+                          "response": {
+                            "additionalProperties": true,
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "rawId",
+                              "type",
+                              "response",
+                              "clientExtensionResults"
+                            ],
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "maxLength": 1364,
+                                "type": "string"
+                              },
+                              "rawId": {
+                                "minLength": 1,
+                                "maxLength": 1364,
+                                "type": "string"
+                              },
+                              "type": {
+                                "const": "public-key",
+                                "type": "string"
+                              },
+                              "response": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "properties": {}
+                              },
+                              "clientExtensionResults": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "properties": {}
+                              },
+                              "authenticatorAttachment": {
+                                "maxLength": 32,
+                                "type": "string"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "confirm"
+                ],
+                "properties": {
+                  "confirm": {
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "description": "O nome de usuário da conta que será excluída, digitado de novo para confirmar.",
+                    "type": "string"
+                  },
+                  "goesWith": {
+                    "maxItems": 1000,
+                    "description": "Os ids das organizações mostradas como excluídas junto com a conta. Se outra também fosse junto, nada é agendado e a resposta é 409.",
+                    "type": "array",
+                    "items": {
+                      "minLength": 1,
+                      "maxLength": 20,
+                      "type": "string"
+                    }
+                  },
+                  "proof": {
+                    "description": "Confirma quem está pedindo, só para a sessão do navegador: `password` (com `code` quando a verificação em duas etapas está ligada), `googleCredential` ou `passkey`. Pode ficar de fora até 5 minutos depois de entrar. Uma chave de API ou um app autorizado nunca envia.",
+                    "type": "object",
+                    "properties": {
+                      "password": {
+                        "type": "string"
+                      },
+                      "code": {
+                        "maxLength": 32,
+                        "type": "string"
+                      },
+                      "googleCredential": {
+                        "maxLength": 8192,
+                        "type": "string"
+                      },
+                      "passkey": {
+                        "type": "object",
+                        "required": [
+                          "challengeId",
+                          "response"
+                        ],
+                        "properties": {
+                          "challengeId": {
+                            "minLength": 1,
+                            "maxLength": 1024,
+                            "type": "string"
+                          },
+                          "response": {
+                            "additionalProperties": true,
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "rawId",
+                              "type",
+                              "response",
+                              "clientExtensionResults"
+                            ],
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "maxLength": 1364,
+                                "type": "string"
+                              },
+                              "rawId": {
+                                "minLength": 1,
+                                "maxLength": 1364,
+                                "type": "string"
+                              },
+                              "type": {
+                                "const": "public-key",
+                                "type": "string"
+                              },
+                              "response": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "properties": {}
+                              },
+                              "clientExtensionResults": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "properties": {}
+                              },
+                              "authenticatorAttachment": {
+                                "maxLength": 32,
+                                "type": "string"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "confirm"
+                ],
+                "properties": {
+                  "confirm": {
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "description": "O nome de usuário da conta que será excluída, digitado de novo para confirmar.",
+                    "type": "string"
+                  },
+                  "goesWith": {
+                    "maxItems": 1000,
+                    "description": "Os ids das organizações mostradas como excluídas junto com a conta. Se outra também fosse junto, nada é agendado e a resposta é 409.",
+                    "type": "array",
+                    "items": {
+                      "minLength": 1,
+                      "maxLength": 20,
+                      "type": "string"
+                    }
+                  },
+                  "proof": {
+                    "description": "Confirma quem está pedindo, só para a sessão do navegador: `password` (com `code` quando a verificação em duas etapas está ligada), `googleCredential` ou `passkey`. Pode ficar de fora até 5 minutos depois de entrar. Uma chave de API ou um app autorizado nunca envia.",
+                    "type": "object",
+                    "properties": {
+                      "password": {
+                        "type": "string"
+                      },
+                      "code": {
+                        "maxLength": 32,
+                        "type": "string"
+                      },
+                      "googleCredential": {
+                        "maxLength": 8192,
+                        "type": "string"
+                      },
+                      "passkey": {
+                        "type": "object",
+                        "required": [
+                          "challengeId",
+                          "response"
+                        ],
+                        "properties": {
+                          "challengeId": {
+                            "minLength": 1,
+                            "maxLength": 1024,
+                            "type": "string"
+                          },
+                          "response": {
+                            "additionalProperties": true,
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "rawId",
+                              "type",
+                              "response",
+                              "clientExtensionResults"
+                            ],
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "maxLength": 1364,
+                                "type": "string"
+                              },
+                              "rawId": {
+                                "minLength": 1,
+                                "maxLength": 1364,
+                                "type": "string"
+                              },
+                              "type": {
+                                "const": "public-key",
+                                "type": "string"
+                              },
+                              "response": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "properties": {}
+                              },
+                              "clientExtensionResults": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "properties": {}
+                              },
+                              "authenticatorAttachment": {
+                                "maxLength": 32,
+                                "type": "string"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Retorna o pedido agendado em `deletion`, as organizações que serão excluídas com a conta em `goesWith` e a contagem das organizações omitidas em `hiddenGoesWith`."
+          },
+          "400": {
+            "description": "Pedido inválido: a entrada está malformada, ou a prova de quem está pedindo foi recusada (`identity_wrong_password`, `identity_wrong_google`, `identity_wrong_passkey`, `identity_passkey_expired`, `identity_wrong_code`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Pedido inválido: a entrada está malformada, ou a prova de quem está pedindo foi recusada (`identity_wrong_password`, `identity_wrong_google`, `identity_wrong_passkey`, `identity_passkey_expired`, `identity_wrong_code`).",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "organizations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "slug",
+                          "name",
+                          "suspended"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "suspended": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "hiddenOrganizations": {
+                      "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Proibido: o pedido veio de uma chave de API ou de um cliente OAuth, ou falta a sessão provar quem está pedindo (`identity_required`, `identity_code_locked`, `identity_password_off`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Proibido: o pedido veio de uma chave de API ou de um cliente OAuth, ou falta a sessão provar quem está pedindo (`identity_required`, `identity_code_locked`, `identity_password_off`).",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "organizations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "slug",
+                          "name",
+                          "suspended"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "suspended": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "hiddenOrganizations": {
+                      "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Não encontrado (`organization_deletion_not_scheduled`, `account_deletion_not_scheduled`, `organization_not_found`, `account_not_found`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Não encontrado (`organization_deletion_not_scheduled`, `account_deletion_not_scheduled`, `organization_not_found`, `account_not_found`).",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "organizations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "slug",
+                          "name",
+                          "suspended"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "suspended": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "hiddenOrganizations": {
+                      "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Conflito (`organization_deletion_scheduled`, `organization_deletion_unavailable`, `account_deletion_scheduled`, `account_deletion_last_operator`, `account_deletion_sole_owner` com as `organizations` que impedem a exclusão da conta e `account_deletion_goes_with_changed` com as `organizations` que vão junto agora).",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "organizations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "slug",
+                          "name",
+                          "suspended"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "suspended": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "hiddenOrganizations": {
+                      "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Não foi possível processar a requisição (`confirmation_mismatch`, `reason_required` e `page_size_too_large`, com o teto em `max`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Não foi possível processar a requisição (`confirmation_mismatch`, `reason_required` e `page_size_too_large`, com o teto em `max`).",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "organizations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "slug",
+                          "name",
+                          "suspended"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "suspended": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "hiddenOrganizations": {
+                      "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Muitas requisições: um limite se esgotou. Todo caminho de /api tem um limite por IP, ou por pessoa numa sessão verificada, ou por chave numa chave de API válida, e as rotas de credencial têm um limite por IP mais apertado por cima. Aqui a conta também tem um limite de senhas erradas (20 em uma hora, 100 em um dia), que recusa até a senha certa até a janela andar.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Muitas requisições: um limite se esgotou. Todo caminho de /api tem um limite por IP, ou por pessoa numa sessão verificada, ou por chave numa chave de API válida, e as rotas de credencial têm um limite por IP mais apertado por cima. Aqui a conta também tem um limite de senhas erradas (20 em uma hora, 100 em um dia), que recusa até a senha certa até a janela andar.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "organizations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "slug",
+                          "name",
+                          "suspended"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "suspended": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "hiddenOrganizations": {
+                      "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Serviço indisponível. Uma dependência está fora do ar. Tente novamente.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Serviço indisponível. Uma dependência está fora do ar. Tente novamente.",
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postV1MeAccount-deletion"
       },
       "delete": {
         "tags": [

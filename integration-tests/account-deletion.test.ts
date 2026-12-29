@@ -414,6 +414,67 @@ describeIntegration("scheduled account deletion", () => {
     ).toBe(404);
   });
 
+  test("someone in no organization schedules it, once and under the same rules; a key cannot", async () => {
+    const { user: ana } = await signUp("ana@example.com", "time-a");
+    const key = await mintKey(await headersFor(ana, "time-a"), [
+      "read",
+      "write",
+      "admin",
+    ]);
+    const send = (headers: Record<string, string>, confirm = "ana") =>
+      api("/api/v1/me/account-deletion", {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify({ confirm, goesWith: [] }),
+      });
+    const codeOf = async (response: Response) => [
+      response.status,
+      ((await response.json()) as { code?: string }).code,
+    ];
+
+    expect((await send({ Authorization: `Bearer ${key.token}` })).status).toBe(
+      403,
+    );
+    await prisma.organizationMember.deleteMany({ where: { userId: ana.id } });
+    await sent();
+    clearMailOutbox();
+    const session = withCookie(await sessionCookieFor(ana));
+    expect((await send({})).status).toBe(401);
+    expect(await codeOf(await send(session, "bia"))).toEqual([
+      422,
+      "confirmation_mismatch",
+    ]);
+    expect(await prisma.deletionRequest.count()).toBe(0);
+
+    expect(await codeOf(await send(session))).toEqual([
+      403,
+      "identity_required",
+    ]);
+    expect(await prisma.deletionRequest.count()).toBe(0);
+
+    const recent = withCookie(await sessionCookieFor(ana, "google"));
+    const scheduled = await send(recent);
+    expect(scheduled.status).toBe(201);
+    const { deletion } = (await scheduled.json()) as {
+      deletion: { id: string };
+    };
+    const read = await okJson<{
+      deletion: { id: string } | null;
+      handle: string;
+    }>(await api("/api/v1/me/account-deletion", { headers: session }));
+    expect(read).toMatchObject({
+      deletion: { id: deletion.id },
+      handle: "ana",
+    });
+    expect(await codeOf(await send(recent))).toEqual([
+      409,
+      "account_deletion_scheduled",
+    ]);
+    const row = await prisma.deletionRequest.findFirstOrThrow();
+    expect(row).toMatchObject({ userId: ana.id, requestedVia: "web" });
+    expect((await sent()).map((m) => m.to)).toEqual(["ana@example.com"]);
+  });
+
   test("an owner whose own account deletion is open does not count as the other owner", async () => {
     const { user: ana, orgId } = await signUp("ana@example.com", "time-a");
     const bia = await createGoogleUser({

@@ -52,6 +52,10 @@ describe("credential rate limiting", () => {
       "/api/auth/2fa/recovery-codes",
       "/api/auth/passkeys/login",
       "/api/auth/passkeys/register/options",
+      // NOTE: fazer-ai/projects#1216 and #1627. Scheduling a deletion takes the password and a code.
+      "/api/v1/organization/deletion",
+      "/api/v1/me/deletion",
+      "/api/v1/me/account-deletion",
     ];
     const everythingElse = [
       // NOTE: polled by the frontend on every page load — in the strict bucket it would lock the

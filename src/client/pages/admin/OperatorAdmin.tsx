@@ -1,4 +1,8 @@
-import { AccountDeletionBanner } from "@/client/components/AccountDeletionBanner";
+import { type ReactNode, useMemo } from "react";
+import {
+  AccountDeletionBanner,
+  useAccountDeletionNotice,
+} from "@/client/components/AccountDeletionBanner";
 import { BrandLockup } from "@/client/components/BrandLockup";
 import {
   CreateOrganizationAction,
@@ -6,6 +10,7 @@ import {
   SignOut,
 } from "@/client/components/OrganizationGate";
 import { useAuth } from "@/client/contexts/AuthContext";
+import { MeContext, useMe } from "@/client/contexts/MeContext";
 import { AdminLayout } from "@/client/pages/admin/AdminLayout";
 
 // NOTE: fazer-ai/projects#777 (docs/organizations.md, section 10). `/admin` with no organization in the
@@ -35,8 +40,20 @@ export function OperatorAdmin() {
         tabIndex={-1}
         className="pb-[calc(--spacing(6)+env(safe-area-inset-bottom))] relative flex-1 [scrollbar-gutter:stable] overflow-y-auto px-4 pt-(--sticky-inset) focus:outline-none md:px-6"
       >
-        <AdminLayout inOrganization={false} />
+        <InAccountTimezone>
+          <AdminLayout inOrganization={false} />
+        </InAccountTimezone>
       </main>
     </div>
   );
+}
+
+// NOTE: fazer-ai/projects#1626. With no organization `/api/v1/me` is never read, so the dates here take
+// the operator's timezone from the account's own notice.
+function InAccountTimezone({ children }: { children: ReactNode }) {
+  const me = useMe();
+  const notice = useAccountDeletionNotice();
+  const timezone = notice?.timezone ?? me.timezone;
+  const value = useMemo(() => ({ ...me, timezone }), [me, timezone]);
+  return <MeContext.Provider value={value}>{children}</MeContext.Provider>;
 }

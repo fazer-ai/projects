@@ -1168,12 +1168,16 @@
         "summary": "Consultar a conta pelo nome de usuário ou e-mail"
       },
       "accountNotice": {
-        "description": "A exclusão de conta aberta da pessoa conectada (`{ deletion, timezone }`, `deletion` null quando não há), sem precisar de organização. `timezone` é o da conta. O estado completo, com o que impede um novo pedido, está em `GET /v1/me/deletion`.",
+        "description": "A exclusão de conta aberta da pessoa conectada (`{ deletion, timezone, handle }`, `deletion` null quando não há), sem precisar de organização. `timezone` e `handle` são os da conta. O estado completo, com o que impede um novo pedido, está em `GET /v1/me/deletion`.",
         "summary": "Ler a exclusão aberta da minha conta (o aviso do app web)"
       },
       "accountNoticeCancel": {
         "description": "Cancela a exclusão de conta aberta da pessoa conectada, sem precisar de organização. `id` é o pedido na tela, e um 404 responde quando ele foi resolvido nesse meio-tempo. A pessoa recebe um e-mail, e uma chave cancela por `DELETE /v1/me/deletion`.",
         "summary": "Cancelar a exclusão da minha conta (o aviso do app web)"
+      },
+      "accountNoticeSchedule": {
+        "description": "Agenda a exclusão da conta da pessoa conectada com as regras de `POST /v1/me/deletion`, sem precisar de organização. A pessoa recebe um e-mail.",
+        "summary": "Agendar a exclusão da minha conta sem organização (o app web)"
       },
       "accountSchedule": {
         "confirm": "O nome de usuário da conta que será excluída, digitado de novo para confirmar.",
@@ -1225,6 +1229,7 @@
         "summary": "Agendar a exclusão de uma conta em nome da pessoa",
         "userId": "Use o ID da conta retornado por `GET /admin/deletions/accounts` junto com o handle atual retornado pela mesma consulta."
       },
+      "sessionProofForbidden": "Proibido: o pedido veio de uma chave de API ou de um cliente OAuth, ou falta a sessão provar quem está pedindo (`identity_required`, `identity_code_locked`, `identity_password_off`).",
       "theAccount": "Retorna `{ id, handle, name, email, role, deletion, blockers, goesWith }`. `deletion` é nulo se não houver pedido em aberto. `blockers` lista as organizações em que essa pessoa é a única dona e há outros membros ou a organização está suspensa.",
       "theDeletionState": "`deletion` é nulo ou contém `id`, `requestedAt`, `dueAt` e `via`. `blockers` lista as organizações em que você é a única pessoa dona e há outros membros ou a organização está suspensa. `goesWith` lista as organizações em que você é a única pessoa membro. As duas listas usam `{ id, slug, name }`, e `hiddenBlockers` e `hiddenGoesWith` contam as organizações omitidas. `scheduleUrl` é a página em que a pessoa agenda.",
       "theOpenRequest": "O pedido aberto.",

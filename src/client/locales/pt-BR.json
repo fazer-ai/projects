@@ -17,6 +17,7 @@
       "heldLabel": "A exclusão espera até estas organizações terem outro dono",
       "label": "Excluir minha conta",
       "modalDescription": "Sua conta será excluída de vez em 30 dias. Até lá, ela funciona normalmente e você pode cancelar a exclusão em Configurações → Perfil ou pelo aviso que aparece em todas as páginas.",
+      "modalDescriptionNoOrganization": "Sua conta será excluída de vez em 30 dias. Até lá, ela funciona normalmente e você pode cancelar pelo aviso que aparece nesta tela.",
       "modalTitle": "Excluir sua conta?",
       "openSettings": "Abrir configurações",
       "scheduledDescription": "Você pediu a exclusão em {{date}}. Sua conta funciona normalmente até a data agendada. Entrar no app não cancela a exclusão.",

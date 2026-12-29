@@ -21,6 +21,7 @@ import {
   openAccountDeletionOf,
   scheduleAccountDeletion,
   scheduleAccountDeletionAsOperator,
+  scheduleAccountDeletionOf,
 } from "@/api/features/deletion/account-deletion.service";
 import {
   DELETION_REASON_MAX_LENGTH,
@@ -443,21 +444,45 @@ type IdentityCheck = {
 // deletion that would be refused anyway answers with its own refusal and spends no passkey challenge
 // or recovery code.
 async function requireIdentity(
-  principal: Principal,
+  userId: bigint,
+  orgId: bigint | null,
   { proof, session }: IdentityCheck,
   rehearse: () => Promise<void>,
 ) {
-  const userId = principal.user.id;
   if (!proof) {
     // NOTE: reading the session clears the organization of the request, which the write below runs in,
     // so it is read in a context of its own.
-    const asking = await runInOrganization(principal.orgId, userId, session);
+    const asking = await (orgId === null
+      ? session()
+      : runInOrganization(orgId, userId, session));
     if (await recentSignInProves(userId, asking?.signIn ?? null)) return;
   }
   await rehearse();
   if (!proof) throw new IdentityProofError("required");
   await proveIdentity(userId, proof);
 }
+
+const accountScheduleBody = () =>
+  t.Object({
+    confirm: t.String({
+      minLength: 1,
+      maxLength: 64,
+      description: docText(
+        "openapi.deletion.accountSchedule.confirm",
+        "The handle of the account being deleted, typed again to confirm.",
+      ),
+    }),
+    goesWith: t.Optional(
+      t.Array(t.String({ minLength: 1, maxLength: 20 }), {
+        maxItems: GOES_WITH_MAX,
+        description: docText(
+          "openapi.deletion.accountSchedule.goesWith",
+          "The ids of the organizations shown as deleted with the account. When another one would go too, nothing is scheduled and the answer is 409.",
+        ),
+      }),
+    ),
+    proof: identityProofBody(),
+  });
 
 class Rehearsed extends Error {}
 
@@ -519,8 +544,11 @@ async function idempotentWrite<T>(
       outside:
         identity &&
         (() =>
-          requireIdentity(ctx.principal, identity, () =>
-            rehearsal(run, instanceWide),
+          requireIdentity(
+            ctx.principal.user.id,
+            ctx.principal.orgId,
+            identity,
+            () => rehearsal(run, instanceWide),
           )),
       run: async (tx) => {
         const done = await run(tx);
@@ -758,26 +786,7 @@ export const organizationDeletionController = new Elysia({
         scope: "write",
         keyRefusal: () => webOnly(accountDeletionPage()),
       },
-      body: t.Object({
-        confirm: t.String({
-          minLength: 1,
-          maxLength: 64,
-          description: docText(
-            "openapi.deletion.accountSchedule.confirm",
-            "The handle of the account being deleted, typed again to confirm.",
-          ),
-        }),
-        goesWith: t.Optional(
-          t.Array(t.String({ minLength: 1, maxLength: 20 }), {
-            maxItems: GOES_WITH_MAX,
-            description: docText(
-              "openapi.deletion.accountSchedule.goesWith",
-              "The ids of the organizations shown as deleted with the account. When another one would go too, nothing is scheduled and the answer is 409.",
-            ),
-          }),
-        ),
-        proof: identityProofBody(),
-      }),
+      body: accountScheduleBody(),
       detail: {
         ...sessionDoc(
           docText(
@@ -870,6 +879,7 @@ export const organizationDeletionController = new Elysia({
       return {
         deletion: await openAccountDeletionOf(person.id),
         timezone: person.timezone,
+        handle: person.handle,
       };
     },
     {
@@ -882,7 +892,7 @@ export const organizationDeletionController = new Elysia({
           ),
           docText(
             "openapi.deletion.accountNotice.description",
-            "The signed-in person's open account deletion (`{ deletion, timezone }`, `deletion` null when none), with no organization needed. `timezone` is the account's. The full state, with what blocks a new request, is `GET /v1/me/deletion`.",
+            "The signed-in person's open account deletion (`{ deletion, timezone, handle }`, `deletion` null when none), with no organization needed. `timezone` and `handle` are the account's. The full state, with what blocks a new request, is `GET /v1/me/deletion`.",
           ),
         ),
         ...successResponses({
@@ -892,6 +902,64 @@ export const organizationDeletionController = new Elysia({
         }),
       },
       response: deletionErrors(400, 401, 403, 503),
+    },
+  )
+  // NOTE: fazer-ai/projects#1627. With no organization there is no request ledger (its key is the
+  // organization's), and a retry after a lost answer finds the request already open.
+  .post(
+    "/me/account-deletion",
+    async ({ getAuthUser, getAuthSession, body: { proof, ...body }, set }) => {
+      const person = await getAuthUser();
+      if (!person) throw new Error("requireSessionPerson let nobody through");
+      const schedule = (tx: TransactionClient) =>
+        scheduleAccountDeletionOf(person.id, body, tx);
+      try {
+        await requireIdentity(
+          person.id,
+          null,
+          { proof: identityProofOf(proof), session: getAuthSession },
+          () => rehearsal(schedule, true),
+        );
+        const { notify, ...scheduled } = await instanceTransaction(schedule);
+        inBackground(notify);
+        set.status = 201;
+        return scheduled;
+      } catch (error) {
+        return refusal(error, set);
+      }
+    },
+    {
+      requireSessionPerson: true,
+      body: accountScheduleBody(),
+      detail: {
+        ...sessionDoc(
+          docText(
+            "openapi.deletion.accountNoticeSchedule.summary",
+            "Schedule the deletion of my account with no organization (the web app)",
+          ),
+          docText(
+            "openapi.deletion.accountNoticeSchedule.description",
+            "Schedules the signed-in person's account deletion under the rules of `POST /v1/me/deletion`, with no organization needed. The person gets an e-mail.",
+          ),
+        ),
+        ...successResponses({
+          201: jsonResponse(
+            docText(
+              "openapi.deletion.accountSchedule.result",
+              "Returns the scheduled request in `deletion`, the organizations to be deleted with the account in `goesWith`, and the count of omitted organizations in `hiddenGoesWith`.",
+            ),
+          ),
+        }),
+      },
+      response: {
+        ...scheduleErrors(),
+        403: DeletionErrorResponse(
+          docText(
+            "openapi.deletion.sessionProofForbidden",
+            "Forbidden: the request came from an API key or an OAuth client, or the session has yet to prove who asks (`identity_required`, `identity_code_locked`, `identity_password_off`).",
+          ),
+        ),
+      },
     },
   )
   .delete(

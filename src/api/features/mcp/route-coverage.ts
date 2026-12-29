@@ -238,6 +238,7 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   "DELETE /api/v1/me/deletion": { tool: "account_deletion_cancel" },
   "GET /api/v1/me/account-deletion": { none: ACCOUNT_NOTICE },
   "DELETE /api/v1/me/account-deletion": { none: ACCOUNT_NOTICE },
+  "POST /api/v1/me/account-deletion": { none: DELETION_SCHEDULE },
   "GET /api/v1/people": { tool: "people_search" },
   "GET /api/v1/organization": { tool: "organization_get" },
   "GET /api/v1/organization/members": { tool: "organization_members_list" },
