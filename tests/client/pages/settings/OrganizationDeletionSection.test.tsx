@@ -1,0 +1,357 @@
+/// <reference lib="dom" />
+
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { useState } from "react";
+import { MemoryRouter } from "react-router";
+import {
+  ConfirmDialog,
+  type ConfirmPayload,
+} from "@/client/components/ConfirmDialog";
+import { useModalController } from "@/client/components/Modal";
+import { NavGuardProvider } from "@/client/components/NavGuard";
+import { ToastProvider } from "@/client/components/Toast";
+import { stubModule } from "@/tests/utils/stub-module";
+
+// NOTE: fazer-ai/projects#1585. The banner and the section over one read of the organization's deletion.
+
+await stubModule("react-i18next", {
+  useTranslation: () => ({
+    t: (key: string, fallback?: string, values?: Record<string, string>) =>
+      (fallback ?? key).replace(
+        /\{\{(\w+)\}\}/g,
+        (_, name: string) => values?.[name] ?? "",
+      ),
+    i18n: { language: "en" },
+  }),
+});
+
+const request = (id: string) => ({
+  id,
+  requestedAt: "2026-12-01T12:00:00.000Z",
+  dueAt: "2026-12-31T12:00:00.000Z",
+  via: "web",
+  requestedBy: { id: "1", name: "Dona", handle: "dona" },
+});
+type Refusal = { status: number; value: unknown };
+type Answer = { data: unknown; error: Refusal | null };
+
+// NOTE: what the server holds. Each write is answered by the function the test sets.
+let open: ReturnType<typeof request> | null;
+let canManage: boolean;
+let failReads: boolean;
+let reads: number;
+// NOTE: while set, a read has seen the server's state and its answer has not come back.
+let held: Promise<void> | null;
+let onSchedule: () => Answer;
+let onCancel: () => Answer;
+
+await stubModule("@/client/lib/api", {
+  api: {
+    api: {
+      v1: {
+        organization: {
+          deletion: {
+            get: async () => {
+              reads += 1;
+              const seen: Answer = failReads
+                ? { data: null, error: { status: 503, value: null } }
+                : {
+                    data: {
+                      available: true,
+                      canManage,
+                      communityGrant: false,
+                      deletion: open,
+                    },
+                    error: null,
+                  };
+              await held;
+              return seen;
+            },
+            post: async () => onSchedule(),
+            delete: async () => onCancel(),
+          },
+        },
+      },
+    },
+  },
+});
+
+const { OrganizationDeletionBanner } = await import(
+  "@/client/components/OrganizationDeletionBanner"
+);
+const {
+  announceOrganizationDeletionChanged,
+  OrganizationDeletionProvider,
+  useOrganizationDeletion,
+} = await import("@/client/contexts/OrganizationDeletionContext");
+const { OrganizationDeletionSection } = await import(
+  "@/client/pages/settings/OrganizationDeletionSection"
+);
+
+function Page({ isOwner, onPage }: { isOwner: boolean; onPage: boolean }) {
+  const [opened, setOpened] = useState(onPage);
+  const confirm = useModalController<ConfirmPayload>();
+  const { setCanManage } = useOrganizationDeletion();
+  return (
+    <>
+      <OrganizationDeletionBanner />
+      <button type="button" onClick={() => setCanManage(false)}>
+        step down
+      </button>
+      <button type="button" onClick={() => setOpened(true)}>
+        go to settings
+      </button>
+      {opened && (
+        <OrganizationDeletionSection
+          slug="acme"
+          confirm={confirm}
+          isOwner={isOwner}
+        />
+      )}
+      <ConfirmDialog modal={confirm} />
+    </>
+  );
+}
+
+const show = async (isOwner = true, onPage = true) => {
+  render(
+    <MemoryRouter>
+      <NavGuardProvider>
+        <ToastProvider>
+          <OrganizationDeletionProvider>
+            <Page isOwner={isOwner} onPage={onPage} />
+          </OrganizationDeletionProvider>
+        </ToastProvider>
+      </NavGuardProvider>
+    </MemoryRouter>,
+  );
+  await act(async () => {});
+};
+const readElsewhere = () =>
+  act(async () => {
+    announceOrganizationDeletionChanged();
+  });
+const comeBack = async () => {
+  await new Promise((resolve) => setTimeout(resolve, 1010));
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("focus"));
+  });
+};
+const press = (name: string) =>
+  act(async () => {
+    const buttons = screen.getAllByRole("button", { name });
+    fireEvent.click(buttons[buttons.length - 1] as HTMLElement);
+  });
+const banner = () => screen.queryByText(/This organization will be deleted/);
+const openAndType = async () => {
+  await press("Delete organization");
+  fireEvent.change(await screen.findByRole("textbox"), {
+    target: { value: "acme" },
+  });
+};
+const cancelOnScreen = async () => {
+  await press("Cancel deletion");
+  await screen.findByText("Cancel the deletion?");
+  await press("Keep the organization");
+};
+const dialogGone = () =>
+  waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+beforeEach(() => {
+  open = null;
+  canManage = true;
+  failReads = false;
+  reads = 0;
+  held = null;
+  onSchedule = () => {
+    open = request("10");
+    return { data: { deletion: open }, error: null };
+  };
+  onCancel = () => {
+    open = null;
+    return { data: null, error: null };
+  };
+});
+afterEach(cleanup);
+
+test("scheduling reads once and shows in the section and in the banner", async () => {
+  await show();
+  expect(reads).toBe(1);
+  await openAndType();
+  await press("Schedule deletion");
+  expect(await screen.findByText("Deletion scheduled.")).toBeTruthy();
+  expect(reads).toBe(2);
+  expect(banner()).not.toBeNull();
+  expect(screen.getByRole("button", { name: "Cancel deletion" })).toBeTruthy();
+});
+
+test("cancelling reads once and takes the banner away", async () => {
+  open = request("10");
+  await show();
+  await cancelOnScreen();
+  expect(await screen.findByText("Deletion cancelled.")).toBeTruthy();
+  expect(reads).toBe(2);
+  expect(banner()).toBeNull();
+  await dialogGone();
+});
+
+test("coming back to the tab shows what changed elsewhere, with one read", async () => {
+  await show();
+  open = request("10");
+  await comeBack();
+  expect(reads).toBe(2);
+  expect(banner()).not.toBeNull();
+});
+
+test("a failed read keeps the open dialog and what was typed in it", async () => {
+  await show();
+  await openAndType();
+  failReads = true;
+  await comeBack();
+  expect(reads).toBe(2);
+  expect(screen.getByRole<HTMLInputElement>("textbox").value).toBe("acme");
+  expect(screen.queryByText("Retry")).toBeNull();
+});
+
+test("a failed first read offers to try again, to an owner only", async () => {
+  failReads = true;
+  await show();
+  failReads = false;
+  await press("Retry");
+  expect(screen.getByText("Delete this organization")).toBeTruthy();
+  cleanup();
+  failReads = true;
+  await show(false);
+  expect(screen.queryByText("Retry")).toBeNull();
+});
+
+test("a failed read after a change that landed never shows the state from before it", async () => {
+  await show();
+  await openAndType();
+  failReads = true;
+  await press("Schedule deletion");
+  expect(await screen.findByText("Retry")).toBeTruthy();
+  expect(screen.queryByText("Delete this organization")).toBeNull();
+  // NOTE: a second failure is still after the change.
+  await comeBack();
+  expect(screen.getByText("Retry")).toBeTruthy();
+  failReads = false;
+  await press("Retry");
+  expect(screen.getByRole("button", { name: "Cancel deletion" })).toBeTruthy();
+  // NOTE: read again since, so the next failure keeps what is shown.
+  failReads = true;
+  await comeBack();
+  expect(screen.getByRole("button", { name: "Cancel deletion" })).toBeTruthy();
+});
+
+test("an answer that arrives after a later one is dropped", async () => {
+  await show();
+  let release = () => {};
+  held = new Promise((resolve) => {
+    release = resolve;
+  });
+  await readElsewhere();
+  held = null;
+  open = request("10");
+  await readElsewhere();
+  expect(banner()).not.toBeNull();
+  await act(async () => release());
+  expect(banner()).not.toBeNull();
+});
+
+test("opening the settings reads again what another page read before", async () => {
+  await show(true, false);
+  open = request("10");
+  await press("go to settings");
+  expect(reads).toBe(2);
+  expect(screen.getByRole("button", { name: "Cancel deletion" })).toBeTruthy();
+});
+
+const NOT_SCHEDULED: Answer = {
+  data: null,
+  error: {
+    status: 404,
+    value: { code: "organization_deletion_not_scheduled" },
+  },
+};
+
+test("a cancel of a request already settled closes the dialog and shows the present state", async () => {
+  open = request("10");
+  await show();
+  onCancel = () => {
+    open = null;
+    return NOT_SCHEDULED;
+  };
+  await cancelOnScreen();
+  expect(
+    await screen.findByText("That deletion had already been cancelled."),
+  ).toBeTruthy();
+  await dialogGone();
+  expect(banner()).toBeNull();
+});
+
+test("any other refusal of a cancel keeps the dialog", async () => {
+  open = request("10");
+  await show();
+  onCancel = () => ({
+    data: null,
+    error: { status: 404, value: { code: "organization_not_found" } },
+  });
+  await cancelOnScreen();
+  expect(
+    await screen.findByText("Could not cancel the deletion."),
+  ).toBeTruthy();
+  expect(screen.getByText("Cancel the deletion?")).toBeTruthy();
+  expect(reads).toBe(1);
+});
+
+test("a replayed schedule that was cancelled since says so", async () => {
+  await show();
+  await openAndType();
+  onSchedule = () => ({ data: { deletion: request("10") }, error: null });
+  await press("Schedule deletion");
+  expect(
+    await screen.findByText(
+      "The deletion was scheduled, but it has been cancelled since.",
+    ),
+  ).toBeTruthy();
+  expect(screen.queryByText("Deletion scheduled.")).toBeNull();
+});
+
+test("a replayed cancel with a newer deletion open says so", async () => {
+  open = request("10");
+  await show();
+  onCancel = () => {
+    open = request("11");
+    return { data: null, error: null };
+  };
+  await cancelOnScreen();
+  expect(
+    await screen.findByText(/another one has been scheduled/),
+  ).toBeTruthy();
+  expect(screen.queryByText("Deletion cancelled.")).toBeNull();
+  expect(banner()).not.toBeNull();
+});
+
+test("a member promoted meanwhile sees the section, and one who steps down does not", async () => {
+  canManage = false;
+  await show(false);
+  expect(screen.queryByText("Delete this organization")).toBeNull();
+  canManage = true;
+  await readElsewhere();
+  expect(screen.getByText("Delete this organization")).toBeTruthy();
+  canManage = false;
+  failReads = true;
+  await press("step down");
+  expect(screen.queryByText("Delete this organization")).toBeNull();
+  expect(screen.queryByText("Retry")).toBeNull();
+});

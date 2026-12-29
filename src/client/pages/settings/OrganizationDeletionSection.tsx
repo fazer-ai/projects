@@ -1,10 +1,4 @@
-import {
-  type FormEvent,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Button,
@@ -18,10 +12,7 @@ import {
   useToast,
 } from "@/client/components";
 import { DataBoundary } from "@/client/components/DataBoundary";
-import {
-  announceOrganizationDeletionChanged,
-  ORGANIZATION_DELETION_CHANGED,
-} from "@/client/components/OrganizationDeletionBanner";
+import { useOrganizationDeletion } from "@/client/contexts/OrganizationDeletionContext";
 import { api } from "@/client/lib/api";
 import {
   isRetryableIdempotentWriteStatus,
@@ -35,81 +26,80 @@ import { SettingsRow, SettingsSection } from "./SettingsSection";
 // cancels it. Nothing is drawn where this organization cannot be deleted (`available`), and the
 // server refuses whatever the role cannot do.
 
-type DeletionAnswer = Awaited<
-  ReturnType<typeof api.api.v1.organization.deletion.get>
->["data"];
-export type OrganizationDeletionState = Extract<
-  NonNullable<DeletionAnswer>,
-  { available: boolean }
->;
-
 export function OrganizationDeletionSection({
   slug,
   confirm,
-  onChange,
+  isOwner,
 }: {
   slug: string;
   confirm: ModalController<ConfirmPayload>;
-  onChange?: () => void;
+  // NOTE: the role the page knows. It only decides who sees a read that failed: the section itself
+  // follows `canManage`, which is read again while the page is open.
+  isOwner: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const { showToast } = useToast();
   const scheduleModal = useModalController();
   const [cancelKeys] = useState(() => new SubmissionKeys());
-  const [state, setState] = useState<OrganizationDeletionState | null>(null);
-  const [loadError, setLoadError] = useState<{ status: number | null } | null>(
-    null,
-  );
+  const { state, loadError, refresh } = useOrganizationDeletion();
   const [retrying, setRetrying] = useState(false);
 
-  // NOTE: mount, focus, visibility and a finished change can each start a read; only the latest
-  // one's answer, or its failure, is shown.
-  const requestIdRef = useRef(0);
-  const load = useCallback(async () => {
-    const requestId = ++requestIdRef.current;
-    try {
-      const { data, error } = await api.api.v1.organization.deletion.get();
-      if (requestId !== requestIdRef.current) return;
-      if (error || !data || !("available" in data)) {
-        setLoadError({ status: error?.status ?? null });
-        return;
-      }
-      setLoadError(null);
-      setState(data);
-    } catch {
-      if (requestId === requestIdRef.current) setLoadError({ status: null });
-    }
-  }, []);
-
-  // NOTE: read again on the same signals as the banner (another owner or the operator may have
-  // scheduled or cancelled meanwhile), so the page never warns of a deletion while offering to
-  // schedule one.
+  // NOTE: the banner may have read minutes ago, on another page.
+  const readOnOpen = useRef(state !== null || loadError !== null);
   useEffect(() => {
-    void load();
-    const reload = () => void load();
-    const onVisible = () => {
-      if (document.visibilityState === "visible") void load();
-    };
-    window.addEventListener(ORGANIZATION_DELETION_CHANGED, reload);
-    window.addEventListener("focus", reload);
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      window.removeEventListener(ORGANIZATION_DELETION_CHANGED, reload);
-      window.removeEventListener("focus", reload);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, [load]);
+    if (readOnOpen.current) void refresh();
+    readOnOpen.current = false;
+  }, [refresh]);
 
-  const changed = async () => {
-    await load();
-    announceOrganizationDeletionChanged();
-    onChange?.();
+  // NOTE: fazer-ai/projects#900. A replayed answer (the first one was lost) tells what was done then,
+  // and another owner may have undone it meanwhile, so the message waits for the state it left.
+  const scheduleDone = async (id: string) => {
+    const now = await refresh(true);
+    if (now && now.deletion?.id !== id)
+      showToast(
+        t(
+          "organizations.deletion.scheduledThenCanceled",
+          "The deletion was scheduled, but it has been cancelled since.",
+        ),
+        "info",
+      );
+    else
+      showToast(
+        t("organizations.deletion.scheduledToast", "Deletion scheduled."),
+        "success",
+      );
+  };
+  const cancelDone = async (landed: boolean) => {
+    const now = await refresh(true);
+    if (now?.deletion)
+      showToast(
+        t(
+          "organizations.deletion.canceledThenScheduled",
+          "That deletion was cancelled, but another one has been scheduled since.",
+        ),
+        "info",
+      );
+    else if (landed)
+      showToast(
+        t("organizations.deletion.canceled", "Deletion cancelled."),
+        "success",
+      );
+    else
+      showToast(
+        t(
+          "organizations.deletion.cancelGone",
+          "That deletion had already been cancelled.",
+        ),
+        "info",
+      );
   };
 
   // NOTE: a failed read is not "cannot be deleted here": an owner who came from the warning e-mail
   // must be able to try again and reach the cancel button. A failed refresh after a schedule or a
-  // cancel shows the same retry rather than the state from before the change.
-  if (loadError)
+  // cancel shows the same retry rather than the state from before the change, and any other keeps
+  // what is on screen, and with it an open dialog.
+  if (loadError && (!state || loadError.outdated)) {
+    if (!(state ? state.canManage : isOwner)) return null;
     return (
       <SettingsSection
         title={t("organizations.deletion.title", "Delete organization")}
@@ -122,7 +112,7 @@ export function OrganizationDeletionSection({
           onRetry={async () => {
             setRetrying(true);
             try {
-              await load();
+              await refresh();
             } finally {
               setRetrying(false);
             }
@@ -132,6 +122,7 @@ export function OrganizationDeletionSection({
         </DataBoundary>
       </SettingsSection>
     );
+  }
   // NOTE: a request already open is shown, with its cancel, even where new ones are no longer
   // available (an instance switched to `single` during the 30 days still carries it out).
   // NOTE: the section is the owners' (where they schedule and cancel); every member sees the date and
@@ -177,6 +168,11 @@ export function OrganizationDeletionSection({
         attempt.finish(
           error ? isRetryableIdempotentWriteStatus(error.status) : false,
         );
+        // NOTE: settled by someone else while the dialog was open: nothing to retry, so it closes.
+        if (error && isNotScheduled(error)) {
+          await cancelDone(false);
+          return;
+        }
         if (error) {
           showToast(
             apiErrorMessage(
@@ -191,11 +187,7 @@ export function OrganizationDeletionSection({
           );
           throw error;
         }
-        showToast(
-          t("organizations.deletion.canceled", "Deletion cancelled."),
-          "success",
-        );
-        await changed();
+        await cancelDone(true);
       },
     });
   };
@@ -276,9 +268,16 @@ export function OrganizationDeletionSection({
         modal={scheduleModal}
         slug={slug}
         communityGrant={state.communityGrant}
-        onDone={changed}
+        onDone={scheduleDone}
       />
     </SettingsSection>
+  );
+}
+
+function isNotScheduled(error: { value: unknown }): boolean {
+  return (
+    (error.value as { code?: string } | null)?.code ===
+    "organization_deletion_not_scheduled"
   );
 }
 
@@ -291,10 +290,9 @@ function ScheduleDeletionModal({
   modal: ModalController;
   slug: string;
   communityGrant: boolean;
-  onDone: () => Promise<void>;
+  onDone: (id: string) => Promise<void>;
 }) {
   const { t } = useTranslation();
-  const { showToast } = useToast();
   const [typed, setTyped] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -322,14 +320,15 @@ function ScheduleDeletionModal({
     const confirmed = typed.trim().toLowerCase();
     const attempt = keys.for(confirmed);
     try {
-      const { error: apiError } = await api.api.v1.organization.deletion.post(
-        { confirm: confirmed },
-        { headers: { "idempotency-key": attempt.key } },
-      );
+      const { data, error: apiError } =
+        await api.api.v1.organization.deletion.post(
+          { confirm: confirmed },
+          { headers: { "idempotency-key": attempt.key } },
+        );
       attempt.finish(
         apiError ? isRetryableIdempotentWriteStatus(apiError.status) : false,
       );
-      if (apiError) {
+      if (apiError || !data || !("deletion" in data)) {
         setError(
           apiErrorMessage(
             t,
@@ -347,11 +346,7 @@ function ScheduleDeletionModal({
       // NOTE: the guards stay set through the exit animation, so the button cannot send a second
       // schedule; the next open resets them (docs/modals.md).
       modal.close();
-      showToast(
-        t("organizations.deletion.scheduledToast", "Deletion scheduled."),
-        "success",
-      );
-      await onDone();
+      await onDone(data.deletion.id);
     } catch {
       attempt.finish(true);
       setError(

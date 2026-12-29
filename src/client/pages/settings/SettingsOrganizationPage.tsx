@@ -17,6 +17,7 @@ import {
   useUnsavedChanges,
 } from "@/client/components";
 import { type OrganizationRole, useAuth } from "@/client/contexts/AuthContext";
+import { useOrganizationDeletion } from "@/client/contexts/OrganizationDeletionContext";
 import { api } from "@/client/lib/api";
 import { clearOrganizationOfflineData } from "@/client/lib/offlineCache";
 import { appHref, appUrl } from "@/client/lib/pageOrganization";
@@ -66,6 +67,7 @@ export function SettingsOrganizationPage() {
   const { t } = useTranslation();
   const { user, refresh } = useAuth();
   const { showToast } = useToast();
+  const { setCanManage: setCanManageDeletion } = useOrganizationDeletion();
   const confirm = useModalController<ConfirmPayload>();
   const [organization, setOrganization] = useState<Organization | null>(null);
   const [members, setMembers] = useState<Member[] | null>(null);
@@ -242,6 +244,7 @@ export function SettingsOrganizationPage() {
         setOrganization((current) =>
           current ? { ...current, role: data.role } : current,
         );
+        setCanManageDeletion(data.role === "owner");
         void refresh();
       }
     } catch {
@@ -553,14 +556,13 @@ export function SettingsOrganizationPage() {
           {canManage && (
             <OrganizationInvitesSection confirm={confirm} {...invitesProps} />
           )}
-          {/* NOTE: fazer-ai/projects#885. Only an owner schedules or cancels, and the role here
-              changes at once when an owner steps down on this page. */}
-          {role === "owner" && (
-            <OrganizationDeletionSection
-              slug={organization.slug}
-              confirm={confirm}
-            />
-          )}
+          {/* NOTE: fazer-ai/projects#885. Only an owner schedules or cancels, and the section itself
+              knows who is one: a member promoted while the page is open sees it with no reload. */}
+          <OrganizationDeletionSection
+            slug={organization.slug}
+            confirm={confirm}
+            isOwner={role === "owner"}
+          />
           <ConfirmDialog modal={confirm} />
         </>
       )}

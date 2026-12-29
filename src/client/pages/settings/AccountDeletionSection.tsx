@@ -22,6 +22,7 @@ import {
   announceAccountDeletionChanged,
 } from "@/client/components/AccountDeletionBanner";
 import { DataBoundary } from "@/client/components/DataBoundary";
+import { useRefreshInView } from "@/client/hooks/useRefreshInView";
 import { api } from "@/client/lib/api";
 import {
   isRetryableIdempotentWriteStatus,
@@ -80,22 +81,13 @@ export function AccountDeletionSection({ handle }: { handle: string }) {
 
   // NOTE: read again on the banner's signals, so a cancel there (or another owner taking over an
   // organization meanwhile) shows here at once.
-  useEffect(() => {
-    void load();
-    const reload = () => void load();
-    const onVisible = () => {
-      if (document.visibilityState === "visible") void load();
-    };
-    window.addEventListener(ACCOUNT_DELETION_CHANGED, reload);
-    window.addEventListener("focus", reload);
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
+  useRefreshInView(load, ACCOUNT_DELETION_CHANGED);
+  useEffect(
+    () => () => {
       requestIdRef.current++;
-      window.removeEventListener(ACCOUNT_DELETION_CHANGED, reload);
-      window.removeEventListener("focus", reload);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, [load]);
+    },
+    [],
+  );
 
   const title = t("account.deletion.title", "Delete my account");
 

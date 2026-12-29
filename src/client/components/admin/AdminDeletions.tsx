@@ -17,7 +17,6 @@ import {
   useUnsavedChanges,
 } from "@/client/components/Modal";
 import { useLeaveRequests } from "@/client/components/NavGuard";
-import { announceOrganizationDeletionChanged } from "@/client/components/OrganizationDeletionBanner";
 import {
   FillerDash,
   PagedListBar,
@@ -28,6 +27,7 @@ import { Skeleton } from "@/client/components/Skeleton";
 import { Tabs } from "@/client/components/Tabs";
 import { Textarea } from "@/client/components/Textarea";
 import { useToast } from "@/client/components/Toast";
+import { announceOrganizationDeletionChanged } from "@/client/contexts/OrganizationDeletionContext";
 import { PageLoadError, usePagedList } from "@/client/hooks/usePagedList";
 import { api } from "@/client/lib/api";
 import { apiErrorMessage, formatDate } from "@/client/lib/utils";

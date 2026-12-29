@@ -2,6 +2,7 @@ import { TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, useToast } from "@/client/components";
+import { useRefreshInView } from "@/client/hooks/useRefreshInView";
 import { api } from "@/client/lib/api";
 import { apiErrorMessage, formatDate } from "@/client/lib/utils";
 
@@ -24,8 +25,8 @@ export function announceAccountDeletionChanged(): void {
 // NOTE: fazer-ai/projects#942 (docs/deletion.md). A person whose account deletion is scheduled sees the
 // date on every page, in every organization and on the no-organization screen, with the button that
 // cancels it: signing in does not cancel it on its own. It reads only the open request, through the
-// session's own route, which needs no organization. Read on load, after a change in this tab and when
-// the tab comes back into view; a failed read keeps what was shown.
+// session's own route, which needs no organization. A failed read keeps
+// what was shown.
 export function AccountDeletionBanner() {
   const { t, i18n } = useTranslation();
   const { showToast } = useToast();
@@ -44,22 +45,13 @@ export function AccountDeletionBanner() {
     } catch {}
   }, []);
 
-  useEffect(() => {
-    void load();
-    const reload = () => void load();
-    const onVisible = () => {
-      if (document.visibilityState === "visible") void load();
-    };
-    window.addEventListener(ACCOUNT_DELETION_CHANGED, reload);
-    window.addEventListener("focus", reload);
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
+  useRefreshInView(load, ACCOUNT_DELETION_CHANGED);
+  useEffect(
+    () => () => {
       requestIdRef.current++;
-      window.removeEventListener(ACCOUNT_DELETION_CHANGED, reload);
-      window.removeEventListener("focus", reload);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, [load]);
+    },
+    [],
+  );
 
   if (!deletion) return null;
 

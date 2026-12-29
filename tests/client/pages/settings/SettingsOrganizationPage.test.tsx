@@ -8,6 +8,7 @@ import {
   render,
   screen,
 } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router";
 import { NavGuardProvider } from "@/client/components/NavGuard";
 import { ToastProvider } from "@/client/components/Toast";
@@ -37,6 +38,19 @@ await stubModule("@/client/lib/offlineCache", {
   clearOrganizationOfflineData: async () => {
     organizationDropped += 1;
   },
+});
+
+// NOTE: the deletion's section reads it and has its own tests (OrganizationDeletionSection.test.tsx).
+const roleTold: boolean[] = [];
+await stubModule("@/client/contexts/OrganizationDeletionContext", {
+  OrganizationDeletionProvider: ({ children }: { children: ReactNode }) =>
+    children,
+  useOrganizationDeletion: () => ({
+    state: null,
+    loadError: null,
+    refresh: async () => null,
+    setCanManage: (canManage: boolean) => roleTold.push(canManage),
+  }),
 });
 
 const ORG = { id: "2", name: "Acme", slug: "acme", role: "owner" };
@@ -286,6 +300,8 @@ test("changing one's own role keeps the name being typed", async () => {
     });
   });
   expect(screen.getByDisplayValue("Acme Nova")).toBeInTheDocument();
+  // NOTE: fazer-ai/projects#1585. The deletion's section and banner follow the new role at once.
+  expect(roleTold).toEqual([false]);
 });
 
 // NOTE: Codex r7 on #771. A tab with no socket never hears its own removal, so leaving drops the
