@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { buildBreadcrumbs } from "@/client/lib/breadcrumbs";
+import { SETTINGS_SECTIONS } from "@/client/pages/settings/SettingsLayout";
 
 describe("breadcrumbs", () => {
   test("returns empty array on root", () => {
@@ -52,6 +53,19 @@ describe("breadcrumbs", () => {
       labelKey: "settings.profile",
       to: undefined,
     });
+  });
+
+  // NOTE: fazer-ai/projects#1574.
+  test("every section of the settings menu names itself in the trail, with the menu's words", () => {
+    for (const { to, labelKey, defaultLabel } of SETTINGS_SECTIONS)
+      expect(buildBreadcrumbs(to), to).toEqual([
+        {
+          labelKey: "settings.title",
+          defaultLabel: "Settings",
+          to: "/settings",
+        },
+        { labelKey, defaultLabel, to: undefined },
+      ]);
   });
 
   test("labels the settings sections, Agents included", () => {

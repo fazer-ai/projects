@@ -221,35 +221,37 @@ function RequestsByDay({ usage }: { usage: Usage }) {
         { total: count(total), refused: count(refused) },
       )}
     >
-      <div className="px-4 py-3.5">
-        <div
-          role="img"
-          aria-label={t(
-            "settings.usage.chartLabel",
-            "Requests per day over the last 30 days, from {{first}} to {{last}}",
-            {
-              first: dayLabel(days[0]?.day ?? ""),
-              last: dayLabel(days[days.length - 1]?.day ?? ""),
-            },
-          )}
-          className="flex h-16 items-end gap-0.5"
-        >
-          {days.map((day) => (
-            <div
-              key={day.day}
-              className="flex h-full min-w-0 flex-1 flex-col justify-end"
-            >
+      {listed.length > 0 && (
+        <div className="px-4 py-3.5">
+          <div
+            role="img"
+            aria-label={t(
+              "settings.usage.chartLabel",
+              "Requests per day over the last 30 days, from {{first}} to {{last}}",
+              {
+                first: dayLabel(days[0]?.day ?? ""),
+                last: dayLabel(days[days.length - 1]?.day ?? ""),
+              },
+            )}
+            className="flex h-16 items-end gap-0.5"
+          >
+            {days.map((day) => (
               <div
-                className={cn("w-full rounded-sm", {
-                  "bg-accent-solid": day.refused === 0,
-                  "bg-warning-solid": day.refused > 0,
-                })}
-                style={{ height: `${(day.requests / peak) * 100}%` }}
-              />
-            </div>
-          ))}
+                key={day.day}
+                className="flex h-full min-w-0 flex-1 flex-col justify-end"
+              >
+                <div
+                  className={cn("w-full rounded-sm", {
+                    "bg-accent-solid": day.refused === 0,
+                    "bg-warning-solid": day.refused > 0,
+                  })}
+                  style={{ height: `${(day.requests / peak) * 100}%` }}
+                />
+              </div>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
       {listed.length === 0 ? (
         <EmptyState
           compact

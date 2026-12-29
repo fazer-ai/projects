@@ -37,6 +37,8 @@ interface DynamicRoute {
 // t('settings.security', 'Security')
 // t('settings.preferences', 'Preferences')
 // t('settings.agents', 'Agents')
+// t('settings.usageTab', 'Usage')
+// t('settings.exportImport', 'Export and import')
 // t('settings.notifications', 'Notifications')
 // t('settings.about', 'About')
 // t('settings.bugReports', 'Reports')
@@ -105,6 +107,16 @@ const STATIC_ROUTES: StaticRoute[] = [
     path: "/settings/organization",
     labelKey: "settings.organization",
     defaultLabel: "Organization",
+  },
+  {
+    path: "/settings/usage",
+    labelKey: "settings.usageTab",
+    defaultLabel: "Usage",
+  },
+  {
+    path: "/settings/export-import",
+    labelKey: "settings.exportImport",
+    defaultLabel: "Export and import",
   },
   {
     path: "/settings/notifications",

@@ -103,6 +103,8 @@ describe("SettingsUsagePage", () => {
     expect(screen.getByText("no limit")).toBeInTheDocument();
     expectEmptyState(screen.getByText("No API requests in the last 30 days"));
     expect(screen.queryByRole("table")).toBeNull();
+    // NOTE: fazer-ai/projects#1574. No empty strip where the chart would be.
+    expect(screen.queryByRole("img")).toBeNull();
   });
 
   // NOTE: fazer-ai/projects#1343. The owner's list of people, empty, is an empty state too.

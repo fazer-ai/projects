@@ -1703,7 +1703,7 @@
   },
   "notificationSettings": {
     "browserDenied": "As notificações deste site estão bloqueadas no navegador. Libere nas configurações do site para ligar.",
-    "browserDescription": "Uma notificação do sistema quando algo novo chega na sua Inbox com esta aba em segundo plano. Só neste navegador, e só enquanto houver uma aba do projects aberta.",
+    "browserDescription": "Uma notificação do sistema quando algo novo chega na sua Caixa de entrada com esta aba em segundo plano. Só neste navegador, e só enquanto houver uma aba do projects aberta.",
     "browserEnabled": "Avisar neste navegador",
     "browserNotStored": "Este navegador não está guardando dados do site, então a escolha não vai durar além desta página.",
     "browserTitle": "Este navegador",
