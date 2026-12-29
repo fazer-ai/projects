@@ -268,7 +268,8 @@ async function hearsOfStorage(userId: bigint, db: Db): Promise<boolean> {
 }
 
 // NOTE: fazer-ai/projects#1577. In any organization of the person's: the preference is theirs everywhere,
-// so one chosen in an organization they administer counts while they are in another.
+// so one chosen in an organization they administer counts while they are in another. One suspended sends
+// nothing (fazer-ai/projects#1595).
 async function hearsOfStorageSomewhere(
   userId: bigint,
   db: Db,
@@ -277,7 +278,7 @@ async function hearsOfStorageSomewhere(
     where: {
       userId,
       role: { in: ["owner", "admin"] },
-      organization: { deletedAt: null },
+      organization: { deletedAt: null, suspendedAt: null },
     },
     select: { orgId: true },
   });

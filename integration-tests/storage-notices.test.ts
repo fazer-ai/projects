@@ -534,5 +534,26 @@ describeIntegration("the storage notice", () => {
       "mention",
       "reminder",
     ]);
+    // NOTE: fazer-ai/projects#1595. A suspended one sends nothing, and counts again once reactivated.
+    const paused = await openOrganization(4n, "quarta");
+    await prisma.organizationMember.create({
+      data: { orgId: paused.id, userId: ana.id, role: "admin" },
+    });
+    const kindsWhile = async (suspendedAt: Date | null, browser: string) => {
+      await prisma.organization.update({
+        where: { id: paused.id },
+        data: { suspendedAt },
+      });
+      await prisma.notificationPreference.update({
+        where: { userId: ana.id },
+        data: { pushKinds: [] },
+      });
+      return (await subscribeThere(browser)).pushKinds;
+    };
+    expect(await kindsWhile(new Date(), "four")).toEqual([
+      "mention",
+      "reminder",
+    ]);
+    expect(await kindsWhile(null, "five")).toEqual([]);
   });
 });
