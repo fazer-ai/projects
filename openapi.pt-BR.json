@@ -11652,7 +11652,7 @@
         "description": "Informa se a conta tem um pedido de exclusão pendente e quais organizações impedem a exclusão ou seriam excluídas com ela. Uma chave ou autorização OAuth consulta a conta do seu dono, com nomes só da própria organização e contagens para as demais.",
         "responses": {
           "200": {
-            "description": "`deletion` é nulo ou contém `id`, `requestedAt`, `dueAt` e `via`. `blockers` lista as organizações em que você é a única pessoa dona e há outros membros. `goesWith` lista as organizações em que você é a única pessoa membro. As duas listas usam `{ id, slug, name }`, e `hiddenBlockers` e `hiddenGoesWith` contam as organizações omitidas."
+            "description": "`deletion` é nulo ou contém `id`, `requestedAt`, `dueAt` e `via`. `blockers` lista as organizações em que você é a única pessoa dona e há outros membros ou a organização está suspensa. `goesWith` lista as organizações em que você é a única pessoa membro. As duas listas usam `{ id, slug, name }`, e `hiddenBlockers` e `hiddenGoesWith` contam as organizações omitidas."
           },
           "400": {
             "description": "Requisição inválida. A validação falhou ou a entrada está malformada.",
@@ -62538,7 +62538,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Retorna `{ id, handle, name, email, role, deletion, blockers, goesWith }`. `deletion` é nulo se não houver pedido em aberto. `blockers` lista as organizações em que essa pessoa é a única dona e há outros membros."
+            "description": "Retorna `{ id, handle, name, email, role, deletion, blockers, goesWith }`. `deletion` é nulo se não houver pedido em aberto. `blockers` lista as organizações em que essa pessoa é a única dona e há outros membros ou a organização está suspensa."
           },
           "401": {
             "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",

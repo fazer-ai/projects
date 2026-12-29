@@ -126,6 +126,44 @@ export function deletionRefusal(error: unknown): {
   }
 }
 
+// NOTE: fazer-ai/projects#1610. Nobody in a suspended organization can hand it over or schedule its
+// deletion, so the message sends the person to support, and the operator to what they can do.
+function soleOwner(suspended: AccountDeletionError["suspended"]): string {
+  if (suspended === "all")
+    return translate(
+      "errors.accountDeletionSuspended",
+      "You are the only owner of a suspended organization, and your account can only be deleted after that is settled. Contact support",
+    );
+  if (suspended === "some")
+    return translate(
+      "errors.accountDeletionSoleOwnerAndSuspended",
+      "You are the only owner of more than one organization. Where there are other people, make someone else an owner or schedule the organization's deletion. A suspended one is settled by support: contact them",
+    );
+  return translate(
+    "errors.accountDeletionSoleOwner",
+    "You are the only owner of an organization that has other people in it. Make someone else an owner there, or schedule the organization's deletion, before deleting your account",
+  );
+}
+
+function soleOwnerForOperator(
+  suspended: AccountDeletionError["suspended"],
+): string {
+  if (suspended === "all")
+    return translate(
+      "errors.accountDeletionSuspendedOperator",
+      "The person is the only owner of a suspended organization. Reactivate it, or schedule its deletion, before the account's deletion",
+    );
+  if (suspended === "some")
+    return translate(
+      "errors.accountDeletionSoleOwnerAndSuspendedOperator",
+      "The person is the only owner of more than one organization. Where there are other people, someone else must be an owner or the organization's deletion be scheduled. A suspended one must be reactivated or have its deletion scheduled",
+    );
+  return translate(
+    "errors.accountDeletionSoleOwnerOperator",
+    "The person is the only owner of an organization that has other people in it. Someone else must be an owner there, or the organization's deletion scheduled, before the account's deletion",
+  );
+}
+
 // NOTE: fazer-ai/projects#944. The refusals the operator reads on the Admin page are about someone
 // else's account: worded about "the person", never "you".
 function operatorAccountRefusal(error: AccountDeletionError): {
@@ -142,10 +180,7 @@ function operatorAccountRefusal(error: AccountDeletionError): {
       return {
         status: 409,
         code: "account_deletion_sole_owner",
-        error: translate(
-          "errors.accountDeletionSoleOwnerOperator",
-          "The person is the only owner of an organization that has other people in it. Someone else must be an owner there, or the organization's deletion scheduled, before the account's deletion",
-        ),
+        error: soleOwnerForOperator(error.suspended),
         extra: {
           organizations: error.organizations,
           hiddenOrganizations: error.hiddenOrganizations,
@@ -231,10 +266,7 @@ function accountRefusal(error: AccountDeletionError): {
       return {
         status: 409,
         code: "account_deletion_sole_owner",
-        error: translate(
-          "errors.accountDeletionSoleOwner",
-          "You are the only owner of an organization that has other people in it. Make someone else an owner there, or schedule the organization's deletion, before deleting your account",
-        ),
+        error: soleOwner(error.suspended),
         extra: {
           organizations: error.organizations,
           hiddenOrganizations: error.hiddenOrganizations,
@@ -567,7 +599,7 @@ export const organizationDeletionController = new Elysia({
           200: jsonResponse(
             docText(
               "openapi.deletion.theDeletionState",
-              "`deletion` is null or contains `id`, `requestedAt`, `dueAt`, and `via`. `blockers` lists organizations where you are the only owner and there are other members. `goesWith` lists organizations where you are the only member. Both lists use `{ id, slug, name }`, and `hiddenBlockers` and `hiddenGoesWith` count organizations omitted from them.",
+              "`deletion` is null or contains `id`, `requestedAt`, `dueAt`, and `via`. `blockers` lists organizations where you are the only owner and there are other members or the organization is suspended. `goesWith` lists organizations where you are the only member. Both lists use `{ id, slug, name }`, and `hiddenBlockers` and `hiddenGoesWith` count organizations omitted from them.",
             ),
           ),
         }),
@@ -966,7 +998,7 @@ export const deletionAdminController = new Elysia({
           200: jsonResponse(
             docText(
               "openapi.deletion.theAccount",
-              "Returns `{ id, handle, name, email, role, deletion, blockers, goesWith }`. `deletion` is null if no request is pending. `blockers` lists organizations where this person is the only owner and there are other members.",
+              "Returns `{ id, handle, name, email, role, deletion, blockers, goesWith }`. `deletion` is null if no request is pending. `blockers` lists organizations where this person is the only owner and there are other members or the organization is suspended.",
             ),
           ),
         }),

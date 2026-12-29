@@ -300,6 +300,40 @@ describeIntegration("an account's deletion from the Admin page", () => {
     expect(body.code).toBe("account_deletion_sole_owner");
     expect(body.organizations.map((o) => o.slug)).toEqual(["time-b"]);
     expect(await prisma.deletionRequest.count()).toBe(0);
+
+    // NOTE: fazer-ai/projects#1610.
+    const { orgId: solo } = await signUp("caio@example.com", "time-c");
+    await prisma.organizationMember.create({
+      data: { orgId: solo, userId: ana.id, role: "owner" },
+    });
+    await prisma.organizationMember.deleteMany({
+      where: { orgId: solo, userId: { not: ana.id } },
+    });
+    const said = async (suspended: bigint[]) => {
+      await prisma.organization.updateMany({
+        where: { id: { in: [biaOrg, solo] } },
+        data: { suspendedAt: null },
+      });
+      await prisma.organization.updateMany({
+        where: { id: { in: suspended } },
+        data: { suspendedAt: new Date() },
+      });
+      const again = await json(
+        "/api/admin/deletions/accounts",
+        "POST",
+        { userId: found.id, handle: "ana", reason: "pedido" },
+        asOperator,
+      );
+      expect(again.status).toBe(409);
+      return ((await again.json()) as { error: string }).error;
+    };
+    expect(await said([])).not.toMatch(/suspended|reactivate/i);
+    expect(await said([solo])).toMatch(
+      /someone else must be an owner.*suspended.*reactivated/i,
+    );
+    const all = await said([biaOrg, solo]);
+    expect(all).toMatch(/suspended.*reactivate/i);
+    expect(all).not.toMatch(/other people|support/i);
   });
 
   test("the instance's last administrator is refused, worded about the account, and an agent is no account", async () => {

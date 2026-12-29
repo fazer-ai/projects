@@ -20,7 +20,7 @@ import { inBackground } from "@/api/lib/background";
 const ACCOUNT_DELETION_GET = defineTool({
   name: "account_deletion_get",
   description:
-    "Your owner's scheduled account deletion: { deletion, blockers, goesWith }. deletion is null or { id, requestedAt, dueAt, via }. blockers are the organizations ({ id, slug, name }) where your owner is the only owner while other people are in it, which block scheduling; goesWith are the ones where they are the only person, deleted with the account. Same answer as GET /api/v1/me/deletion.",
+    "Your owner's scheduled account deletion: { deletion, blockers, goesWith }. deletion is null or { id, requestedAt, dueAt, via }. blockers are the organizations ({ id, slug, name }) where your owner is the only owner while other people are in it or it is suspended, which block scheduling; goesWith are the ones where they are the only person, deleted with the account. Same answer as GET /api/v1/me/deletion.",
   mode: "read",
   scope: "read",
   input: Type.Object({}),
@@ -30,7 +30,7 @@ const ACCOUNT_DELETION_GET = defineTool({
 const ACCOUNT_DELETION_SCHEDULE = defineTool({
   name: "account_deletion_schedule",
   description:
-    "Schedule the deletion of your owner's account for 30 days from now. Only when your owner asked for it: they are e-mailed, and on that date their name, e-mail, sign-in methods and photo are erased for good (what they wrote in other people's organizations stays, signed as a deleted account). confirmHandle is your owner's handle (whoami). Refused with conflict and `organizations` while they are the only owner of an organization with other people in it, with conflict and `organizations` when goesWith is passed and this organization goes too without being in it, and with conflict on an instance that sends no e-mail (the person schedules it in the web app then). Needs confirm: true. Returns { deletion, goesWith, hiddenGoesWith }, where hiddenGoesWith counts the other organizations that go too, which this credential may not name.",
+    "Schedule the deletion of your owner's account for 30 days from now. Only when your owner asked for it: they are e-mailed, and on that date their name, e-mail, sign-in methods and photo are erased for good (what they wrote in other people's organizations stays, signed as a deleted account). confirmHandle is your owner's handle (whoami). Refused with conflict and `organizations` while they are the only owner of an organization with other people in it or of a suspended one, with conflict and `organizations` when goesWith is passed and this organization goes too without being in it, and with conflict on an instance that sends no e-mail (the person schedules it in the web app then). Needs confirm: true. Returns { deletion, goesWith, hiddenGoesWith }, where hiddenGoesWith counts the other organizations that go too, which this credential may not name.",
   mode: "write",
   scope: "write",
   instanceWide: true,

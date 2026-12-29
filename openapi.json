@@ -11652,7 +11652,7 @@
         "description": "Checks whether the account has a pending deletion request and which organizations block deletion or would be deleted with it. A key or OAuth grant reads its owner's account, with names only for its own organization and counts for the others.",
         "responses": {
           "200": {
-            "description": "`deletion` is null or contains `id`, `requestedAt`, `dueAt`, and `via`. `blockers` lists organizations where you are the only owner and there are other members. `goesWith` lists organizations where you are the only member. Both lists use `{ id, slug, name }`, and `hiddenBlockers` and `hiddenGoesWith` count organizations omitted from them."
+            "description": "`deletion` is null or contains `id`, `requestedAt`, `dueAt`, and `via`. `blockers` lists organizations where you are the only owner and there are other members or the organization is suspended. `goesWith` lists organizations where you are the only member. Both lists use `{ id, slug, name }`, and `hiddenBlockers` and `hiddenGoesWith` count organizations omitted from them."
           },
           "400": {
             "description": "Bad request: validation failed or the input was malformed.",
@@ -62538,7 +62538,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Returns `{ id, handle, name, email, role, deletion, blockers, goesWith }`. `deletion` is null if no request is pending. `blockers` lists organizations where this person is the only owner and there are other members."
+            "description": "Returns `{ id, handle, name, email, role, deletion, blockers, goesWith }`. `deletion` is null if no request is pending. `blockers` lists organizations where this person is the only owner and there are other members or the organization is suspended."
           },
           "401": {
             "description": "Unauthorized: missing or invalid credentials.",

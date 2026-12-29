@@ -3,7 +3,7 @@
 // and MCP. An account reaches every organization the person is in, so everything here runs in one
 // instance transaction (`instanceTransaction`), the way an identity operation does, and takes the row
 // lock of each organization the person owns before it judges anything, the same lock every change of
-// who owns an organization takes first (`lockOrganization`).
+// who owns an organization takes first (`lockOrganizations`).
 //
 // What the job does at the due date (erase, anonymize, delete the organizations that go with the
 // account) is fazer-ai/projects#943; the operator's half (below), fazer-ai/projects#944.
@@ -34,7 +34,7 @@ import { isMailEnabled, sendMail } from "@/api/lib/mail";
 import config from "@/config";
 import {
   DEFAULT_ORGANIZATION_ID,
-  lockOrganization,
+  lockOrganizations,
 } from "@/shared/organizations";
 import { DELETION_REASON_MAX_LENGTH } from "@/shared/text-limits";
 import { normalizeEmail } from "@/shared/user-lookup";
@@ -49,6 +49,15 @@ export type AccountDeletionOrganization = {
   // so only the operator settles it.
   suspended: boolean;
 };
+
+type SuspendedBlockers = "none" | "some" | "all";
+
+function suspendedAmong(
+  blockers: AccountDeletionOrganization[],
+): SuspendedBlockers {
+  if (!blockers.some((o) => o.suspended)) return "none";
+  return blockers.every((o) => o.suspended) ? "all" : "some";
+}
 
 export class AccountDeletionError extends Error {
   constructor(
@@ -68,6 +77,9 @@ export class AccountDeletionError extends Error {
     // NOTE: fazer-ai/projects#944. Refused to the operator, about someone else's account: the
     // message names the person, not "you".
     readonly forOperator = false,
+    // NOTE: fazer-ai/projects#1610. How many of a `sole_owner`'s blockers are suspended, counted over
+    // all of them, the hidden ones too: the message says what to do about each kind and names none.
+    readonly suspended: SuspendedBlockers = "none",
   ) {
     super(code);
     this.name = "AccountDeletionError";
@@ -304,12 +316,14 @@ async function lockEveryOrganizationOf(
       select: { orgId: true },
       orderBy: { orgId: "asc" },
     });
-    const fresh = memberships.filter((m) => !locked.has(m.orgId));
+    const fresh = memberships
+      .map((m) => m.orgId)
+      .filter((id) => !locked.has(id));
     if (fresh.length === 0) return;
-    for (const { orgId } of fresh) {
-      await lockOrganization(tx, orgId);
-      locked.add(orgId);
-    }
+    // NOTE: fazer-ai/projects#1610. One the purge took away meanwhile locks nothing, and its membership
+    // is gone from the next read.
+    await lockOrganizations(tx, fresh);
+    for (const id of fresh) locked.add(id);
   }
 }
 
@@ -410,6 +424,8 @@ export async function scheduleAccountDeletion(
         "sole_owner",
         blockers.shown,
         blockers.hidden,
+        false,
+        suspendedAmong(standing.blockers),
       );
     }
     if (person.role === "ADMIN") await requireAnotherOperator(tx, personId);
@@ -663,7 +679,13 @@ export async function scheduleAccountDeletionAsOperator(
       throw new AccountDeletionError("already_scheduled", [], 0, true);
     const standing = await lockAndJudge(tx, target.userId);
     if (standing.blockers.length > 0)
-      throw new AccountDeletionError("sole_owner", standing.blockers, 0, true);
+      throw new AccountDeletionError(
+        "sole_owner",
+        standing.blockers,
+        0,
+        true,
+        suspendedAmong(standing.blockers),
+      );
     if (person.role === "ADMIN") {
       try {
         await requireAnotherOperator(tx, target.userId);

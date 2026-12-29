@@ -453,7 +453,7 @@ The same arguments, applied to the person the agent works for (`whoami`'s `user.
 { "deletion": { "id": "7", "requestedAt": "2026-11-21T12:00:00.000Z", "dueAt": "2026-12-21T12:00:00.000Z", "via": "web" }, "blockers": [], "hiddenBlockers": 0, "goesWith": [{ "id": "12", "slug": "so-eu", "name": "Só eu" }], "hiddenGoesWith": 1 }
 ```
 
-The same payload as `GET /api/v1/me/deletion` (fazer-ai/projects#942, docs/deletion.md), about the person the key works for: `deletion` is null when none is scheduled, `blockers` are the organizations where they are the only owner while other people are in it, and `goesWith` the ones where they are the only person, which are deleted with the account. Any key reads it, and is told by name only the organizations of its own, with how many others there are in `hiddenBlockers` and `hiddenGoesWith`.
+The same payload as `GET /api/v1/me/deletion` (fazer-ai/projects#942, docs/deletion.md), about the person the key works for: `deletion` is null when none is scheduled, `blockers` are the organizations where they are the only owner while other people are in it or it is suspended, and `goesWith` the ones where they are the only person, which are deleted with the account. Any key reads it, and is told by name only the organizations of its own, with how many others there are in `hiddenBlockers` and `hiddenGoesWith`.
 
 ### `account_deletion_schedule`
 
@@ -465,7 +465,7 @@ The same payload as `GET /api/v1/me/deletion` (fazer-ai/projects#942, docs/delet
 { "deletion": { "id": "7", "requestedAt": "2026-11-21T12:00:00.000Z", "dueAt": "2026-12-21T12:00:00.000Z", "via": "mcp" }, "goesWith": [], "hiddenGoesWith": 0 }
 ```
 
-Schedules the deletion of the owner's account for 30 days later, as `POST /api/v1/me/deletion` does. Needs `write`, the owner's handle typed again and `confirm: true`. Nothing is erased for 30 days, the owner is e-mailed at once and cancels it with a button. `conflict` with `organizations` and `hiddenOrganizations` (`account_deletion_sole_owner`) while the owner is the only owner of an organization with other people in it, `conflict` for the instance's only administrator or with one already scheduled, `unprocessable` for a handle that does not match. `goesWith` is optional: the ids from `account_deletion_get` the owner was told of. When this organization would go too and is not listed, nothing is scheduled (`account_deletion_goes_with_changed`, a `conflict` with the same two fields).
+Schedules the deletion of the owner's account for 30 days later, as `POST /api/v1/me/deletion` does. Needs `write`, the owner's handle typed again and `confirm: true`. Nothing is erased for 30 days, the owner is e-mailed at once and cancels it with a button. `conflict` with `organizations` and `hiddenOrganizations` (`account_deletion_sole_owner`) while the owner is the only owner of an organization with other people in it or of a suspended one, `conflict` for the instance's only administrator or with one already scheduled, `unprocessable` for a handle that does not match. `goesWith` is optional: the ids from `account_deletion_get` the owner was told of. When this organization would go too and is not listed, nothing is scheduled (`account_deletion_goes_with_changed`, a `conflict` with the same two fields).
 
 ### `account_deletion_cancel`
 

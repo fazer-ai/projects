@@ -38,7 +38,8 @@
     "deactivated": "Deactivated",
     "deletions": {
       "accountAlreadyScheduled": "The deletion of this account is already scheduled, for {{date}}.",
-      "accountBlocked": "@{{handle}} is the only owner of organizations that have other people in them or are suspended: {{names}}. Someone else must be an owner of each, or its deletion scheduled, before the account's deletion.",
+      "accountBlocked": "@{{handle}} is the only owner of organizations that have other people in them: {{names}}. Someone else must be an owner of each, or its deletion scheduled, before the account's deletion.",
+      "accountBlockedSuspended": "@{{handle}} is the only owner of suspended organizations: {{names}}. Reactivate each one, or schedule its deletion, before the account's deletion.",
       "accountGoesWith": "These organizations, where the person is alone, are deleted with the account, with all their content: {{names}}.",
       "accountGone": "Deleted account #{{id}}",
       "accountQuery": "Username or e-mail",

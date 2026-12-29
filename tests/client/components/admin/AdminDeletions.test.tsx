@@ -265,6 +265,42 @@ describe("AdminDeletions, an account", () => {
     expect(fake.writes()).toEqual([]);
   });
 
+  // NOTE: fazer-ai/projects#1610. Nobody can become an owner of a suspended organization.
+  test.each([
+    ["only a suspended one", false],
+    ["both kinds", true],
+  ])(
+    "the refusal tells the suspended organizations apart: %s",
+    async (_, both) => {
+      const acme = { id: "3", slug: "acme", name: "Acme", suspended: false };
+      const lua = { id: "4", slug: "lua", name: "Lua", suspended: true };
+      const fake = installFakeApi({
+        "GET /api/admin/deletions": () => ({
+          data: [],
+          total: 0,
+          page: 1,
+          pageSize: 20,
+          totalPages: 1,
+          mailEnabled: true,
+        }),
+        "GET /api/admin/deletions/accounts": () => ({
+          ...ana,
+          goesWith: [],
+          blockers: both ? [acme, lua] : [lua],
+        }),
+      });
+      restore = fake.restore;
+      mount();
+      await fillAccount("ana@example.com", "pedido por e-mail");
+      const said =
+        (await screen.findByText(/suspended organizations: Lua\. Reactivate/))
+          .textContent ?? "";
+      expect(said.includes("Someone else must be an owner")).toBe(both);
+      expect(said.includes("other people in them: Acme.")).toBe(both);
+      expect(fake.writes()).toEqual([]);
+    },
+  );
+
   test("an account with a deletion already open says so", async () => {
     const fake = installFakeApi({
       "GET /api/admin/deletions": () => ({

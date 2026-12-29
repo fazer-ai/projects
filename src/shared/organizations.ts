@@ -91,6 +91,18 @@ export async function lockOrganization(db: OrganizationClient, orgId: bigint) {
     throw new Error(`Organization ${orgId} does not exist`);
 }
 
+// NOTE: fazer-ai/projects#1610. The same lock on several at once, in one statement and by ascending id
+// (the rows are locked as the sort hands them out), so it never crosses another caller that locks them
+// one by one in that order. An organization that no longer exists is passed over.
+export async function lockOrganizations(
+  db: OrganizationClient,
+  orgIds: bigint[],
+) {
+  await db.$queryRaw`
+    SELECT "id" FROM "organizations" WHERE "id" = ANY(${orgIds}::bigint[])
+    ORDER BY "id" FOR NO KEY UPDATE`;
+}
+
 async function memberCount(db: OrganizationClient, orgId: bigint) {
   return db.organizationMember.count({ where: { orgId } });
 }

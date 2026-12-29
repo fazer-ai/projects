@@ -11,6 +11,7 @@ import { backgroundSettled } from "@/api/lib/background";
 import { clearMailOutbox, mailOutbox } from "@/api/lib/mail";
 import config from "@/config";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
+import { waitUntilBlocked } from "@/tests/utils/pg-waits";
 import { callTool } from "./helpers/mcp";
 import { dropOtherOrganizations } from "./helpers/organizations";
 import { api, json, sessionCookieFor, withCookie } from "./helpers/principals";
@@ -590,6 +591,107 @@ describeIntegration("scheduled account deletion", () => {
       "time-s",
     ]);
     expect((await schedule(asAna, "ana")).status).toBe(201);
+  });
+
+  // NOTE: fazer-ai/projects#1610. Nobody in a suspended organization can hand it over or delete it.
+  test("the refusal says what each kind of organization needs, and names none the credential may not know", async () => {
+    const { user: ana } = await signUp("ana@example.com", "time-a");
+    const { orgId: solo } = await signUp("ana2@example.com", "time-s");
+    const { user: bia, orgId: biaOrg } = await signUp(
+      "bia@example.com",
+      "time-b",
+    );
+    await join(solo, ana, "owner");
+    await prisma.organizationMember.deleteMany({
+      where: { orgId: solo, userId: { not: ana.id } },
+    });
+    await prisma.organization.update({
+      where: { id: solo },
+      data: { suspendedAt: new Date() },
+    });
+    const asAna = await headersFor(ana, "time-a");
+    const { token } = await mintKey(asAna, ["read", "write"]);
+    const refusal = async (headers: Record<string, string>) => {
+      const refused = await schedule(headers, "ana");
+      expect(refused.status).toBe(409);
+      return (await refused.json()) as {
+        error: string;
+        code: string;
+        organizations: State["blockers"];
+        hiddenOrganizations: number;
+      };
+    };
+
+    const alone = await refusal(asAna);
+    expect(alone.code).toBe("account_deletion_sole_owner");
+    expect(alone.error).toMatch(/suspended.*support/i);
+    expect(alone.error).not.toMatch(/other people|someone else/i);
+    const byKey = await refusal({ Authorization: `Bearer ${token}` });
+    expect(byKey).toEqual({
+      ...alone,
+      organizations: [],
+      hiddenOrganizations: 1,
+    });
+    const byTool = JSON.stringify(
+      await callTool(token, "account_deletion_schedule", {
+        confirmHandle: "ana",
+        confirm: true,
+      }),
+    );
+    expect(byTool).toContain(alone.error);
+    expect(byTool).not.toContain("time-s");
+
+    await join(biaOrg, ana, "owner");
+    await prisma.organizationMember.update({
+      where: { orgId_userId: { orgId: biaOrg, userId: bia.id } },
+      data: { role: "member" },
+    });
+    const both = await refusal(asAna);
+    expect(both.error).toMatch(/make someone else an owner/i);
+    expect(both.error).toMatch(/suspended.*support/i);
+    expect(both.organizations).toHaveLength(2);
+
+    await prisma.organization.update({
+      where: { id: solo },
+      data: { suspendedAt: null },
+    });
+    const active = await refusal(asAna);
+    expect(active.error).toMatch(/make someone else an owner/i);
+    expect(active.error).not.toMatch(/suspended|support/i);
+  });
+
+  // NOTE: fazer-ai/projects#1610. The purge of another organization of the person ends between the read
+  // of their memberships and the lock, which waits on it.
+  test("an organization that is gone by the time it is locked does not stop the schedule", async () => {
+    const { user: ana } = await signUp("ana@example.com", "time-a");
+    const gone = await prisma.organization.create({
+      data: {
+        slug: "gone",
+        name: "Gone",
+        members: { create: { userId: ana.id, role: "owner" } },
+      },
+    });
+    const asAna = await headersFor(ana, "time-a");
+    const held = Promise.withResolvers<number>();
+    const release = Promise.withResolvers<void>();
+    const purge = prisma.$transaction(
+      async (tx) => {
+        await tx.organizationMember.deleteMany({ where: { orgId: gone.id } });
+        await tx.organization.delete({ where: { id: gone.id } });
+        const [me] = await tx.$queryRaw<{ pid: number }[]>`
+          SELECT pg_backend_pid() AS pid`;
+        held.resolve(me?.pid ?? -1);
+        await release.promise;
+      },
+      { timeout: 20_000 },
+    );
+    const pid = await held.promise;
+    const scheduled = schedule(asAna, "ana");
+    const blocked = await waitUntilBlocked(prisma, pid, 1);
+    release.resolve();
+    await purge;
+    expect(blocked).toBeGreaterThanOrEqual(0);
+    expect((await scheduled).status).toBe(201);
   });
 
   test("organization 1 never goes with an account, even with its only person leaving", async () => {

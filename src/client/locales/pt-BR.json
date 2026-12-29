@@ -39,7 +39,8 @@
     "deactivated": "Conta desativada",
     "deletions": {
       "accountAlreadyScheduled": "A exclusão desta conta já está agendada para {{date}}.",
-      "accountBlocked": "@{{handle}} é a única pessoa dona destas organizações, que têm outros membros ou estão suspensas: {{names}}. Antes de excluir a conta, outra pessoa precisa virar dona de cada uma, ou a exclusão dela precisa ser agendada.",
+      "accountBlocked": "@{{handle}} é a única pessoa dona destas organizações, que têm outros membros: {{names}}. Antes de excluir a conta, outra pessoa precisa virar dona de cada uma, ou a exclusão dela precisa ser agendada.",
+      "accountBlockedSuspended": "@{{handle}} é a única pessoa dona destas organizações suspensas: {{names}}. Antes de excluir a conta, reative cada uma ou agende a exclusão dela.",
       "accountGoesWith": "Estas organizações, em que só essa pessoa está, serão excluídas junto com a conta, com todo o seu conteúdo: {{names}}.",
       "accountGone": "Conta excluída #{{id}}",
       "accountQuery": "Nome de usuário ou e-mail",

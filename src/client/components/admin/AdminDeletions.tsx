@@ -314,12 +314,28 @@ export function AdminDeletions() {
         return;
       }
       if (data.blockers.length > 0) {
+        // NOTE: fazer-ai/projects#1610. Nobody in a suspended organization can become its owner, so
+        // each kind is named with what the operator can do about it.
+        const active = data.blockers.filter((o) => !o.suspended);
+        const suspended = data.blockers.filter((o) => o.suspended);
+        const { handle } = data;
         setFormError(
-          t(
-            "admin.deletions.accountBlocked",
-            "@{{handle}} is the only owner of organizations that have other people in them or are suspended: {{names}}. Someone else must be an owner of each, or its deletion scheduled, before the account's deletion.",
-            { handle: data.handle, names: namesOf(data.blockers) },
-          ),
+          [
+            active.length > 0 &&
+              t(
+                "admin.deletions.accountBlocked",
+                "@{{handle}} is the only owner of organizations that have other people in them: {{names}}. Someone else must be an owner of each, or its deletion scheduled, before the account's deletion.",
+                { handle, names: namesOf(active) },
+              ),
+            suspended.length > 0 &&
+              t(
+                "admin.deletions.accountBlockedSuspended",
+                "@{{handle}} is the only owner of suspended organizations: {{names}}. Reactivate each one, or schedule its deletion, before the account's deletion.",
+                { handle, names: namesOf(suspended) },
+              ),
+          ]
+            .filter(Boolean)
+            .join(" "),
         );
         return;
       }
