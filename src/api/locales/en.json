@@ -1168,7 +1168,7 @@
         "summary": "Look up the account a handle or e-mail names"
       },
       "accountNotice": {
-        "description": "The signed-in person's open account deletion (`{ deletion }`, null when none), with no organization needed. The full state, with what blocks a new request, is `GET /v1/me/deletion`.",
+        "description": "The signed-in person's open account deletion (`{ deletion, timezone }`, `deletion` null when none), with no organization needed. `timezone` is the account's. The full state, with what blocks a new request, is `GET /v1/me/deletion`.",
         "summary": "Read the open deletion of my account (the web app's notice)"
       },
       "accountNoticeCancel": {

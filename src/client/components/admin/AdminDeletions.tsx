@@ -27,6 +27,7 @@ import { Skeleton } from "@/client/components/Skeleton";
 import { Tabs } from "@/client/components/Tabs";
 import { Textarea } from "@/client/components/Textarea";
 import { useToast } from "@/client/components/Toast";
+import { useMe } from "@/client/contexts/MeContext";
 import { announceOrganizationDeletionChanged } from "@/client/contexts/OrganizationDeletionContext";
 import { PageLoadError, usePagedList } from "@/client/hooks/usePagedList";
 import { api } from "@/client/lib/api";
@@ -68,6 +69,7 @@ function namesOf(organizations: { name: string }[]): string {
 // request received by e-mail, looked up by handle or e-mail address.
 export function AdminDeletions() {
   const { t, i18n } = useTranslation();
+  const { timezone } = useMe();
   const { showToast } = useToast();
   const [subject, setSubject] = useState<Subject>("organization");
   const [slug, setSlug] = useState("");
@@ -308,7 +310,7 @@ export function AdminDeletions() {
           t(
             "admin.deletions.accountAlreadyScheduled",
             "The deletion of this account is already scheduled, for {{date}}.",
-            { date: formatDate(data.deletion.dueAt, i18n.language) },
+            { date: formatDate(data.deletion.dueAt, i18n.language, timezone) },
           ),
         );
         return;
@@ -749,7 +751,11 @@ export function AdminDeletions() {
                             "Asked by {{name}} on {{date}}",
                             {
                               name: requester,
-                              date: formatDate(row.requestedAt, i18n.language),
+                              date: formatDate(
+                                row.requestedAt,
+                                i18n.language,
+                                timezone,
+                              ),
                             },
                           )}
                         </span>
@@ -762,10 +768,15 @@ export function AdminDeletions() {
                                 "admin.deletions.executedOnDue",
                                 "Due on {{due}}, deleted on {{date}}",
                                 {
-                                  due: formatDate(row.dueAt, i18n.language),
+                                  due: formatDate(
+                                    row.dueAt,
+                                    i18n.language,
+                                    timezone,
+                                  ),
                                   date: formatDate(
                                     row.executedAt,
                                     i18n.language,
+                                    timezone,
                                   ),
                                 },
                               )
@@ -777,6 +788,7 @@ export function AdminDeletions() {
                                     date: formatDate(
                                       row.canceledAt,
                                       i18n.language,
+                                      timezone,
                                     ),
                                     name:
                                       row.canceledVia === "operator"
@@ -793,7 +805,11 @@ export function AdminDeletions() {
                                   },
                                 )
                               : t("admin.deletions.dueOn", "Due on {{date}}", {
-                                  date: formatDate(row.dueAt, i18n.language),
+                                  date: formatDate(
+                                    row.dueAt,
+                                    i18n.language,
+                                    timezone,
+                                  ),
                                 })}
                         </span>
                         {row.objectsPending && (

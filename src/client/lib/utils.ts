@@ -30,12 +30,20 @@ function toDate(value: string | Date | null | undefined): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
+// NOTE: `timeZone`, when given, is the account's, so the day is the one an e-mail about it writes; the
+// browser's otherwise.
 export function formatDate(
   value: string | Date | null | undefined,
   locale: string,
+  timeZone?: string,
 ): string {
   const date = toDate(value);
-  return date ? date.toLocaleDateString(locale, { dateStyle: "medium" }) : "-";
+  if (!date) return "-";
+  try {
+    return date.toLocaleDateString(locale, { dateStyle: "medium", timeZone });
+  } catch {
+    return date.toLocaleDateString(locale, { dateStyle: "medium" });
+  }
 }
 
 // NOTE: a calendar date (`YYYY-MM-DD`) with no zone of its own, read at noon UTC and shown in UTC, so

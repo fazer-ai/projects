@@ -867,7 +867,10 @@ export const organizationDeletionController = new Elysia({
     async ({ getAuthUser }) => {
       const person = await getAuthUser();
       if (!person) throw new Error("requireSessionPerson let nobody through");
-      return { deletion: await openAccountDeletionOf(person.id) };
+      return {
+        deletion: await openAccountDeletionOf(person.id),
+        timezone: person.timezone,
+      };
     },
     {
       requireSessionPerson: true,
@@ -879,7 +882,7 @@ export const organizationDeletionController = new Elysia({
           ),
           docText(
             "openapi.deletion.accountNotice.description",
-            "The signed-in person's open account deletion (`{ deletion }`, null when none), with no organization needed. The full state, with what blocks a new request, is `GET /v1/me/deletion`.",
+            "The signed-in person's open account deletion (`{ deletion, timezone }`, `deletion` null when none), with no organization needed. `timezone` is the account's. The full state, with what blocks a new request, is `GET /v1/me/deletion`.",
           ),
         ),
         ...successResponses({

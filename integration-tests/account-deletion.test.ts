@@ -377,9 +377,15 @@ describeIntegration("scheduled account deletion", () => {
     await prisma.organizationMember.deleteMany({ where: { userId: ana.id } });
 
     const session = withCookie(await sessionCookieFor(ana));
-    const read = await okJson<{ deletion: { id: string } | null }>(
-      await api("/api/v1/me/account-deletion", { headers: session }),
-    );
+    await prisma.user.update({
+      where: { id: ana.id },
+      data: { timezone: "Pacific/Kiritimati" },
+    });
+    const read = await okJson<{
+      deletion: { id: string } | null;
+      timezone: string;
+    }>(await api("/api/v1/me/account-deletion", { headers: session }));
+    expect(read.timezone).toBe("Pacific/Kiritimati");
     expect(read.deletion?.id).toBe(created.deletion.id);
     expect(
       (

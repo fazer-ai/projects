@@ -41,6 +41,15 @@ describe("formatDate / formatDateTime", () => {
 
   // NOTE: Codex r3 on #1004. A zone this browser's time-zone data does not know threw in the middle of
   // a render; it falls back to the browser's own zone.
+  test("formatDate reads the day in the zone it is given, and in the local one when it knows none", () => {
+    const late = "2027-01-04T11:00:00.000Z";
+    expect(formatDate(late, "en-US", "Pacific/Kiritimati")).toBe("Jan 5, 2027");
+    expect(formatDate(late, "en-US", "Pacific/Pago_Pago")).toBe("Jan 4, 2027");
+    expect(formatDate(late, "en-US", "Mars/Olympus_Mons")).toBe(
+      formatDate(late, "en-US"),
+    );
+  });
+
   test("formatDateTime with a zone the runtime does not know falls back to the local zone, named", () => {
     const local = Intl.DateTimeFormat().resolvedOptions().timeZone;
     expect(formatDateTime(ISO, "en-US", "Mars/Olympus_Mons")).toBe(

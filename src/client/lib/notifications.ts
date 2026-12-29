@@ -88,6 +88,7 @@ export function exportRequestTarget(
   notification: Pick<Notification, "exportRequest">,
   t: TFunction,
   locale: string,
+  timeZone: string,
 ): string | null {
   const request = notification.exportRequest;
   if (!request) return null;
@@ -95,7 +96,7 @@ export function exportRequestTarget(
     return t(
       "inbox.exportRequest.targetDeletion",
       "Export my Pessoal before deletion on {{date}}",
-      { date: formatDate(request.deletionDueAt, locale) },
+      { date: formatDate(request.deletionDueAt, locale, timeZone) },
     );
   return t("inbox.exportRequest.target", "Export my Pessoal");
 }

@@ -26,6 +26,7 @@ import {
   IdentityProofFields,
   useIdentityProof,
 } from "@/client/components/IdentityProof";
+import { useMe } from "@/client/contexts/MeContext";
 import { useRefreshInView } from "@/client/hooks/useRefreshInView";
 import { api } from "@/client/lib/api";
 import {
@@ -68,6 +69,7 @@ function organizationSettingsHref(organization: Organization): string {
 
 export function AccountDeletionSection({ handle }: { handle: string }) {
   const { t, i18n } = useTranslation();
+  const { timezone } = useMe();
   const { showToast } = useToast();
   const scheduleModal = useModalController();
   const [cancelKeys] = useState(() => new SubmissionKeys());
@@ -192,12 +194,14 @@ export function AccountDeletionSection({ handle }: { handle: string }) {
           label={t(
             "account.deletion.scheduledLabel",
             "Deletion scheduled for {{date}}",
-            { date: formatDate(scheduled.dueAt, i18n.language) },
+            { date: formatDate(scheduled.dueAt, i18n.language, timezone) },
           )}
           description={t(
             "account.deletion.scheduledDescription",
             "Asked on {{date}}. Until then your account works as usual. Signing in does not cancel the deletion.",
-            { date: formatDate(scheduled.requestedAt, i18n.language) },
+            {
+              date: formatDate(scheduled.requestedAt, i18n.language, timezone),
+            },
           )}
         >
           <Button

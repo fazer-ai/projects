@@ -24,6 +24,7 @@ import {
   IdentityProofFields,
   useIdentityProof,
 } from "@/client/components/IdentityProof";
+import { useMe } from "@/client/contexts/MeContext";
 import { useOrganizationDeletion } from "@/client/contexts/OrganizationDeletionContext";
 import { api } from "@/client/lib/api";
 import {
@@ -51,6 +52,7 @@ export function OrganizationDeletionSection({
   isOwner: boolean;
 }) {
   const { t, i18n } = useTranslation();
+  const { timezone } = useMe();
   const { showToast } = useToast();
   const scheduleModal = useModalController();
   const [cancelKeys] = useState(() => new SubmissionKeys());
@@ -278,7 +280,7 @@ export function OrganizationDeletionSection({
             "organizations.deletion.scheduledLabel",
             "Deletion scheduled for {{date}}",
             {
-              date: formatDate(scheduled.dueAt, i18n.language),
+              date: formatDate(scheduled.dueAt, i18n.language, timezone),
             },
           )}
           description={
@@ -288,19 +290,35 @@ export function OrganizationDeletionSection({
                   "Asked by {{name}} on {{date}}. Until then the organization works as usual.",
                   {
                     name: requester,
-                    date: formatDate(scheduled.requestedAt, i18n.language),
+                    date: formatDate(
+                      scheduled.requestedAt,
+                      i18n.language,
+                      timezone,
+                    ),
                   },
                 )
               : scheduled.via === "operator"
                 ? t(
                     "organizations.deletion.scheduledBySupport",
                     "Scheduled by the support team on {{date}}, at an owner's request. Until then the organization works as usual.",
-                    { date: formatDate(scheduled.requestedAt, i18n.language) },
+                    {
+                      date: formatDate(
+                        scheduled.requestedAt,
+                        i18n.language,
+                        timezone,
+                      ),
+                    },
                   )
                 : t(
                     "organizations.deletion.scheduledByFormer",
                     "An owner who has since left the organization asked for the deletion on {{date}}. Until then the organization works as usual.",
-                    { date: formatDate(scheduled.requestedAt, i18n.language) },
+                    {
+                      date: formatDate(
+                        scheduled.requestedAt,
+                        i18n.language,
+                        timezone,
+                      ),
+                    },
                   )
           }
         >

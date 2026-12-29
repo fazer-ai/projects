@@ -8,6 +8,7 @@ import { PersonCard } from "@/client/components/people/PersonCard";
 import { useNudgeHold } from "@/client/components/reviews/useNudgeHold";
 import { useNudgeReview } from "@/client/components/reviews/useNudgeReview";
 import { Tooltip } from "@/client/components/Tooltip";
+import { useMe } from "@/client/contexts/MeContext";
 import { useNotifications } from "@/client/contexts/NotificationsContext";
 import {
   bugReportTarget,
@@ -38,6 +39,7 @@ export function NotificationItem({
   compact?: boolean;
 }) {
   const { t, i18n } = useTranslation();
+  const { timezone } = useMe();
   const unread = notification.readAt === null;
   const actor = notification.actor;
   const actorName = actor ? actor.name?.trim() || `@${actor.handle}` : null;
@@ -48,7 +50,7 @@ export function NotificationItem({
   const target = notification.task
     ? `#${notification.task.id} ${notification.task.title}`
     : (notification.project?.title ??
-      exportRequestTarget(notification, t, i18n.language) ??
+      exportRequestTarget(notification, t, i18n.language, timezone) ??
       bugReportTarget(notification, t) ??
       bugReportUpdateTarget(notification, t) ??
       storageTarget(notification, t, i18n.language) ??

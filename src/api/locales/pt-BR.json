@@ -1168,7 +1168,7 @@
         "summary": "Consultar a conta pelo nome de usuário ou e-mail"
       },
       "accountNotice": {
-        "description": "A exclusão de conta aberta da pessoa conectada (`{ deletion }`, null quando não há), sem precisar de organização. O estado completo, com o que impede um novo pedido, está em `GET /v1/me/deletion`.",
+        "description": "A exclusão de conta aberta da pessoa conectada (`{ deletion, timezone }`, `deletion` null quando não há), sem precisar de organização. `timezone` é o da conta. O estado completo, com o que impede um novo pedido, está em `GET /v1/me/deletion`.",
         "summary": "Ler a exclusão aberta da minha conta (o aviso do app web)"
       },
       "accountNoticeCancel": {

@@ -1,6 +1,7 @@
 import { TriangleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
+import { useMe } from "@/client/contexts/MeContext";
 import { useOrganizationDeletion } from "@/client/contexts/OrganizationDeletionContext";
 import { formatDate } from "@/client/lib/utils";
 
@@ -10,11 +11,12 @@ import { formatDate } from "@/client/lib/utils";
 // landed: what is known is from before it, so nothing is said until a read works (fazer-ai/projects#1587).
 export function OrganizationDeletionBanner() {
   const { t, i18n } = useTranslation();
+  const { timezone } = useMe();
   const { state, loadError } = useOrganizationDeletion();
 
   if (!state?.deletion || loadError?.outdated) return null;
   const { deletion } = state;
-  const date = formatDate(deletion.dueAt, i18n.language);
+  const date = formatDate(deletion.dueAt, i18n.language, timezone);
   // NOTE: who asked, as the settings view names them: the person while still a member, the support
   // team for an operator's request, or an owner who has since left.
   const text = deletion.requestedBy

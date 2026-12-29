@@ -33,6 +33,9 @@ export function AccountDeletionBanner() {
   const [deletion, setDeletion] = useState<
     AccountDeletionState["deletion"] | null
   >(null);
+  // NOTE: fazer-ai/projects#1626. The account's timezone comes with the date, not from `useMe()`, which
+  // knows none on the screen of no organization, where this notice also shows.
+  const [timezone, setTimezone] = useState<string>();
   const [canceling, setCanceling] = useState(false);
   const requestIdRef = useRef(0);
 
@@ -40,8 +43,10 @@ export function AccountDeletionBanner() {
     const requestId = ++requestIdRef.current;
     try {
       const { data } = await api.api.v1.me["account-deletion"].get();
-      if (requestId === requestIdRef.current && data && "deletion" in data)
+      if (requestId === requestIdRef.current && data && "deletion" in data) {
         setDeletion(data.deletion);
+        setTimezone(data.timezone);
+      }
     } catch {}
   }, []);
 
@@ -115,7 +120,7 @@ export function AccountDeletionBanner() {
           {t(
             "account.deletion.banner",
             "Your account will be deleted on {{date}}. Signing in does not cancel it.",
-            { date: formatDate(deletion.dueAt, i18n.language) },
+            { date: formatDate(deletion.dueAt, i18n.language, timezone) },
           )}
         </span>
         <Button
