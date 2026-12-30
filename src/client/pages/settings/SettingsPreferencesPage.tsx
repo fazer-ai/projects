@@ -5,7 +5,7 @@ import { SegmentedControl, Select } from "@/client/components";
 import { type Density, useDensity } from "@/client/contexts/DensityContext";
 import { useTheme } from "@/client/contexts/ThemeContext";
 import { isValidLanguageCode, LANGUAGES } from "@/client/lib/languages";
-import { saveEmailLocale } from "@/client/lib/notifications";
+import { saveLocale } from "@/client/lib/notifications";
 import { SettingsRow, SettingsSection } from "./SettingsSection";
 
 type ThemePreference = "auto" | "light" | "dark";
@@ -93,7 +93,7 @@ export function SettingsPreferencesPage() {
               onChange={(e) => {
                 void i18n.changeLanguage(e.target.value);
                 if (isValidLanguageCode(e.target.value))
-                  void saveEmailLocale(e.target.value);
+                  void saveLocale(e.target.value);
               }}
             >
               {LANGUAGES.map((lang) => (

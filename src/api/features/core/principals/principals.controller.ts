@@ -22,6 +22,7 @@ import {
   searchPeople,
   updateOwnProfile,
 } from "@/api/features/core/principals/principals.service";
+import { savedLocaleOf } from "@/api/features/notifications/preferences.service";
 import { authPlugin, type Principal } from "@/api/lib/auth";
 import { translate } from "@/api/lib/i18n";
 import { withRequestIdempotency } from "@/api/lib/idempotency";
@@ -117,7 +118,7 @@ export const principalsController = new Elysia({
           200: jsonResponse(
             docText(
               "openapi.principals.thePrincipal",
-              "The user, effective scopes and authentication mode (`WEB` for a session cookie or `API_KEY` for an API key), with the organization’s `slug`, `name`, `role` and `agentInstructions` (its rules for agents, null when it has none). The user’s local date is in `today`, and `todayWeekday` is its lowercase English weekday from `monday` to `sunday`. For agents, `user.owner` is a `PrincipalOwner` with the owner’s profile picture. For people, it is null.",
+              "The user, effective scopes and authentication mode (`WEB` for a session cookie or `API_KEY` for an API key), with the organization’s `slug`, `name`, `role` and `agentInstructions` (its rules for agents, null when it has none). The user’s local date is in `today`, and `todayWeekday` is its lowercase English weekday from `monday` to `sunday`. For agents, `user.owner` is a `PrincipalOwner` with the owner’s profile picture. For people, it is null. `locale` is the language the person uses the app in (for an agent, its owner’s): `en`, `pt-BR` or null when none was saved yet.",
             ),
           ),
         }),
@@ -148,6 +149,7 @@ export const principalsController = new Elysia({
         async (user, tx) => ({
           ...meBody(principal, user, await principalOwnerOf(user, tx)),
           organization: await organizationOfPrincipal(principal, tx),
+          locale: await savedLocaleOf(user.ownerId ?? user.id, tx),
         }),
       );
     },

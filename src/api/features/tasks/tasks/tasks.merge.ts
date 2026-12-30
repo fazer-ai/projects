@@ -15,6 +15,7 @@ import {
   recordActivities,
   recordActivity,
 } from "@/api/features/core/activity/activity.service";
+import { savedLocaleOf } from "@/api/features/notifications/preferences.service";
 import {
   closesSubtaskCycle,
   TASK_LINK_TREE_LOCK_KEY,
@@ -49,7 +50,7 @@ import {
   taskVisibleWhere,
 } from "@/api/features/tasks/tasks/tasks.service";
 import { NumberLookup } from "@/api/lib/entity-numbers";
-import { translate } from "@/api/lib/i18n";
+import { inLocale, requestLocale, translate } from "@/api/lib/i18n";
 import prisma from "@/api/lib/prisma";
 import type { TransactionClient } from "@/api/lib/tx";
 import en from "@/api/locales/en.json";
@@ -319,7 +320,8 @@ const NUMBERED_HEADING = new RegExp(
   "gm",
 );
 
-// NOTE: The heading of the source's description in the target's, in the caller's language. With no
+// NOTE: The heading of the source's description in the target's, in the language `translate` answers
+// in where it is called. With no
 // number (`sourceNumber` null), the headings of earlier merges the source's description carries lose
 // theirs too: they name tasks the target's readers may not see.
 function mergedDescription(
@@ -621,10 +623,18 @@ async function planMerge(
             kinds.get(target.projectId) === "STANDARD" &&
             kinds.get(source.projectId) !== "STANDARD"
           ))));
-  const description = mergedDescription(
-    target.description,
-    source.description,
-    namesSource ? source.number : null,
+  // NOTE: fazer-ai/projects#1375. The heading stays in the task, so an agent, whose client names no
+  // language, writes it in its owner's.
+  const ownerLocale =
+    viewer.visibleAs === viewer.userId
+      ? null
+      : await savedLocaleOf(viewer.visibleAs, db);
+  const description = inLocale(ownerLocale ?? requestLocale(), () =>
+    mergedDescription(
+      target.description,
+      source.description,
+      namesSource ? source.number : null,
+    ),
   );
   let allowed = true;
   if (widensAudience) {

@@ -1687,7 +1687,9 @@ model NotificationPreference {
   // `bugReportWeb` is a column.
   emailSince           Json               @default("{}") @map("email_since")
   // NOTE: fazer-ai/projects#1377. The language of those emails, the app's when the person last changed
-  // these preferences or the language on a screen. Null (API or MCP only) reads as Portuguese.
+  // these preferences or the language on a screen, or first opened the app (fazer-ai/projects#1375: it is
+  // also the language their agents write a merge's heading in). Null (API or MCP only) reads as
+  // Portuguese in the emails.
   emailLocale          String?            @map("email_locale")
   createdAt            DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt            DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)

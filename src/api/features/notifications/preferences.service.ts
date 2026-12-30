@@ -1,6 +1,6 @@
 import type { NotificationKind } from "@/../generated/prisma/client";
 import { entitlementsOf } from "@/api/features/plans/plans";
-import type { Locale } from "@/api/lib/i18n";
+import { LOCALES, type Locale } from "@/api/lib/i18n";
 import { currentOrgContext } from "@/api/lib/org-context";
 import prisma from "@/api/lib/prisma";
 import type { TransactionClient } from "@/api/lib/tx";
@@ -183,6 +183,20 @@ export async function preferencesFor(
   db: Db = prisma,
 ): Promise<Preferences> {
   return (await preferencesOf([userId], db)).get(userId) ?? defaults();
+}
+
+// NOTE: fazer-ai/projects#1375. The language the person uses the app in, null until a screen or a client
+// saved one. It lives with the preferences because the emails were its first reader (#1377). An agent
+// has none of its own: whoever reads it passes the owner's id.
+export async function savedLocaleOf(
+  personId: bigint,
+  db: Db = prisma,
+): Promise<Locale | null> {
+  const row = await db.notificationPreference.findUnique({
+    where: { userId: personId },
+    select: { emailLocale: true },
+  });
+  return LOCALES.find((locale) => locale === row?.emailLocale) ?? null;
 }
 
 // NOTE: The shape the API answers with: per event, each channel as a boolean, which is how a screen

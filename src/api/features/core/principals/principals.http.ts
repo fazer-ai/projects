@@ -19,6 +19,7 @@ import {
   principalOwnerOf,
   todayIn,
 } from "@/api/features/core/principals/principals.service";
+import { savedLocaleOf } from "@/api/features/notifications/preferences.service";
 import type { Principal } from "@/api/lib/auth";
 import { clock } from "@/api/lib/clock";
 import { translate } from "@/api/lib/i18n";
@@ -114,13 +115,15 @@ export async function organizationOfPrincipal(
 }
 
 export async function whoamiOf(principal: Principal) {
-  const [owner, organization] = await Promise.all([
+  const [owner, organization, locale] = await Promise.all([
     principalOwnerOf(principal.user),
     organizationOfPrincipal(principal),
+    savedLocaleOf(principal.user.ownerId ?? principal.user.id),
   ]);
   return {
     ...meBody(principal, principal.user, owner),
     organization,
+    locale,
   };
 }
 

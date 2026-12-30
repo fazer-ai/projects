@@ -36,7 +36,7 @@ import {
   refreshMyBugReportUpdates,
   useMyBugReportUpdates,
 } from "@/client/lib/myBugReportUpdates";
-import { saveEmailLocale } from "@/client/lib/notifications";
+import { saveLocale } from "@/client/lib/notifications";
 import { promptInstall } from "@/client/lib/pwa";
 import { cn } from "@/client/lib/utils";
 
@@ -147,7 +147,7 @@ export function UserMenu() {
       value={i18n.language}
       onValueChange={(value) => {
         void i18n.changeLanguage(value);
-        if (isValidLanguageCode(value)) void saveEmailLocale(value);
+        if (isValidLanguageCode(value)) void saveLocale(value);
       }}
     >
       {LANGUAGES.map((lang) => (

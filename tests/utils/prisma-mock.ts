@@ -293,6 +293,9 @@ export const mockOrganizationMemberFindUnique =
 // names it).
 export const mockOrganizationFindUnique =
   mock<(args?: unknown) => Promise<unknown>>();
+// NOTE: no row by default: a person who saved no preference (fazer-ai/projects#1375, `savedLocaleOf`).
+export const mockNotificationPreferenceFindUnique =
+  mock<(args?: unknown) => Promise<unknown>>();
 export const mockOrganizationMemberCount =
   mock<(args?: unknown) => Promise<number>>();
 // NOTE: fazer-ai/projects#649: the organizations a person is in (`/auth/me`'s list); none by default.
@@ -507,6 +510,9 @@ function applyDefaultPrismaMockImplementations() {
   mockOrganizationMemberFindUnique.mockImplementation(() =>
     Promise.resolve({ role: "member" }),
   );
+  mockNotificationPreferenceFindUnique.mockImplementation(() =>
+    Promise.resolve(null),
+  );
   mockOrganizationFindUnique.mockImplementation(() =>
     Promise.resolve({ slug: "org" }),
   );
@@ -666,6 +672,9 @@ interface PrismaMockClient {
   };
   organization: {
     findUnique: typeof mockOrganizationFindUnique;
+  };
+  notificationPreference: {
+    findUnique: typeof mockNotificationPreferenceFindUnique;
   };
   organizationMember: {
     findUnique: typeof mockOrganizationMemberFindUnique;
@@ -828,6 +837,9 @@ export const prismaMock: PrismaMockClient = {
   organization: {
     findUnique: mockOrganizationFindUnique,
   },
+  notificationPreference: {
+    findUnique: mockNotificationPreferenceFindUnique,
+  },
   organizationMember: {
     findUnique: mockOrganizationMemberFindUnique,
     findMany: mockOrganizationMemberFindMany,
@@ -974,6 +986,7 @@ export function resetPrismaMocks() {
   mockOrganizationMemberCount.mockReset();
   mockOrganizationMemberFindMany.mockReset();
   mockOrganizationMemberFindUnique.mockReset();
+  mockNotificationPreferenceFindUnique.mockReset();
   mockOrganizationFindUnique.mockReset();
   mockOrganizationMemberCreate.mockReset();
   mockOrganizationMemberUpsert.mockReset();

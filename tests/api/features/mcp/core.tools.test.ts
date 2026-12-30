@@ -91,6 +91,7 @@ describe("the core tools", () => {
       // NOTE: fazer-ai/projects#651. Where the credential acts and the owner's role there, read from
       // the principal's organization (the mock's organization 1 and its member row).
       organization: { slug: "org", role: "member" },
+      locale: null,
     });
   });
 

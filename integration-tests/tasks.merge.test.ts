@@ -232,6 +232,108 @@ describeIntegration("task merge (#1241)", () => {
     expect(pt.task.description).toBe(`## Mesclada de #${s3.id}\n\ntexto`);
   });
 
+  // NOTE: fazer-ai/projects#1375. An agent's client names no language, so what it writes into the task
+  // is in the one its owner uses the app in; a person's screen keeps naming its own.
+  test("an agent writes the heading in its owner's language, with and without the number, and a person in the request's (bug: English in the tasks of a team that works in Portuguese)", async () => {
+    const s = await scene();
+    const token = (
+      await createKeyByCookie(await sessionCookieFor(s.gabriel), {
+        name: "mcp",
+        scopes: ["read", "write"],
+      })
+    ).token;
+    const mergeByAgent = async (sourceId: string, intoId: string) => {
+      const { audienceKey } = await toolData<{ audienceKey: string | null }>(
+        token,
+        "task_merge",
+        { taskId: sourceId, intoId, dryRun: true },
+      );
+      await toolData(token, "task_merge", {
+        taskId: sourceId,
+        intoId,
+        ...(audienceKey === null ? {} : { confirmAudience: audienceKey }),
+      });
+      return (await readTask(s.asGabriel, intoId)).description;
+    };
+    const pair = async () =>
+      [
+        await s.task("Fonte", { description: "texto" }),
+        await s.task("Alvo"),
+      ] as const;
+    const localeSeen = async (headers: Headers) =>
+      (
+        await okJson<{ locale: string | null }>(
+          await api("/api/v1/me", { headers }),
+        )
+      ).locale;
+    const asAgent = { authorization: `Bearer ${token}` };
+
+    // NOTE: with none saved, what the request says, as before.
+    expect(await localeSeen(s.asGabriel)).toBeNull();
+    expect(await localeSeen(asAgent)).toBeNull();
+    const [unset, unsetInto] = await pair();
+    expect(await mergeByAgent(unset.id, unsetInto.id)).toBe(
+      `## Merged from #${unset.id}\n\ntexto`,
+    );
+
+    await okJson(
+      await json(
+        "/api/v1/me/notification-preferences",
+        "PATCH",
+        { locale: "pt-BR" },
+        s.asGabriel,
+      ),
+    );
+    expect(await localeSeen(s.asGabriel)).toBe("pt-BR");
+    expect(await localeSeen(asAgent)).toBe("pt-BR");
+    expect(await localeSeen(s.asLucas)).toBeNull();
+    const [numbered, numberedInto] = await pair();
+    expect(await mergeByAgent(numbered.id, numberedInto.id)).toBe(
+      `## Mesclada de #${numbered.id}\n\ntexto`,
+    );
+    const secret = await createProject(s.asGabriel, {
+      title: "Segredo",
+      isPrivate: true,
+    });
+    const hidden = await createTask(s.asGabriel, {
+      title: "Privada",
+      projectId: secret.id,
+      description: "texto",
+    });
+    const open = await s.task("Pública");
+    const heading = await mergeByAgent(hidden.id, open.id);
+    expect(heading).toStartWith("## Mesclada de ");
+    expect(heading).not.toContain(hidden.id);
+
+    const [byPerson, byPersonInto] = await pair();
+    const inEnglish = await mergeOk(
+      { ...s.asGabriel, "accept-language": "en" },
+      byPerson.id,
+      byPersonInto.id,
+    );
+    expect(inEnglish.task.description).toBe(
+      `## Merged from #${byPerson.id}\n\ntexto`,
+    );
+
+    await okJson(
+      await json(
+        "/api/v1/me/notification-preferences",
+        "PATCH",
+        { locale: "en" },
+        s.asGabriel,
+      ),
+    );
+    const [english, englishInto] = await pair();
+    const res = await merge(
+      { ...asAgent, "accept-language": "pt-BR" },
+      english.id,
+      { intoId: englishInto.id },
+    );
+    expect((await okJson<MergeAnswer>(res)).task.description).toBe(
+      `## Merged from #${english.id}\n\ntexto`,
+    );
+  });
+
   test("comments move in date order with their replies, each marked with the task it came from (bug: replies left behind, order lost, or no trace of where a comment was written)", async () => {
     const s = await scene();
     const source = await s.task("Fonte");

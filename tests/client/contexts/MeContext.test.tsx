@@ -1,7 +1,9 @@
 /// <reference lib="dom" />
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
+import i18n from "@/client/lib/i18n";
+import { OFFLINE_CACHED_HEADER } from "@/client/lib/offlineCache";
 import { stubModule } from "@/tests/utils/stub-module";
 import { installFakeApi } from "../utils/fakeApi";
 
@@ -75,6 +77,49 @@ describe("MeProvider", () => {
     });
     expect(calls).toBe(2);
     expect(timezone).toBe("Pacific/Auckland");
+  });
+
+  // NOTE: fazer-ai/projects#1375.
+  test("the app saves its language for a person with none, once, and leaves a saved one alone (bug: an old offline copy overwriting the language chosen elsewhere)", async () => {
+    setPageOrganizationSlugForTests("org");
+    let locale: string | null = "en";
+    let copied: Record<string, string> = {};
+    const api = installFakeApi({
+      "GET /api/v1/me": () =>
+        new Response(
+          JSON.stringify({
+            user: { id: "1", kind: "HUMAN", timezone: "UTC" },
+            locale,
+          }),
+          { headers: { "content-type": "application/json", ...copied } },
+        ),
+      "PATCH /api/v1/me/notification-preferences": () => ({}),
+    });
+    restore = api.restore;
+    const reread = () =>
+      act(async () => {
+        window.dispatchEvent(new Event("focus"));
+      });
+    render(
+      <MeProvider>
+        <Probe />
+      </MeProvider>,
+    );
+    await act(async () => {});
+    expect(api.writes()).toEqual([]);
+    // NOTE: an offline copy may hold a null from before the person chose a language on another device.
+    locale = null;
+    copied = { [OFFLINE_CACHED_HEADER]: new Date().toISOString() };
+    await reread();
+    expect(api.writes()).toEqual([]);
+    copied = {};
+    await reread();
+    await reread();
+    await waitFor(() =>
+      expect(api.writes().map((c) => [c.path, c.body])).toEqual([
+        ["/api/v1/me/notification-preferences", { locale: i18n.language }],
+      ]),
+    );
   });
 
   test("a page with no organization in its address never asks for the principal", async () => {

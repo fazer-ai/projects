@@ -5,12 +5,16 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
 } from "react";
 import { useAuth } from "@/client/contexts/AuthContext";
 import { useResource } from "@/client/hooks/useResource";
 import { onReconnectPaced } from "@/client/lib/connectivity";
+import i18n from "@/client/lib/i18n";
+import { isValidLanguageCode } from "@/client/lib/languages";
+import { saveLocale } from "@/client/lib/notifications";
 import { pageOrganizationSlug } from "@/client/lib/pageOrganization";
-import { fetchMe, type Me } from "@/client/lib/tasks";
+import { fetchMe, isFromCopy, type Me } from "@/client/lib/tasks";
 
 interface MeContextValue {
   me: Me | undefined;
@@ -80,6 +84,18 @@ export function MeProvider({ children }: { children: ReactNode }) {
   }, [asks, reload]);
 
   const me = asks ? resource.data : undefined;
+  // NOTE: fazer-ai/projects#1375. The server learns the person's language the first time the app opens
+  // for them, not only when they change it. Once per person and page load: a save that failed is tried
+  // on the next one.
+  // An offline copy may hold a null from before the person chose a language elsewhere, so only an
+  // answer of the server's counts.
+  const localeSavedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (me?.locale !== null || isFromCopy(me)) return;
+    if (localeSavedFor.current === me.user.id) return;
+    localeSavedFor.current = me.user.id;
+    if (isValidLanguageCode(i18n.language)) void saveLocale(i18n.language);
+  }, [me]);
   const meSettled = !asks || !resource.loading || resource.error !== null;
   const refresh = useCallback(() => reload(), [reload]);
   const value = useMemo<MeContextValue>(

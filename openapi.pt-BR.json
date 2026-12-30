@@ -6930,7 +6930,7 @@
         "description": "Retorna a identidade e os escopos efetivos da pessoa ou do agente autenticado na organização em que a credencial atua. Para um agente, o papel na organização é o de seu dono.",
         "responses": {
           "200": {
-            "description": "O usuário, os escopos efetivos e o modo de autenticação (`WEB` para cookie de sessão ou `API_KEY` para chave de API), com `slug`, `name`, `role` e `agentInstructions` (as regras dela para agentes, null quando não há) da organização. A data local do usuário fica em `today`, e `todayWeekday` traz o dia da semana em inglês e em minúsculas, de `monday` a `sunday`. Para agentes, `user.owner` é um `PrincipalOwner` com a foto de perfil do dono. Para pessoas, o campo é null."
+            "description": "O usuário, os escopos efetivos e o modo de autenticação (`WEB` para cookie de sessão ou `API_KEY` para chave de API), com `slug`, `name`, `role` e `agentInstructions` (as regras dela para agentes, null quando não há) da organização. A data local do usuário fica em `today`, e `todayWeekday` traz o dia da semana em inglês e em minúsculas, de `monday` a `sunday`. Para agentes, `user.owner` é um `PrincipalOwner` com a foto de perfil do dono. Para pessoas, o campo é null. `locale` é o idioma em que a pessoa usa o app (para um agente, o do dono): `en`, `pt-BR` ou null quando nenhum foi salvo ainda."
           },
           "401": {
             "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
@@ -49747,7 +49747,7 @@
         "description": "Consulta as preferências de notificação de cada evento. Por padrão, todos os eventos geram notificações web. O Web Push fica desativado por padrão e exige configuração no servidor e ativação no navegador que recebe as notificações (`GET /me/push`), e o e-mail fica desativado por padrão.",
         "responses": {
           "200": {
-            "description": "Retorna `{ locale, channels: { <kind>: { web, push, email } }, available: { email } }`, com um indicador para cada canal de entrega de cada tipo de evento (`bug_report` não tem `email`). `locale` é o idioma dos e-mails, e `available.email` diz se este servidor envia e-mail."
+            "description": "Retorna `{ locale, channels: { <kind>: { web, push, email } }, available: { email } }`, com um indicador para cada canal de entrega de cada tipo de evento (`bug_report` não tem `email`). `locale` é o idioma dos e-mails e do título que um agente da pessoa escreve na tarefa quando mescla outra nela (sem nenhum salvo, esse título segue a requisição, e `GET /me` responde `locale: null`), e `available.email` diz se este servidor envia e-mail."
           },
           "401": {
             "description": "Não autorizado. As credenciais estão ausentes ou são inválidas.",
@@ -49832,7 +49832,7 @@
           "Notifications"
         ],
         "summary": "Alterar minhas preferências de notificação",
-        "description": "Atualiza as preferências de notificação de quem faz a chamada e preserva as configurações dos eventos ou canais omitidos na requisição. Desligar o e-mail de um evento cancela os e-mails que ainda não saíram. `locale` define o idioma dos e-mails.",
+        "description": "Atualiza as preferências de notificação de quem faz a chamada e preserva as configurações dos eventos ou canais omitidos na requisição. Desligar o e-mail de um evento cancela os e-mails que ainda não saíram. `locale` define o idioma dos e-mails e do título que um agente da pessoa escreve na tarefa quando mescla outra nela.",
         "requestBody": {
           "required": true,
           "content": {

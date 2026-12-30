@@ -6930,7 +6930,7 @@
         "description": "Returns the identity and effective scopes of the authenticated person or agent in the organization where the credential acts. For an agent, the organization role is its owner's role.",
         "responses": {
           "200": {
-            "description": "The user, effective scopes and authentication mode (`WEB` for a session cookie or `API_KEY` for an API key), with the organization’s `slug`, `name`, `role` and `agentInstructions` (its rules for agents, null when it has none). The user’s local date is in `today`, and `todayWeekday` is its lowercase English weekday from `monday` to `sunday`. For agents, `user.owner` is a `PrincipalOwner` with the owner’s profile picture. For people, it is null."
+            "description": "The user, effective scopes and authentication mode (`WEB` for a session cookie or `API_KEY` for an API key), with the organization’s `slug`, `name`, `role` and `agentInstructions` (its rules for agents, null when it has none). The user’s local date is in `today`, and `todayWeekday` is its lowercase English weekday from `monday` to `sunday`. For agents, `user.owner` is a `PrincipalOwner` with the owner’s profile picture. For people, it is null. `locale` is the language the person uses the app in (for an agent, its owner’s): `en`, `pt-BR` or null when none was saved yet."
           },
           "401": {
             "description": "Unauthorized: missing or invalid credentials.",
@@ -49747,7 +49747,7 @@
         "description": "Reads notification preferences for each event. By default, all events generate web notifications. Web Push is off by default and requires both server configuration and activation in the receiving browser (`GET /me/push`), and email is off by default.",
         "responses": {
           "200": {
-            "description": "Returns `{ locale, channels: { <kind>: { web, push, email } }, available: { email } }`, with a flag for each delivery channel of each event kind (`bug_report` has no `email`). `locale` is the language of the emails, and `available.email` tells whether this server sends email."
+            "description": "Returns `{ locale, channels: { <kind>: { web, push, email } }, available: { email } }`, with a flag for each delivery channel of each event kind (`bug_report` has no `email`). `locale` is the language of the emails and of the heading an agent of the person writes into a task it merges (with none saved, that heading follows the request, and `GET /me` answers `locale: null`), and `available.email` tells whether this server sends email."
           },
           "401": {
             "description": "Unauthorized: missing or invalid credentials.",
@@ -49832,7 +49832,7 @@
           "Notifications"
         ],
         "summary": "Change my notification preferences",
-        "description": "Updates the caller's notification preferences and preserves the settings for any event or channel omitted from the request. Turning email off for an event cancels the emails still waiting to go. `locale` sets the language of the emails.",
+        "description": "Updates the caller's notification preferences and preserves the settings for any event or channel omitted from the request. Turning email off for an event cancels the emails still waiting to go. `locale` sets the language of the emails and of the heading an agent of the person writes into a task it merges.",
         "requestBody": {
           "required": true,
           "content": {

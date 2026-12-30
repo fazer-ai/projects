@@ -135,7 +135,7 @@ fazer-ai/projects#1345. An organization writes rules for every agent that works 
 
 | Tool | Scope | What it does | REST twin |
 | --- | --- | --- | --- |
-| `whoami` | read | who the key acts as (an agent with its `owner`), its scopes, `today` in the user's timezone and its weekday, and the organization it acts in (`organization`: `slug`, `name`, the owner's role there) | `GET /me` |
+| `whoami` | read | who the key acts as (an agent with its `owner`), its scopes, `today` in the user's timezone and its weekday, and the organization it acts in (`organization`: `slug`, `name`, the owner's role there), and `locale`, the language the owner uses the app in | `GET /me` |
 | `people_search` | read | humans and agents by name, email or handle | `GET /people` |
 | `organization_get` | read | the organization the key acts in, its slug and the owner's role there | `GET /organization` |
 | `organization_members_list` | read | the organization's members, their roles and their agents | `GET /organization/members` |
@@ -315,7 +315,8 @@ Task payloads below are abridged to the fields that matter for the example; `tas
   "scopes": ["read", "write"],
   "today": "2026-09-23",
   "todayWeekday": "wednesday",
-  "organization": { "slug": "fazer-ai", "name": "fazer.ai", "role": "owner", "agentInstructions": "- Ask for a review when the work is ready." }
+  "organization": { "slug": "fazer-ai", "name": "fazer.ai", "role": "owner", "agentInstructions": "- Ask for a review when the work is ready." },
+  "locale": "pt-BR"
 }
 ```
 

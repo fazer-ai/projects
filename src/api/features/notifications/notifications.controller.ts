@@ -552,7 +552,7 @@ export const notificationsController = new Elysia({
           200: jsonResponse(
             docText(
               "openapi.notifications.thePreferences",
-              "Returns `{ locale, channels: { <kind>: { web, push, email } }, available: { email } }`, with a flag for each delivery channel of each event kind (`bug_report` has no `email`). `locale` is the language of the emails, and `available.email` tells whether this server sends email.",
+              "Returns `{ locale, channels: { <kind>: { web, push, email } }, available: { email } }`, with a flag for each delivery channel of each event kind (`bug_report` has no `email`). `locale` is the language of the emails and of the heading an agent of the person writes into a task it merges (with none saved, that heading follows the request, and `GET /me` answers `locale: null`), and `available.email` tells whether this server sends email.",
             ),
           ),
         }),
@@ -597,7 +597,7 @@ export const notificationsController = new Elysia({
           ),
           docText(
             "openapi.notifications.changeMyNotificationPreferences.description",
-            "Updates the caller's notification preferences and preserves the settings for any event or channel omitted from the request. Turning email off for an event cancels the emails still waiting to go. `locale` sets the language of the emails.",
+            "Updates the caller's notification preferences and preserves the settings for any event or channel omitted from the request. Turning email off for an event cancels the emails still waiting to go. `locale` sets the language of the emails and of the heading an agent of the person writes into a task it merges.",
           ),
         ),
         ...successResponses({

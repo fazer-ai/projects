@@ -1581,7 +1581,7 @@
         "summary": "Arquivar notificações"
       },
       "changeMyNotificationPreferences": {
-        "description": "Atualiza as preferências de notificação de quem faz a chamada e preserva as configurações dos eventos ou canais omitidos na requisição. Desligar o e-mail de um evento cancela os e-mails que ainda não saíram. `locale` define o idioma dos e-mails.",
+        "description": "Atualiza as preferências de notificação de quem faz a chamada e preserva as configurações dos eventos ou canais omitidos na requisição. Desligar o e-mail de um evento cancela os e-mails que ainda não saíram. `locale` define o idioma dos e-mails e do título que um agente da pessoa escreve na tarefa quando mescla outra nela.",
         "summary": "Alterar minhas preferências de notificação"
       },
       "countMyUnreadNotifications": {
@@ -1615,7 +1615,7 @@
         "description": "Consulta as preferências de notificação de cada evento. Por padrão, todos os eventos geram notificações web. O Web Push fica desativado por padrão e exige configuração no servidor e ativação no navegador que recebe as notificações (`GET /me/push`), e o e-mail fica desativado por padrão.",
         "summary": "Consultar minhas preferências de notificação"
       },
-      "thePreferences": "Retorna `{ locale, channels: { <kind>: { web, push, email } }, available: { email } }`, com um indicador para cada canal de entrega de cada tipo de evento (`bug_report` não tem `email`). `locale` é o idioma dos e-mails, e `available.email` diz se este servidor envia e-mail.",
+      "thePreferences": "Retorna `{ locale, channels: { <kind>: { web, push, email } }, available: { email } }`, com um indicador para cada canal de entrega de cada tipo de evento (`bug_report` não tem `email`). `locale` é o idioma dos e-mails e do título que um agente da pessoa escreve na tarefa quando mescla outra nela (sem nenhum salvo, esse título segue a requisição, e `GET /me` responde `locale: null`), e `available.email` diz se este servidor envia e-mail.",
       "thePreferencesAfterTheChange": "As preferências após a alteração.",
       "theUnreadCount": "A contagem de notificações não lidas."
     },
@@ -1844,7 +1844,7 @@
       "theOwnerSPictureDrawn": "A foto do dono, exibida em um selo no avatar do agente, ou null se não houver foto.",
       "thePersonAfterThePatch": "Os dados da pessoa após o PATCH.",
       "thePersonAnAgentWorks": "A pessoa para quem o agente trabalha. Toda resposta que inclui uma identidade traz esse campo como `owner`, com valor null quando a identidade é de uma pessoa.",
-      "thePrincipal": "O usuário, os escopos efetivos e o modo de autenticação (`WEB` para cookie de sessão ou `API_KEY` para chave de API), com `slug`, `name`, `role` e `agentInstructions` (as regras dela para agentes, null quando não há) da organização. A data local do usuário fica em `today`, e `todayWeekday` traz o dia da semana em inglês e em minúsculas, de `monday` a `sunday`. Para agentes, `user.owner` é um `PrincipalOwner` com a foto de perfil do dono. Para pessoas, o campo é null.",
+      "thePrincipal": "O usuário, os escopos efetivos e o modo de autenticação (`WEB` para cookie de sessão ou `API_KEY` para chave de API), com `slug`, `name`, `role` e `agentInstructions` (as regras dela para agentes, null quando não há) da organização. A data local do usuário fica em `today`, e `todayWeekday` traz o dia da semana em inglês e em minúsculas, de `monday` a `sunday`. Para agentes, `user.owner` é um `PrincipalOwner` com a foto de perfil do dono. Para pessoas, o campo é null. `locale` é o idioma em que a pessoa usa o app (para um agente, o do dono): `en`, `pt-BR` ou null quando nenhum foi salvo ainda.",
       "thePrincipalAfterThePatch": "A identidade após o PATCH.",
       "theUpdatedAgent": "O agente atualizado.",
       "updateMyOwnerSProfile": {
