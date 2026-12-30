@@ -14,6 +14,7 @@ import {
   Id,
   IdParam,
   mergedCode,
+  ruleRefused,
   taskPathId,
   taskWrite,
   taskWriteErrors,
@@ -408,6 +409,7 @@ export const reviewsController = new Elysia({
       },
       response: {
         ...errors(401, 403, 404, 422, 503),
+        ...ruleRefused(),
         409: t.Object(
           {
             error: t.String(),

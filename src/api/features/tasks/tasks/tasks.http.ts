@@ -47,6 +47,7 @@ import {
   type StatusRule,
   StatusRuleError,
 } from "@/api/features/tasks/statuses/statuses.service";
+import { REFUSAL_CODES } from "@/api/features/tasks/tasks/refusal-codes";
 import { IdSetConflictError } from "@/api/features/tasks/tasks/tasks.rules";
 import {
   hideUnreadableAgentSessions,
@@ -143,11 +144,44 @@ function mergedConflict() {
   );
 }
 
-// `errors(...)` for a route that writes to a task: its 409 also says `code`.
+// NOTE: fazer-ai/projects#727. The 422 of a route that answers through `tasksRefusal`. `code` has to be in
+// the schema, or Elysia drops it from the answer, and it is a string rather than a union, so a code left
+// out of a list can never turn a refusal into a response that fails its own schema.
+export function ruleRefused(description?: string) {
+  return {
+    422: t.Object(
+      {
+        error: t.String(),
+        code: t.Optional(
+          t.String({
+            description: docText(
+              "openapi.tasks.refusalCode",
+              "The rule that refused the request, the same in every language. Left out when the request fails its schema or repeats an Idempotency-Key with another body. The Tasks tag lists the values.",
+            ),
+          }),
+        ),
+      },
+      {
+        description:
+          description ??
+          docText(
+            "openapi.tasks.ruleRefused",
+            "Unprocessable: a rule refused the request (`code` names it), or the request failed its schema.",
+          ),
+      },
+    ),
+  };
+}
+
+function ruleRefusal(error: string, code: string) {
+  return { status: 422, error, extra: { code } };
+}
+
+// `errors(...)` for a route that writes to a task: its 409 also says `code`, and its 422 too.
 export function taskWriteErrors<const S extends readonly number[]>(
   ...statuses: S
 ) {
-  return { ...errors(...statuses), 409: mergedConflict() };
+  return { ...errors(...statuses), ...ruleRefused(), 409: mergedConflict() };
 }
 
 export const CHECKLIST_NOTE = docText(
@@ -249,7 +283,10 @@ export function tasksRefusal(error: unknown): {
     };
   }
   if (error instanceof TaskRuleError) {
-    return { status: 422, error: taskRuleMessage(error.rule) };
+    return ruleRefusal(
+      taskRuleMessage(error.rule),
+      REFUSAL_CODES.task[error.rule],
+    );
   }
   // NOTE: fazer-ai/projects#1241. The rule by name too, so a client tells "already merged" from
   // "would close a cycle" without reading the sentence.
@@ -276,7 +313,10 @@ export function tasksRefusal(error: unknown): {
     };
   }
   if (error instanceof ReviewRuleError) {
-    return { status: 422, error: reviewRuleMessage(error.rule) };
+    return ruleRefusal(
+      reviewRuleMessage(error.rule),
+      REFUSAL_CODES.review[error.rule],
+    );
   }
   if (error instanceof ReviewConflictError) {
     return {
@@ -309,12 +349,11 @@ export function tasksRefusal(error: unknown): {
     };
   }
   if (error instanceof ReminderRuleError) {
-    return {
-      status: 422,
-      error: reminderRuleMessage(error.rule),
-      // NOTE: fazer-ai/projects#738. The rule by name, so the panel words each one in its own place.
-      extra: { code: error.rule },
-    };
+    // NOTE: fazer-ai/projects#738. The rule by name, so the panel words each one in its own place.
+    return ruleRefusal(
+      reminderRuleMessage(error.rule),
+      REFUSAL_CODES.reminder[error.rule],
+    );
   }
   if (error instanceof IdSetConflictError) {
     return {
@@ -329,6 +368,7 @@ export function tasksRefusal(error: unknown): {
               "errors.taskAssigneesConflict",
               "assigneeIds replaces the assignees and cannot be combined with addAssigneeIds or removeAssigneeIds, and a person cannot be both added and removed",
             ),
+      extra: { code: REFUSAL_CODES.idSet[error.set] },
     };
   }
   if (error instanceof LabelNotFoundError) {
@@ -350,10 +390,14 @@ export function tasksRefusal(error: unknown): {
     return {
       status: 422,
       error: translate("errors.labelTitleBlank", "Title cannot be blank"),
+      extra: { code: REFUSAL_CODES.text.labelTitleBlank },
     };
   }
   if (error instanceof StatusRuleError) {
-    return { status: 422, error: statusRuleMessage(error.rule) };
+    return ruleRefusal(
+      statusRuleMessage(error.rule),
+      REFUSAL_CODES.status[error.rule],
+    );
   }
   if (error instanceof WorkflowNotFoundError) {
     return {
@@ -377,7 +421,10 @@ export function tasksRefusal(error: unknown): {
     };
   }
   if (error instanceof WorkflowRuleError) {
-    return { status: 422, error: workflowRuleMessage(error.rule) };
+    return ruleRefusal(
+      workflowRuleMessage(error.rule),
+      REFUSAL_CODES.workflow[error.rule],
+    );
   }
   if (error instanceof CommentNotFoundError) {
     return {
@@ -401,12 +448,14 @@ export function tasksRefusal(error: unknown): {
         "errors.commentReactionEmoji",
         "A reaction is one emoji",
       ),
+      extra: { code: REFUSAL_CODES.text.commentReactionEmoji },
     };
   }
   if (error instanceof CommentBodyBlankError) {
     return {
       status: 422,
       error: translate("errors.commentBodyBlank", "A comment cannot be blank"),
+      extra: { code: REFUSAL_CODES.text.commentBlank },
     };
   }
   if (error instanceof LinkNotFoundError) {
@@ -425,6 +474,7 @@ export function tasksRefusal(error: unknown): {
               "errors.linkCycle",
               "This SUBTASK_OF would make a task a subtask of itself",
             ),
+      extra: { code: REFUSAL_CODES.link[error.rule] },
     };
   }
   if (error instanceof AttachmentsUnavailableError) {
@@ -482,21 +532,18 @@ export function tasksRefusal(error: unknown): {
         };
   }
   if (error instanceof AttachmentRuleError) {
-    return {
-      status:
-        error.rule === "stale_attempt" ||
-        error.rule === "stale_write" ||
-        error.rule === "task_changed"
-          ? 409
-          : 422,
-      error: attachmentRuleMessage(error.rule),
-    };
+    const code = REFUSAL_CODES.attachment[error.rule];
+    const message = attachmentRuleMessage(error.rule);
+    return code === null
+      ? { status: 409, error: message }
+      : ruleRefusal(message, code);
   }
   if (error instanceof RecurrenceRuleError) {
-    return {
-      status: error.rule === "no_recurrence" ? 404 : 422,
-      error: recurrenceRuleMessage(error.rule),
-    };
+    const code = REFUSAL_CODES.recurrence[error.rule];
+    const message = recurrenceRuleMessage(error.rule);
+    return code === null
+      ? { status: 404, error: message }
+      : ruleRefusal(message, code);
   }
   // NOTE: The translated sentence says what is accepted; next to it goes what was refused. For a raw
   // RRULE that is the parser's own message, which names the part that is wrong; for the rest, the
@@ -509,10 +556,10 @@ export function tasksRefusal(error: unknown): {
           ? undefined
           : `"${error.input}"`;
     const message = recurrenceSpecMessage(error.code);
-    return {
-      status: 422,
-      error: detail === undefined ? message : `${message} (${detail})`,
-    };
+    return ruleRefusal(
+      detail === undefined ? message : `${message} (${detail})`,
+      REFUSAL_CODES.recurrenceSpec[error.code],
+    );
   }
   return null;
 }

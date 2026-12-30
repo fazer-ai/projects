@@ -21,6 +21,7 @@ import {
 } from "@/api/features/tasks/recurrence/recurrence.service";
 import {
   IdParam,
+  ruleRefused,
   taskPathId,
   tasksRefusal,
   taskWrite,
@@ -79,7 +80,7 @@ async function refusing<T>(
     const refusal = tasksRefusal(error);
     if (!refusal) throw error;
     set.status = refusal.status;
-    return { error: refusal.error };
+    return { ...refusal.extra, error: refusal.error } as { error: string };
   }
 }
 
@@ -353,7 +354,7 @@ export const recurrenceController = new Elysia({
           ),
         }),
       },
-      response: errors(401, 403, 422, 503),
+      response: { ...errors(401, 403, 422, 503), ...ruleRefused() },
     },
   )
   .get(

@@ -29,6 +29,7 @@ import {
   parseRef,
   parseRefs,
   projectRef,
+  ruleRefused,
   taskPathId,
   taskPathIds,
   taskRef,
@@ -381,6 +382,7 @@ export const tasksController = new Elysia({
       },
       response: {
         ...errors(401, 403, 404, 422, 503),
+        ...ruleRefused(),
         409: createConflict(),
       },
     },
@@ -725,6 +727,7 @@ export const tasksController = new Elysia({
       },
       response: {
         ...errors(401, 403, 404, 422, 503),
+        ...ruleRefused(),
         409: t.Object(
           {
             error: t.String(),
@@ -878,6 +881,7 @@ export const tasksController = new Elysia({
       },
       response: {
         ...errors(401, 403, 404, 422, 503),
+        ...ruleRefused(),
         409: t.Object(
           {
             error: t.String(),
@@ -1199,7 +1203,11 @@ export const tasksController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: { ...errors(401, 403, 404, 422, 503), 409: mergeConflict() },
+      response: {
+        ...errors(401, 403, 404, 422, 503),
+        ...ruleRefused(),
+        409: mergeConflict(),
+      },
     },
   )
   .post(

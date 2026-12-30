@@ -30,6 +30,7 @@ import {
   CHECKLIST_TOGGLE,
   IdParam,
   mergedCode,
+  ruleRefused,
   taskWrite,
   taskWriteErrors,
 } from "@/api/features/tasks/tasks/tasks.http";
@@ -415,7 +416,7 @@ export const commentsController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: { ...errors(401, 403, 404, 409, 422, 503), ...ruleRefused() },
     },
   )
   .get(
@@ -556,7 +557,11 @@ export const commentsController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: { ...errors(401, 403, 404, 422, 503), 409: COMMENT_MOVED },
+      response: {
+        ...errors(401, 403, 404, 422, 503),
+        ...ruleRefused(),
+        409: COMMENT_MOVED,
+      },
     },
   )
   .patch(
@@ -613,6 +618,7 @@ export const commentsController = new Elysia({
       },
       response: {
         ...errors(401, 403, 404, 422),
+        ...ruleRefused(),
         403: COMMENT_EDIT_FORBIDDEN,
         409: COMMENT_MOVED,
         503: NOTIFICATION_WRITE_UNAVAILABLE,
@@ -666,6 +672,7 @@ export const commentsController = new Elysia({
       },
       response: {
         ...errors(401, 403, 404, 422, 503),
+        ...ruleRefused(),
         403: COMMENT_EDIT_FORBIDDEN,
         409: t.Object(
           {

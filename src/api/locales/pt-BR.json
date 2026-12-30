@@ -759,7 +759,7 @@
       "signingMcpClientsInWith": "Login de clientes MCP com OAuth 2.1 (cada autorização atua como um dos agentes da pessoa) e gerenciamento dos clientes conectados.",
       "taskFilesInAPrivate": "Arquivos de tarefas em um bucket privado, com upload pré-assinado direto para o bucket e download de curta duração pelo app. Os arquivos só ficam visíveis para quem pode ver a tarefa.",
       "taskSearchWithTheFilter": "Busca de tarefas com a DSL de filtros, visões Minhas tarefas, Hoje e Próximos, seus contadores e visões salvas.",
-      "tasksWithAPartialPatch": "Tarefas com PATCH parcial e operações para concluir, reabrir, mover e reordenar. Inclui vínculos entre tarefas, inscrições, status e etiquetas globais.",
+      "tasksWithAPartialPatch": "Tarefas com PATCH parcial e operações para concluir, reabrir, mover e reordenar. Inclui vínculos entre tarefas, inscrições, status e etiquetas globais. Um 422 recusado por uma regra destas rotas, ou das de comentários, revisões, fluxos, anexos ou recorrência, traz o nome da regra em `code`: {{codes}}.",
       "theAuditTrailAsA": "Trilha de auditoria em forma de feed. Mostra o que mudou desde um cursor para agentes que consultam periodicamente.",
       "theCurrentOrganizationItsName": "Organização atual, com nome, endereço, membros e seus papéis, e as organizações das quais a pessoa com sessão iniciada faz parte.",
       "theExportOfThe": "As exportações da organização e do Pessoal de cada pessoa são geradas por um job em segundo plano como arquivos ZIP. Elas ficam disponíveis para download pelo app por sete dias.",
@@ -2307,6 +2307,7 @@
         "description": "Move a tarefa para a última posição no projeto de destino. Referências existentes como `#<número>` continuam funcionando.",
         "summary": "Mover uma tarefa para outro projeto"
       },
+      "refusalCode": "A regra que recusou a requisição, igual em todos os idiomas. Fica de fora quando a requisição não passa no schema ou repete uma Idempotency-Key com outro corpo. A tag Tasks lista os valores.",
       "reopenATask": {
         "description": "Devolve uma tarefa concluída ou cancelada ao status padrão. Para uma tarefa recorrente aberta, desfaz o último avanço se ela ainda tiver a data definida por esse avanço, restaurando as datas anteriores e removendo o registro da conclusão.",
         "summary": "Reabrir uma tarefa"
@@ -2321,6 +2322,7 @@
         "description": "Restaura a tarefa e seu conteúdo associado. Se o projeto estiver excluído ou arquivado, a tarefa vai para o projeto que o incorporou, se estiver visível, ou para o projeto pessoal de quem chama. Uma subtarefa restaurada volta a ficar vinculada à tarefa pai quando esta é restaurada.",
         "summary": "Restaurar uma tarefa da lixeira"
       },
+      "ruleRefused": "Não processável: uma regra recusou a requisição (`code` diz qual) ou a requisição não passou no schema.",
       "sendIdempotencyKey1To": "Envie `Idempotency-Key` (de 1 a {{idempotencyKeyMaxLength}} caracteres) para repetir a requisição com segurança. A mesma chave com o mesmo corpo devolve a resposta registrada com `Idempotent-Replayed: true`.",
       "theCompletedTask": "Retorna `{ task, rolled }`. `rolled` contém `{ previousDueAt, nextDueAt }` quando a tarefa avança e é nulo nos demais casos. Para uma tarefa recorrente, `completionId` identifica a conclusão registrada ou encontrada pela chamada e pode ser enviado como `undoCompletionId` para `/reopen`.",
       "theMergedTask": "A tarefa de destino como está agora, com o que foi movido e o que terminou. Com `dryRun`, a prévia.",

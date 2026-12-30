@@ -10,7 +10,12 @@ import {
   StatusList,
   statusEntriesOf,
 } from "@/api/features/tasks/statuses/statuses.controller";
-import { Id, IdParam, taskWrite } from "@/api/features/tasks/tasks/tasks.http";
+import {
+  Id,
+  IdParam,
+  ruleRefused,
+  taskWrite,
+} from "@/api/features/tasks/tasks/tasks.http";
 import { actorOf } from "@/api/features/tasks/tasks/tasks.service";
 import {
   WorkflowChangeSchema,
@@ -192,7 +197,7 @@ export const workflowsController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: { ...errors(401, 403, 404, 409, 422, 503), ...ruleRefused() },
     },
   )
   .patch(
@@ -230,7 +235,7 @@ export const workflowsController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: { ...errors(401, 403, 404, 409, 422, 503), ...ruleRefused() },
     },
   )
   .put(
@@ -296,7 +301,7 @@ export const workflowsController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: { ...errors(401, 403, 404, 409, 422, 503), ...ruleRefused() },
     },
   )
   .delete(
@@ -337,7 +342,7 @@ export const workflowsController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: { ...errors(401, 403, 404, 409, 422, 503), ...ruleRefused() },
     },
   )
   .put(
@@ -414,6 +419,6 @@ export const workflowsController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: { ...errors(401, 403, 404, 409, 422, 503), ...ruleRefused() },
     },
   );

@@ -8,7 +8,11 @@ import {
   updateLabel,
 } from "@/api/features/tasks/labels/labels.service";
 import { COLOR_PATTERN } from "@/api/features/tasks/projects/projects.rules";
-import { IdParam, taskWrite } from "@/api/features/tasks/tasks/tasks.http";
+import {
+  IdParam,
+  ruleRefused,
+  taskWrite,
+} from "@/api/features/tasks/tasks/tasks.http";
 import { actorOf } from "@/api/features/tasks/tasks/tasks.service";
 import { authPlugin } from "@/api/lib/auth";
 import {
@@ -99,7 +103,7 @@ export const labelsController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 409, 422, 503),
+      response: { ...errors(401, 403, 409, 422, 503), ...ruleRefused() },
     },
   )
   .patch(
@@ -139,7 +143,7 @@ export const labelsController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: { ...errors(401, 403, 404, 409, 422, 503), ...ruleRefused() },
     },
   )
   .delete(
@@ -178,6 +182,6 @@ export const labelsController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: { ...errors(401, 403, 404, 409, 422, 503), ...ruleRefused() },
     },
   );

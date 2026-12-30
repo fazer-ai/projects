@@ -391,18 +391,25 @@ export async function callTool(
     }
     for (const refusal of refusals) {
       const refused = refusal(error);
-      if (refused)
-        return errorResult(
-          // NOTE: a domain code that is also an MCP code (the storage quota's) names the refusal
-          // better than its status, which another refusal shares.
-          refused.extra?.code === "storage_quota"
-            ? "storage_quota"
-            : (refused as { code?: string }).code === "undo_expired"
-              ? "undo_expired"
-              : codeOfStatus(refused.status),
-          refused.error,
-          refused.extra,
-        );
+      if (!refused) continue;
+      const rule = refused.extra?.code;
+      // NOTE: a domain code that is also an MCP code (the storage quota's) names the refusal
+      // better than its status, which another refusal shares.
+      const code =
+        rule === "storage_quota"
+          ? "storage_quota"
+          : (refused as { code?: string }).code === "undo_expired"
+            ? "undo_expired"
+            : codeOfStatus(refused.status);
+      return errorResult(
+        code,
+        refused.error,
+        // NOTE: fazer-ai/projects#727. The rule by name, which the MCP code would overwrite: `code` says
+        // how to react, `reason` says to what.
+        typeof rule === "string" && rule !== code
+          ? { ...refused.extra, reason: rule }
+          : refused.extra,
+      );
     }
     if (error instanceof ProEditionError) {
       return errorResult(

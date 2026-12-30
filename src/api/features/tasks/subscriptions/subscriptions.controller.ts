@@ -24,6 +24,7 @@ import {
   Id,
   IdParam,
   projectRef,
+  ruleRefused,
   taskPathId,
   taskRef,
   taskWrite,
@@ -452,7 +453,7 @@ export const projectSubscriptionsController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: { ...errors(401, 403, 404, 409, 422, 503), ...ruleRefused() },
     },
   )
   .delete(
@@ -501,7 +502,7 @@ export const projectSubscriptionsController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: { ...errors(401, 403, 404, 409, 422, 503), ...ruleRefused() },
     },
   )
   // NOTE: fazer-ai/projects#1564. For someone else, as on a task.

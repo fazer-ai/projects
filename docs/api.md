@@ -143,6 +143,31 @@ TTL is 24 h. `purgeExpiredIdempotencyKeys(now)` deletes only rows already past t
 
 **A committed write keeps rereading instead of answering 503 (fazer-ai/projects#770).** After the ledger's transaction commits, a write rereads what it wrote for the credential asking (`reauthorize` on REST, `present` on MCP), and a 503 there told a client to retry a write that had happened: without a key the retry made it twice. A transient failure of that reread is tried again (`presentCommitted` in `src/api/lib/after-commit.ts`): on the request that did the work up to 9 times, about 20 s of a pool that cannot hand out a connection (kept inside the server's 30 s idle timeout, so the socket does not close on a committed write; every attempt races what is left of 20 s from the first, so a query still waiting for a connection does not hold the answer past it), and on a replay 3 times, after which it answers 503, safe to retry with its key. The recorded body is never answered in place of the reread: it was built before the commit and is not reauthorized, so a project made private and renamed between the write's lock and its final read would reach a credential that cannot see it. A 503 for a committed write therefore remains possible only past those 20 s.
 
+## Refusal codes
+
+fazer-ai/projects#727. `error` is a sentence for a person, in their language, so a client never branches on it. A 422 that a rule of the task family refuses also answers `code`, the rule's name, which is the same in every language and never changes once released:
+
+```json
+{ "error": "Every label must be an existing label", "code": "unknown_label" }
+```
+
+| Refusal | `code` |
+| --- | --- |
+| Task fields | `agent_needs_project`, `foreign_inbox`, `project_merged`, `unknown_status`, `status_outside_workflow`, `unknown_assignee`, `not_a_member`, `unknown_label`, `title_blank`, `invalid_date`, `invalid_timezone`, `all_day_mismatch`, `reorder_duplicate`, `reorder_projects`, `reopen_not_undoable`, `merge_self`, `labels_conflict`, `assignees_conflict` |
+| Links | `link_self`, `link_cycle` |
+| Labels and comments | `label_title_blank`, `comment_blank`, `comment_reaction_emoji` |
+| Reviews | `review_self`, `review_unknown_approver`, `review_not_a_member`, `review_approver_cannot_see`, `review_task_closed`, `review_comment_blank`, `review_on_approve_invalid` |
+| Reminders | `reminder_shape`, `reminder_in_past`, `reminder_offset`, `reminder_not_a_member`, `reminder_recipient`, `reminder_limit` |
+| Statuses | `status_duplicate_id`, `status_duplicate_external_id`, `status_no_default`, `status_multiple_defaults`, `status_default_closed`, `status_no_done`, `status_name_blank`, `status_unknown`, `status_in_use`, `status_category_in_use` |
+| Workflows | `workflow_name_blank`, `workflow_in_use`, `workflow_default` |
+| Attachments | `attachment_invalid_type`, `attachment_invalid_sha256`, `attachment_invalid_base64`, `attachment_empty`, `attachment_not_uploaded`, `attachment_mismatch`, `attachment_no_preview`, `attachment_not_text` |
+| Recurrence | `recurrence_spec_or_rrule`, `recurrence_no_date`, `recurrence_never_occurs`, `recurrence_mode_conflict`, `recurrence_invalid_dtstart`, `recurrence_timezone_conflict`, `recurrence_spec_empty`, `recurrence_spec_unknown`, `recurrence_spec_month_day`, `recurrence_spec_weekday`, `recurrence_spec_interval`, `recurrence_spec_rrule`, `recurrence_spec_from_completion` |
+
+- **No `code` on a 422** means the request failed its schema, or repeated an `Idempotency-Key` with another body.
+- **MCP answers the same name in `reason`**, beside its own small set of codes ([`mcp.md`](mcp.md)): `{ code: "unprocessable", message, reason: "unknown_label" }`.
+- **Other statuses** keep their status as the answer to branch on. A 409 names its `code` only where the route's schema says so, and one without it can be an `Idempotency-Key` still running, which the offline queue sends again.
+- The table lives in `src/api/features/tasks/tasks/refusal-codes.ts`, keyed by each rule's type, so a new rule does not compile without a code. The OpenAPI spec lists the codes once, in the Tasks tag. `tests/api/features/tasks/refusal-codes.test.ts` fails when this section and the code disagree, or when two rules share a name.
+
 ## Search: the filter DSL
 
 One filter language serves the task search, the My tasks/Today/Upcoming views, their counters and saved views, and the Kanban and the Gantt. The grammar and its validation live in `src/shared/filter-dsl.ts` (isomorphic: the client builds and checks the same filters), the relative dates in `src/shared/dates.ts`, and the one compiler to a Prisma `where` in `src/api/features/tasks/tasks/tasks.filter.ts` (`compileFilter`). Every filter is compiled with the caller's project visibility inside it (`taskVisibleWhere`, which is `projects.visibleWhere` plus "not in the trash"), so a filter can narrow what a person sees and never widen it: searching someone else's private project answers `total: 0`, not a 404, and says nothing about what is in it.

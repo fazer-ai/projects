@@ -10,7 +10,12 @@ import {
   replaceStatuses,
   type StatusInput,
 } from "@/api/features/tasks/statuses/statuses.service";
-import { Id, parseRef, taskWrite } from "@/api/features/tasks/tasks/tasks.http";
+import {
+  Id,
+  parseRef,
+  ruleRefused,
+  taskWrite,
+} from "@/api/features/tasks/tasks/tasks.http";
 import { actorOf } from "@/api/features/tasks/tasks/tasks.service";
 import { StatusSchema } from "@/api/features/tasks/workflows/workflows.schemas";
 import { authPlugin } from "@/api/lib/auth";
@@ -227,13 +232,12 @@ export const statusesController = new Elysia({
       },
       response: {
         ...errors(401, 403, 409, 503),
-        422: {
-          ...errors(422)[422],
-          description: docText(
+        ...ruleRefused(
+          docText(
             "openapi.statuses.replaceTheTaskStatuses.response422",
             "Unprocessable request. Supply exactly one default status outside DONE and CANCELED, at least one DONE status, and only existing `id` values, each at most once. A status used by tasks cannot be removed or moved into or out of DONE. The list stays unchanged.",
           ),
-        },
+        ),
       },
     },
   );

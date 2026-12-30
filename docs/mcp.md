@@ -96,7 +96,7 @@ A key is minted by its agent's owner in the web app, Settings → Agents (`POST 
 
 - **Arguments** are TypeBox schemas published as JSON Schema, with `additionalProperties: false`: a misspelled argument is refused by name (`invalid_arguments`) instead of being silently ignored. The schemas are built with TypeBox's own `Type`, never Elysia's `t`: Elysia widens `t.Integer`/`t.Number` to "a number or a numeric string", which is right for a query string and wrong for JSON arguments published to a model.
 - **Results** carry the payload twice: `structuredContent`, and the same JSON as a `text` block for clients that only read `content`. Ids are strings (JSON has no bigint; a number loses digits past 2^53) and dates are ISO 8601, exactly as in REST.
-- **Refusals are results, never protocol errors**: `isError: true` with `structuredContent: { code, message }`. `code` is a stable contract a skill can branch on; `message` is for the model.
+- **Refusals are results, never protocol errors**: `isError: true` with `structuredContent: { code, message }`. `code` is a stable contract a skill can branch on; `message` is for the model. When a named rule refused the call, `reason` carries its name (`unknown_label`, `review_self`), the same one REST answers in `code` ([`api.md`](api.md), "Refusal codes").
 
 | code | meaning | REST equivalent |
 | --- | --- | --- |

@@ -24,6 +24,7 @@ import { attachmentLimits } from "@/api/features/attachments/attachments.storage
 import { viewerOf } from "@/api/features/tasks/projects/projects.service";
 import {
   IdParam,
+  ruleRefused,
   taskPathId,
   tasksRefusal,
   taskWrite,
@@ -380,7 +381,7 @@ export const attachmentsController = new Elysia({
           ),
         }),
       },
-      response: errors(401, 403, 404, 422, 503),
+      response: { ...errors(401, 403, 404, 422, 503), ...ruleRefused() },
     },
   )
   .get(
@@ -427,7 +428,7 @@ export const attachmentsController = new Elysia({
           },
         }),
       },
-      response: errors(401, 403, 404, 422, 503),
+      response: { ...errors(401, 403, 404, 422, 503), ...ruleRefused() },
     },
   )
   .delete(
