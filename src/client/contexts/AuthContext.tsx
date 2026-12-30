@@ -14,7 +14,12 @@ import { resetAdminBugReportSummary } from "@/client/lib/adminBugReportSummary";
 import { resetAdminPendingUsers } from "@/client/lib/adminPendingUsers";
 import { api } from "@/client/lib/api";
 import { applyUserUpdate } from "@/client/lib/applyUserUpdate";
-import { resolveWithRetries } from "@/client/lib/bootRetry";
+import {
+  type BootAnswer,
+  isAuthState,
+  resolveWithRetries,
+  retryAfterMs,
+} from "@/client/lib/bootRetry";
 import { clearOrganizationDraft } from "@/client/lib/bugReportDraftStore";
 import { clearConfirmedTasks } from "@/client/lib/confirmedTasks";
 import { PROBE_INTERVAL_MS } from "@/client/lib/connectivity";
@@ -366,6 +371,8 @@ const LOGOUT_LOCK = SESSION_LOCK;
 // that age is looked at.
 const SESSION_READ_EVERY_MS = 60 * 60 * 1000;
 const SESSION_READ_CHECK_MS = 10 * 60 * 1000;
+// NOTE: a longer wait is looked at again after this one: past 2^31 ms a timer fires at once.
+const MAX_TIMER_MS = 60 * 60 * 1000;
 
 function logoutLocks(): LockManager | undefined {
   return typeof navigator === "undefined" ? undefined : navigator.locks;
@@ -724,6 +731,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // NOTE: the boot ran out of retries without a definitive answer: offline, or the server down.
   const [unreachable, setUnreachable] = useState(false);
   const [retrying, setRetrying] = useState(false);
+  // NOTE: fazer-ai/projects#1635. When a refused session read may be asked again: nothing automatic asks
+  // before it, since a refusal counts against the same limit.
+  const readAgainAt = useRef(0);
 
   // NOTE: a session that lapsed (a 401 from anywhere) ends the passkey offer's sign-in too
   // (fazer-ai/projects#633).
@@ -771,12 +781,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // a /setup 409, where the server flipped to "setup complete" but this client
   // still has the stale `setupRequired=true` and would otherwise loop through
   // SetupGate). Returns `true` when the server gave a definitive answer (a 200
-  // with body, or a 4xx) and `false` on a transient failure (network error or
-  // 5xx) so the boot path can retry instead of treating it as "logged out".
+  // that is the app's, or a 4xx), `false` on a transient failure (network error,
+  // 5xx, or a page a proxy answered in the app's place) so the boot path can retry
+  // instead of treating it as "logged out", and `"throttled"` on a 429.
   // NOTE: `report` hears what this one read learned of the page's organization (`recheck`), never
   // another read's: two of them can overlap (Codex r9 on #895).
   const fetchAuthState = useCallback(
-    async (report?: (read: SuspensionRead) => void) => {
+    async (report?: (read: SuspensionRead) => void): Promise<BootAnswer> => {
       // NOTE: a logout that never reached the server leaves its session cookie valid: it is sent again
       // before the session is read, and until it lands this device stays signed out (Codex r22 on
       // #437).
@@ -797,6 +808,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const inView = !document.hidden;
       try {
         const { data, error, response } = await api.api.auth.me.get();
+        if (!error && !isAuthState(data)) return false;
         if (data && !error) {
           if (sessionGeneration.current !== generation) return true;
           // NOTE: fazer-ai/projects#1548. Only a read the server answered to a page in view extended the
@@ -878,6 +890,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // object on a 5xx or network failure at runtime, hence the cast. A 4xx is
         // a definitive client-side answer (stop); 5xx/unknown is transient.
         const status = (error as { status?: number } | null)?.status ?? 0;
+        if (status === 429) {
+          readAgainAt.current = Date.now() + retryAfterMs(response?.headers);
+          return "throttled";
+        }
         return status >= 400 && status < 500;
       } catch (error) {
         // NOTE: Network/transient failure (server mid-restart during
@@ -948,7 +964,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setOrganizationsLoad((load) => (load === "failed" ? "loading" : load));
     try {
       const { data, error, response } = await api.api.auth.me.get();
-      if (error || !data) return failed();
+      if (error || !data || !isAuthState(data)) return failed();
       if (sessionGeneration.current === generation) {
         setSignInMethods(data.signInMethods ?? null);
         setOrganizationRole(organizationRoleOf(data.organization));
@@ -1025,23 +1041,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setRetrying(true);
     const resolved = await fetchAuthState();
     setRetrying(false);
-    if (resolved) setUnreachable(false);
+    if (resolved === true) setUnreachable(false);
   }, [fetchAuthState]);
 
   // NOTE: retries on its own, so the user does not have to: on a timer, and right away when the
   // browser reports the network back or the app returns to the foreground. The `online` event alone
   // is not enough, since an installed iOS app may never fire it (src/client/lib/connectivity.ts).
+  // NOTE: fazer-ai/projects#1635. After a 429 none of them asks before the time it named; only the button does.
   useEffect(() => {
     if (!unreachable) return;
-    const retry = () => void retryConnection();
+    const held = () => readAgainAt.current - Date.now();
+    const retry = () => {
+      if (held() <= 0) void retryConnection();
+    };
     const onVisible = () => {
       if (document.visibilityState === "visible") retry();
     };
-    const timer = setInterval(retry, PROBE_INTERVAL_MS);
+    let timer: ReturnType<typeof setTimeout>;
+    const schedule = () => {
+      const wait = held();
+      timer = setTimeout(
+        // NOTE: the next one never waits for this read, which may hang on a dead connection.
+        () => {
+          retry();
+          schedule();
+        },
+        wait > 0 ? Math.min(wait, MAX_TIMER_MS) : PROBE_INTERVAL_MS,
+      );
+    };
+    schedule();
     window.addEventListener("online", retry);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
-      clearInterval(timer);
+      clearTimeout(timer);
       window.removeEventListener("online", retry);
       document.removeEventListener("visibilitychange", onVisible);
     };

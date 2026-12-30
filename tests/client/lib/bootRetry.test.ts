@@ -1,5 +1,9 @@
 import { describe, expect, mock, test } from "bun:test";
-import { resolveWithRetries } from "@/client/lib/bootRetry";
+import {
+  isAuthState,
+  resolveWithRetries,
+  retryAfterMs,
+} from "@/client/lib/bootRetry";
 
 const noSleep = async () => {};
 
@@ -56,4 +60,38 @@ describe("resolveWithRetries", () => {
     });
     expect(outcome).toBe("cancelled");
   });
+});
+
+// NOTE: fazer-ai/projects#1635.
+describe("a session read refused for too many requests", () => {
+  test("ends the short retries at once, with no answer about the session", async () => {
+    const attempt = mock(async () => "throttled" as const);
+    const outcome = await resolveWithRetries({
+      attempt,
+      isCancelled: () => false,
+      sleep: noSleep,
+    });
+    expect(outcome).toBe("unreachable");
+    expect(attempt).toHaveBeenCalledTimes(1);
+  });
+
+  test("the wait comes from Retry-After, in seconds or as a date", () => {
+    const wait = (value: string) =>
+      retryAfterMs(new Headers({ "Retry-After": value }));
+    expect(wait("17")).toBe(17_000);
+    const dated = wait(new Date(Date.now() + 60_000).toUTCString());
+    expect(dated).toBeGreaterThan(55_000);
+    expect(dated).toBeLessThanOrEqual(60_000);
+    expect(wait("-5")).toBe(0);
+    expect(wait("soon")).toBe(0);
+    expect(retryAfterMs(new Headers())).toBe(0);
+    expect(retryAfterMs(undefined)).toBe(0);
+  });
+});
+
+test("only the app's own answer says who is signed in", () => {
+  expect(isAuthState({ user: null })).toBe(true);
+  expect(isAuthState({ user: { id: "1" } })).toBe(true);
+  for (const other of ["<!doctype html>", {}, { user: "1" }, null, undefined])
+    expect(isAuthState(other)).toBe(false);
 });

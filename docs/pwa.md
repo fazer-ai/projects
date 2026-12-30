@@ -79,6 +79,7 @@ A new worker **waits**. `ServiceWorkerUpdater` shows a persistent toast; Reload 
 - **"The server is not answering" is only said from a status** (a 5xx from the app or a 502/503 from the proxy in front of it). A server that refuses the connection outright looks like no connection from the browser, and the copy is worded to cover both ("check your internet connection").
 - **The state clears on its own.** While failing, `/api/health` is probed every 10s and whenever the app returns to the foreground or the browser fires `online`, because a page sitting on an error screen may send nothing else, and an installed iOS app may never fire `online`.
 - `AuthProvider` used to treat "no answer after the boot retries" as signed out and send the user to `/login`, a form that could not work. It now renders `ConnectionErrorScreen` and keeps the route the user opened, retrying on the same timer, on `online` and on returning to the foreground, plus a button.
+- **A refusal for too many requests is not an answer about the session** (fazer-ai/projects#1635). A 429 on that first read opens the same screen, and nothing automatic asks again before its `Retry-After`. The button still asks at once. A 200 that is not the app's (a proxy's HTML page) is retried too, like a failure.
 - Inside the app, `OfflineBanner` appears under the header while requests fail for lack of a connection.
 
 ## Offline data in a derived project
