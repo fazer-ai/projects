@@ -179,14 +179,48 @@ export async function resetUsers(): Promise<void> {
   await prisma.$executeRawUnsafe(RESET_SQL);
 }
 
+function isDeadlock(error: unknown): boolean {
+  const cause = (
+    error as { meta?: { driverAdapterError?: { cause?: unknown } } } | null
+  )?.meta?.driverAdapterError?.cause as { originalCode?: string } | undefined;
+  return cause?.originalCode === "40P01";
+}
+
+// NOTE: fazer-ai/projects#1645. For a suite whose app is a server in another process (the layout
+// tests): `backgroundSettled` cannot see what that server still runs for a page the last test closed,
+// and such a write holds a task and then reads the people. Postgres ends one of the two, and when it
+// is the reset, the write goes on, so the reset runs again. The integration suite keeps `resetUsers`,
+// where a deadlock names work that nothing waited for.
+export async function resetUsersBesideServer(): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await resetUsers();
+    } catch (error) {
+      if (attempt >= 5 || !isDeadlock(error)) throw error;
+    }
+  }
+}
+
 // NOTE: Single entry point so every integration file gets the same isolation
 // (empty users table before each test) and the same skip/fail policy. Tests
 // must not share rows: several of them assert on the whole table.
 export function describeIntegration(name: string, fn: () => void): void {
+  describeWithReset(name, fn, resetUsers);
+}
+
+export function describeBesideServer(name: string, fn: () => void): void {
+  describeWithReset(name, fn, resetUsersBesideServer);
+}
+
+function describeWithReset(
+  name: string,
+  fn: () => void,
+  reset: () => Promise<void>,
+): void {
   describe.skipIf(!dbUp)(name, () => {
-    beforeAll(resetUsers);
-    beforeEach(resetUsers);
-    afterAll(resetUsers);
+    beforeAll(reset);
+    beforeEach(reset);
+    afterAll(reset);
     fn();
   });
 }

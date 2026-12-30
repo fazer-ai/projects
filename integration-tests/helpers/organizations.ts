@@ -1,5 +1,9 @@
 import { createOrganization } from "@/shared/organizations";
-import { prisma, resetUsers } from "@/tests/utils/integration-db";
+import {
+  prisma,
+  resetUsers,
+  resetUsersBesideServer,
+} from "@/tests/utils/integration-db";
 
 // NOTE: a second organization the way the app creates one, with its default workflow and statuses
 // (docs/organizations.md, section 5), so a project of it has a workflow of its own.
@@ -21,8 +25,8 @@ export async function openOrganization(id = 2n, slug = "outra") {
 // NOTE: every organization but 1, after the rows that point at it. `resetUsers` clears everything
 // that reaches a person; what is left in another organization (its workflows, statuses, labels)
 // goes here, before the organization itself.
-export async function dropOtherOrganizations() {
-  await resetUsers();
+async function dropAfter(reset: () => Promise<void>) {
+  await reset();
   await prisma.$executeRaw`DELETE FROM "labels" WHERE "org_id" <> 1`;
   await prisma.$executeRaw`DELETE FROM "saved_views" WHERE "org_id" <> 1`;
   await prisma.$executeRaw`DELETE FROM "task_statuses" WHERE "org_id" <> 1`;
@@ -31,4 +35,13 @@ export async function dropOtherOrganizations() {
   // it by a RESTRICT key, as the organization's own deletion finds it (organization-deletion.jobs.ts).
   await prisma.$executeRaw`DELETE FROM "jobs" WHERE "org_id" <> 1`;
   await prisma.organization.deleteMany({ where: { id: { not: 1n } } });
+}
+
+export async function dropOtherOrganizations() {
+  await dropAfter(resetUsers);
+}
+
+// NOTE: fazer-ai/projects#1645. For the layout tests, whose server may still be writing.
+export async function dropOtherOrganizationsBesideServer() {
+  await dropAfter(resetUsersBesideServer);
 }

@@ -19,8 +19,8 @@ import {
   DELETION_REASON_MAX_LENGTH,
   ORGANIZATION_NAME_MAX_LENGTH,
 } from "@/shared/text-limits";
-import { describeIntegration, prisma } from "@/tests/utils/integration-db";
-import { dropOtherOrganizations } from "../integration-tests/helpers/organizations";
+import { describeBesideServer, prisma } from "@/tests/utils/integration-db";
+import { dropOtherOrganizationsBesideServer } from "../integration-tests/helpers/organizations";
 import {
   createHuman,
   createKeyByCookie,
@@ -1600,7 +1600,7 @@ const SECTIONS_CASES: readonly SectionsCase[] = [
 ];
 const SETTINGS_SECTION_COUNT = 10;
 
-describeIntegration("no control is painted over on the app's pages", () => {
+describeBesideServer("no control is painted over on the app's pages", () => {
   let firstRun = "";
   beforeAll(async () => {
     if (browserInstalled) firstRun = await bootServer();
@@ -2178,7 +2178,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
         await prisma.mcpOAuthClient.deleteMany({
           where: { name: { in: [LONG_CLIENT, "Layout client"] } },
         });
-        await dropOtherOrganizations();
+        await dropOtherOrganizationsBesideServer();
       };
       await dropLongFixtures();
       try {
@@ -2740,7 +2740,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
     async () => {
       const dropPagedFixtures = async () => {
         await prisma.deletionRequest.deleteMany({});
-        await dropOtherOrganizations();
+        await dropOtherOrganizationsBesideServer();
       };
       await dropPagedFixtures();
       try {

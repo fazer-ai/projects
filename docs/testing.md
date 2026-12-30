@@ -97,6 +97,8 @@ transaction when the next test starts, holding rows the reset needs while it wai
 the reset already locked, and Postgres ends one of them as a deadlock (fazer-ai/projects#471).
 App code that fires work without awaiting it goes through `inBackground`, so the reset sees it.
 
+The layout tests run the app as a server in another process, whose leftover work the reset cannot see. They open with `describeBesideServer` instead of `describeIntegration`: when Postgres ends the reset as the deadlock, it runs again, up to five times (fazer-ai/projects#1645). The integration suite does not use it, because there a deadlock names work nothing waited for.
+
 ### The attachments bucket (`TEST_ATTACHMENTS_S3_*`)
 
 The attachment tests need an S3-compatible bucket, a local MinIO in practice, and `tests/setup.ts` treats it like the database: with `TEST_DATABASE_URL` set it points the app's `ATTACHMENTS_S3_*` at `TEST_ATTACHMENTS_S3_ENDPOINT`, `_BUCKET`, `_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY` and `_REGION`, and refuses a bucket whose name does not contain `test`, since the tests write and delete objects; in the unit process it blanks all of them, so no unit test can reach a bucket. Without those variables, the tests that need a bucket skip with a warning (`describeWithBucket` in `integration-tests/helpers/attachments.ts`). Setup in [`attachments.md`](attachments.md#local-setup-and-tests).
