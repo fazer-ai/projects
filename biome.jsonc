@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
   // NOTE: fazer-ai/projects#603. The theme tokens (`text-text-muted`, `bg-bg-hover`) live in this
   // file's `@theme`; without it useTailwindSortedClasses reads them as unknown classes and moves
   // them to the front of every list.
