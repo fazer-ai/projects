@@ -24,4 +24,5 @@ deploy/.env
 deploy/.env.*
 !deploy/.env.example
 *.log
+**/caddy-failed.log
 .DS_Store

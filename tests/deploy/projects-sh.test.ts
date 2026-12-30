@@ -17,6 +17,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -52,6 +53,10 @@ case "$1" in
     exit 0 ;;
   inspect)
     case "$3" in
+      *RestartCount*)
+        n=$(cat "$F/caddy-loops" 2>/dev/null || echo 0)
+        test ! -e "$F/caddy-loops" || echo $((n + 1)) > "$F/caddy-loops"
+        case "$3" in *Status*) echo "$(cat "$F/caddy-status" 2>/dev/null || echo running) $n" ;; *) echo "$n" ;; esac ;;
       *Labels*) cat "$F/label" ;;
       *Mounts*) cat "$F/mount" ;;
       *Config.Image*) cat "$F/app-image" ;;
@@ -59,7 +64,9 @@ case "$1" in
     esac
     exit 0 ;;
   run) echo throwaway; exit 0 ;;
-  ps) test ! -e "$F/project-dirs" || exec cat "$F/project-dirs"; exit 0 ;;
+  ps)
+    case "$*" in *publish=*) p=\${3#publish=}; cat "$F/publish-\${p%/tcp}" 2>/dev/null; exit 0 ;; esac
+    test ! -e "$F/project-dirs" || exec cat "$F/project-dirs"; exit 0 ;;
   pull) grep -qx "$3" "$F/pull-fails" 2>/dev/null && exit 1; exit 0 ;;
   exec)
     case "$*" in *createdb*) ;; *) exit 0 ;; esac
@@ -75,6 +82,9 @@ case "$*" in
   *"config --quiet") test ! -e "$F/config-fails" ;;
   "config")
     if test -e "$F/config-fails"; then echo 'required variable DOMAIN is missing a value' >&2; exit 1; fi
+    case "\${COMPOSE_FILE:-}" in
+      *caddy*) printf 'services:\n  app:\n    image: x\n  caddy:\n    ports:\n      - mode: ingress\n%s        target: 80\n        published: "%s"\n        protocol: tcp\n      - target: 443\n        published: "443"\n      - target: 443\n        published: "443"\n        protocol: udp\n  postgres:\n    ports:\n      - target: 5432\n        published: "5432"\nnetworks: {}\n' "$(cat "$F/caddy-ip" 2>/dev/null)" "$(cat "$F/caddy-port" 2>/dev/null || echo 80)"; exit 0 ;;
+    esac
     cat "$F/config-yaml" 2>/dev/null ||
       printf 'services:\n  app:\n    environment:\n      DATABASE_URL: postgres://projects:pw@postgres:5432/projects\n  postgres:\n    image: postgres\n' ;;
   *"config --images")
@@ -83,9 +93,13 @@ case "$*" in
   "config --format json") cat "$F/config-json" 2>/dev/null || true ;;
   "ps -a -q postgres") printf 'ps-project %s\n' "\${COMPOSE_PROJECT_NAME:-unset}" >> "$F/calls"; echo pgid ;;
   "ps -a -q app") echo appid ;;
+  "ps -a -q caddy") echo caddyid ;;
+  "logs --tail"*) echo "caddy: bad Caddyfile, setup?token=tok-SECRET" ;;
   "ps -q app") cat "$F/running-app" 2>/dev/null || true ;;
   "exec -T app wget"*) echo '{"status":"ok","db":{"ok":true}}' ;;
   "up "*) test ! -e "$F/up-fails" || exit 1
+    if test -e "$F/hold-up"; then rm "$F/hold-up"; exec bash "$F/hold"; fi
+    if test -e "$F/caddy-fails" && grep -q '^COMPOSE_FILE=.*caddy' .env; then exit 1; fi
     printf 'up-project %s\nup-pw %s\nup-db %s\nup-cf %s\n' "\${COMPOSE_PROJECT_NAME:-unset}" "\${POSTGRES_PASSWORD:-unset}" "\${DATABASE_URL:-unset}" "\${COMPOSE_FILE:-unset}" >> "$F/calls" ;;
   "exec -T postgres pg_dump"*)
     echo DUMP
@@ -104,9 +118,20 @@ while test $# -gt 0; do
 done
 name=\${url##*/}
 printf 'curl %s\\n' "$url" >> "$F/calls"
-case "$url" in https://projects.example.com/*) exit 0 ;; esac
+case "$url" in https://projects.example.com/*)
+  if test -e "$F/answer"; then cat "$F/answer"; else printf '{"status":"ready"}\n200'; fi
+  exit 0 ;;
+esac
 if test -e "$F/curl-fails" && test "$(cat "$F/curl-fails")" = "$name"; then exit 22; fi
 cp "$F/raw/$name" "$out"
+`;
+
+// NOTE: the ports this machine really listens on never decide a test.
+const FAKE_SS = `#!/usr/bin/env bash
+list=listening
+test "$1" != -lun || list=listening-udp
+echo 'State  Recv-Q Send-Q Local Address:Port Peer Address:Port'
+cat "$FAKE/$list" 2>/dev/null || true
 `;
 
 let root: string;
@@ -201,6 +226,7 @@ function run(
 // script alone leaves it running, and nothing would tell it to stop.
 const HOLD = `touch "$FAKE/held"
 while test -e "$FAKE" && test ! -e "$FAKE/go"; do sleep 0.05; done
+echo held-ended >> "$FAKE/calls"
 exit 7
 `;
 
@@ -234,7 +260,11 @@ async function cutOff(args: string[], how: Cut) {
   child.stderr.destroy();
   if (how === "SIGHUP" || how === "SIGINT")
     process.kill(-(child.pid as number), how);
-  if (how === "SIGTERM") process.kill(child.pid as number, how);
+  if (how === "SIGTERM") {
+    process.kill(child.pid as number, how);
+    // NOTE: time for a script that does not wait for its command to go on beside it.
+    await Bun.sleep(500);
+  }
   // NOTE: SIGINT too: bash ignores one that lands while the command it waits for ends well, so the loop
   // that holds goes on when its `sleep` finishes at that moment, and the test would never end.
   if (how !== "SIGHUP") writeFileSync(join(fake, "go"), "");
@@ -296,6 +326,8 @@ beforeEach(() => {
   mkdirSync(join(root, "bin"));
   writeFileSync(join(root, "bin", "docker"), FAKE_DOCKER);
   writeFileSync(join(root, "bin", "curl"), FAKE_CURL);
+  writeFileSync(join(root, "bin", "ss"), FAKE_SS);
+  chmodSync(join(root, "bin", "ss"), 0o755);
   chmodSync(join(root, "bin", "docker"), 0o755);
   chmodSync(join(root, "bin", "curl"), 0o755);
   writeFileSync(join(fake, "images"), "img:tag\n");
@@ -728,13 +760,340 @@ exec bash "$FAKE/hold"
   });
 });
 
+// NOTE: puts a command of its own ahead of the machine's.
+function stand(name: string, body: string) {
+  writeFileSync(join(root, "bin", name), `#!/usr/bin/env bash\n${body}\n`);
+  chmodSync(join(root, "bin", name), 0o755);
+}
+
+const hidden = (dir: string) =>
+  readdirSync(dir).filter((f) => f.startsWith(".") && !f.startsWith(".env.ex"));
+
+// NOTE: fazer-ai/projects#1079. A command that is refused or fails halfway leaves things as they were.
+describe("projects.sh https, when it cannot turn Caddy on", () => {
+  const dir = () => join(home, "projects");
+  const https = () => run(["https", "--dir", dir()]);
+  const ups = (calls: string[]) =>
+    calls.filter((c) => c.startsWith("compose up")).length;
+  let before: string;
+
+  beforeEach(() => {
+    expect(install().code).toBe(0);
+    before = readFileSync(join(dir(), ".env"), "utf8");
+    stand(
+      "sleep",
+      `case "$1" in 3|5) ;; *) exec ${Bun.which("sleep")} "$@" ;; esac`,
+    );
+    writeFileSync(join(fake, "calls"), "");
+  });
+
+  test.each([
+    ["80", "0.0.0.0:80"],
+    ["443", "[::]:443"],
+    ["80", "127.0.0.1:80"],
+  ])("a port %s in use stops it before any change", (port, address) => {
+    writeFileSync(
+      join(fake, "listening"),
+      `LISTEN 0 511 ${address} 0.0.0.0:*\n`,
+    );
+    const r = https();
+    expect(r.code).toBe(1);
+    expect(r.err).toContain(`port ${port} (tcp) is in use by another program`);
+    expect(readFileSync(join(dir(), ".env"), "utf8")).toBe(before);
+    expect(ups(r.calls)).toBe(0);
+  });
+
+  test("a port that only looks like 80, or that another service publishes, does not stop it", () => {
+    writeFileSync(
+      join(fake, "listening"),
+      "LISTEN 0 511 0.0.0.0:8080 0.0.0.0:80\nLISTEN 0 511 0.0.0.0:800 0.0.0.0:*\nLISTEN 0 511 127.0.0.1:5432 0.0.0.0:*\n",
+    );
+    expect(https().code).toBe(0);
+  });
+
+  test("the port an override gives Caddy is the one checked", () => {
+    writeFileSync(join(fake, "caddy-port"), "8081");
+    writeFileSync(
+      join(fake, "listening"),
+      "LISTEN 0 511 0.0.0.0:80 0.0.0.0:*\n",
+    );
+    expect(https().code).toBe(0);
+  });
+
+  test("UDP 443 in use stops it too, and TCP or UDP on their own port do not mix", () => {
+    const udp = join(fake, "listening-udp");
+    writeFileSync(udp, "UNCONN 0 0 *:80 *:*\n");
+    expect(https().code).toBe(0);
+    writeFileSync(join(dir(), ".env"), before);
+    writeFileSync(udp, "UNCONN 0 0 *:443 *:*\n");
+    const r = https();
+    expect(r.err).toContain("port 443 (udp) is in use by another program");
+    expect(readFileSync(join(dir(), ".env"), "utf8")).toBe(before);
+  });
+
+  test.each([
+    ["another address", "203.0.113.6:80", 0],
+    ["the same address", "203.0.113.5:80", 1],
+    ["the same address on an interface", "203.0.113.5%eth0:80", 1],
+    ["every address", "*:80", 1],
+    ["every IPv6 address", "[::]:80", 1],
+  ])(
+    "Caddy bound to one address, and port 80 in use at %s",
+    (_name, address, code) => {
+      writeFileSync(join(fake, "caddy-ip"), "        host_ip: 203.0.113.5\n");
+      writeFileSync(
+        join(fake, "listening"),
+        `LISTEN 0 511 ${address} 0.0.0.0:*\n`,
+      );
+      expect(https().code).toBe(code);
+    },
+  );
+
+  test("a port held by a container of this folder does not stop it, one of another folder does", () => {
+    writeFileSync(
+      join(fake, "listening"),
+      "LISTEN 0 511 0.0.0.0:80 0.0.0.0:*\n",
+    );
+    writeFileSync(join(fake, "publish-80"), "/srv/other\n");
+    expect(https().code).toBe(1);
+    writeFileSync(join(fake, "publish-80"), `${dir()}\n`);
+    expect(https().code).toBe(0);
+  });
+
+  test("Caddy that does not start puts .env and the services of before back", () => {
+    writeFileSync(join(fake, "caddy-fails"), "");
+    const r = https();
+    expect(r.code).toBe(1);
+    expect(r.err).toContain(
+      ".env is back as it was and the services of before are running",
+    );
+    expect(readFileSync(join(dir(), ".env"), "utf8")).toBe(before);
+    expect(statSync(join(dir(), ".env")).mode & 0o777).toBe(0o600);
+    expect(ups(r.calls)).toBe(2);
+    expect(hidden(dir())).toEqual([".env"]);
+    const log = join(dir(), "caddy-failed.log");
+    expect(r.err).toContain(log);
+    expect(r.err).toContain("run `projects.sh https` again");
+    expect(r.err).not.toContain("finish with");
+    expect(r.out + r.err).not.toContain("bad Caddyfile");
+    expect(readFileSync(log, "utf8")).toBe(
+      "caddy: bad Caddyfile, setup?token=REDACTED\n",
+    );
+    expect(statSync(log).mode & 0o777).toBe(0o600);
+    expect(gitIgnored("deploy/caddy-failed.log")).toBe(true);
+    expect(dockerIgnored("deploy/caddy-failed.log")).toBe(true);
+  });
+
+  test.each([
+    ["restarts in a loop", "caddy-loops", "1"],
+    ["is not running", "caddy-status", "restarting"],
+  ])(
+    "Caddy that %s after the start counts as not started",
+    (_name, file, value) => {
+      writeFileSync(join(fake, file), value);
+      const r = https();
+      expect(r.code).toBe(1);
+      expect(r.err).toContain("Caddy did not start");
+      expect(readFileSync(join(dir(), ".env"), "utf8")).toBe(before);
+      expect(ups(r.calls)).toBe(2);
+    },
+  );
+
+  test("a Caddy image that cannot be pulled changes nothing", () => {
+    writeFileSync(join(fake, "compose-images"), "caddy:x\n");
+    writeFileSync(join(fake, "pull-fails"), "caddy:x\n");
+    const r = https();
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("could not pull caddy:x");
+    expect(r.err).toContain("Caddy was not turned on. Nothing was changed.");
+    expect(r.out).not.toContain("COMPOSE_FILE=");
+    expect(ups(r.calls)).toBe(0);
+    expect(readFileSync(join(dir(), ".env"), "utf8")).toBe(before);
+  });
+
+  for (const how of ["SIGHUP", "SIGINT", "SIGTERM"] as const)
+    test(`cut before Caddy is on, it puts .env back (${how})`, async () => {
+      writeFileSync(join(fake, "hold-up"), "");
+      expect(await cutOff(["https", "--dir", dir()], how)).not.toBe(0);
+      expect(readFileSync(join(dir(), ".env"), "utf8")).toBe(before);
+      expect(hidden(dir())).toEqual([".env"]);
+      // NOTE: the services of before come back after the command that was running ended.
+      const calls = readFileSync(join(fake, "calls"), "utf8").split("\n");
+      expect(ups(calls)).toBe(2);
+      if (how === "SIGTERM")
+        expect(calls.indexOf("held-ended")).toBeLessThan(
+          calls.findLastIndex((c) => c.startsWith("compose up")),
+        );
+    });
+
+  test("when the services of before do not start either, it does not say they run", () => {
+    writeFileSync(join(fake, "up-fails"), "");
+    const r = https();
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("the services of before did not start either");
+    expect(r.err).not.toContain("are running");
+    expect(readFileSync(join(dir(), ".env"), "utf8")).toBe(before);
+  });
+
+  test("a start that fails with Caddy already on turns nothing off", () => {
+    expect(https().code).toBe(0);
+    const on = readFileSync(join(dir(), ".env"), "utf8");
+    writeFileSync(join(fake, "calls"), "");
+    writeFileSync(join(fake, "caddy-fails"), "");
+    const r = https();
+    expect(r.code).toBe(1);
+    expect(readFileSync(join(dir(), ".env"), "utf8")).toBe(on);
+    expect(ups(r.calls)).toBe(1);
+    expect(hidden(dir())).toEqual([".env"]);
+  });
+
+  test("a server without curl is told so before any change", () => {
+    rmSync(join(root, "bin", "curl"));
+    // NOTE: only the commands the script uses, so the machine's own curl is out of reach.
+    const used =
+      "bash env awk sed grep tr cut sort cat mktemp chmod mv cp rm git dirname basename printenv";
+    for (const name of used.split(" "))
+      symlinkSync(Bun.which(name) as string, join(root, "bin", name));
+    const r = run(["https", "--dir", dir()], {
+      env: { PATH: join(root, "bin") },
+    });
+    expect(r.err).toContain("curl is not installed on this server");
+    expect(r.code).toBe(1);
+    expect(readFileSync(join(dir(), ".env"), "utf8")).toBe(before);
+    expect(ups(r.calls)).toBe(0);
+  });
+
+  test.each([
+    ["a redirect", '{"status":"ready"}\n301'],
+    ["another server's page", "<html>welcome</html>\n200"],
+    ["the app not ready", '{"status":"starting"}\n200'],
+  ])("%s at the domain is not the app's answer", (_name, answer) => {
+    writeFileSync(join(fake, "answer"), answer);
+    const r = https();
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("does not answer as this app");
+    expect(r.out).not.toContain("example.com answers");
+  });
+});
+
+describe("projects.sh install and update, refused or failing halfway", () => {
+  const dir = () => join(home, "projects");
+
+  test.each([
+    ["fails", "exit 1"],
+    ["prints nothing", "exit 0"],
+  ])(
+    "an openssl that %s leaves no installation, and the same command then works",
+    (_name, body) => {
+      stand("openssl", body);
+      const r = install(dir(), ["--no-start"]);
+      expect(r.code).toBe(1);
+      expect(r.err).toContain("openssl could not generate POSTGRES_PASSWORD");
+      expect(readdirSync(home)).toEqual([]);
+      rmSync(join(root, "bin", "openssl"));
+      expect(install(dir(), ["--no-start"]).code).toBe(0);
+    },
+  );
+
+  test("a tag of another release is refused by install and update before anything", () => {
+    for (const tag of ["v1.24.0-mine.1", "v1.25.01", "v1.25.0.1", "v1.2.0-x"]) {
+      const r = install(dir(), ["--tag", tag]);
+      expect(r.code).toBe(1);
+      expect(r.err).toContain("the image tag");
+      expect(existsSync(dir())).toBe(false);
+    }
+    expect(install(dir(), ["--tag", "v1.25.0-mine.1"]).code).toBe(0);
+    writeFileSync(join(fake, "calls"), "");
+    const r = run(
+      ["update", "--version", "v1.26.0", "--dir", dir()].concat(
+        "--tag",
+        "v1.25.0-mine.2",
+      ),
+    );
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("is not of v1.26.0");
+    expect(r.calls.filter((c) => /pg_dump|^pull|compose up/.test(c))).toEqual(
+      [],
+    );
+    expect(env(dir()).PROJECTS_VERSION).toBe("v1.25.0-mine.1");
+  });
+
+  test("a file missing from the tag and one that could not be read are told apart", () => {
+    const git = Bun.which("git");
+    stand(
+      "git",
+      `case "$*" in *"show v1.25.0:deploy/Caddyfile") printf half; exit 128 ;; esac\nexec ${git} "$@"`,
+    );
+    const cut = install();
+    expect(cut.code).toBe(1);
+    expect(cut.err).toContain("could not read deploy/Caddyfile of v1.25.0");
+    expect(cut.err).not.toContain("is not in");
+    expect(readdirSync(home)).toEqual([]);
+    stand(
+      "git",
+      `case "$*" in *ls-tree*Caddyfile) exit 128 ;; esac\nexec ${git} "$@"`,
+    );
+    expect(install().err).toContain("could not read v1.25.0");
+    rmSync(join(root, "bin", "git"));
+    sh(["git", "rm", "-q", "deploy/Caddyfile"], src);
+    sh(["git", "commit", "-qm", "r3"], src);
+    sh(["git", "tag", "v1.27.0"], src);
+    const missing = run(
+      ["install", "--version", "v1.27.0", "--dir", dir()].concat(
+        "--domain",
+        "projects.example.com",
+      ),
+    );
+    expect(missing.err).toContain("deploy/Caddyfile is not in v1.27.0");
+  });
+
+  test("an update that is refused or fails keeps no copy of the release, and keeps the file to compare", () => {
+    expect(install().code).toBe(0);
+    const compose = join(dir(), "compose.yaml");
+    const own = readFileSync(compose, "utf8");
+    const update = () =>
+      run(["update", "--version", "v1.26.0", "--dir", dir(), "--no-backup"]);
+    writeFileSync(compose, `${own}# mine\n`);
+    expect(update().code).toBe(1);
+    expect(hidden(dir())).toEqual([".env"]);
+    expect(existsSync(`${compose}.v1.25.0`)).toBe(true);
+    writeFileSync(compose, own);
+    writeFileSync(join(fake, "up-fails"), "");
+    expect(update().code).toBe(1);
+    expect(hidden(dir())).toEqual([".env"]);
+  });
+
+  test("a backup folder that exists keeps its permissions, a new one is private, and so is the dump", () => {
+    expect(install().code).toBe(0);
+    const shared = join(root, "shared");
+    mkdirSync(shared);
+    chmodSync(shared, 0o755);
+    const fresh = join(root, "fresh");
+    const mode = (path: string) => statSync(path).mode & 0o777;
+    for (const [folder, want] of [
+      [shared, 0o755],
+      [fresh, 0o700],
+    ] as const) {
+      expect(run(["backup", "--dir", dir(), "--backup-dir", folder]).code).toBe(
+        0,
+      );
+      expect(mode(folder)).toBe(want);
+      const [dump] = readdirSync(folder);
+      expect(mode(join(folder, dump as string))).toBe(0o600);
+    }
+  });
+});
+
 describe("projects.sh https", () => {
   test("keeps a compose.override.yaml in COMPOSE_FILE, after the Caddy file", () => {
     const dir = join(home, "projects");
     expect(install().code).toBe(0);
     writeFileSync(join(dir, "compose.override.yaml"), "services: {}\n");
+    writeFileSync(join(fake, "calls"), "");
     const r = run(["https", "--dir", dir]);
-    // NOTE: the HTTPS probe fails against the stand-in network; .env is written before it.
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    expect(r.calls.filter((c) => c.startsWith("compose up"))).toHaveLength(1);
     expect(r.out).toContain(
       "COMPOSE_FILE=compose.yaml:compose.caddy.yaml:compose.override.yaml",
     );

@@ -42,25 +42,39 @@ stopped() {
 }
 
 # NOTE: what this run made and nobody keeps, removed by the EXIT trap however the script ends: files with
-# the secrets or part of the database (fazer-ai/projects#1399), the install's folder, check-backup's
-# container. They are globals because a command that fails inside a function ends it, and its locals,
+# the secrets or part of the database (fazer-ai/projects#1399), the install's folder, the update's copy of
+# the release, check-backup's container. They are globals because a command that fails inside a function ends it, and its locals,
 # before the trap runs. A file already moved to its place is a path that no longer exists. The removal
 # comes before `stopped`: with the terminal gone the message cannot be written, and nothing after it is
 # sure to run.
 TEMP_FILES=()
 INSTALL_TMP=""
+RELEASE_DIR=""
 CHECK_ID=""
+# NOTE: while `https` is not sure Caddy runs, SWITCHING is set and ENV_BACK is the .env of before: a command
+# cut there puts it back, and the services with it.
+SWITCHING=""
+ENV_BACK=""
 finish() {
   local f
   # NOTE: before anything else. With the terminal gone bash still reports there the command the hangup
   # killed, and the SIGPIPE of that line, or a second Ctrl+C, would end the script between two removals.
   trap '' HUP INT TERM PIPE
+  test -z "$ENV_BACK" || mv "$ENV_BACK" .env || SWITCHING=""
   # NOTE: the test, because an empty list is an unbound variable to `set -u` in bash 3.2 and 4.3.
   if test "${#TEMP_FILES[@]}" -gt 0; then
     for f in "${TEMP_FILES[@]}"; do rm -f "$f" || true; done
   fi
   test -z "$INSTALL_TMP" || rm -rf "$INSTALL_TMP" || true
+  test -z "$RELEASE_DIR" || rm -rf "$RELEASE_DIR" || true
   test -z "$CHECK_ID" || docker rm -fv "$CHECK_ID" >/dev/null 2>&1 </dev/null || true
+  if test -n "$SWITCHING"; then
+    if dc up -d --wait --remove-orphans >/dev/null 2>&1; then
+      printf 'error: stopped before Caddy was on: .env is back as it was and the services of before are running\n' >&2 || true
+    else
+      printf 'error: stopped before Caddy was on: .env is back as it was. Bring the services of before back with: cd %s && docker compose up -d --wait --remove-orphans\n' "$DIR" >&2 || true
+    fi
+  fi
   stopped "$1"
 }
 die() {
@@ -157,13 +171,16 @@ fetch_tag() {
     die "the tag $version is not in $REPO (git -C $REPO fetch --tags, and check the version)"
 }
 
-# NOTE: one file of deploy/ at VERSION, to stdout. Fails on an empty answer too, so a proxy's error
+# NOTE: one file of deploy/ at VERSION, to OUT. Fails on an empty answer too, so a proxy's error
 # page or a cut download never becomes a compose file.
 fetch_file() {
-  local version=$1 name=$2 out=$3
+  local version=$1 name=$2 out=$3 listed
   if test -n "$REPO"; then
-    git -C "$REPO" show "$version:deploy/$name" >"$out" 2>/dev/null ||
-      die "deploy/$name is not in $version of $REPO"
+    listed=$(git -C "$REPO" ls-tree --full-tree --name-only "$version" "deploy/$name") ||
+      die "could not read $version of $REPO (git -C $REPO fsck)"
+    test -n "$listed" || die "deploy/$name is not in $version of $REPO"
+    git -C "$REPO" show "$version:deploy/$name" >"$out" ||
+      die "could not read deploy/$name of $version from $REPO (git -C $REPO fsck, and check the disk)"
   else
     curl -fsSL --retry 3 "$RAW_URL/$version/deploy/$name" -o "$out" ||
       die "could not download deploy/$name of $version from $RAW_URL"
@@ -185,7 +202,8 @@ run_pinned() {
   local tmp rc=0
   tmp=$(mktemp "${TMPDIR:-/tmp}/projects-sh.XXXXXX")
   TEMP_FILES+=("$tmp")
-  git -C "$REPO" show "$version:deploy/projects.sh" >"$tmp"
+  git -C "$REPO" show "$version:deploy/projects.sh" >"$tmp" ||
+    die "could not read deploy/projects.sh of $version from $REPO (git -C $REPO fsck, and check the disk)"
   say "running deploy/projects.sh of $version"
   PROJECTS_SH_PINNED=1 PROJECTS_SOURCE=$REPO bash "$tmp" "$@" || rc=$?
   REPORTED=1
@@ -224,6 +242,12 @@ check_tag() {
   printf '%s' "$1" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' ||
     die "the image tag must look like v1.25.0 or v1.25.0-mine.1, not \"$1\""
   case $1 in latest | main | master) die "the image tag cannot be $1" ;; esac
+  # NOTE: the files of deploy/ come from VERSION, and the next update compares them with the release the
+  # tag begins with, so an image built from another release is refused (fazer-ai/projects#1079).
+  case $1 in
+    "$VERSION" | "$VERSION"-*) ;;
+    *) die "the image tag $1 is not of $VERSION: it must be $VERSION or start with $VERSION-" ;;
+  esac
 }
 
 check_domain() {
@@ -367,7 +391,7 @@ start() {
   pull_missing
   step "starting"
   dc up -d --wait --remove-orphans ||
-    die "the services did not become healthy (docker compose ps, $LOGS_HINT). After fixing the cause, finish with: cd $DIR && docker compose up -d --wait"
+    die "the services did not become healthy${START_HINT-" (docker compose ps, $LOGS_HINT). After fixing the cause, finish with: cd $DIR && docker compose up -d --wait"}"
   health
 }
 
@@ -423,8 +447,12 @@ cmd_install() {
   env_set PROJECTS_VERSION "${OWN_TAG:-$VERSION}" "$tmp/.env"
   env_set DOMAIN "$DOMAIN" "$tmp/.env"
   env_set COMPOSE_PROJECT_NAME "$project" "$tmp/.env"
+  local secret
   for k in $SECRETS; do
-    env_set "$k" "$(openssl rand -hex 32)" "$tmp/.env"
+    # NOTE: read before it is written: as an argument of env_set, a failure would leave an empty value.
+    secret=$(openssl rand -hex 32) || secret=""
+    printf '%s' "$secret" | grep -Eq '^[0-9a-f]{64}$' || die "openssl could not generate $k"
+    env_set "$k" "$secret" "$tmp/.env"
   done
   if test -n "$PORT"; then
     env_set APP_PORT "$PORT" "$tmp/.env"
@@ -481,12 +509,89 @@ setup_hint() {
   fi
 }
 
+# NOTE: what the caddy service publishes with the Compose files FILES, one `port protocol address` a line, as
+# Compose resolves them, so an override that moves them is read too. No address is every address.
+caddy_ports() {
+  local config
+  config=$(COMPOSE_FILE=$1 dc config) || die "docker compose config failed with Caddy on; nothing was changed"
+  printf '%s\n' "$config" | awk '
+    function flush() { if (port) print port, (proto ? proto : "tcp"), ip; port = proto = ip = "" }
+    /^  caddy:$/ { a = 1; next }
+    /^ ? ?[^ ]/ { flush(); a = 0 }
+    !a { next }
+    /^      - / { flush(); $1 = ""; $0 = $0 }
+    { v = $2; gsub(/"/, "", v) }
+    $1 == "published:" { port = v }
+    $1 == "protocol:" { proto = v }
+    $1 == "host_ip:" { ip = v }
+    END { flush() }' | sort -u
+}
+
+# NOTE: whether something on this server listens on PORT PROTOCOL at ADDRESS, or at one that overlaps it:
+# `ss` sees every address. Without it a connection to this machine sees the TCP ones that answer there.
+port_taken() {
+  local list flag=-ltn
+  test "$2" = tcp || flag=-lun
+  if list=$(ss "$flag" 2>/dev/null); then
+    printf '%s\n' "$list" | awk -v port="$1" -v want="${3:-0.0.0.0}" '
+      function every(x) { return x == "0.0.0.0" || x == "::" || x == "*" }
+      {
+        n = match($4, /:[0-9]+$/)
+        if (!n || substr($4, n + 1) != port) next
+        ip = substr($4, 1, n - 1)
+        gsub(/[][]|%.*/, "", ip)
+        if (every(want) || every(ip) || ip == want) f = 1
+      }
+      END { exit !f }'
+  elif test "$2" = tcp; then
+    (exec 3<>"/dev/tcp/${3:-127.0.0.1}/$1") 2>/dev/null
+  else
+    return 1
+  fi
+}
+
+# NOTE: fazer-ai/projects#1079. Turning Caddy on recreates the app without the port another proxy reaches
+# it at, so a port Caddy cannot have is found before that. A port that a container of this folder publishes
+# (its Caddy, or the app itself) is this installation's own.
+check_ports() {
+  local port proto ip dirs
+  while read -r port proto ip; do
+    test -n "$port" || continue
+    dirs=$(docker ps --filter "publish=$port/$proto" \
+      --format '{{.Label "com.docker.compose.project.working_dir"}}' </dev/null) || die "docker ps failed"
+    printf '%s\n' "$dirs" | has_line "$DIR" "$(pwd -P)" && continue
+    port_taken "$port" "$proto" "$ip" || continue
+    die "port $port ($proto) is in use by another program on this server, and Caddy needs it. Nothing was changed: stop that program, or keep it as the proxy in front of the app and leave Caddy off"
+  done < <(printf '%s\n' "$1")
+}
+
+# NOTE: Caddy has no healthcheck, so `up --wait` is content with a container that ran for an instant, and one
+# that refuses its Caddyfile restarts in a loop. It stays when it runs through three seconds.
+caddy_stays() {
+  local id before after
+  id=$(dc ps -a -q caddy) && test -n "$id" || return 1
+  before=$(docker inspect --format '{{.RestartCount}}' "$id" </dev/null) || return 1
+  sleep 3
+  after=$(docker inspect --format '{{.State.Status}} {{.RestartCount}}' "$id" </dev/null) || return 1
+  test "$after" = "running $before"
+}
+
+# NOTE: only the app's own answer: a redirect or another server's page also answers at the domain.
+answers_ready() {
+  local out
+  out=$(curl -sS --max-time 10 -w '\n%{http_code}' "$1" 2>/dev/null) || return 1
+  test "${out##*$'\n'}" = 200 || return 1
+  case ${out%$'\n'*} in *'"status":"ready"'*) ;; *) return 1 ;; esac
+}
+
 # NOTE: Caddy goes on without dropping a compose.override.yaml: Compose reads that file by itself
 # only while COMPOSE_FILE is unset, so it is kept at the end of the list (fazer-ai/projects#1064).
 cmd_https() {
   in_install
   check_docker
-  local files o
+  need curl
+  local files o before ports
+  before=$(compose_files)
   files=$(compose_files)
   o=$(override_file)
   case ":$files:" in
@@ -497,15 +602,53 @@ cmd_https() {
   if test -n "$o"; then
     case ":$files:" in *:"$o":*) ;; *) files="$files:$o" ;; esac
   fi
+  ports=$(caddy_ports "$files") || { REPORTED=1; exit 1; }
+  check_ports "$ports"
+
+  # NOTE: before .env changes, so an image that cannot be pulled changes nothing.
+  if ! (export COMPOSE_FILE=$files; pull_missing); then
+    REPORTED=1
+    test "$files" = "$before" || printf 'Caddy was not turned on. Nothing was changed.\n' >&2
+    exit 1
+  fi
+
+  local copy log=caddy-failed.log
+  if test "$files" != "$before"; then
+    copy=$(mktemp .env.XXXXXX)
+    TEMP_FILES+=("$copy")
+    cp -p .env "$copy"
+    ENV_BACK=$copy
+    SWITCHING=1
+    START_HINT=""
+  fi
   env_set COMPOSE_FILE "$files"
   say "COMPOSE_FILE=$files"
-  start
+  # NOTE: every failure inside `start` is a `die`, since `set -e` is off in a command before `||`.
+  if ! { (start) && caddy_stays; }; then
+    test -n "$SWITCHING" ||
+      die "Caddy or the app is not running (docker compose ps, docker compose logs caddy)"
+    # NOTE: going back removes the containers and their logs, so they are kept in a file. Not printed: a
+    # Caddyfile may hold credentials, and Caddy's error quotes it.
+    rm -f "$log"
+    (umask 077 && dc logs --tail 200 caddy app 2>&1 | sed 's/token=[A-Za-z0-9_-]*/token=REDACTED/g' >"$log") || true
+    mv "$ENV_BACK" .env
+    ENV_BACK=""
+    step "going back to the services of before"
+    local back=0
+    dc up -d --wait --remove-orphans || back=1
+    SWITCHING=""
+    test "$back" = 0 ||
+      die "Caddy did not start and .env is back as it was, but the services of before did not start either (docker compose ps, $LOGS_HINT). The logs of the failure are in $DIR/$log"
+    die "Caddy did not start: .env is back as it was and the services of before are running. The logs of the failure are in $DIR/$log. After fixing the cause, run \`projects.sh https\` again"
+  fi
+  ENV_BACK=""
+  SWITCHING=""
   local domain i=0
   domain=$(env_get DOMAIN)
   step "waiting for https://$domain"
-  until curl -fsS --max-time 10 "https://$domain/api/health/ready" >/dev/null 2>&1; do
+  until answers_ready "https://$domain/api/health/ready"; do
     i=$((i + 1))
-    test "$i" -lt 12 || die "https://$domain does not answer yet: check that its DNS points at this server and ports 80 and 443 are open (docker compose logs caddy)"
+    test "$i" -lt 12 || die "https://$domain does not answer as this app yet: check that its DNS points at this server and ports 80 and 443 are open (docker compose logs caddy)"
     sleep 5
   done
   say "https://$domain answers"
@@ -543,8 +686,11 @@ do_backup() {
   check_bundled_db "$url" "the app's docker compose config"
   local dir tmp final
   dir=$(backup_dir)
-  (umask 077 && mkdir -p "$dir")
-  chmod 700 "$dir"
+  # NOTE: a folder that is already there keeps its mode, since other people may use it. The dump is 600.
+  if test ! -d "$dir"; then
+    (umask 077 && mkdir -p "$dir")
+    chmod 700 "$dir"
+  fi
   tmp=$(mktemp "$dir/.dump.XXXXXX")
   TEMP_FILES+=("$tmp")
   dc exec -T postgres pg_dump -Fc -U projects projects >"$tmp" ||
@@ -616,6 +762,7 @@ cmd_update() {
   fetch_tag "$VERSION"
   local r=".release-$target"
   rm -rf "$r"
+  RELEASE_DIR=$PWD/$r
   mkdir -p "$r/atual"
   for f in $FILES; do
     fetch_file "$VERSION" "$f" "$r/$f"
@@ -670,7 +817,6 @@ cmd_update() {
   test -z "$IMAGE" || env_set PROJECTS_IMAGE "$IMAGE"
   env_set PROJECTS_VERSION "$target"
   start
-  rm -rf "$r"
   if test -n "$IMAGE" && test "$IMAGE" != "$image_before"; then
     say "updated from $current ($image_before) to $target ($IMAGE)"
   else

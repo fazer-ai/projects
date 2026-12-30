@@ -26,6 +26,8 @@ If you installed without `--caddy` and want to enable it, run this command.
 
 It worked if the last line reads `https://projects.example.com answers` with your domain. The app restarts. If you still need to create the account, get a fresh token in [First-time setup](./first-access.mdx).
 
+If another program uses port 80 or 443, the command stops before it changes anything. If Caddy does not start, the script goes back to the previous configuration.
+
 ## With your own proxy
 
 Install without `--caddy`. Forward to `127.0.0.1:3000` for a proxy on the host, or to `app:3000` for a proxy container on the Compose network. Replace the domain below and test the WebSocket.
