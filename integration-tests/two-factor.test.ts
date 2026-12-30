@@ -18,6 +18,7 @@ import { passwordFingerprint } from "@/api/lib/password-fingerprint";
 import { totpAt, totpStep } from "@/api/lib/totp";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import { withNativeResponse } from "@/tests/utils/native-response";
+import { withPublishedBody } from "@/tests/utils/published-bodies";
 
 const PASSWORD = "old-password-123";
 
@@ -47,16 +48,22 @@ async function call(
   // NOTE: Bun's native Response for the duration of the call (withNativeResponse): happy-dom's
   // (preloaded) strips Set-Cookie as a forbidden header, and a login is only
   // proven by the session it issues.
-  const res = await withNativeResponse(() =>
-    api.handle(
-      new BunRequest(`http://localhost${path}`, {
-        method,
-        headers: {
-          ...(cookie ? { cookie } : {}),
-          ...(body === undefined ? {} : { "content-type": "application/json" }),
-        },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      }),
+  const res = await withPublishedBody(
+    method,
+    `http://localhost${path}`,
+    withNativeResponse(() =>
+      api.handle(
+        new BunRequest(`http://localhost${path}`, {
+          method,
+          headers: {
+            ...(cookie ? { cookie } : {}),
+            ...(body === undefined
+              ? {}
+              : { "content-type": "application/json" }),
+          },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        }),
+      ),
     ),
   );
   const text = await res.text();

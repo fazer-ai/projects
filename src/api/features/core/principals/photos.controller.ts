@@ -11,6 +11,7 @@ import {
   setPhoto,
 } from "@/api/features/core/principals/photos.service";
 import { onlyAnAgentHasAnOwner } from "@/api/features/core/principals/principals.http";
+import { AvatarUrlSchema } from "@/api/features/core/principals/principals.schemas";
 import { getOwnedAgent } from "@/api/features/core/principals/principals.service";
 import { withActorCredential } from "@/api/lib/actor-key";
 import { authPlugin, type Principal } from "@/api/lib/auth";
@@ -197,6 +198,7 @@ export const photosController = new Elysia({
               "openapi.principals.theNewAvatarurl",
               "Returns `{ avatarUrl }` with the new profile photo URL served by `GET /photos/:id`.",
             ),
+            AvatarUrlSchema,
           ),
         }),
       },
@@ -226,6 +228,7 @@ export const photosController = new Elysia({
         ...successResponses({
           200: jsonResponse(
             docText("openapi.principals.theAvatarurlNow", "The avatarUrl now."),
+            AvatarUrlSchema,
           ),
         }),
       },
@@ -273,6 +276,7 @@ export const photosController = new Elysia({
               "openapi.principals.theOwnerSNewAvatarurl",
               "Returns `{ avatarUrl }` with the new profile photo URL served by `GET /photos/:id`.",
             ),
+            AvatarUrlSchema,
           ),
         }),
       },
@@ -310,6 +314,7 @@ export const photosController = new Elysia({
               "openapi.principals.theOwnerSAvatarurlNow",
               "The owner's avatarUrl now.",
             ),
+            AvatarUrlSchema,
           ),
         }),
       },
@@ -360,6 +365,7 @@ export const photosController = new Elysia({
               "openapi.principals.theAgentSNewAvatarurl",
               "Returns `{ avatarUrl }` with the new profile photo URL served by `GET /photos/:id`.",
             ),
+            AvatarUrlSchema,
           ),
         }),
       },
@@ -400,6 +406,7 @@ export const photosController = new Elysia({
               "openapi.principals.theAgentSAvatarurlNow",
               "The agent's avatarUrl now.",
             ),
+            AvatarUrlSchema,
           ),
         }),
       },

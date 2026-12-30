@@ -1,4 +1,3 @@
-import { Type } from "@sinclair/typebox";
 import { t } from "elysia";
 import {
   BUG_REPORT_DENSITIES,
@@ -10,8 +9,16 @@ import {
   BUG_REPORT_STATUSES,
   BUG_REPORT_THEME_CHOICES,
 } from "@/api/features/bug-reports/bug-reports.limits";
+import { OrganizationRefSchema } from "@/api/features/core/principals/principals.schemas";
 import { docText } from "@/api/lib/openapi";
 import { pageSchema } from "@/api/lib/page-schema";
+import {
+  component,
+  count,
+  dateTime,
+  nullableDateTime,
+  nullableString,
+} from "@/api/lib/response-schemas";
 import { literalUnion } from "@/shared/literal-union";
 
 // NOTE: fazer-ai/projects#654 (docs/bug-reports.md). The bodies the REST routes take and the page the
@@ -177,78 +184,207 @@ export const StatusSchema = oneOf(BUG_REPORT_STATUSES);
 // `successResponses` in src/api/lib/openapi.ts) and checked against real answers by
 // integration-tests/offset-pagination.test.ts. TypeBox's own integers, which Elysia's `t.Integer`
 // would publish as strings too.
-const date = t.String({ format: "date-time" });
-const nullableDate = t.Nullable(date);
-const nullableString = t.Nullable(t.String());
-
-const AttachmentMetaSchema = t.Object({
-  id: t.String(),
+const AttachmentMetaFields = {
   filename: t.String(),
   contentType: t.String(),
-  size: Type.Integer({ minimum: 0 }),
+  size: count,
   sha256: t.String(),
+};
+const AttachmentMetaSchema = t.Object({
+  id: t.String(),
+  ...AttachmentMetaFields,
+});
+
+const ReportedContextSchema = component(
+  "BugReportContext",
+  t.Object({
+    route: t.Optional(t.String()),
+    appVersion: t.Optional(t.String()),
+    locale: t.Optional(t.String()),
+    theme: t.Optional(
+      t.Object({
+        choice: oneOf(BUG_REPORT_THEME_CHOICES),
+        resolved: oneOf(BUG_REPORT_RESOLVED_THEMES),
+      }),
+    ),
+    density: t.Optional(oneOf(BUG_REPORT_DENSITIES)),
+    viewport: t.Optional(
+      t.Object({ width: count, height: count, pixelRatio: t.Number() }),
+    ),
+    displayMode: t.Optional(oneOf(BUG_REPORT_DISPLAY_MODES)),
+    browser: t.Optional(t.String()),
+    timezone: t.Optional(t.String()),
+    errors: t.Optional(
+      t.Array(
+        t.Object({
+          message: t.String(),
+          stack: t.Optional(t.Array(t.String())),
+          at: t.Optional(t.String()),
+          eventId: t.Optional(t.String()),
+        }),
+      ),
+    ),
+    requests: t.Optional(
+      t.Array(
+        t.Object({
+          method: oneOf(BUG_REPORT_HTTP_METHODS),
+          route: t.String(),
+          status: t.Optional(count),
+          failure: t.Optional(oneOf(BUG_REPORT_REQUEST_FAILURES)),
+          id: t.Optional(t.String()),
+          at: t.Optional(t.String()),
+        }),
+      ),
+    ),
+    requestIds: t.Optional(
+      t.Array(
+        t.Object({
+          id: t.String(),
+          status: t.Optional(count),
+          path: t.Optional(t.String()),
+          at: t.Optional(t.String()),
+        }),
+      ),
+    ),
+  }),
+);
+
+const ReportServerSchema = t.Object({
+  reporter: t.Object({
+    id: t.String(),
+    email: t.String(),
+    name: nullableString,
+  }),
+  organization: OrganizationRefSchema,
+  source: oneOf(["web", "mcp"]),
+  mcpClient: t.Nullable(t.Object({ id: t.String(), name: t.String() })),
+  status: StatusSchema,
+  createdAt: dateTime,
 });
 
 const duplicateOfSchema = t.Nullable(
   t.Object({ id: t.String(), status: StatusSchema }),
 );
 
-export const AdminBugReportSchema = t.Object({
+const ReportFields = {
   id: t.String(),
   description: t.String(),
-  context: t.Record(t.String(), t.Unknown()),
+  context: ReportedContextSchema,
   attachments: t.Array(AttachmentMetaSchema),
-  server: t.Object({
-    reporter: t.Object({
-      id: t.String(),
-      email: t.String(),
-      name: nullableString,
-    }),
-    organization: t.Object({
-      id: t.String(),
-      slug: t.String(),
-      name: t.String(),
-    }),
-    source: t.Union([t.Literal("web"), t.Literal("mcp")]),
-    mcpClient: t.Nullable(t.Object({ id: t.String(), name: t.String() })),
-    status: StatusSchema,
-    createdAt: date,
-  }),
+  server: ReportServerSchema,
   activity: t.Object({
-    messages: Type.Integer({ minimum: 0 }),
-    lastActivityAt: date,
+    messages: count,
+    lastActivityAt: dateTime,
     newReply: t.Boolean(),
     updated: t.Boolean(),
-    lastUpdateAt: nullableDate,
+    lastUpdateAt: nullableDateTime,
     resolvedVersion: nullableString,
     duplicateOf: duplicateOfSchema,
   }),
-  admin: t.Object({
-    internalNote: nullableString,
-    issueUrl: nullableString,
-    resolvedVersion: nullableString,
-    resolvedAt: nullableDate,
-    notifiedAt: nullableDate,
-    markedVersion: nullableString,
-    releaseNote: nullableString,
-    issueAttemptAt: nullableDate,
-    updatedAt: date,
-    duplicateOf: duplicateOfSchema,
+};
+
+export const BugReportSchema = component("BugReport", t.Object(ReportFields));
+
+export const AdminBugReportSchema = component(
+  "AdminBugReport",
+  t.Object({
+    ...ReportFields,
+    admin: t.Object({
+      internalNote: nullableString,
+      issueUrl: nullableString,
+      resolvedVersion: nullableString,
+      resolvedAt: nullableDateTime,
+      notifiedAt: nullableDateTime,
+      markedVersion: nullableString,
+      releaseNote: nullableString,
+      issueAttemptAt: nullableDateTime,
+      updatedAt: dateTime,
+      duplicateOf: duplicateOfSchema,
+    }),
   }),
-});
+);
 
 export const AdminBugReportsPageSchema = pageSchema(
   "reports",
   AdminBugReportSchema,
   {
     counts: t.Object(
-      Object.fromEntries(
-        BUG_REPORT_STATUSES.map((status) => [
-          status,
-          Type.Integer({ minimum: 0 }),
-        ]),
-      ),
+      Object.fromEntries(BUG_REPORT_STATUSES.map((status) => [status, count])),
     ),
-    newReplies: Type.Integer({ minimum: 0 }),
+    newReplies: count,
   },
 );
+
+export const BugReportMessageSchema = component(
+  "BugReportMessage",
+  t.Object({
+    id: t.String(),
+    role: oneOf(["reporter", "admin"]),
+    author: t.Nullable(t.Object({ name: nullableString })),
+    body: t.String(),
+    attachments: t.Array(AttachmentMetaSchema),
+    createdAt: dateTime,
+  }),
+);
+
+export const BugReportDestinationSchema = component(
+  "BugReportDestination",
+  t.Object({
+    id: t.String(),
+    kind: oneOf(["email", "webhook", "tracker"]),
+    name: t.String(),
+    enabled: t.Boolean(),
+    createdAt: dateTime,
+    updatedAt: dateTime,
+    email: t.Nullable(t.Object({ addresses: t.Array(t.String()) })),
+    webhook: t.Nullable(t.Object({ url: t.String(), secret: nullableString })),
+    tracker: t.Nullable(
+      t.Object({
+        provider: literalUnion(["github", "forgejo"]),
+        apiUrl: t.String(),
+        repo: t.String(),
+        tokenSet: t.Boolean(),
+      }),
+    ),
+  }),
+);
+
+export const AdminBugReportDetailSchema = t.Object({
+  report: AdminBugReportSchema,
+  deliveries: t.Array(
+    t.Object({
+      id: t.String(),
+      destination: t.Object({
+        id: t.String(),
+        name: t.String(),
+        kind: oneOf(["email", "webhook", "tracker"]),
+      }),
+      ok: t.Boolean(),
+      detail: t.String(),
+      sentCount: t.Nullable(count),
+      totalCount: t.Nullable(count),
+      createdAt: dateTime,
+    }),
+  ),
+  messages: t.Array(BugReportMessageSchema),
+  runningVersion: t.String(),
+});
+
+// NOTE: `deduplicated` is true in the 200, for the report already stored, and false in the 201.
+export const BugReportStoredSchema = t.Object({
+  report: BugReportSchema,
+  deduplicated: t.Boolean(),
+});
+
+export const BugReportAnswerSchema = t.Union([
+  BugReportStoredSchema,
+  t.Object({
+    preview: t.Literal(true),
+    report: t.Object({
+      description: t.String(),
+      context: ReportedContextSchema,
+      attachments: t.Array(t.Object(AttachmentMetaFields)),
+      server: ReportServerSchema,
+    }),
+  }),
+]);

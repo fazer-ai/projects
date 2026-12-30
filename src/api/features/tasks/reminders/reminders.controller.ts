@@ -1,5 +1,6 @@
 import { Elysia, t } from "elysia";
 import { viewerOf } from "@/api/features/tasks/projects/projects.service";
+import { ReminderSchema } from "@/api/features/tasks/reminders/reminders.schemas";
 import {
   addReminder,
   listReminders,
@@ -31,6 +32,7 @@ import {
   jsonResponse,
   successResponses,
 } from "@/api/lib/openapi";
+import { listSchema, SuccessSchema } from "@/api/lib/response-schemas";
 import { parseId } from "@/shared/ids";
 
 const now = () => new Date(clock.now().epochMilliseconds);
@@ -149,6 +151,7 @@ export const remindersController = new Elysia({
               "openapi.reminders.theTaskSReminders",
               "Returns `{ data }` with the task's reminders, each with `{ id, taskId, user, kind, remindAt, relativeTo, relativeSeconds, nextFireAt, notFiringBecause, createdById, createdAt }`. `ABSOLUTE` fires once at `remindAt`. `RELATIVE` uses the due (`DUE`) or start (`START`) date plus `relativeSeconds`, with negative offsets firing before that date. `nextFireAt` is the next scheduled instant or `null` when there is no scheduled firing. `notFiringBecause` then says why: `closed` (the task is closed), `no_date` (the task lacks the date), `past` (the time has passed) or `already_fired` (the time is ahead, but the reminder already fired for this date). It is `null` when the reminder will fire.",
             ),
+            listSchema(ReminderSchema),
           ),
         }),
       },
@@ -208,6 +211,7 @@ export const remindersController = new Elysia({
               "openapi.reminders.theReminder",
               "Returns the created reminder. `nextFireAt` is the next scheduled instant or `null` if the reminder will not fire for the current occurrence, and `notFiringBecause` says why, as in the list.",
             ),
+            ReminderSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -282,6 +286,7 @@ export const remindersController = new Elysia({
               "openapi.reminders.theReminderAfterTheChange",
               "Returns the updated reminder with the same `id`. `nextFireAt` is the next scheduled instant or `null` if the reminder will not fire for the current occurrence, and `notFiringBecause` says why, as in the list.",
             ),
+            ReminderSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -333,6 +338,7 @@ export const remindersController = new Elysia({
               "openapi.reminders.theReminderIsGone",
               "The reminder is gone.",
             ),
+            SuccessSchema,
           ),
         }),
         ...idempotencyKeyHeader(),

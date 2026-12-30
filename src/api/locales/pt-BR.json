@@ -632,6 +632,9 @@
       "listTheLicenceNoticesOfThe": {
         "description": "Lista cada dependência direta de produção com sua versão instalada e sua licença declarada. Lê esses dados da saída do build em produção e de node_modules nos demais ambientes.",
         "summary": "Listar os avisos de licença das dependências do app"
+      },
+      "success": {
+        "dependencies": "Todas as dependências diretas de produção."
       }
     },
     "activity": {
@@ -690,6 +693,13 @@
       "setAUsersOrganizationLimit": {
         "description": "Aumenta ou reduz o limite de uma pessoa. Reduzir não tira nenhuma organização que ela já tem. Disponível com `PLANS_ENABLED=true`, e 404 sem ele.",
         "summary": "Definir de quantas organizações um usuário pode ser dono"
+      },
+      "success": {
+        "pendingCount": "O número de contas pendentes.",
+        "pendingRefused": "A conta pendente foi excluída.",
+        "reactivated": "A organização, ativa de novo: `suspendedAt` é nulo.",
+        "suspended": "A organização, com o momento em que o acesso foi suspenso.",
+        "userRole": "A conta, com o novo papel."
       },
       "suspendAnOrganization": {
         "description": "Suspende o acesso por todas as credenciais da organização até a reativação. As credenciais são preservadas e nenhum dado é excluído. Exige a sessão do operador da instância.",
@@ -907,6 +917,12 @@
         "enrollment": "Retorna um novo `secret` e sua `otpauthUri` para o código QR do app autenticador.",
         "summary": "Iniciar a ativação da verificação em duas etapas"
       },
+      "success": {
+        "googleSignedIn": "A pessoa, com a sessão iniciada e o cookie de autenticação definido.",
+        "passwordReset": "A nova senha foi definida e todas as sessões terminaram.",
+        "profileUpdated": "A conta depois da mudança.",
+        "resetToken": "O `resetToken` que `POST /auth/password/reset` recebe."
+      },
       "theCodeCheckedOut": "Conectado, `{ user }` com o cookie de autenticação definido, ou `{ twoFactorRequired, twoFactorToken }` para POST /auth/login/2fa.",
       "theCodeIsOnItsWay": "A mesma resposta para todo endereço: `resendAfterSeconds` é quanto esperar antes de pedir de novo.",
       "theCookieWasCleared": "O cookie foi limpo.",
@@ -1017,6 +1033,27 @@
         "response200": "No modo de prévia, retorna `{ preview: true, report }` com o rascunho. Reenviar o mesmo relato em até 10 minutos retorna o `report` armazenado e `deduplicated: true`.",
         "response201": "Retorna o `report` armazenado e `deduplicated: false`. O registro inclui a descrição, o contexto e as imagens enviados e os metadados do servidor em `server`.",
         "summary": "Relatar um problema"
+      },
+      "success": {
+        "adminImage": "A imagem, no tipo dela.",
+        "adminRead": "O relato foi marcado como lido.",
+        "adminReport": "O relato, as entregas e a conversa dele.",
+        "adminSummary": "As duas contagens.",
+        "deleted": "O relato foi apagado.",
+        "destinationCreated": "O novo destino, com o `secret` gerado do webhook.",
+        "destinationDeleted": "O destino foi excluído.",
+        "destinations": "Os destinos, sem os segredos.",
+        "destinationUpdated": "O destino depois da mudança. O `secret` do webhook só vem quando foi trocado.",
+        "image": "A imagem, no tipo dela.",
+        "issue": "O link da issue no tracker.",
+        "read": "O relato foi marcado como lido.",
+        "replied": "A resposta, como a conversa mostra.",
+        "report": "O relato e a conversa dele.",
+        "reports": "Até 20 relatos, do mais novo ao mais antigo.",
+        "secret": "O segredo de assinatura.",
+        "summary": "Se há uma novidade para ver.",
+        "tested": "O resultado do teste. `sent` vem para um destino de e-mail e `public` para um tracker.",
+        "tracker": "O repositório, com a `revision` do destino para o qual ele foi lido."
       },
       "testAReportDestinationAdmin": {
         "description": "Envia um e-mail de teste ou uma chamada de webhook `bug_report.test` assinada. Num tracker, lê o repositório e diz se ele é público. Responde `{ ok, detail }`.",
@@ -1232,7 +1269,7 @@
       },
       "sessionProofForbidden": "Proibido: o pedido veio de uma chave de API ou de um cliente OAuth, ou falta a sessão provar quem está pedindo (`identity_required`, `identity_code_locked`, `identity_password_off`).",
       "theAccount": "Retorna `{ id, handle, name, email, role, deletion, blockers, goesWith }`. `deletion` é nulo se não houver pedido em aberto. `blockers` lista as organizações em que essa pessoa é a única dona e há outros membros ou a organização está suspensa.",
-      "theDeletionState": "`deletion` é nulo ou contém `id`, `requestedAt`, `dueAt` e `via`. `blockers` lista as organizações em que você é a única pessoa dona e há outros membros ou a organização está suspensa. `goesWith` lista as organizações em que você é a única pessoa membro. As duas listas usam `{ id, slug, name }`, e `hiddenBlockers` e `hiddenGoesWith` contam as organizações omitidas. `scheduleUrl` é a página em que a pessoa agenda.",
+      "theDeletionState": "`deletion` é nulo ou contém `id`, `requestedAt`, `dueAt` e `via`. `blockers` lista as organizações em que você é a única pessoa dona e há outros membros ou a organização está suspensa. `goesWith` lista as organizações em que você é a única pessoa membro. As duas listas usam `{ id, slug, name, suspended }`, e `hiddenBlockers` e `hiddenGoesWith` contam as organizações omitidas. `scheduleUrl` é a página em que a pessoa agenda.",
       "theOpenRequest": "O pedido aberto.",
       "theOrganization": "A organização.",
       "theRequests": "Retorna `{ data, total, page, pageSize, totalPages, mailEnabled }`. Cada pedido informa o tipo em `subject`, quem o fez e por qual canal, a data agendada e, quando aplicável, a data de cancelamento ou execução. Nos pedidos em aberto de uma organização, `name` e `slug` são os atuais, e `requestedAs` traz os de quando foi pedido se algum deles mudou. `objectsPending` indica que ainda há arquivos a excluir e `objectsBucketChanged` informa os buckets `stored` e `current` se uma mudança de configuração impedir a exclusão. `mailEnabled` indica se as alterações podem gerar notificações por e-mail.",
@@ -1347,6 +1384,10 @@
       "list": {
         "description": "Uma linha por forja que este servidor configurou (GitHub, cada host de Forgejo), dizendo se a sua própria conta nela está conectada, com qual login e se a forja deixou de aceitá-la. Um link para arquivo numa forja conectada abre dentro da tarefa, lido com a sua conta.",
         "summary": "Minhas contas de forja"
+      },
+      "success": {
+        "disconnected": "A conta foi desconectada.",
+        "forges": "Uma linha por forja deste servidor."
       }
     },
     "health": {
@@ -1358,7 +1399,10 @@
         "description": "Responde com 200 quando o banco de dados responde e com 503 enquanto o banco não responde, se levar mais de 2 s para responder ou se o processo estiver encerrando. Um deploy gradual deve consultar este endpoint periodicamente. `/health` verifica se o serviço está ativo e nunca retorna falha.",
         "summary": "Verificar a prontidão do serviço"
       },
-      "serviceNameVersionEditionStatus": "Nome do serviço, versão, edição, status e verificação do banco de dados."
+      "serviceNameVersionEditionStatus": "Nome do serviço, versão, edição, status e verificação do banco de dados.",
+      "success": {
+        "ready": "O servidor está pronto para receber requisições."
+      }
     },
     "i18n": {
       "listTheLocalesTheServerCan": {
@@ -1574,6 +1618,23 @@
         "summary": "Atualizar um cliente MCP"
       }
     },
+    "mcpConnections": {
+      "success": {
+        "clientCreated": "O novo cliente.",
+        "clientDeleted": "O cliente foi excluído.",
+        "clientUpdated": "O cliente depois da mudança.",
+        "connections": "Os aplicativos conectados, do mais recente ao mais antigo.",
+        "disconnected": "Quantos tokens foram revogados e se uma aprovação foi removida.",
+        "info": "O que um cliente precisa para se conectar. `dcrEnabled` diz se ele pode se registrar sozinho.",
+        "tokenRevoked": "Quantos tokens foram revogados."
+      }
+    },
+    "mcpOauth": {
+      "success": {
+        "registered": "O cliente registrado. Ele é público, então não há segredo.",
+        "token": "O token de acesso e o token de renovação que substitui o que acabou de ser usado."
+      }
+    },
     "notifications": {
       "aPageOfNotifications": "Retorna `{ data, total, unread, kindUnread, limit, offset, nextCursor }`. `total` conta todos os resultados do filtro antes da paginação, `unread` conta todas as notificações não lidas na caixa de entrada, e `kindUnread` conta as notificações não lidas dos tipos solicitados ou de todos os tipos se nenhum for informado. `nextCursor` é nulo no fim da lista ou com `unreadFirst=true`. O campo `path` de cada notificação abre o destino no app, e `task`, `project`, `excerpt` e `dueAt` refletem os valores do momento da criação. `actor` identifica quem gerou a notificação e inclui `owner` se for um agente. Uma notificação `export_request` abre `/settings/export-import?scope=personal` e inclui `exportRequest: { reason, deletionDueAt, organization }`, com o motivo `manual` ou `deletion`. Um `bug_report` (um operador da instância é avisado de um novo relato de problema) traz `bugReport: { id, excerpt }`. O `path` (`/admin/bug-reports?report=<id>`) e o `excerpt` (o começo do relato) vêm só para a sessão de um operador da instância, e são null para os demais. Um `bug_report_update` (novidade em um relato da própria pessoa) traz `bugReportUpdate: { id, status, version, reply, excerpt }`: o novo estado, se mudou, a versão que corrigiu, se veio uma resposta, e o começo dela ou do relato. As notificações de revisão incluem `review.event`, o ID e as pessoas envolvidas na solicitação quando registrados e o estado atual do lembrete para uma solicitação parada. Se `review.nudge` for `told_today`, aguarde até `review.nudgeAvailableAt` para enviar outro lembrete.",
       "archiveNotifications": {
@@ -1747,6 +1808,15 @@
       "startRegisteringAPasskey": {
         "description": "Inicia o cadastro de uma chave de acesso com um desafio de uso único para `navigator.credentials.create`. Um login por senha ou pelo Google nos últimos cinco minutos basta para confirmar sua identidade. Caso contrário, confirme com sua senha atual ou um token de ID do Google da identidade vinculada à sua conta.",
         "summary": "Iniciar o registro de uma chave de acesso"
+      },
+      "success": {
+        "list": "As chaves de acesso da conta.",
+        "offer": "`expiresAt` é nulo quando não há o que oferecer.",
+        "offerDismissed": "A oferta foi recusada.",
+        "registered": "A nova chave de acesso.",
+        "removed": "A chave de acesso foi removida.",
+        "renamed": "A chave de acesso está com o novo nome.",
+        "signedIn": "A pessoa, com a sessão iniciada e o cookie de autenticação definido."
       }
     },
     "principals": {
@@ -2086,6 +2156,13 @@
         "summary": "Listar quem pode revisar uma tarefa"
       }
     },
+    "savedViews": {
+      "incompleteFilter": "A mesma árvore em uma visão que cita algo listado em `missing`: ali o valor é `{ missing, name, workflow }`, em que `missing` é o `ref` do item.",
+      "success": {
+        "tasks": "Uma página das tarefas da visão.",
+        "view": "A visão salva."
+      }
+    },
     "statuses": {
       "listTaskStatuses": {
         "all": "Use `all=true` para listar os status de todos os fluxos de etapas, começando pelo fluxo padrão.",
@@ -2281,10 +2358,21 @@
       "whenTheItemChangedSince": "Se o item tiver mudado desde a leitura, devolve a tarefa no estado atual, no formato de resposta da rota.",
       "withIfupdatedatWhenTheTask": "Com `ifUpdatedAt`, se a tarefa tiver mudado desde o instante informado, devolve a tarefa no estado atual, no formato de resposta da rota."
     },
+    "twoFactor": {
+      "success": {
+        "confirmed": "A verificação em duas etapas está ligada. `recoveryCodes` só aparece aqui.",
+        "disabled": "A verificação em duas etapas está desligada.",
+        "recoveryCodes": "Os novos códigos de recuperação, que só aparecem aqui.",
+        "status": "`enabledAt` é nulo enquanto a verificação em duas etapas está desligada."
+      }
+    },
     "updates": {
       "checkWhetherANewerServerVersion": {
         "description": "Lê a versão mais recente de UPDATE_CHECK_URL (usa cache e permite continuar em caso de falha) e a compara com a versão em execução. Quando UPDATE_CHECK_URL está vazia, `enabled` é falso e nenhuma requisição é feita. Disponível apenas para o operador da instância, pelo app web.",
         "summary": "Verificar se há uma versão mais recente do servidor"
+      },
+      "success": {
+        "updates": "`latestVersion` e `releaseUrl` são nulos quando nada foi lido."
       }
     },
     "usage": {

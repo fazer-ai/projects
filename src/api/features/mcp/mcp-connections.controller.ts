@@ -1,4 +1,9 @@
 import { Elysia, t } from "elysia";
+import { ScopeSchema } from "@/api/features/core/api-keys/api-keys.http";
+import {
+  McpClientSchema,
+  McpConnectionsSchema,
+} from "@/api/features/mcp/mcp-admin.schemas";
 import { authPlugin } from "@/api/lib/auth";
 import { translate } from "@/api/lib/i18n";
 import {
@@ -11,6 +16,7 @@ import {
 } from "@/api/lib/openapi";
 import { PAGE_QUERY, pageQueryDocs } from "@/api/lib/page-query";
 import prisma from "@/api/lib/prisma";
+import { count, SuccessSchema } from "@/api/lib/response-schemas";
 import config from "@/config";
 import { ID_PATTERN, parseId } from "@/shared/ids";
 import { organizationRoleOf } from "@/shared/organizations";
@@ -56,16 +62,31 @@ export const mcpMeController = new Elysia({
     },
     {
       requireSessionScope: "read",
-      detail: sessionDoc(
-        docText(
-          "openapi.mcp.howToConnectAnMcpClient.summary",
-          "How to connect an MCP client",
+      detail: {
+        ...sessionDoc(
+          docText(
+            "openapi.mcp.howToConnectAnMcpClient.summary",
+            "How to connect an MCP client",
+          ),
+          docText(
+            "openapi.mcp.howToConnectAnMcpClient.description",
+            "The MCP server URL, the scopes this person can grant their agents, and whether clients can register themselves.",
+          ),
         ),
-        docText(
-          "openapi.mcp.howToConnectAnMcpClient.description",
-          "The MCP server URL, the scopes this person can grant their agents, and whether clients can register themselves.",
-        ),
-      ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.mcpConnections.success.info",
+              "What a client needs to connect. `dcrEnabled` says whether it can register itself.",
+            ),
+            t.Object({
+              url: t.String(),
+              scopes: t.Array(ScopeSchema),
+              dcrEnabled: t.Boolean(),
+            }),
+          ),
+        }),
+      },
       response: errors(401, 403, 503),
     },
   )
@@ -77,16 +98,27 @@ export const mcpMeController = new Elysia({
     },
     {
       requireSessionScope: "read",
-      detail: sessionDoc(
-        docText(
-          "openapi.mcp.listMyConnectedMcpApps.summary",
-          "List my connected MCP apps",
+      detail: {
+        ...sessionDoc(
+          docText(
+            "openapi.mcp.listMyConnectedMcpApps.summary",
+            "List my connected MCP apps",
+          ),
+          docText(
+            "openapi.mcp.listMyConnectedMcpApps.description",
+            "Every client one of the caller's agents is connected to (an approval or a live grant), with the agent, the scopes and how many live access tokens the pair holds, most recent first.",
+          ),
         ),
-        docText(
-          "openapi.mcp.listMyConnectedMcpApps.description",
-          "Every client one of the caller's agents is connected to (an approval or a live grant), with the agent, the scopes and how many live access tokens the pair holds, most recent first.",
-        ),
-      ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.mcpConnections.success.connections",
+              "The connected apps, most recent first.",
+            ),
+            McpConnectionsSchema,
+          ),
+        }),
+      },
       response: errors(401, 403, 503),
     },
   )
@@ -112,16 +144,31 @@ export const mcpMeController = new Elysia({
         agentId: t.String({ pattern: ID_PATTERN }),
         clientId: t.String({ minLength: 1, maxLength: 200 }),
       }),
-      detail: sessionDoc(
-        docText(
-          "openapi.mcp.disconnectAnMcpAppFromOne.summary",
-          "Disconnect an MCP app from one of my agents",
+      detail: {
+        ...sessionDoc(
+          docText(
+            "openapi.mcp.disconnectAnMcpAppFromOne.summary",
+            "Disconnect an MCP app from one of my agents",
+          ),
+          docText(
+            "openapi.mcp.disconnectAnMcpAppFromOne.description",
+            "Forgets the agent's approval for the client and revokes every code, access and refresh token the pair holds, at once. Idempotent; the same client connected to another agent is untouched. 404 when the agent is not one of the caller's.",
+          ),
         ),
-        docText(
-          "openapi.mcp.disconnectAnMcpAppFromOne.description",
-          "Forgets the agent's approval for the client and revokes every code, access and refresh token the pair holds, at once. Idempotent; the same client connected to another agent is untouched. 404 when the agent is not one of the caller's.",
-        ),
-      ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.mcpConnections.success.disconnected",
+              "How many tokens were revoked, and whether an approval was removed.",
+            ),
+            t.Object({
+              accessTokens: count,
+              refreshTokens: count,
+              removedApproval: t.Boolean(),
+            }),
+          ),
+        }),
+      },
       response: errors(401, 403, 404, 503),
     },
   );
@@ -208,16 +255,27 @@ export const mcpAdminController = new Elysia({
         }),
         firstParty: t.Optional(t.Boolean()),
       }),
-      detail: sessionDoc(
-        docText(
-          "openapi.mcp.registerAnMcpClientByHand.summary",
-          "Register an MCP client",
+      detail: {
+        ...sessionDoc(
+          docText(
+            "openapi.mcp.registerAnMcpClientByHand.summary",
+            "Register an MCP client",
+          ),
+          docText(
+            "openapi.mcp.registerAnMcpClientByHand.description",
+            "For a client that cannot register itself, or when MCP_DCR_ENABLED=false. Redirect URIs are matched exactly at sign-in.",
+          ),
         ),
-        docText(
-          "openapi.mcp.registerAnMcpClientByHand.description",
-          "For a client that cannot register itself, or when MCP_DCR_ENABLED=false. Redirect URIs are matched exactly at sign-in.",
-        ),
-      ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.mcpConnections.success.clientCreated",
+              "The new client.",
+            ),
+            t.Object({ client: McpClientSchema }),
+          ),
+        }),
+      },
       response: errors(400, 401, 403, 503),
     },
   )
@@ -245,16 +303,27 @@ export const mcpAdminController = new Elysia({
         ),
         firstParty: t.Optional(t.Boolean()),
       }),
-      detail: sessionDoc(
-        docText(
-          "openapi.mcp.updateAnMcpClient.summary",
-          "Update an MCP client",
+      detail: {
+        ...sessionDoc(
+          docText(
+            "openapi.mcp.updateAnMcpClient.summary",
+            "Update an MCP client",
+          ),
+          docText(
+            "openapi.mcp.updateAnMcpClient.description",
+            "`firstParty: true` marks it trusted: a person with exactly one agent approved for it connects again without the consent screen, for the scopes already approved.",
+          ),
         ),
-        docText(
-          "openapi.mcp.updateAnMcpClient.description",
-          "`firstParty: true` marks it trusted: a person with exactly one agent approved for it connects again without the consent screen, for the scopes already approved.",
-        ),
-      ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.mcpConnections.success.clientUpdated",
+              "The client after the change.",
+            ),
+            t.Object({ client: McpClientSchema }),
+          ),
+        }),
+      },
       response: errors(400, 401, 403, 404, 503),
     },
   )
@@ -270,16 +339,27 @@ export const mcpAdminController = new Elysia({
     {
       requireOperator: true,
       params: clientIdParam,
-      detail: sessionDoc(
-        docText(
-          "openapi.mcp.deleteAnMcpClient.summary",
-          "Delete an MCP client",
+      detail: {
+        ...sessionDoc(
+          docText(
+            "openapi.mcp.deleteAnMcpClient.summary",
+            "Delete an MCP client",
+          ),
+          docText(
+            "openapi.mcp.deleteAnMcpClient.description",
+            "Removes the client with every approval and token issued under it, for every agent. A self-registered client can register again; its people then approve it again.",
+          ),
         ),
-        docText(
-          "openapi.mcp.deleteAnMcpClient.description",
-          "Removes the client with every approval and token issued under it, for every agent. A self-registered client can register again; its people then approve it again.",
-        ),
-      ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.mcpConnections.success.clientDeleted",
+              "The client was deleted.",
+            ),
+            SuccessSchema,
+          ),
+        }),
+      },
       response: errors(401, 403, 404, 503),
     },
   )
@@ -388,13 +468,27 @@ export const mcpAdminController = new Elysia({
     {
       requireOperator: true,
       params: t.Object({ id: t.String({ pattern: ID_PATTERN }) }),
-      detail: sessionDoc(
-        docText("openapi.mcp.revokeAnMcpToken.summary", "Revoke an MCP token"),
-        docText(
-          "openapi.mcp.revokeAnMcpToken.description",
-          "Revokes the token and every other code, access and refresh token the same agent holds for the same client, since revoking one alone would be undone by the next refresh.",
+      detail: {
+        ...sessionDoc(
+          docText(
+            "openapi.mcp.revokeAnMcpToken.summary",
+            "Revoke an MCP token",
+          ),
+          docText(
+            "openapi.mcp.revokeAnMcpToken.description",
+            "Revokes the token and every other code, access and refresh token the same agent holds for the same client, since revoking one alone would be undone by the next refresh.",
+          ),
         ),
-      ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.mcpConnections.success.tokenRevoked",
+              "How many tokens were revoked.",
+            ),
+            t.Object({ accessTokens: count, refreshTokens: count }),
+          ),
+        }),
+      },
       response: errors(401, 403, 404, 503),
     },
   );

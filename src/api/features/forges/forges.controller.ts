@@ -1,4 +1,8 @@
 import { Elysia, t } from "elysia";
+import {
+  ForgeFileSchema,
+  ForgesSchema,
+} from "@/api/features/forges/forges.schemas";
 import { authPlugin } from "@/api/lib/auth";
 import { translate } from "@/api/lib/i18n";
 import logger from "@/api/lib/logger";
@@ -9,6 +13,7 @@ import {
   sessionDoc,
   successResponses,
 } from "@/api/lib/openapi";
+import { SuccessSchema } from "@/api/lib/response-schemas";
 import {
   authorizeUrl,
   completeConnection,
@@ -76,6 +81,15 @@ export const forgesController = new Elysia({
             "One row per forge this server configured (GitHub, each Forgejo host), saying whether your own account on it is connected, under which login, and whether the forge stopped accepting it. A link to a file on a connected forge opens inside the task, read with your account.",
           ),
         ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.forges.success.forges",
+              "One row per forge of this server.",
+            ),
+            ForgesSchema,
+          ),
+        }),
       },
       response: errors(401, 403, 503),
     },
@@ -104,6 +118,7 @@ export const forgesController = new Elysia({
               "openapi.forges.file.response",
               "The file, or why it is not shown.",
             ),
+            ForgeFileSchema,
           ),
         }),
       },
@@ -134,14 +149,16 @@ export const forgesController = new Elysia({
             "Sends the browser to the forge's authorization screen. When you accept, the forge sends you back to the callback, which connects the account and returns to `returnTo`.",
           ),
         ),
-      },
-      response: {
-        302: t.Void({
-          description: docText(
-            "openapi.forges.connect.redirect",
-            "To the forge's authorization screen. Destination in `Location`.",
+        ...successResponses({
+          302: jsonResponse(
+            docText(
+              "openapi.forges.connect.redirect",
+              "To the forge's authorization screen. Destination in `Location`.",
+            ),
           ),
         }),
+      },
+      response: {
         ...errors(401, 403, 422, 503),
       },
     },
@@ -195,14 +212,16 @@ export const forgesController = new Elysia({
             "Where the forge sends the browser back. Exchanges the code for a token, keeps it encrypted, and returns to the page the connection started from, with `forge=connected`, or to Profile with the reason it failed.",
           ),
         ),
-      },
-      response: {
-        302: t.Void({
-          description: docText(
-            "openapi.forges.callback.redirect",
-            "Back to the app. Destination in `Location`.",
+        ...successResponses({
+          302: jsonResponse(
+            docText(
+              "openapi.forges.callback.redirect",
+              "Back to the app. Destination in `Location`.",
+            ),
           ),
         }),
+      },
+      response: {
         ...errors(401, 403, 422, 503),
       },
     },
@@ -234,6 +253,15 @@ export const forgesController = new Elysia({
             "Forgets your token for this forge. Its file links show only the link again until you connect it once more. The authorization stays listed on the forge's side until you revoke it there.",
           ),
         ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.forges.success.disconnected",
+              "The account was disconnected.",
+            ),
+            SuccessSchema,
+          ),
+        }),
       },
       response: errors(401, 403, 404, 422, 503),
     },

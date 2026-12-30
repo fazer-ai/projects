@@ -1,4 +1,7 @@
 import { Elysia, t } from "elysia";
+import { ReviewOnApprove } from "@/../generated/prisma/enums";
+import { WrittenCommentSchema } from "@/api/features/tasks/comments/comments.schemas";
+import { RolledSchema } from "@/api/features/tasks/recurrence/recurrence.schemas";
 import { ReviewRuleError } from "@/api/features/tasks/reviews/reviews.rules";
 import {
   approveReview,
@@ -15,6 +18,7 @@ import {
   taskWrite,
   taskWriteErrors,
 } from "@/api/features/tasks/tasks/tasks.http";
+import { TaskSchema } from "@/api/features/tasks/tasks/tasks.schemas";
 import {
   actorOf,
   authorizeTasks,
@@ -33,6 +37,7 @@ import {
   successResponses,
 } from "@/api/lib/openapi";
 import { parseId } from "@/shared/ids";
+import { literalUnion } from "@/shared/literal-union";
 import { COMMENT_BODY_MAX_LENGTH } from "@/shared/text-limits";
 
 // NOTE: the schema already held it to the id pattern.
@@ -132,6 +137,7 @@ export const reviewsController = new Elysia({
               "openapi.reviews.theTaskNowUnderReview",
               "Returns `{ task }` with the open request in `task.review`. The task keeps its status and assignees. If an agent requested the review, `review.requestedBy.owner` identifies its owner. `review.approverToldToday` indicates whether the approver has already been notified today, and `review.nudgeAvailableAt` gives the next time a nudge can be sent or is `null` when it is available now.",
             ),
+            t.Object({ task: TaskSchema }),
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -201,6 +207,7 @@ export const reviewsController = new Elysia({
               "openapi.reviews.theTaskWithNoReview",
               "Returns `{ task }` with `task.review` set to `null`.",
             ),
+            t.Object({ task: TaskSchema }),
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -264,6 +271,12 @@ export const reviewsController = new Elysia({
               "openapi.reviews.theApprovedTask",
               "Returns `{ task, rolled, effect }`, with `effect` matching the request's `onApprove`. For `return`, `rolled` is `null` and the assignees stay the same. For `complete`, the response also includes `completionId` when a recurring occurrence is recorded.",
             ),
+            t.Object({
+              task: TaskSchema,
+              rolled: RolledSchema,
+              completionId: t.Optional(t.String()),
+              effect: literalUnion(Object.values(ReviewOnApprove)),
+            }),
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -327,6 +340,7 @@ export const reviewsController = new Elysia({
               "openapi.reviews.theTaskAndTheComment",
               "Returns `{ task, comment }` with `task.review` set to `null` and the same assignees. `comment.withoutAccess` lists the mentioned people who cannot see the task.",
             ),
+            t.Object({ task: TaskSchema, comment: WrittenCommentSchema }),
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -387,6 +401,7 @@ export const reviewsController = new Elysia({
               "openapi.reviews.theTaskStillUnderReview",
               "Returns `{ task }` with the open review request and `review.approverToldToday` set to `true`. `review.nudgeAvailableAt` gives the start of the approver’s next day.",
             ),
+            t.Object({ task: TaskSchema }),
           ),
         }),
         ...idempotencyKeyHeader(),

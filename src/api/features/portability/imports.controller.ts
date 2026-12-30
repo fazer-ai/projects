@@ -1,4 +1,9 @@
 import { Elysia, t } from "elysia";
+import {
+  ImportRunSchema,
+  ImportUndoSchema,
+  ImportUploadSchema,
+} from "@/api/features/portability/imports.schemas";
 import { authPlugin } from "@/api/lib/auth";
 import { translate } from "@/api/lib/i18n";
 import { withRequestIdempotency } from "@/api/lib/idempotency";
@@ -9,6 +14,7 @@ import {
   jsonResponse,
   successResponses,
 } from "@/api/lib/openapi";
+import { count, extend, listSchema } from "@/api/lib/response-schemas";
 import {
   applyImportRun,
   cancelImport,
@@ -427,6 +433,7 @@ export const importsController = new Elysia({
               "openapi.imports.start.result",
               "The run starts in UPLOADING if you chose to upload an archive. For a direct import, the run is returned in REVIEW with its plan or FAILED with an error.",
             ),
+            ImportRunSchema,
           ),
         }),
       },
@@ -455,6 +462,7 @@ export const importsController = new Elysia({
               "openapi.imports.theRuns",
               "`data` contains up to the 50 most recent runs the caller can open.",
             ),
+            listSchema(ImportRunSchema),
           ),
         }),
       },
@@ -484,6 +492,9 @@ export const importsController = new Elysia({
               "openapi.imports.theRun",
               "The run can move through UPLOADING, PARSING, REVIEW, and APPLYING, then reach DONE with `report`, FAILED with `error`, CANCELED, or UNDONE after undo. While applying, `progress.written` counts rows written, excluding skipped rows. `plan.people` gives each person's `userId` mapping and how it was matched in `matchedBy`. `plan.losses` and `report.losses` identify excluded items by `sourceRef`.",
             ),
+            extend(ImportRunSchema, {
+              progress: t.Nullable(t.Object({ written: count })),
+            }),
           ),
         }),
       },
@@ -524,6 +535,7 @@ export const importsController = new Elysia({
         ...successResponses({
           200: jsonResponse(
             docText("openapi.imports.remapped", "The run, with its new plan."),
+            ImportRunSchema,
           ),
         }),
       },
@@ -595,6 +607,7 @@ export const importsController = new Elysia({
               "openapi.imports.applying",
               "The run in APPLYING. Poll it for DONE with `report`, FAILED with `error`, or a return to REVIEW.",
             ),
+            ImportRunSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -634,6 +647,7 @@ export const importsController = new Elysia({
               "openapi.imports.uploadTarget",
               "Returns the run and upload instructions. Send the archive to `upload.url` using `upload.method` and `upload.headers` before `upload.expiresAt`.",
             ),
+            ImportUploadSchema,
           ),
         }),
       },
@@ -702,6 +716,7 @@ export const importsController = new Elysia({
               "openapi.imports.started",
               "The run in REVIEW with its import plan or FAILED with an error.",
             ),
+            ImportRunSchema,
           ),
         }),
       },
@@ -728,6 +743,7 @@ export const importsController = new Elysia({
         ...successResponses({
           200: jsonResponse(
             docText("openapi.imports.undoPreviewed", "What the undo removes."),
+            ImportUndoSchema,
           ),
         }),
       },
@@ -798,6 +814,7 @@ export const importsController = new Elysia({
               "openapi.imports.undoing",
               "The run accepted for undo. Calling again resumes an undo requested in time. `undoUntil` gives the deadline to request undo, and `report.undo` records what was removed and what was left in place once the run reaches UNDONE.",
             ),
+            ImportRunSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -825,6 +842,7 @@ export const importsController = new Elysia({
         ...successResponses({
           200: jsonResponse(
             docText("openapi.imports.canceled", "The run, CANCELED."),
+            ImportRunSchema,
           ),
         }),
       },

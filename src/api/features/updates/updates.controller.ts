@@ -1,6 +1,13 @@
-import Elysia from "elysia";
+import Elysia, { t } from "elysia";
 import { authPlugin } from "@/api/lib/auth";
-import { docText, errors, sessionDoc } from "@/api/lib/openapi";
+import {
+  docText,
+  errors,
+  jsonResponse,
+  sessionDoc,
+  successResponses,
+} from "@/api/lib/openapi";
+import { nullableString } from "@/api/lib/response-schemas";
 import { getUpdateStatus } from "./updates.service";
 
 // NOTE: whether a newer version of the server is out, for the instance's operator (fazer-ai/projects#739,
@@ -15,15 +22,32 @@ export const updatesController = new Elysia({
   .use(authPlugin)
   .guard({ requireOperator: true })
   .get("/", () => getUpdateStatus(), {
-    detail: sessionDoc(
-      docText(
-        "openapi.updates.checkWhetherANewerServerVersion.summary",
-        "Check whether a newer server version is available",
+    detail: {
+      ...sessionDoc(
+        docText(
+          "openapi.updates.checkWhetherANewerServerVersion.summary",
+          "Check whether a newer server version is available",
+        ),
+        docText(
+          "openapi.updates.checkWhetherANewerServerVersion.description",
+          "Reads the latest version from UPDATE_CHECK_URL (cached, fail-open) and compares it with the running version. `enabled` is false when UPDATE_CHECK_URL is empty, and then nothing is requested. The instance operator only, from the web app.",
+        ),
       ),
-      docText(
-        "openapi.updates.checkWhetherANewerServerVersion.description",
-        "Reads the latest version from UPDATE_CHECK_URL (cached, fail-open) and compares it with the running version. `enabled` is false when UPDATE_CHECK_URL is empty, and then nothing is requested. The instance operator only, from the web app.",
-      ),
-    ),
+      ...successResponses({
+        200: jsonResponse(
+          docText(
+            "openapi.updates.success.updates",
+            "`latestVersion` and `releaseUrl` are null when nothing was read.",
+          ),
+          t.Object({
+            enabled: t.Boolean(),
+            available: t.Boolean(),
+            currentVersion: t.String(),
+            latestVersion: nullableString,
+            releaseUrl: nullableString,
+          }),
+        ),
+      }),
+    },
     response: errors(401, 403, 503),
   });

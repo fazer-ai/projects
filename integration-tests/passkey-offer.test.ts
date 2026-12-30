@@ -10,6 +10,7 @@ import config from "@/config";
 import { fakeAuthenticator } from "@/tests/utils/fake-authenticator";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import { withNativeResponse } from "@/tests/utils/native-response";
+import { withPublishedBody } from "@/tests/utils/published-bodies";
 
 const PASSWORD = "offer-password-123";
 
@@ -27,16 +28,22 @@ async function call(
 ) {
   // NOTE: Bun's native Response, as in passkeys.test.ts: happy-dom's strips
   // Set-Cookie, and these tests are about the session a login issues.
-  const res = await withNativeResponse(() =>
-    api.handle(
-      new BunRequest(`http://localhost${path}`, {
-        method,
-        headers: {
-          ...(cookie ? { cookie } : {}),
-          ...(body === undefined ? {} : { "content-type": "application/json" }),
-        },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      }),
+  const res = await withPublishedBody(
+    method,
+    `http://localhost${path}`,
+    withNativeResponse(() =>
+      api.handle(
+        new BunRequest(`http://localhost${path}`, {
+          method,
+          headers: {
+            ...(cookie ? { cookie } : {}),
+            ...(body === undefined
+              ? {}
+              : { "content-type": "application/json" }),
+          },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        }),
+      ),
     ),
   );
   const text = await res.text();

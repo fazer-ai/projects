@@ -1,11 +1,18 @@
-import Elysia from "elysia";
+import Elysia, { t } from "elysia";
 import { ServiceUnavailableError } from "@/api/lib/errors";
 import logger from "@/api/lib/logger";
-import { doc, docText, errors, jsonResponse } from "@/api/lib/openapi";
+import {
+  doc,
+  docText,
+  errors,
+  jsonResponse,
+  successResponses,
+} from "@/api/lib/openapi";
 import prisma from "@/api/lib/prisma";
 import { isDraining } from "@/api/lib/shutdown";
 import config from "@/config";
 import { EDITION } from "@/shared/edition";
+import { literalUnion } from "@/shared/literal-union";
 
 type DbHealth = { ok: true } | { ok: false; error: string };
 
@@ -81,6 +88,16 @@ export const healthController = new Elysia({
               "openapi.health.serviceNameVersionEditionStatus",
               "Service name, version, edition, status and database probe.",
             ),
+            t.Object({
+              status: t.String(),
+              db: t.Union([
+                t.Object({ ok: t.Literal(true) }),
+                t.Object({ ok: t.Literal(false), error: t.String() }),
+              ]),
+              name: t.String(),
+              version: t.String(),
+              edition: literalUnion(["saas", "pro", "free"]),
+            }),
           ),
         },
       },
@@ -116,6 +133,15 @@ export const healthController = new Elysia({
           ),
         ),
         security: [],
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.health.success.ready",
+              "The server is ready to take requests.",
+            ),
+            t.Object({ status: t.Literal("ready") }),
+          ),
+        }),
       },
       response: errors(503),
     },

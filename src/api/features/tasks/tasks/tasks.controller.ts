@@ -1,4 +1,5 @@
 import { Elysia, t } from "elysia";
+import { ActivitySchema } from "@/api/features/core/activity/activity.schemas";
 import { activitiesLast } from "@/api/features/core/activity/activity.service";
 import { MAX_PAGINATION_OFFSET } from "@/api/features/core/principals/principals.service";
 import { LINK_KIND_INPUTS } from "@/api/features/tasks/links/links.rules";
@@ -7,7 +8,9 @@ import {
   lockLinkTargets,
 } from "@/api/features/tasks/links/links.service";
 import { viewerOf } from "@/api/features/tasks/projects/projects.service";
+import { RolledSchema } from "@/api/features/tasks/recurrence/recurrence.schemas";
 import { setRecurrence } from "@/api/features/tasks/recurrence/recurrence.service";
+import { SubscriberSchema } from "@/api/features/tasks/subscriptions/subscriptions.schemas";
 import {
   listSubscribers,
   type Subscriber,
@@ -39,6 +42,13 @@ import {
   unmergeTask,
   visibleSummary,
 } from "@/api/features/tasks/tasks/tasks.merge";
+import {
+  CreatedTaskSchema,
+  PatchedTaskSchema,
+  TaskMergeSchema,
+  TaskSchema,
+  TrashPageSchema,
+} from "@/api/features/tasks/tasks/tasks.schemas";
 import {
   actorOf,
   authorizeDestination,
@@ -80,6 +90,12 @@ import {
   jsonResponse,
   successResponses,
 } from "@/api/lib/openapi";
+import {
+  extend,
+  listSchema,
+  offsetPageSchema,
+  SuccessSchema,
+} from "@/api/lib/response-schemas";
 import { ID_PATTERN, parseId } from "@/shared/ids";
 import { literalUnion } from "@/shared/literal-union";
 import {
@@ -358,6 +374,7 @@ export const tasksController = new Elysia({
               "openapi.tasks.theNewTask",
               "The new task. Dates use ISO timestamps with the task's offset. `mentionUserIds` identifies existing users mentioned by `@handle` in the Markdown description, and `descriptionText` contains the description without markup. `withoutAccess` lists the assigned or mentioned people who cannot see the task, each as `{ id, handle, name, kind, as }`, with `assigned`, `mentioned` or both in `as`. They are not notified.",
             ),
+            CreatedTaskSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -461,6 +478,9 @@ export const tasksController = new Elysia({
               "openapi.tasks.theReorderedTasks",
               "Returns `{ data }` with the tasks in the requested order. A task that was advanced or closed by the requested status change may include `completionId`.",
             ),
+            listSchema(
+              extend(TaskSchema, { completionId: t.Optional(t.String()) }),
+            ),
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -510,6 +530,7 @@ export const tasksController = new Elysia({
               "openapi.tasks.theTaskDetails",
               "Includes the project, status, assignees, labels, author and `createdVia`. A personal project has `kind: PERSONAL`, and `createdBy.owner` identifies an agent’s owner and is null for a person. `recurrence` is null without a rule. The link, comment and attachment counts reflect what the caller can see, and `completionsCount` includes recorded occurrences even after the rule is removed. `followers` lists who follows the task, as `GET /tasks/{id}/subscribers` does, and no other answer carries it.",
             ),
+            extend(TaskSchema, { followers: t.Array(SubscriberSchema) }),
           ),
         }),
       },
@@ -574,6 +595,7 @@ export const tasksController = new Elysia({
               "openapi.tasks.aPageOfTheTask",
               "Returns `{ data, total, limit, offset }`. Each activity uses the shape of `GET /changes` with `id`, `at`, `actor`, `via`, `action`, `before`, `after` and `meta`.",
             ),
+            offsetPageSchema(ActivitySchema),
           ),
         }),
       },
@@ -696,6 +718,7 @@ export const tasksController = new Elysia({
               "openapi.tasks.thePatchedTask",
               "Dates use ISO timestamps with the task's offset. Completing a recurring task can include `completionId`. If the task advanced, `rolled` contains `{ previousDueAt, nextDueAt }`. `withoutAccess` lists the people this change assigned or mentioned who cannot see the task, each as `{ id, handle, name, kind, as }`, with `assigned`, `mentioned` or both in `as`. They are not notified.",
             ),
+            PatchedTaskSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -754,6 +777,7 @@ export const tasksController = new Elysia({
         ...successResponses({
           200: jsonResponse(
             docText("openapi.tasks.theTaskIsDeleted", "The task is deleted."),
+            SuccessSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -808,6 +832,7 @@ export const tasksController = new Elysia({
               "openapi.tasks.aPageOfTheTrash",
               "Returns `{ data, total, limit, offset }`. Each item includes `id`, `title`, `project`, `deletedAt`, `deletedBy` and `purgeAt`. The project includes `id`, `title`, `kind`, `deleted` and `archived`. `purgeAt` is the scheduled permanent deletion date, 30 days after deletion.",
             ),
+            TrashPageSchema,
           ),
         }),
       },
@@ -846,6 +871,7 @@ export const tasksController = new Elysia({
         ...successResponses({
           200: jsonResponse(
             docText("openapi.tasks.theUpdatedTask", "The updated task."),
+            TaskSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -908,6 +934,7 @@ export const tasksController = new Elysia({
               "openapi.tasks.theRestoredTask",
               "Returns the task after restoration or as it is if it is already outside the trash. Review requests ended by deletion stay ended.",
             ),
+            TaskSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -954,6 +981,7 @@ export const tasksController = new Elysia({
         ...successResponses({
           200: jsonResponse(
             docText("openapi.tasks.theTaskIsGone", "The task is gone."),
+            SuccessSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -1014,6 +1042,11 @@ export const tasksController = new Elysia({
               "openapi.tasks.theCompletedTask",
               "Returns `{ task, rolled }`. `rolled` contains `{ previousDueAt, nextDueAt }` when the task advances and is null otherwise. For a recurring task, `completionId` identifies the completion recorded or found by this call and can be sent as `undoCompletionId` to `/reopen`.",
             ),
+            t.Object({
+              task: TaskSchema,
+              rolled: RolledSchema,
+              completionId: t.Optional(t.String()),
+            }),
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -1071,6 +1104,7 @@ export const tasksController = new Elysia({
               "openapi.tasks.theReopenedTask",
               "Returns the reopened task. An already open task without a recurrence rule is returned unchanged.",
             ),
+            TaskSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -1160,6 +1194,7 @@ export const tasksController = new Elysia({
               "openapi.tasks.theMergedTask",
               "The target task as it is now, with what moved and what ended; with `dryRun`, the preview.",
             ),
+            TaskMergeSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -1219,6 +1254,19 @@ export const tasksController = new Elysia({
               "openapi.tasks.theUnmergedTask",
               "`{ task, kept }`: the task back on its own, and what the undo left on the target because it changed since the merge (`priority`, `dates`, `description`, `assignees`, `labels`, `subscribers`).",
             ),
+            t.Object({
+              task: TaskSchema,
+              kept: t.Array(
+                literalUnion([
+                  "description",
+                  "priority",
+                  "dates",
+                  "assignees",
+                  "labels",
+                  "subscribers",
+                ]),
+              ),
+            }),
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -1264,6 +1312,7 @@ export const tasksController = new Elysia({
         ...successResponses({
           200: jsonResponse(
             docText("openapi.tasks.theMovedTask", "The moved task."),
+            TaskSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -1335,6 +1384,7 @@ export const tasksController = new Elysia({
         ...successResponses({
           200: jsonResponse(
             docText("openapi.tasks.aPageOfTasks", "A page of tasks."),
+            offsetPageSchema(TaskSchema),
           ),
         }),
       },

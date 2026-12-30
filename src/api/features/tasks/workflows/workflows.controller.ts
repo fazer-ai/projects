@@ -13,6 +13,10 @@ import {
 import { Id, IdParam, taskWrite } from "@/api/features/tasks/tasks/tasks.http";
 import { actorOf } from "@/api/features/tasks/tasks/tasks.service";
 import {
+  WorkflowChangeSchema,
+  WorkflowSchema,
+} from "@/api/features/tasks/workflows/workflows.schemas";
+import {
   createWorkflow,
   deleteWorkflow,
   getWorkflow,
@@ -35,6 +39,7 @@ import {
   jsonResponse,
   successResponses,
 } from "@/api/lib/openapi";
+import { listSchema } from "@/api/lib/response-schemas";
 import { parseId } from "@/shared/ids";
 import { WORKFLOW_NAME_MAX_LENGTH } from "@/shared/text-limits";
 
@@ -93,6 +98,7 @@ export const workflowsController = new Elysia({
               "openapi.workflows.theWorkflows",
               "Each workflow includes `id`, `name`, `isDefault`, `statuses`, `projectCount`, `projects` and `canEdit`. `canEdit` indicates permission to rename the workflow, change its statuses or delete it. Admins may edit the default workflow, while other workflows can also be edited by owners of all projects using them, or by any caller with write access if no project uses them.",
             ),
+            listSchema(WorkflowSchema),
           ),
         }),
       },
@@ -127,6 +133,7 @@ export const workflowsController = new Elysia({
               "openapi.workflows.theWorkflowDetails",
               "The workflow includes `id`, `name`, `isDefault`, `statuses`, `projectCount`, `projects` and `canEdit`. `canEdit` indicates permission to rename the workflow, change its statuses or delete it. Admins may edit the default workflow, while other workflows can also be edited by owners of all projects using them, or by any caller with write access if no project uses them.",
             ),
+            WorkflowSchema,
           ),
         }),
       },
@@ -180,6 +187,7 @@ export const workflowsController = new Elysia({
         ...successResponses({
           201: jsonResponse(
             docText("openapi.workflows.theWorkflow", "The workflow."),
+            WorkflowSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -217,6 +225,7 @@ export const workflowsController = new Elysia({
         ...successResponses({
           200: jsonResponse(
             docText("openapi.workflows.theWorkflow", "The workflow."),
+            WorkflowSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -282,6 +291,7 @@ export const workflowsController = new Elysia({
         ...successResponses({
           200: jsonResponse(
             docText("openapi.workflows.theWorkflow", "The workflow."),
+            WorkflowSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -322,6 +332,7 @@ export const workflowsController = new Elysia({
         ...successResponses({
           200: jsonResponse(
             docText("openapi.workflows.deleted", "Returns `{ deleted }`."),
+            t.Object({ deleted: t.String() }),
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -398,6 +409,7 @@ export const workflowsController = new Elysia({
               "openapi.workflows.thePlanAppliedOrNot",
               "Returns `{ projectId, workflowId, remap: [{ from, to, tasks }], applied }`. Each `remap` entry gives the source and destination statuses and the number of affected tasks. With `dryRun: true`, `applied` is false.",
             ),
+            WorkflowChangeSchema,
           ),
         }),
         ...idempotencyKeyHeader(),

@@ -1,6 +1,11 @@
 import { Elysia, t } from "elysia";
 import * as jose from "jose";
 import {
+  AuthStateSchema,
+  LogoutSchema,
+  SignupSchema,
+} from "@/api/features/auth/auth.schemas";
+import {
   createInitialAdminWithPassword,
   getUserByEmail,
   hashPassword,
@@ -97,6 +102,7 @@ import {
   organizationsOf,
   requestedOrganization,
 } from "@/api/lib/request-organization";
+import { SuccessSchema } from "@/api/lib/response-schemas";
 import { background } from "@/api/lib/shutdown";
 import { passwordPruneMiddleware } from "@/api/middlewares/password-prune";
 import config from "@/config";
@@ -454,6 +460,7 @@ const baseAuthController = () =>
                 "openapi.auth.theSessionPlusTheAuth",
                 "An unauthenticated request returns `user: null`. The response includes enabled `providers`, `setupRequired`, `signupEnabled`, the canonical `publicUrl` and the instance `edition`. The `errorReporting` settings are null when reporting is disabled, and each `legal` URL and `supportEmail` is null when unset. `organizationSuspended` and each `organizations` entry’s `suspended` flag indicate suspension by the instance operator.",
               ),
+              AuthStateSchema,
             ),
             503: errorResponse(503),
           },
@@ -501,6 +508,15 @@ const baseAuthController = () =>
           // nobody when one is sent), so the document default (cookie or key) would promise
           // something this route refuses.
           security: [{ sessionCookie: [] }],
+          ...successResponses({
+            200: jsonResponse(
+              docText(
+                "openapi.auth.success.profileUpdated",
+                "The account after the change.",
+              ),
+              SessionUserResponseSchema,
+            ),
+          }),
         },
         response: errors(401, 404, 422, 503),
       },
@@ -583,6 +599,7 @@ const baseAuthController = () =>
                 "openapi.auth.logInWithEmailAndPassword.signedIn",
                 "Returns `{ user }` and sets the authentication cookie. With two-step verification, returns `{ twoFactorRequired: true, twoFactorToken }` without a cookie. The token expires after 5 minutes.",
               ),
+              CodeSignInSchema,
             ),
           }),
           ...doc(
@@ -768,6 +785,7 @@ const baseAuthController = () =>
                 "openapi.auth.startAPasswordSignUp.codeRequested",
                 "Returns the same response if the email address already has an account. In that case, the email contains an account notice in place of a code.",
               ),
+              CodeSentSchema,
             ),
           }),
           ...doc(
@@ -895,6 +913,7 @@ const baseAuthController = () =>
                 "openapi.auth.finishAPasswordSignUp.signupResult",
                 "Immediate sign-in returns `{ user }` and sets the authentication cookie. With admin verification and no invitation, returns `{ pending: true }` without a cookie, including when the address already has an account.",
               ),
+              SignupSchema,
             ),
           }),
           ...doc(
@@ -1113,6 +1132,7 @@ const baseAuthController = () =>
                 "openapi.auth.askForAPasswordResetCode.resetCodeRequested",
                 "Returns the same response whether or not the address has an account. Wait `resendAfterSeconds` seconds before offering to send another code.",
               ),
+              CodeSentSchema,
             ),
           }),
           ...doc(
@@ -1167,6 +1187,15 @@ const baseAuthController = () =>
             ),
           ),
           security: [],
+          ...successResponses({
+            200: jsonResponse(
+              docText(
+                "openapi.auth.success.resetToken",
+                "The `resetToken` that `POST /auth/password/reset` takes.",
+              ),
+              t.Object({ resetToken: t.String() }),
+            ),
+          }),
         },
         beforeHandle: jsonRequestOnly,
         response: errors(400, 403, 415, 503),
@@ -1229,6 +1258,15 @@ const baseAuthController = () =>
             ),
           ),
           security: [],
+          ...successResponses({
+            200: jsonResponse(
+              docText(
+                "openapi.auth.success.passwordReset",
+                "The new password is set, and every session ended.",
+              ),
+              SuccessSchema,
+            ),
+          }),
         },
         beforeHandle: jsonRequestOnly,
         response: {
@@ -1277,6 +1315,7 @@ const baseAuthController = () =>
                 "openapi.auth.theCookieWasCleared",
                 "The cookie was cleared.",
               ),
+              LogoutSchema,
             ),
           },
         },
@@ -1409,6 +1448,15 @@ const googleAuthController = baseAuthController()
           ),
         ),
         security: [],
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.auth.success.googleSignedIn",
+              "The person, signed in, with the authentication cookie set.",
+            ),
+            SessionUserResponseSchema,
+          ),
+        }),
       },
       response: { ...errors(400, 403, 422, 503), ...setupToken401 },
     },
@@ -1480,6 +1528,7 @@ const googleAuthController = baseAuthController()
               "openapi.auth.signInWithAGoogleAuthorization.signedIn",
               "Returns `{ user }` with the authentication cookie set. If Google’s profile picture cannot be fetched, the stored picture is preserved.",
             ),
+            SessionUserResponseSchema,
           ),
         }),
         ...doc(

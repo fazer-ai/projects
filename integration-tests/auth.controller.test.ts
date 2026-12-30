@@ -13,14 +13,19 @@ import {
 import logger from "@/api/lib/logger";
 import config from "@/config";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
+import { withPublishedBody } from "@/tests/utils/published-bodies";
 
 const post = (path: string, body: unknown) =>
-  new Elysia().use(authController).handle(
-    new Request(`http://localhost${path}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    }),
+  withPublishedBody(
+    "POST",
+    `http://localhost${path}`,
+    new Elysia().use(authController).handle(
+      new Request(`http://localhost${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    ),
   );
 
 // NOTE: The unit suite proves the branching against a mocked Prisma. What it cannot prove is that

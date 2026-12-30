@@ -1,4 +1,5 @@
 import { Elysia, t } from "elysia";
+import { TaskSchema } from "@/api/features/tasks/tasks/tasks.schemas";
 import {
   answer,
   FilterBody,
@@ -11,6 +12,13 @@ import {
   searchErrors,
   TimezoneQuery,
 } from "@/api/features/tasks/views/views.http";
+import {
+  MineViewSchema,
+  TaskSearchPageSchema,
+  TodayViewSchema,
+  UpcomingViewSchema,
+  ViewCountsSchema,
+} from "@/api/features/tasks/views/views.schemas";
 import {
   countsView,
   mineView,
@@ -33,6 +41,7 @@ import {
   jsonResponse,
   successResponses,
 } from "@/api/lib/openapi";
+import { offsetPageSchema } from "@/api/lib/response-schemas";
 import { literalUnion } from "@/shared/literal-union";
 import {
   UPCOMING_DEFAULT_DAYS,
@@ -88,6 +97,7 @@ export const searchController = new Elysia({
               "openapi.views.searchTasks.response",
               "Returns `{ data, total, limit, offset, meta: { resolved, tz } }`. The `meta.resolved` map shows the values used for date expressions in the filter.",
             ),
+            TaskSearchPageSchema,
           ),
         }),
       },
@@ -149,6 +159,7 @@ export const searchController = new Elysia({
               "openapi.views.searchTasksQueryString.response",
               "Returns `{ data, total, limit, offset, meta: { resolved, tz } }`. The `meta.resolved` map shows the values used for date expressions in the filter.",
             ),
+            TaskSearchPageSchema,
           ),
         }),
       },
@@ -178,6 +189,7 @@ export const searchController = new Elysia({
               "openapi.views.today.response",
               "Tasks appear in the first applicable group: `overdue`, `today` or `inProgress`, with `reason` set to `due`, `start` or `status` as applicable. Pending reviews appear in `awaitingReview` or `waiting`, oldest request first, as in `GET /views/reviews`. Each list contains up to 200 tasks and `counts` gives the full totals, including `todayTotal`.",
             ),
+            TodayViewSchema,
           ),
         }),
       },
@@ -217,6 +229,7 @@ export const searchController = new Elysia({
               "openapi.views.upcoming.response",
               "Returns `{ days: [{ date, tasks }], total }` with one entry per local date in the window. Each task has a `reason` of `due` or `start`.",
             ),
+            UpcomingViewSchema,
           ),
         }),
       },
@@ -258,6 +271,7 @@ export const searchController = new Elysia({
               "openapi.views.myTasks.response",
               "Returns `{ data, total, limit, offset, groups, meta: { resolved, tz } }`. Each task has a `due` group: `today` for tasks due or starting by today, `next7` for tasks due or starting in the next seven days, then `later` (due after that window) or `noDate` (no due date), neither with a start before the end of that window, so a task with no due date that starts after the window is in `noDate`. The `overdue` flag marks tasks due before today, and `reason` is `due`, `start` or `null` for `noDate`.",
             ),
+            MineViewSchema,
           ),
         }),
       },
@@ -301,6 +315,7 @@ export const searchController = new Elysia({
               "openapi.views.myTasksToday.response",
               "With `flat=true` or pagination, `order` lists the IDs returned across the three main groups. A paginated response also includes `total` for those groups. Without pagination, each list contains up to 200 tasks, and `counts` gives the full filtered counts.",
             ),
+            TodayViewSchema,
           ),
         }),
       },
@@ -352,6 +367,7 @@ export const searchController = new Elysia({
               "openapi.views.myTasksNext7Days.response",
               "Returns the date groups and the filtered `total`. With `flat=true` or pagination, `order` lists the IDs returned across all days in the requested sort order or, by default, by due date, start date and priority. Without pagination, up to 500 tasks are returned.",
             ),
+            UpcomingViewSchema,
           ),
         }),
       },
@@ -400,6 +416,7 @@ export const searchController = new Elysia({
               "openapi.views.viewCounters.response",
               "Returns `overdue`, `today`, `todayTotal`, `inProgress`, `upcoming`, `mine`, `noDate`, `awaitingReview` and `waitingOnOthers`. The `todayTotal` count is the sum of `overdue`, `today` and `awaitingReview`. The `noDate` group counts tasks with no due date and no start before the end of the default Upcoming window. If the filter matches nothing, all counts are zero.",
             ),
+            ViewCountsSchema,
           ),
         }),
       },
@@ -450,6 +467,7 @@ export const searchController = new Elysia({
               "openapi.views.reviewRequests.response",
               "Returns `{ data, total, limit, offset }`, with `total` counted after filtering. Each task includes `review: { id, approver, requestedBy, requestedAt, note }`. Results for `waitingOn=me` correspond to Today’s `awaitingReview` and count toward `todayTotal`. Results for `waitingOn=others` correspond to `waiting` and are excluded from `todayTotal`.",
             ),
+            offsetPageSchema(TaskSchema),
           ),
         }),
       },

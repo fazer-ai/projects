@@ -20,7 +20,6 @@ import {
 } from "@/api/features/core/principals/agents.controller";
 import { photosController } from "@/api/features/core/principals/photos.controller";
 import { principalsController } from "@/api/features/core/principals/principals.controller";
-import { PrincipalOwnerSchema } from "@/api/features/core/principals/principals.schemas";
 import {
   deletionAdminController,
   organizationDeletionController,
@@ -70,6 +69,7 @@ import {
   hoistRequestDocs,
   hoistSuccessResponses,
 } from "@/api/lib/openapi";
+import { schemaComponents } from "@/api/lib/response-schemas";
 import config from "@/config";
 import { FilterNodeSchema, TaskSortSchema } from "@/shared/filter-dsl";
 
@@ -113,7 +113,7 @@ const api = new Elysia()
           schemas: {
             FilterNode: FilterNodeSchema,
             TaskSort: TaskSortSchema,
-            PrincipalOwner: PrincipalOwnerSchema,
+            ...schemaComponents(),
           },
           securitySchemes: {
             sessionCookie: {

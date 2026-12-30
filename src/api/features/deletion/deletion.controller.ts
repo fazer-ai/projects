@@ -28,6 +28,14 @@ import {
   GOES_WITH_MAX,
 } from "@/api/features/deletion/deletion.rules";
 import {
+  AccountDeletionCandidateSchema,
+  AccountDeletionScheduledSchema,
+  AccountDeletionSchema,
+  AccountDeletionStateSchema,
+  DeletionsPageSchema,
+  OrganizationDeletionSchema,
+} from "@/api/features/deletion/deletion.schemas";
+import {
   cancelOrganizationDeletion,
   cancelOrganizationDeletionAsOperator,
   getOrganizationDeletion,
@@ -58,6 +66,7 @@ import {
 import { runInOrganization } from "@/api/lib/org-context";
 import { PAGE_QUERY, pageQueryDocs } from "@/api/lib/page-query";
 import prisma from "@/api/lib/prisma";
+import { count, dateTime } from "@/api/lib/response-schemas";
 import type { TransactionClient } from "@/api/lib/tx";
 import { ID_PATTERN, parseId } from "@/shared/ids";
 import { literalUnion } from "@/shared/literal-union";
@@ -606,6 +615,13 @@ export const organizationDeletionController = new Elysia({
               "openapi.deletion.theState",
               "`deletion` contains the pending request or is null. Its `requestedBy` is null when an operator scheduled it. `available` indicates whether deletion is allowed, `canManage` whether the caller is an owner, `communityGrant` whether the organization uses the community Pro grant, and `scheduleUrl` is the page where an owner schedules it.",
             ),
+            t.Object({
+              available: t.Boolean(),
+              scheduleUrl: t.String(),
+              canManage: t.Boolean(),
+              communityGrant: t.Boolean(),
+              deletion: t.Nullable(OrganizationDeletionSchema),
+            }),
           ),
         }),
       },
@@ -668,6 +684,7 @@ export const organizationDeletionController = new Elysia({
         ...successResponses({
           201: jsonResponse(
             docText("openapi.deletion.theScheduled", "The scheduled deletion."),
+            t.Object({ deletion: OrganizationDeletionSchema }),
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -750,8 +767,9 @@ export const organizationDeletionController = new Elysia({
           200: jsonResponse(
             docText(
               "openapi.deletion.theDeletionState",
-              "`deletion` is null or contains `id`, `requestedAt`, `dueAt`, and `via`. `blockers` lists organizations where you are the only owner and there are other members or the organization is suspended. `goesWith` lists organizations where you are the only member. Both lists use `{ id, slug, name }`, and `hiddenBlockers` and `hiddenGoesWith` count organizations omitted from them. `scheduleUrl` is the page where the person schedules it.",
+              "`deletion` is null or contains `id`, `requestedAt`, `dueAt`, and `via`. `blockers` lists organizations where you are the only owner and there are other members or the organization is suspended. `goesWith` lists organizations where you are the only member. Both lists use `{ id, slug, name, suspended }`, and `hiddenBlockers` and `hiddenGoesWith` count organizations omitted from them. `scheduleUrl` is the page where the person schedules it.",
             ),
+            AccountDeletionStateSchema,
           ),
         }),
       },
@@ -813,6 +831,7 @@ export const organizationDeletionController = new Elysia({
               "openapi.deletion.accountSchedule.result",
               "Returns the scheduled request in `deletion`, the organizations to be deleted with the account in `goesWith`, and the count of omitted organizations in `hiddenGoesWith`.",
             ),
+            AccountDeletionScheduledSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -907,6 +926,11 @@ export const organizationDeletionController = new Elysia({
         ...successResponses({
           200: jsonResponse(
             docText("openapi.deletion.theOpenRequest", "The open request."),
+            t.Object({
+              deletion: t.Nullable(AccountDeletionSchema),
+              timezone: t.String(),
+              handle: t.String(),
+            }),
           ),
         }),
       },
@@ -957,6 +981,7 @@ export const organizationDeletionController = new Elysia({
               "openapi.deletion.accountSchedule.result",
               "Returns the scheduled request in `deletion`, the organizations to be deleted with the account in `goesWith`, and the count of omitted organizations in `hiddenGoesWith`.",
             ),
+            AccountDeletionScheduledSchema,
           ),
         }),
       },
@@ -1063,6 +1088,7 @@ export const deletionAdminController = new Elysia({
               "openapi.deletion.theRequests",
               "Returns `{ data, total, page, pageSize, totalPages, mailEnabled }`. Each request identifies its `subject`, who requested it and how, when it is due, and when it was settled if applicable. For an open organization request, `name` and `slug` are the current ones, and `requestedAs` gives those at the time of the request if either has changed. `objectsPending` indicates pending file deletion, and `objectsBucketChanged` gives the `stored` and `current` buckets if a configuration change is blocking that work. `mailEnabled` indicates whether changes can trigger email notifications.",
             ),
+            DeletionsPageSchema,
           ),
         }),
       },
@@ -1128,6 +1154,7 @@ export const deletionAdminController = new Elysia({
         ...successResponses({
           201: jsonResponse(
             docText("openapi.deletion.theScheduled", "The scheduled deletion."),
+            t.Object({ id: t.String(), dueAt: dateTime }),
           ),
         }),
       },
@@ -1161,6 +1188,13 @@ export const deletionAdminController = new Elysia({
         ...successResponses({
           200: jsonResponse(
             docText("openapi.deletion.theOrganization", "The organization."),
+            t.Object({
+              id: t.String(),
+              name: t.String(),
+              slug: t.String(),
+              members: count,
+              available: t.Boolean(),
+            }),
           ),
         }),
       },
@@ -1209,6 +1243,7 @@ export const deletionAdminController = new Elysia({
               "openapi.deletion.theAccount",
               "Returns `{ id, handle, name, email, role, deletion, blockers, goesWith }`. `deletion` is null if no request is pending. `blockers` lists organizations where this person is the only owner and there are other members or the organization is suspended.",
             ),
+            AccountDeletionCandidateSchema,
           ),
         }),
       },
@@ -1275,6 +1310,7 @@ export const deletionAdminController = new Elysia({
         ...successResponses({
           201: jsonResponse(
             docText("openapi.deletion.theScheduled", "The scheduled deletion."),
+            t.Object({ id: t.String(), dueAt: dateTime }),
           ),
         }),
       },

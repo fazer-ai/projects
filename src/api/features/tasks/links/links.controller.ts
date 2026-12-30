@@ -1,5 +1,6 @@
 import { Elysia, t } from "elysia";
 import { LINK_KIND_INPUTS } from "@/api/features/tasks/links/links.rules";
+import { TaskLinkSchema } from "@/api/features/tasks/links/links.schemas";
 import {
   createTaskLink,
   deleteTaskLink,
@@ -32,6 +33,7 @@ import {
   jsonResponse,
   successResponses,
 } from "@/api/lib/openapi";
+import { listSchema, SuccessSchema } from "@/api/lib/response-schemas";
 import { parseId } from "@/shared/ids";
 import { literalUnion } from "@/shared/literal-union";
 
@@ -76,6 +78,7 @@ export const linksController = new Elysia({
               "openapi.links.theTaskSLinks",
               "Returns the links in `{ data }`. Each link is `{ id, kind, direction, task: { id, title, projectId, doneAt }, createdAt }`. For task `B` in `A BLOCKS B`, `kind` is `BLOCKED_BY` and `direction` is `in`.",
             ),
+            listSchema(TaskLinkSchema),
           ),
         }),
       },
@@ -127,12 +130,14 @@ export const linksController = new Elysia({
               "openapi.links.theLinkAlreadyExisted",
               "Returns the existing link. Each link is `{ id, kind, direction, task: { id, title, projectId, doneAt }, createdAt }`. For task `B` in `A BLOCKS B`, `kind` is `BLOCKED_BY` and `direction` is `in`.",
             ),
+            TaskLinkSchema,
           ),
           201: jsonResponse(
             docText(
               "openapi.links.theNewLink",
               "Returns the new link. Each link is `{ id, kind, direction, task: { id, title, projectId, doneAt }, createdAt }`. For task `B` in `A BLOCKS B`, `kind` is `BLOCKED_BY` and `direction` is `in`.",
             ),
+            TaskLinkSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -176,6 +181,7 @@ export const linksController = new Elysia({
         ...successResponses({
           200: jsonResponse(
             docText("openapi.links.theLinkIsRemoved", "The link is removed."),
+            SuccessSchema,
           ),
         }),
         ...idempotencyKeyHeader(),

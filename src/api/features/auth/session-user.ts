@@ -1,6 +1,9 @@
 import { t } from "elysia";
+import { UserRole } from "@/../generated/prisma/enums";
 import { avatarUrlOf } from "@/api/features/core/principals/avatar";
 import type { AuthUser } from "@/api/lib/auth";
+import { component, nullableString } from "@/api/lib/response-schemas";
+import { literalUnion } from "@/shared/literal-union";
 
 // NOTE: The signed-in user as every /auth response that carries one shows it: GET /me and the
 // profile update give the client the same shape, so a save can be applied without refetching.
@@ -21,12 +24,15 @@ export function sessionUser(
 
 // NOTE: fazer-ai/projects#1023 r2. The documented shape of a response that carries the signed-in user,
 // for the spec only (doc-only success responses, src/api/lib/openapi.ts): nothing validates it at runtime.
-export const SessionUserResponseSchema = t.Object({
-  user: t.Object({
+export const SessionUserSchema = component(
+  "SessionUser",
+  t.Object({
     id: t.String(),
-    email: t.String(),
-    name: t.Union([t.String(), t.Null()]),
-    role: t.String(),
-    avatarUrl: t.Union([t.String(), t.Null()]),
+    email: nullableString,
+    name: nullableString,
+    role: literalUnion(Object.values(UserRole)),
+    avatarUrl: nullableString,
   }),
-});
+);
+
+export const SessionUserResponseSchema = t.Object({ user: SessionUserSchema });

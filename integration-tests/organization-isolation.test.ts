@@ -10,6 +10,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createGoogleUser } from "@/api/features/auth/auth.service";
+import type { ImportPlan } from "@/api/features/portability/imports.plan";
 import config from "@/config";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import { ageChanges } from "./helpers/changes";
@@ -543,7 +544,23 @@ describeIntegration("an organization never reaches another's data", () => {
         personId: beto.id,
         status: "REVIEW",
         archivePath: "/nonexistent/isolation-b.zip",
-        plan: { marker: MARKER },
+        plan: {
+          source: MARKER,
+          restore: false,
+          personal: null,
+          files: {
+            count: 0,
+            bytes: 0,
+            usedBytes: "0",
+            allowedBytes: null,
+            fits: true,
+          },
+          people: [],
+          counts: {},
+          viewsSkipped: [],
+          losses: [],
+          refused: null,
+        } satisfies ImportPlan,
       },
       select: { id: true },
     });

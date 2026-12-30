@@ -1,5 +1,9 @@
 import { Elysia, t } from "elysia";
 import {
+  AttachmentSchema,
+  AttachmentUploadSchema,
+} from "@/api/features/attachments/attachments.schemas";
+import {
   AttachmentNotFoundError,
   type AttachmentView,
   authorizeAttachment,
@@ -38,6 +42,12 @@ import {
   jsonResponse,
   successResponses,
 } from "@/api/lib/openapi";
+import {
+  count,
+  dateTime,
+  listSchema,
+  SuccessSchema,
+} from "@/api/lib/response-schemas";
 import { parseId } from "@/shared/ids";
 
 function attachmentPathId(raw: string): bigint {
@@ -118,6 +128,12 @@ export const attachmentsController = new Elysia({
               "openapi.attachments.theAttachmentLimits",
               "The attachment limits.",
             ),
+            t.Object({
+              configured: t.Boolean(),
+              maxBytes: count,
+              inlineMaxBytes: count,
+              urlTtlSeconds: count,
+            }),
           ),
         }),
       },
@@ -155,6 +171,7 @@ export const attachmentsController = new Elysia({
               "openapi.attachments.theTaskSAttachments",
               "Returns `{ data }`. Each attachment has a `url` for its content and `preview` is true for PNG, JPEG, GIF and WebP images.",
             ),
+            listSchema(AttachmentSchema),
           ),
         }),
       },
@@ -210,6 +227,7 @@ export const attachmentsController = new Elysia({
               "openapi.attachments.thePendingAttachmentAndIts",
               "Returns the pending `attachment` and an `upload` with a presigned PUT URL, required `headers` and `expiresAt`. The upload is bound to the declared size, content type and checksum when supplied. Complete it within an hour: a pending upload left longer is swept, and then a new upload starts over. If the upload has already been completed, an idempotent replay returns `upload: null`.",
             ),
+            AttachmentUploadSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -263,6 +281,7 @@ export const attachmentsController = new Elysia({
               "openapi.attachments.theCompleteAttachment",
               "Returns the READY attachment in `attachment`, with the stored file’s SHA-256 in `sha256`. Completing a READY attachment again returns it unchanged.",
             ),
+            t.Object({ attachment: AttachmentSchema }),
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -357,6 +376,7 @@ export const attachmentsController = new Elysia({
               "openapi.attachments.theShortLivedInlineLink",
               "Returns `{ url, expiresAt }`. The presigned URL serves a supported attachment from the storage origin. The attachment’s `previewKind` identifies its preview type.",
             ),
+            t.Object({ url: t.String(), expiresAt: dateTime }),
           ),
         }),
       },
@@ -449,6 +469,7 @@ export const attachmentsController = new Elysia({
               "openapi.attachments.theAttachmentIsRemoved",
               "The attachment is removed.",
             ),
+            SuccessSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -494,6 +515,7 @@ export const attachmentsController = new Elysia({
               "openapi.attachments.theRestoredAttachment",
               "Returns the restored `attachment`. An attachment that was never removed is returned unchanged.",
             ),
+            t.Object({ attachment: AttachmentSchema }),
           ),
         }),
         ...idempotencyKeyHeader(),

@@ -8,7 +8,10 @@ import {
   passwordLoginDisabledMessage,
   passwordLoginRefusal,
 } from "@/api/features/auth/password-login";
-import { sessionUser } from "@/api/features/auth/session-user";
+import {
+  SessionUserResponseSchema,
+  sessionUser,
+} from "@/api/features/auth/session-user";
 import {
   completePendingLogin,
   confirmEnrollment,
@@ -31,6 +34,11 @@ import {
   passwordBudgetErrors,
   successResponses,
 } from "@/api/lib/openapi";
+import {
+  count,
+  nullableDateTime,
+  SuccessSchema,
+} from "@/api/lib/response-schemas";
 import { passwordPruneMiddleware } from "@/api/middlewares/password-prune";
 import config from "@/config";
 import { TWO_FACTOR_CODE_MAX_LENGTH } from "@/shared/text-limits";
@@ -169,6 +177,7 @@ export const twoFactorController = new Elysia({
               "openapi.auth.finishASignInWithThe.signedIn",
               "Returns `{ user }` and sets the authentication cookie.",
             ),
+            SessionUserResponseSchema,
           ),
         }),
         ...doc(
@@ -223,6 +232,19 @@ export const twoFactorController = new Elysia({
           ),
         ),
         security: SESSION_COOKIE_ONLY,
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.twoFactor.success.status",
+              "`enabledAt` is null while two-step verification is off.",
+            ),
+            t.Object({
+              enabled: t.Boolean(),
+              enabledAt: nullableDateTime,
+              recoveryCodesRemaining: count,
+            }),
+          ),
+        }),
       },
       response: errors(401, 503),
     },
@@ -263,6 +285,7 @@ export const twoFactorController = new Elysia({
               "openapi.auth.startTurningOnTwoStepVerification.enrollment",
               "Returns a new `secret` and its `otpauthUri` for the authenticator app’s QR code.",
             ),
+            t.Object({ secret: t.String(), otpauthUri: t.String() }),
           ),
         }),
         ...doc(
@@ -338,6 +361,15 @@ export const twoFactorController = new Elysia({
           ),
         ),
         security: SESSION_COOKIE_ONLY,
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.twoFactor.success.confirmed",
+              "Two-step verification is on. `recoveryCodes` is shown only here.",
+            ),
+            t.Object({ recoveryCodes: t.Array(t.String()) }),
+          ),
+        }),
       },
       beforeHandle: jsonRequestOnly,
       response: errors(400, 401, 403, 409, 415, 503),
@@ -391,6 +423,15 @@ export const twoFactorController = new Elysia({
           ),
         ),
         security: SESSION_COOKIE_ONLY,
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.twoFactor.success.disabled",
+              "Two-step verification is off.",
+            ),
+            SuccessSchema,
+          ),
+        }),
       },
       beforeHandle: jsonRequestOnly,
       response: {
@@ -454,6 +495,15 @@ export const twoFactorController = new Elysia({
           ),
         ),
         security: SESSION_COOKIE_ONLY,
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.twoFactor.success.recoveryCodes",
+              "The new recovery codes, shown only here.",
+            ),
+            t.Object({ recoveryCodes: t.Array(t.String()) }),
+          ),
+        }),
       },
       beforeHandle: jsonRequestOnly,
       response: {

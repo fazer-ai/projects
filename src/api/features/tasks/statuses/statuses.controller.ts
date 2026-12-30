@@ -12,6 +12,7 @@ import {
 } from "@/api/features/tasks/statuses/statuses.service";
 import { Id, parseRef, taskWrite } from "@/api/features/tasks/tasks/tasks.http";
 import { actorOf } from "@/api/features/tasks/tasks/tasks.service";
+import { StatusSchema } from "@/api/features/tasks/workflows/workflows.schemas";
 import { authPlugin } from "@/api/lib/auth";
 import { idOfNumber } from "@/api/lib/entity-numbers";
 import { translate } from "@/api/lib/i18n";
@@ -23,6 +24,7 @@ import {
   jsonResponse,
   successResponses,
 } from "@/api/lib/openapi";
+import { listSchema } from "@/api/lib/response-schemas";
 import { STATUS_NAME_MAX_LENGTH } from "@/shared/text-limits";
 
 function notFound() {
@@ -155,6 +157,10 @@ export const statusesController = new Elysia({
               "openapi.statuses.theStatusesInOrder",
               "Returns `{ data, defaultWorkflowId }`. Each status has `id`, `workflowId`, `name`, `category`, `color`, `sortOrder`, `isDefault`, and `externalId`. The category is one of BACKLOG, TODO, IN_PROGRESS, DONE, or CANCELED.",
             ),
+            t.Object({
+              data: t.Array(StatusSchema),
+              defaultWorkflowId: t.String(),
+            }),
           ),
         }),
       },
@@ -214,6 +220,7 @@ export const statusesController = new Elysia({
               "openapi.statuses.theStatusesInTheirNew",
               "The statuses, in their new order.",
             ),
+            listSchema(StatusSchema),
           ),
         }),
         ...idempotencyKeyHeader(),

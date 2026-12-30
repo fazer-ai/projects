@@ -1,4 +1,4 @@
-import Elysia from "elysia";
+import Elysia, { t } from "elysia";
 import i18n from "@/api/lib/i18n";
 import { doc, docText, jsonResponse } from "@/api/lib/openapi";
 
@@ -26,6 +26,7 @@ export const i18nController = new Elysia({
             "openapi.i18n.theAvailableLanguageCodes",
             "The available language codes.",
           ),
+          t.Object({ languages: t.Array(t.String()) }),
         ),
       },
     },

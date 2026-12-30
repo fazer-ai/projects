@@ -25,6 +25,7 @@ import config from "@/config";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import { withNativeResponse } from "@/tests/utils/native-response";
 import { until } from "@/tests/utils/poll";
+import { withPublishedBody } from "@/tests/utils/published-bodies";
 
 // NOTE: fazer-ai/projects#1028, behind EMAIL_CODE_LOGIN_ENABLED since #1032 (off by default). The sign-in
 // by a code mailed to the address, next to the password and Google. What only the full app proves: the
@@ -50,16 +51,22 @@ async function call(
   path: string,
   body?: unknown,
 ) {
-  const res = await withNativeResponse(() =>
-    api.handle(
-      new BunRequest(`http://localhost${path}`, {
-        method,
-        headers: {
-          ...(cookie ? { cookie } : {}),
-          ...(body === undefined ? {} : { "content-type": "application/json" }),
-        },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      }),
+  const res = await withPublishedBody(
+    method,
+    `http://localhost${path}`,
+    withNativeResponse(() =>
+      api.handle(
+        new BunRequest(`http://localhost${path}`, {
+          method,
+          headers: {
+            ...(cookie ? { cookie } : {}),
+            ...(body === undefined
+              ? {}
+              : { "content-type": "application/json" }),
+          },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        }),
+      ),
     ),
   );
   const text = await res.text();

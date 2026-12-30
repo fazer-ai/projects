@@ -3,7 +3,14 @@ import { BUG_REPORT_LIMITS } from "@/api/features/bug-reports/bug-reports.limits
 import { retractReportNoticesOf } from "@/api/features/bug-reports/bug-reports.notices";
 import { reportingParty } from "@/api/features/bug-reports/bug-reports.reporter";
 import {
+  AdminBugReportDetailSchema,
+  AdminBugReportSchema,
   AdminBugReportsPageSchema,
+  BugReportAnswerSchema,
+  BugReportDestinationSchema,
+  BugReportMessageSchema,
+  BugReportSchema,
+  BugReportStoredSchema,
   MessageBody,
   ReadBody,
   ReportBody,
@@ -43,6 +50,7 @@ import { visibilityUserIdOf } from "@/api/features/core/principals/principals.se
 import { authPlugin } from "@/api/lib/auth";
 import { translate } from "@/api/lib/i18n";
 import {
+  binaryResponse,
   docText,
   errors,
   fieldDescriptions,
@@ -52,9 +60,11 @@ import {
   successResponses,
 } from "@/api/lib/openapi";
 import { PAGE_QUERY, pageQueryDocs } from "@/api/lib/page-query";
+import { count } from "@/api/lib/response-schemas";
 import { refuseUnknownFields } from "@/api/lib/unknown-fields";
 import config from "@/config";
 import { ID_PATTERN, parseId } from "@/shared/ids";
+import { literalUnion } from "@/shared/literal-union";
 import { ADMIN_BUG_REPORTS_PAGE_SIZE } from "@/shared/page-limits";
 
 // NOTE: the REST side of bug reports (fazer-ai/projects#654, docs/bug-reports.md), ported from the
@@ -253,12 +263,14 @@ export const bugReportsController = new Elysia({
               "openapi.bugReports.reportAProblem.response200",
               "In preview mode, returns `{ preview: true, report }` with the draft record. Resending the same report within 10 minutes returns the stored `report` and `deduplicated: true`.",
             ),
+            BugReportAnswerSchema,
           ),
           201: jsonResponse(
             docText(
               "openapi.bugReports.reportAProblem.response201",
               "Returns the stored `report` and `deduplicated: false`. The record includes the description, supplied context and images, and server metadata in `server`.",
             ),
+            BugReportStoredSchema,
           ),
         }),
       },
@@ -285,13 +297,30 @@ export const bugReportsController = new Elysia({
     {
       requireSessionScope: "read",
       query: t.Object({ before: t.Optional(t.String()) }),
-      detail: sessionDoc(
-        docText("openapi.bugReports.listMyReports.summary", "List my reports"),
-        docText(
-          "openapi.bugReports.listMyReports.description",
-          "The caller's own reports filed in the organization the page is in, newest first, 20 at a time, each with everything that was sent. Triage notes are not included. `hasMore` says there are older ones: pass the id of the last report shown as `before` to get them.",
+      detail: {
+        ...sessionDoc(
+          docText(
+            "openapi.bugReports.listMyReports.summary",
+            "List my reports",
+          ),
+          docText(
+            "openapi.bugReports.listMyReports.description",
+            "The caller's own reports filed in the organization the page is in, newest first, 20 at a time, each with everything that was sent. Triage notes are not included. `hasMore` says there are older ones: pass the id of the last report shown as `before` to get them.",
+          ),
         ),
-      ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.bugReports.success.reports",
+              "Up to 20 reports, newest first.",
+            ),
+            t.Object({
+              reports: t.Array(BugReportSchema),
+              hasMore: t.Boolean(),
+            }),
+          ),
+        }),
+      },
       response: errors(401, 403, 404, 503),
     },
   )
@@ -301,16 +330,27 @@ export const bugReportsController = new Elysia({
       reporterSummary(visibilityUserIdOf(await requirePrincipal())),
     {
       requireSessionScope: "read",
-      detail: sessionDoc(
-        docText(
-          "openapi.bugReports.whetherAnyOfMyReportsHas.summary",
-          "Whether any of my reports has an update I have not seen",
+      detail: {
+        ...sessionDoc(
+          docText(
+            "openapi.bugReports.whetherAnyOfMyReportsHas.summary",
+            "Whether any of my reports has an update I have not seen",
+          ),
+          docText(
+            "openapi.bugReports.whetherAnyOfMyReportsHas.description",
+            "`updates` is true while one of the caller's reports in this organization has a reply of the team or a status move they have not opened on screen since (`POST .../:id/read`). It drives the dot on the user menu and on Settings → Reports.",
+          ),
         ),
-        docText(
-          "openapi.bugReports.whetherAnyOfMyReportsHas.description",
-          "`updates` is true while one of the caller's reports in this organization has a reply of the team or a status move they have not opened on screen since (`POST .../:id/read`). It drives the dot on the user menu and on Settings → Reports.",
-        ),
-      ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.bugReports.success.summary",
+              "Whether there is an update to see.",
+            ),
+            t.Object({ updates: t.Boolean() }),
+          ),
+        }),
+      },
       response: errors(401, 403, 404, 503),
     },
   )
@@ -327,16 +367,30 @@ export const bugReportsController = new Elysia({
     {
       requireSessionScope: "read",
       params: IdParams,
-      detail: sessionDoc(
-        docText(
-          "openapi.bugReports.readOneOfMyReports.summary",
-          "Read one of my reports",
+      detail: {
+        ...sessionDoc(
+          docText(
+            "openapi.bugReports.readOneOfMyReports.summary",
+            "Read one of my reports",
+          ),
+          docText(
+            "openapi.bugReports.readOneOfMyReports.description",
+            "The report and its conversation with the team (`messages`, oldest first). The internal note is never included. 404 for a report that is not the caller's, or not of this organization.",
+          ),
         ),
-        docText(
-          "openapi.bugReports.readOneOfMyReports.description",
-          "The report and its conversation with the team (`messages`, oldest first). The internal note is never included. 404 for a report that is not the caller's, or not of this organization.",
-        ),
-      ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.bugReports.success.report",
+              "The report and its conversation.",
+            ),
+            t.Object({
+              report: BugReportSchema,
+              messages: t.Array(BugReportMessageSchema),
+            }),
+          ),
+        }),
+      },
       response: errors(401, 403, 404, 503),
     },
   )
@@ -361,16 +415,27 @@ export const bugReportsController = new Elysia({
       requireSessionScope: "write",
       params: IdParams,
       body: MessageBody,
-      detail: sessionDoc(
-        docText(
-          "openapi.bugReports.answerTheAdminsOnOneOf.summary",
-          "Answer the team on one of my reports",
+      detail: {
+        ...sessionDoc(
+          docText(
+            "openapi.bugReports.answerTheAdminsOnOneOf.summary",
+            "Answer the team on one of my reports",
+          ),
+          docText(
+            "openapi.bugReports.answerTheAdminsOnOneOf.description",
+            "Adds the reply to the report's conversation, and the operator sees the report marked with a new reply. The reply is text, images (`attachments`, the same types and limits as a report's) or both. It answers 429 past 30 replies per hour per person, and 404 for a report that is not the caller's.",
+          ),
         ),
-        docText(
-          "openapi.bugReports.answerTheAdminsOnOneOf.description",
-          "Adds the reply to the report's conversation, and the operator sees the report marked with a new reply. The reply is text, images (`attachments`, the same types and limits as a report's) or both. It answers 429 past 30 replies per hour per person, and 404 for a report that is not the caller's.",
-        ),
-      ),
+        ...successResponses({
+          201: jsonResponse(
+            docText(
+              "openapi.bugReports.success.replied",
+              "The reply, as the conversation shows it.",
+            ),
+            t.Object({ message: BugReportMessageSchema }),
+          ),
+        }),
+      },
       response: errors(400, 401, 403, 404, 413, 422, 429, 503),
     },
   )
@@ -389,16 +454,27 @@ export const bugReportsController = new Elysia({
       requireSessionScope: "read",
       params: IdParams,
       body: t.Optional(ReadBody),
-      detail: sessionDoc(
-        docText(
-          "openapi.bugReports.markOneOfMyReportsAs.summary",
-          "Mark one of my reports as read",
+      detail: {
+        ...sessionDoc(
+          docText(
+            "openapi.bugReports.markOneOfMyReportsAs.summary",
+            "Mark one of my reports as read",
+          ),
+          docText(
+            "openapi.bugReports.markOneOfMyReportsAs.description",
+            "Clears its new-reply marker (`activity.newReply`) up to `upTo`, the time of the newest message the page loaded (now when left out), so a reply that lands meanwhile stays new. The settings page calls it when the report is opened.",
+          ),
         ),
-        docText(
-          "openapi.bugReports.markOneOfMyReportsAs.description",
-          "Clears its new-reply marker (`activity.newReply`) up to `upTo`, the time of the newest message the page loaded (now when left out), so a reply that lands meanwhile stays new. The settings page calls it when the report is opened.",
-        ),
-      ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.bugReports.success.read",
+              "The report was marked as read.",
+            ),
+            t.Object({ read: t.Literal(true) }),
+          ),
+        }),
+      },
       response: errors(401, 403, 404, 503),
     },
   )
@@ -419,16 +495,27 @@ export const bugReportsController = new Elysia({
     {
       requireSessionScope: "write",
       params: IdParams,
-      detail: sessionDoc(
-        docText(
-          "openapi.bugReports.deleteOneOfMyReports.summary",
-          "Delete one of my reports",
+      detail: {
+        ...sessionDoc(
+          docText(
+            "openapi.bugReports.deleteOneOfMyReports.summary",
+            "Delete one of my reports",
+          ),
+          docText(
+            "openapi.bugReports.deleteOneOfMyReports.description",
+            "Erases the report, its images and its conversation for good. 404 for a report that is not the caller's.",
+          ),
         ),
-        docText(
-          "openapi.bugReports.deleteOneOfMyReports.description",
-          "Erases the report, its images and its conversation for good. 404 for a report that is not the caller's.",
-        ),
-      ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.bugReports.success.deleted",
+              "The report was erased.",
+            ),
+            t.Object({ deleted: t.Literal(true) }),
+          ),
+        }),
+      },
       response: errors(401, 403, 404, 503),
     },
   )
@@ -446,19 +533,35 @@ export const bugReportsController = new Elysia({
     {
       requireSessionScope: "read",
       params: t.Object({ id: t.String(), attachmentId: t.String() }),
-      detail: sessionDoc(
-        docText(
-          "openapi.bugReports.readAnImageOfAReport.summary",
-          "Read an image of a report",
+      detail: {
+        ...sessionDoc(
+          docText(
+            "openapi.bugReports.readAnImageOfAReport.summary",
+            "Read an image of a report",
+          ),
+          docText(
+            "openapi.bugReports.readAnImageOfAReport.description",
+            "The image bytes, for the reporter. 404 for anyone else.",
+          ),
         ),
-        docText(
-          "openapi.bugReports.readAnImageOfAReport.description",
-          "The image bytes, for the reporter. 404 for anyone else.",
-        ),
-      ),
+        ...successResponses({
+          200: binaryResponse(
+            docText(
+              "openapi.bugReports.success.image",
+              "The image, in its own type.",
+            ),
+            "image/*",
+          ),
+        }),
+      },
       response: errors(401, 403, 404, 503),
     },
   );
+
+const TriageAnswer = t.Object({
+  report: AdminBugReportSchema,
+  notice: t.Nullable(literalUnion(["sent", "failed", "skipped", "opted_out"])),
+});
 
 const TriageConflict = t.Object(
   { error: t.String() },
@@ -571,16 +674,24 @@ export const adminBugReportsController = new Elysia({
     },
   )
   .get("/summary", async () => adminSummary(), {
-    detail: sessionDoc(
-      docText(
-        "openapi.bugReports.countWhatNeedsAnAdminAdmin.summary",
-        "Count what needs the operator",
+    detail: {
+      ...sessionDoc(
+        docText(
+          "openapi.bugReports.countWhatNeedsAnAdminAdmin.summary",
+          "Count what needs the operator",
+        ),
+        docText(
+          "openapi.bugReports.countWhatNeedsAnAdminAdmin.description",
+          "`new`: reports still in New, across every organization, the number the Admin's Reports link and the sidebar show. `newReplies`: reports whose reporter wrote since the operator last opened them.",
+        ),
       ),
-      docText(
-        "openapi.bugReports.countWhatNeedsAnAdminAdmin.description",
-        "`new`: reports still in New, across every organization, the number the Admin's Reports link and the sidebar show. `newReplies`: reports whose reporter wrote since the operator last opened them.",
-      ),
-    ),
+      ...successResponses({
+        200: jsonResponse(
+          docText("openapi.bugReports.success.adminSummary", "The two counts."),
+          t.Object({ new: count, newReplies: count }),
+        ),
+      }),
+    },
     response: errors(401, 403, 404, 503),
   })
   .get(
@@ -599,16 +710,27 @@ export const adminBugReportsController = new Elysia({
     },
     {
       params: IdParams,
-      detail: sessionDoc(
-        docText(
-          "openapi.bugReports.readAReportAdmin.summary",
-          "Read a report (operator)",
+      detail: {
+        ...sessionDoc(
+          docText(
+            "openapi.bugReports.readAReportAdmin.summary",
+            "Read a report (operator)",
+          ),
+          docText(
+            "openapi.bugReports.readAReportAdmin.description",
+            "The report with its triage fields, `deliveries`, the conversation with the reporter (`messages`, oldest first) and `runningVersion`, the version running now, which a move into `awaiting_release` marks.",
+          ),
         ),
-        docText(
-          "openapi.bugReports.readAReportAdmin.description",
-          "The report with its triage fields, `deliveries`, the conversation with the reporter (`messages`, oldest first) and `runningVersion`, the version running now, which a move into `awaiting_release` marks.",
-        ),
-      ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.bugReports.success.adminReport",
+              "The report, its deliveries and its conversation.",
+            ),
+            AdminBugReportDetailSchema,
+          ),
+        }),
+      },
       response: errors(401, 403, 404, 503),
     },
   )
@@ -627,16 +749,27 @@ export const adminBugReportsController = new Elysia({
     },
     {
       params: t.Object({ id: t.String(), attachmentId: t.String() }),
-      detail: sessionDoc(
-        docText(
-          "openapi.bugReports.readAnImageOfAReportAdmin.summary",
-          "Read an image of a report (operator)",
+      detail: {
+        ...sessionDoc(
+          docText(
+            "openapi.bugReports.readAnImageOfAReportAdmin.summary",
+            "Read an image of a report (operator)",
+          ),
+          docText(
+            "openapi.bugReports.readAnImageOfAReportAdmin.description",
+            "The image bytes of a report or of one of its messages, whatever organization it was filed in.",
+          ),
         ),
-        docText(
-          "openapi.bugReports.readAnImageOfAReportAdmin.description",
-          "The image bytes of a report or of one of its messages, whatever organization it was filed in.",
-        ),
-      ),
+        ...successResponses({
+          200: binaryResponse(
+            docText(
+              "openapi.bugReports.success.adminImage",
+              "The image, in its own type.",
+            ),
+            "image/*",
+          ),
+        }),
+      },
       response: errors(401, 403, 404, 503),
     },
   )
@@ -675,6 +808,10 @@ export const adminBugReportsController = new Elysia({
               "openapi.bugReports.answerTheReporterAdmin.response",
               "Returns the saved `message` and the email delivery result in `notice`: `sent`, `skipped` (mail is off here, or they left the organization), `opted_out` (the reporter does not have these emails on) or `failed`.",
             ),
+            t.Object({
+              message: BugReportMessageSchema,
+              notice: literalUnion(["sent", "failed", "skipped", "opted_out"]),
+            }),
           ),
         }),
       },
@@ -692,16 +829,27 @@ export const adminBugReportsController = new Elysia({
     {
       params: IdParams,
       body: t.Optional(ReadBody),
-      detail: sessionDoc(
-        docText(
-          "openapi.bugReports.markAReportAsReadAdmin.summary",
-          "Mark a report as read (operator)",
+      detail: {
+        ...sessionDoc(
+          docText(
+            "openapi.bugReports.markAReportAsReadAdmin.summary",
+            "Mark a report as read (operator)",
+          ),
+          docText(
+            "openapi.bugReports.markAReportAsReadAdmin.description",
+            "Clears its new-reply marker up to `upTo`, the time of the newest message the Admin's report loaded (now when left out). The Admin calls it when the report is opened: a report still `new` becomes `triaged` then (`triaged: true`), which is no news for the reporter.",
+          ),
         ),
-        docText(
-          "openapi.bugReports.markAReportAsReadAdmin.description",
-          "Clears its new-reply marker up to `upTo`, the time of the newest message the Admin's report loaded (now when left out). The Admin calls it when the report is opened: a report still `new` becomes `triaged` then (`triaged: true`), which is no news for the reporter.",
-        ),
-      ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.bugReports.success.adminRead",
+              "The report was marked as read.",
+            ),
+            t.Object({ read: t.Literal(true), triaged: t.Boolean() }),
+          ),
+        }),
+      },
       response: errors(401, 403, 404, 503),
     },
   )
@@ -798,6 +946,7 @@ export const adminBugReportsController = new Elysia({
               "openapi.bugReports.triageAReportAdmin.response",
               "Returns the updated report. When the report moves to `resolved`, `duplicate` or `not_a_bug`, `notice` indicates whether the email was `sent`, `skipped` (mail is off here, or they left the organization), `opted_out` (the reporter does not have these emails on) or `failed`. The update is saved in every case.",
             ),
+            TriageAnswer,
           ),
         }),
       },
@@ -886,6 +1035,7 @@ export const adminBugReportsController = new Elysia({
               "openapi.bugReports.triageAReportAdmin.response",
               "Returns the updated report. When the report moves to `resolved`, `duplicate` or `not_a_bug`, `notice` indicates whether the email was `sent`, `skipped` (mail is off here, or they left the organization), `opted_out` (the reporter does not have these emails on) or `failed`. The update is saved in every case.",
             ),
+            TriageAnswer,
           ),
         }),
       },
@@ -928,16 +1078,27 @@ export const adminBugReportsController = new Elysia({
         },
         { additionalProperties: false },
       ),
-      detail: sessionDoc(
-        docText(
-          "openapi.bugReports.createATrackerIssueFromA.summary",
-          "Create a tracker issue from a report (operator)",
+      detail: {
+        ...sessionDoc(
+          docText(
+            "openapi.bugReports.createATrackerIssueFromA.summary",
+            "Create a tracker issue from a report (operator)",
+          ),
+          docText(
+            "openapi.bugReports.createATrackerIssueFromA.description",
+            "Creates a tracker issue using only the title and body supplied by the operator and records its link on the report. After an uncertain tracker response, a retry checks for the issue before posting again.",
+          ),
         ),
-        docText(
-          "openapi.bugReports.createATrackerIssueFromA.description",
-          "Creates a tracker issue using only the title and body supplied by the operator and records its link on the report. After an uncertain tracker response, a retry checks for the issue before posting again.",
-        ),
-      ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.bugReports.success.issue",
+              "The link of the tracker issue.",
+            ),
+            t.Object({ issueUrl: t.String() }),
+          ),
+        }),
+      },
       response: errors(400, 401, 403, 404, 409, 422, 423, 502, 503),
     },
   );
@@ -995,16 +1156,27 @@ export const bugReportDestinationsController = new Elysia({
   .use(authPlugin)
   .guard({ requireOperator: true })
   .get("/", async () => ({ destinations: await listDestinations() }), {
-    detail: sessionDoc(
-      docText(
-        "openapi.bugReports.listTheReportDestinationsAdmin.summary",
-        "List the report destinations (operator)",
+    detail: {
+      ...sessionDoc(
+        docText(
+          "openapi.bugReports.listTheReportDestinationsAdmin.summary",
+          "List the report destinations (operator)",
+        ),
+        docText(
+          "openapi.bugReports.listTheReportDestinationsAdmin.description",
+          "Email and webhook destinations get every new report. A tracker destination acts only through POST /admin/bug-reports/:id/issue. Neither the webhook secret (null here, answered by the create, a rotation and GET /:id/secret) nor a tracker token (`tokenSet`) is included.",
+        ),
       ),
-      docText(
-        "openapi.bugReports.listTheReportDestinationsAdmin.description",
-        "Email and webhook destinations get every new report. A tracker destination acts only through POST /admin/bug-reports/:id/issue. Neither the webhook secret (null here, answered by the create, a rotation and GET /:id/secret) nor a tracker token (`tokenSet`) is included.",
-      ),
-    ),
+      ...successResponses({
+        200: jsonResponse(
+          docText(
+            "openapi.bugReports.success.destinations",
+            "The destinations, without their secrets.",
+          ),
+          t.Object({ destinations: t.Array(BugReportDestinationSchema) }),
+        ),
+      }),
+    },
     response: errors(401, 403, 404, 503),
   })
   .post(
@@ -1022,16 +1194,27 @@ export const bugReportDestinationsController = new Elysia({
         { kind: DestinationKindSchema, ...DestinationFields },
         { additionalProperties: false },
       ),
-      detail: sessionDoc(
-        docText(
-          "openapi.bugReports.addAReportDestinationAdmin.summary",
-          "Add a report destination (operator)",
+      detail: {
+        ...sessionDoc(
+          docText(
+            "openapi.bugReports.addAReportDestinationAdmin.summary",
+            "Add a report destination (operator)",
+          ),
+          docText(
+            "openapi.bugReports.addAReportDestinationAdmin.description",
+            "`email`: `addresses` (1 to 20). `webhook`: `url`, and the signing secret is generated. `tracker`: `provider` (forgejo or github), `apiUrl` (required for Forgejo, defaults to GitHub's), `repo` (owner/name) and `token`.",
+          ),
         ),
-        docText(
-          "openapi.bugReports.addAReportDestinationAdmin.description",
-          "`email`: `addresses` (1 to 20). `webhook`: `url`, and the signing secret is generated. `tracker`: `provider` (forgejo or github), `apiUrl` (required for Forgejo, defaults to GitHub's), `repo` (owner/name) and `token`.",
-        ),
-      ),
+        ...successResponses({
+          201: jsonResponse(
+            docText(
+              "openapi.bugReports.success.destinationCreated",
+              "The new destination, with the webhook's generated `secret`.",
+            ),
+            t.Object({ destination: BugReportDestinationSchema }),
+          ),
+        }),
+      },
       response: errors(400, 401, 403, 404, 422, 503),
     },
   )
@@ -1048,16 +1231,27 @@ export const bugReportDestinationsController = new Elysia({
     {
       params: t.Object({ id: t.String() }),
       body: t.Object(DestinationFields, { additionalProperties: false }),
-      detail: sessionDoc(
-        docText(
-          "openapi.bugReports.changeAReportDestinationAdmin.summary",
-          "Change a report destination (operator)",
+      detail: {
+        ...sessionDoc(
+          docText(
+            "openapi.bugReports.changeAReportDestinationAdmin.summary",
+            "Change a report destination (operator)",
+          ),
+          docText(
+            "openapi.bugReports.changeAReportDestinationAdmin.description",
+            "Fields left out keep their value, and a tracker token left out or empty keeps the stored one. `rotateSecret: true` generates a new webhook secret.",
+          ),
         ),
-        docText(
-          "openapi.bugReports.changeAReportDestinationAdmin.description",
-          "Fields left out keep their value, and a tracker token left out or empty keeps the stored one. `rotateSecret: true` generates a new webhook secret.",
-        ),
-      ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.bugReports.success.destinationUpdated",
+              "The destination after the change. The webhook `secret` comes only when it was rotated.",
+            ),
+            t.Object({ destination: BugReportDestinationSchema }),
+          ),
+        }),
+      },
       response: errors(400, 401, 403, 404, 422, 503),
     },
   )
@@ -1069,12 +1263,23 @@ export const bugReportDestinationsController = new Elysia({
         : destinationNotFound(set),
     {
       params: t.Object({ id: t.String() }),
-      detail: sessionDoc(
-        docText(
-          "openapi.bugReports.deleteAReportDestinationAdmin.summary",
-          "Delete a report destination (operator)",
+      detail: {
+        ...sessionDoc(
+          docText(
+            "openapi.bugReports.deleteAReportDestinationAdmin.summary",
+            "Delete a report destination (operator)",
+          ),
         ),
-      ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.bugReports.success.destinationDeleted",
+              "The destination was deleted.",
+            ),
+            t.Object({ deleted: t.Literal(true) }),
+          ),
+        }),
+      },
       response: errors(401, 403, 404, 503),
     },
   )
@@ -1086,16 +1291,32 @@ export const bugReportDestinationsController = new Elysia({
     },
     {
       params: t.Object({ id: t.String() }),
-      detail: sessionDoc(
-        docText(
-          "openapi.bugReports.testAReportDestinationAdmin.summary",
-          "Test a report destination (operator)",
+      detail: {
+        ...sessionDoc(
+          docText(
+            "openapi.bugReports.testAReportDestinationAdmin.summary",
+            "Test a report destination (operator)",
+          ),
+          docText(
+            "openapi.bugReports.testAReportDestinationAdmin.description",
+            "Sends a test email or a signed `bug_report.test` webhook call. For a tracker, reads the repository and says whether it is public. Answers `{ ok, detail }`.",
+          ),
         ),
-        docText(
-          "openapi.bugReports.testAReportDestinationAdmin.description",
-          "Sends a test email or a signed `bug_report.test` webhook call. For a tracker, reads the repository and says whether it is public. Answers `{ ok, detail }`.",
-        ),
-      ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.bugReports.success.tested",
+              "The result of the test. `sent` comes for an email destination and `public` for a tracker.",
+            ),
+            t.Object({
+              ok: t.Boolean(),
+              detail: t.String(),
+              sent: t.Optional(count),
+              public: t.Optional(t.Boolean()),
+            }),
+          ),
+        }),
+      },
       response: errors(401, 403, 404, 503),
     },
   )
@@ -1107,16 +1328,24 @@ export const bugReportDestinationsController = new Elysia({
     },
     {
       params: t.Object({ id: t.String() }),
-      detail: sessionDoc(
-        docText(
-          "openapi.bugReports.readAWebhookDestinationSSigning.summary",
-          "Read a webhook destination's signing secret (operator)",
+      detail: {
+        ...sessionDoc(
+          docText(
+            "openapi.bugReports.readAWebhookDestinationSSigning.summary",
+            "Read a webhook destination's signing secret (operator)",
+          ),
+          docText(
+            "openapi.bugReports.readAWebhookDestinationSSigning.description",
+            "The list and every save other than the create and a rotation answer the secret as null, and the Admin screen reads it here when the operator asks for it. Not exposed over MCP.",
+          ),
         ),
-        docText(
-          "openapi.bugReports.readAWebhookDestinationSSigning.description",
-          "The list and every save other than the create and a rotation answer the secret as null, and the Admin screen reads it here when the operator asks for it. Not exposed over MCP.",
-        ),
-      ),
+        ...successResponses({
+          200: jsonResponse(
+            docText("openapi.bugReports.success.secret", "The signing secret."),
+            t.Object({ secret: t.String() }),
+          ),
+        }),
+      },
       response: errors(401, 403, 404, 503),
     },
   )
@@ -1131,16 +1360,33 @@ export const bugReportDestinationsController = new Elysia({
     },
     {
       params: t.Object({ id: t.String() }),
-      detail: sessionDoc(
-        docText(
-          "openapi.bugReports.readATrackerDestinationSRepository.summary",
-          "Read a tracker destination's repository (operator)",
+      detail: {
+        ...sessionDoc(
+          docText(
+            "openapi.bugReports.readATrackerDestinationSRepository.summary",
+            "Read a tracker destination's repository (operator)",
+          ),
+          docText(
+            "openapi.bugReports.readATrackerDestinationSRepository.description",
+            "Which repository an issue would go to and whether it is public, read from the tracker, before anything is created.",
+          ),
         ),
-        docText(
-          "openapi.bugReports.readATrackerDestinationSRepository.description",
-          "Which repository an issue would go to and whether it is public, read from the tracker, before anything is created.",
-        ),
-      ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.bugReports.success.tracker",
+              "The repository, with the `revision` of the destination it was read for.",
+            ),
+            t.Object({
+              destinationId: t.String(),
+              provider: literalUnion(["github", "forgejo"]),
+              repo: t.String(),
+              public: t.Boolean(),
+              revision: t.String(),
+            }),
+          ),
+        }),
+      },
       response: errors(400, 401, 403, 404, 502, 503),
     },
   );

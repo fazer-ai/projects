@@ -1,5 +1,9 @@
 import { Elysia, t } from "elysia";
 import { preferencesBody } from "@/api/features/notifications/notifications.controller";
+import {
+  NotificationPreferencesSchema,
+  PushTestSchema,
+} from "@/api/features/notifications/notifications.schemas";
 import { updatePreferences } from "@/api/features/notifications/preferences.service";
 import {
   deletePushSubscription,
@@ -19,6 +23,7 @@ import {
   successResponses,
 } from "@/api/lib/openapi";
 import prisma from "@/api/lib/prisma";
+import { nullableString } from "@/api/lib/response-schemas";
 import config from "@/config";
 import { DEFAULT_PUSH_KINDS } from "@/shared/notifications";
 
@@ -86,6 +91,12 @@ export const pushController = new Elysia({
               "openapi.push.webPushHereAndFor",
               "`enabled` indicates whether Web Push is configured. `publicKey` is the VAPID key used to subscribe, or null when Web Push is off. `subscribed` indicates whether the endpoint belongs to the signed-in account, and `disabled` whether that subscription has been disabled. Both subscription flags are false when no endpoint is supplied.",
             ),
+            t.Object({
+              subscribed: t.Boolean(),
+              disabled: t.Boolean(),
+              enabled: t.Boolean(),
+              publicKey: nullableString,
+            }),
           ),
         }),
       },
@@ -171,6 +182,10 @@ export const pushController = new Elysia({
               "openapi.push.subscribedWithThePreferencesAfter",
               "Returns `subscribed: true` and the account's updated `preferences`.",
             ),
+            t.Object({
+              subscribed: t.Boolean(),
+              preferences: NotificationPreferencesSchema,
+            }),
           ),
         }),
       },
@@ -214,6 +229,7 @@ export const pushController = new Elysia({
         ...successResponses({
           200: jsonResponse(
             docText("openapi.push.notSubscribed", "Not subscribed."),
+            t.Object({ subscribed: t.Boolean() }),
           ),
         }),
       },
@@ -268,6 +284,7 @@ export const pushController = new Elysia({
               "openapi.push.sendATestPushToMyBrowsers.ok",
               "The result for each browser.",
             ),
+            PushTestSchema,
           ),
         }),
       },

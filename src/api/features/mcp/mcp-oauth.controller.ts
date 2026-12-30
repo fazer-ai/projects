@@ -2,6 +2,11 @@ import { Elysia, t } from "elysia";
 import type { OrgRole } from "@/../generated/prisma/client";
 import { accessAddress } from "@/api/features/core/access-records/access-records";
 import { getOwnedAgent } from "@/api/features/core/principals/principals.service";
+import {
+  OAuthClientSchema,
+  OAuthConsentSchema,
+  OAuthTokenSchema,
+} from "@/api/features/mcp/oauth/oauth.schemas";
 import { authPlugin, type Scope } from "@/api/lib/auth";
 import { translate } from "@/api/lib/i18n";
 import {
@@ -266,6 +271,15 @@ export const mcpOAuthController = new Elysia({
           ),
         ),
         security: [],
+        ...successResponses({
+          201: jsonResponse(
+            docText(
+              "openapi.mcpOauth.success.registered",
+              "The registered client. It is public, so there is no secret.",
+            ),
+            OAuthClientSchema,
+          ),
+        }),
       },
       response: {
         400: OAuthErrorResponse,
@@ -486,14 +500,16 @@ export const mcpOAuthController = new Elysia({
         ),
         // Reached anonymously too: no session is a redirect to sign in, never a 401.
         security: [],
-      },
-      response: {
-        302: t.Void({
-          description: docText(
-            "openapi.mcp.toTheSignInScreen",
-            "To the sign-in screen, the consent screen, or the client's redirect_uri (with code, state and iss). Destination in `Location`.",
+        ...successResponses({
+          302: jsonResponse(
+            docText(
+              "openapi.mcp.toTheSignInScreen",
+              "To the sign-in screen, the consent screen, or the client's redirect_uri (with code, state and iss). Destination in `Location`.",
+            ),
           ),
         }),
+      },
+      response: {
         400: OAuthErrorResponse,
         ...errors(403, 409, 422, 503),
       },
@@ -647,6 +663,7 @@ export const mcpOAuthController = new Elysia({
               "openapi.mcp.pendingAuthorizationDetails",
               "Returns the client, the redirect host, the account email and the target `resource` (`MCP` or `REST`). `optInScopes` lists scopes left unchecked by default. `operatorOption` says whether the instance operator's tools can be granted too. `organization` identifies where the grant applies, `organizations` lists the account's choices, and `agents` lists its active agents. `preselectedAgentId` prefers an already connected agent, then the default agent, and `csrfToken` stays the same across reads of the request.",
             ),
+            OAuthConsentSchema,
           ),
         }),
       },
@@ -820,6 +837,7 @@ export const mcpOAuthController = new Elysia({
               "openapi.mcp.authorizationDecisionRedirect",
               "Returns `{ redirect }` with the client URL for the authorization result.",
             ),
+            t.Object({ redirect: t.String() }),
           ),
         }),
       },
@@ -935,6 +953,7 @@ export const mcpOAuthController = new Elysia({
               "openapi.mcp.movedPendingAuthorization",
               "Returns `{ requestId, organization }` with the ID of the replacement request and the selected organization's slug.",
             ),
+            t.Object({ requestId: t.String(), organization: t.String() }),
           ),
         }),
       },
@@ -991,6 +1010,15 @@ export const mcpOAuthController = new Elysia({
           ),
         ),
         security: [],
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.mcpOauth.success.token",
+              "The access token and the refresh token that replaces the one just used.",
+            ),
+            OAuthTokenSchema,
+          ),
+        }),
       },
       response: { 400: OAuthErrorResponse },
       // NOTE: Every field optional so a missing one answers OAuth's `invalid_request` rather than

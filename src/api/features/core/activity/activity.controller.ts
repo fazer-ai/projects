@@ -1,4 +1,5 @@
 import { Elysia, t } from "elysia";
+import { ActivitySchema } from "@/api/features/core/activity/activity.schemas";
 import {
   CHANGES_DEFAULT_LIMIT,
   CHANGES_MAX_LIMIT,
@@ -18,7 +19,7 @@ import { ID_PATTERN, MAX_BIGINT_ID, parseCursor } from "@/shared/ids";
 
 // NOTE: the shape of a page of the feed, published so a client reads `nextCursor` from the schema.
 const CHANGES_PAGE = t.Object({
-  data: t.Array(t.Unknown(), {
+  data: t.Array(ActivitySchema, {
     description: docText(
       "openapi.activity.changesData",
       "The activities after `since` the caller can see, oldest first.",

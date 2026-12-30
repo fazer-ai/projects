@@ -3,12 +3,14 @@ import {
   PEOPLE_QUERY,
   serializePeoplePage,
 } from "@/api/features/core/principals/principals.http";
+import { PeoplePageSchema } from "@/api/features/core/principals/principals.schemas";
 import { searchPeople } from "@/api/features/core/principals/principals.service";
 import { viewerOf } from "@/api/features/tasks/projects/projects.service";
 import {
   followerCandidatesWhere,
   projectFollowerCandidatesWhere,
 } from "@/api/features/tasks/reviews/approvers.service";
+import { SubscriberSchema } from "@/api/features/tasks/subscriptions/subscriptions.schemas";
 import {
   authorizeProjectSubscription,
   listProjectSubscribers,
@@ -43,6 +45,7 @@ import {
   jsonResponse,
   successResponses,
 } from "@/api/lib/openapi";
+import { listSchema, SuccessSchema } from "@/api/lib/response-schemas";
 import { parseId } from "@/shared/ids";
 
 async function authorizedTask(actor: TaskActor, raw: string): Promise<bigint> {
@@ -105,6 +108,7 @@ export const subscriptionsController = new Elysia({
               "openapi.subscriptions.theTaskSSubscribers",
               "Returns subscribers in `data`. Each subscription has `{ user: { id, handle, name, kind, avatarUrl, owner }, reason, reasons, createdAt }`. The `reasons` array lists the reasons in the order they were acquired (`AUTHOR`, `ASSIGNEE`, `COMMENTER`, `MENTIONED` or `MANUAL`), and `reason` is the most recent one.",
             ),
+            listSchema(SubscriberSchema),
           ),
         }),
       },
@@ -144,6 +148,7 @@ export const subscriptionsController = new Elysia({
               "openapi.subscriptions.subscribeToATask.response",
               "Returns the caller’s subscription. Each subscription has `{ user: { id, handle, name, kind, avatarUrl, owner }, reason, reasons, createdAt }`. The `reasons` array lists the reasons in the order they were acquired (`AUTHOR`, `ASSIGNEE`, `COMMENTER`, `MENTIONED` or `MANUAL`), and `reason` is the most recent one.",
             ),
+            SubscriberSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -192,6 +197,7 @@ export const subscriptionsController = new Elysia({
               "openapi.subscriptions.theCallerIsNoLonger",
               "The caller is no longer subscribed.",
             ),
+            SuccessSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -244,6 +250,7 @@ export const subscriptionsController = new Elysia({
         ...successResponses({
           200: jsonResponse(
             docText("openapi.subscriptions.aPageOfPeople", "A page of people."),
+            PeoplePageSchema,
           ),
         }),
       },
@@ -283,6 +290,7 @@ export const subscriptionsController = new Elysia({
               "openapi.subscriptions.addASubscriber.response",
               "The person's subscription, in the shape of `GET /tasks/{id}/subscribers`.",
             ),
+            SubscriberSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -325,6 +333,7 @@ export const subscriptionsController = new Elysia({
               "openapi.subscriptions.thePersonIsNoLonger",
               "The person is no longer subscribed.",
             ),
+            SuccessSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -398,6 +407,7 @@ export const projectSubscriptionsController = new Elysia({
               "openapi.subscriptions.theProjectSSubscribers",
               "Returns subscribers in `data`. Each subscription has `{ user: { id, handle, name, kind, avatarUrl, owner }, reason, reasons, createdAt }`. The `reasons` array lists the reasons in the order they were acquired (`COMMENTER`, `MENTIONED` or `MANUAL`), and `reason` is the most recent one.",
             ),
+            listSchema(SubscriberSchema),
           ),
         }),
       },
@@ -437,6 +447,7 @@ export const projectSubscriptionsController = new Elysia({
               "openapi.subscriptions.subscribeToAProject.response",
               "Returns the caller’s subscription. Each subscription has `{ user: { id, handle, name, kind, avatarUrl, owner }, reason, reasons, createdAt }`. The `reasons` array lists the reasons in the order they were acquired (`COMMENTER`, `MENTIONED` or `MANUAL`), and `reason` is the most recent one.",
             ),
+            SubscriberSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -485,6 +496,7 @@ export const projectSubscriptionsController = new Elysia({
               "openapi.subscriptions.theCallerIsNoLonger",
               "The caller is no longer subscribed.",
             ),
+            SuccessSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -537,6 +549,7 @@ export const projectSubscriptionsController = new Elysia({
         ...successResponses({
           200: jsonResponse(
             docText("openapi.subscriptions.aPageOfPeople", "A page of people."),
+            PeoplePageSchema,
           ),
         }),
       },
@@ -576,6 +589,7 @@ export const projectSubscriptionsController = new Elysia({
               "openapi.subscriptions.addAProjectSubscriber.response",
               "The person's subscription, in the shape of `GET /projects/{id}/subscribers`.",
             ),
+            SubscriberSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -618,6 +632,7 @@ export const projectSubscriptionsController = new Elysia({
               "openapi.subscriptions.thePersonIsNoLonger",
               "The person is no longer subscribed.",
             ),
+            SuccessSchema,
           ),
         }),
         ...idempotencyKeyHeader(),

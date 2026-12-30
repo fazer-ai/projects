@@ -1,4 +1,5 @@
 import { Elysia, t } from "elysia";
+import { LabelSchema } from "@/api/features/tasks/labels/labels.schemas";
 import {
   createLabel,
   deleteLabel,
@@ -18,6 +19,7 @@ import {
   jsonResponse,
   successResponses,
 } from "@/api/lib/openapi";
+import { listSchema, SuccessSchema } from "@/api/lib/response-schemas";
 import { parseId } from "@/shared/ids";
 import { LABEL_TITLE_MAX_LENGTH } from "@/shared/text-limits";
 
@@ -53,7 +55,10 @@ export const labelsController = new Elysia({
           ),
         ),
         ...successResponses({
-          200: jsonResponse(docText("openapi.labels.theLabels", "The labels.")),
+          200: jsonResponse(
+            docText("openapi.labels.theLabels", "The labels."),
+            listSchema(LabelSchema),
+          ),
         }),
       },
       response: errors(401, 403, 503),
@@ -89,6 +94,7 @@ export const labelsController = new Elysia({
         ...successResponses({
           201: jsonResponse(
             docText("openapi.labels.theNewLabel", "The new label."),
+            LabelSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -128,6 +134,7 @@ export const labelsController = new Elysia({
         ...successResponses({
           200: jsonResponse(
             docText("openapi.labels.theUpdatedLabel", "The updated label."),
+            LabelSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -166,6 +173,7 @@ export const labelsController = new Elysia({
               "openapi.labels.theLabelIsDeleted",
               "The label is deleted.",
             ),
+            SuccessSchema,
           ),
         }),
         ...idempotencyKeyHeader(),

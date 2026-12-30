@@ -1,6 +1,8 @@
+import { Type } from "@sinclair/typebox";
 import { Elysia, t } from "elysia";
 import {
   AdminOrganizationsPageSchema,
+  AdminUserSchema,
   AdminUsersPageSchema,
 } from "@/api/features/admin/admin.schemas";
 import { OrganizationLimitTargetError } from "@/api/features/plans/organization-limit";
@@ -16,6 +18,7 @@ import {
   successResponses,
 } from "@/api/lib/openapi";
 import { PAGE_QUERY, pageQueryDocs } from "@/api/lib/page-query";
+import { count, dateTime, SuccessSchema } from "@/api/lib/response-schemas";
 import { ID_PATTERN, parseId } from "@/shared/ids";
 import { ORGANIZATION_LIMIT_MAX } from "@/shared/organization-limit";
 import { LastOwnerError } from "@/shared/organizations";
@@ -114,6 +117,13 @@ export const adminController = new Elysia({
               "openapi.admin.aggregateUserCounters",
               "Aggregate user counters.",
             ),
+            t.Object({
+              stats: t.Object({
+                totalUsers: count,
+                adminCount: count,
+                organizationLimit: t.Nullable(count),
+              }),
+            }),
           ),
         }),
       },
@@ -147,16 +157,16 @@ export const adminController = new Elysia({
           }),
           agentsPerPerson: t.Object({
             variable: t.Literal("AGENTS_PER_PERSON_MAX"),
-            value: t.Integer(),
+            value: Type.Integer(),
           }),
           requestBudget: t.Object({
             variable: t.Literal("AGENT_REQUESTS_PER_MIN_PER_PERSON"),
-            perMinute: t.Union([t.Integer(), t.Null()]),
+            perMinute: t.Union([Type.Integer(), t.Null()]),
           }),
           storage: t.Object({
             variable: t.Literal("ATTACHMENTS_ORG_MAX_BYTES"),
-            allowedBytes: t.Union([t.Integer(), t.Null()]),
-            storedBytes: t.Integer(),
+            allowedBytes: t.Union([Type.Integer(), t.Null()]),
+            storedBytes: Type.Integer(),
           }),
         },
         {
@@ -310,16 +320,29 @@ export const adminController = new Elysia({
           ),
         }),
       }),
-      detail: sessionDoc(
-        docText(
-          "openapi.admin.suspendAnOrganization.summary",
-          "Suspend an organization",
+      detail: {
+        ...sessionDoc(
+          docText(
+            "openapi.admin.suspendAnOrganization.summary",
+            "Suspend an organization",
+          ),
+          docText(
+            "openapi.admin.suspendAnOrganization.description",
+            "Suspends access through all of the organization's credentials until reactivation. Credentials stay in place and no data is deleted. Requires the instance operator's session.",
+          ),
         ),
-        docText(
-          "openapi.admin.suspendAnOrganization.description",
-          "Suspends access through all of the organization's credentials until reactivation. Credentials stay in place and no data is deleted. Requires the instance operator's session.",
-        ),
-      ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.admin.success.suspended",
+              "The organization, with the time its access was suspended.",
+            ),
+            t.Object({
+              organization: t.Object({ id: t.String(), suspendedAt: dateTime }),
+            }),
+          ),
+        }),
+      },
       response: {
         ...errors(401, 403, 503),
         404: SuspensionRefusal(
@@ -368,16 +391,29 @@ export const adminController = new Elysia({
     },
     {
       params: t.Object({ id: t.String({ pattern: ID_PATTERN }) }),
-      detail: sessionDoc(
-        docText(
-          "openapi.admin.reactivateASuspendedOrganization.summary",
-          "Reactivate a suspended organization",
+      detail: {
+        ...sessionDoc(
+          docText(
+            "openapi.admin.reactivateASuspendedOrganization.summary",
+            "Reactivate a suspended organization",
+          ),
+          docText(
+            "openapi.admin.reactivateASuspendedOrganization.description",
+            "Lifts an organization's suspension so its existing credentials work again on the next request. Requires the instance operator's session.",
+          ),
         ),
-        docText(
-          "openapi.admin.reactivateASuspendedOrganization.description",
-          "Lifts an organization's suspension so its existing credentials work again on the next request. Requires the instance operator's session.",
-        ),
-      ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.admin.success.reactivated",
+              "The organization, active again: `suspendedAt` is null.",
+            ),
+            t.Object({
+              organization: t.Object({ id: t.String(), suspendedAt: t.Null() }),
+            }),
+          ),
+        }),
+      },
       response: {
         ...errors(401, 403, 503),
         404: SuspensionRefusal(
@@ -412,6 +448,15 @@ export const adminController = new Elysia({
             "`{ pending }`: the accounts a password sign-up created with ACCOUNT_VERIFICATION=admin that no administrator verified yet.",
           ),
         ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.admin.success.pendingCount",
+              "The number of pending accounts.",
+            ),
+            t.Object({ pending: count }),
+          ),
+        }),
       },
       response: errors(401, 403, 503),
     },
@@ -444,6 +489,7 @@ export const adminController = new Elysia({
               "openapi.admin.verifiedUser",
               "Returns `{ user }` with the verified account.",
             ),
+            t.Object({ user: AdminUserSchema }),
           ),
         }),
         ...sessionDoc(
@@ -490,16 +536,27 @@ export const adminController = new Elysia({
     },
     {
       params: t.Object({ id: t.String({ pattern: ID_PATTERN }) }),
-      detail: sessionDoc(
-        docText(
-          "openapi.admin.rejectPendingUser.summary",
-          "Refuse a pending account",
+      detail: {
+        ...sessionDoc(
+          docText(
+            "openapi.admin.rejectPendingUser.summary",
+            "Refuse a pending account",
+          ),
+          docText(
+            "openapi.admin.rejectPendingUser.description",
+            "Deletes a pending account, which held nothing but its row: the address may sign up again. 404 for no such person, 409 when the account is not pending (a verified account is never deleted here).",
+          ),
         ),
-        docText(
-          "openapi.admin.rejectPendingUser.description",
-          "Deletes a pending account, which held nothing but its row: the address may sign up again. 404 for no such person, 409 when the account is not pending (a verified account is never deleted here).",
-        ),
-      ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.admin.success.pendingRefused",
+              "The pending account was deleted.",
+            ),
+            SuccessSchema,
+          ),
+        }),
+      },
       response: errors(401, 403, 404, 409, 503),
     },
   )
@@ -572,16 +629,27 @@ export const adminController = new Elysia({
       body: t.Object({
         role: t.Union([t.Literal("USER"), t.Literal("ADMIN")]),
       }),
-      detail: sessionDoc(
-        docText(
-          "openapi.admin.changeAUserSRole.summary",
-          "Change a user's role",
+      detail: {
+        ...sessionDoc(
+          docText(
+            "openapi.admin.changeAUserSRole.summary",
+            "Change a user's role",
+          ),
+          docText(
+            "openapi.admin.changeAUserSRole.description",
+            "Changes a user's instance role. When there is a single organization, the change also makes the user an organization admin for `ADMIN` or a member for `USER`.",
+          ),
         ),
-        docText(
-          "openapi.admin.changeAUserSRole.description",
-          "Changes a user's instance role. When there is a single organization, the change also makes the user an organization admin for `ADMIN` or a member for `USER`.",
-        ),
-      ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.admin.success.userRole",
+              "The account, with its new role.",
+            ),
+            t.Object({ user: AdminUserSchema }),
+          ),
+        }),
+      },
       response: {
         ...errors(401, 403, 404, 503),
         409: t.Object(
@@ -645,6 +713,7 @@ export const adminController = new Elysia({
               "openapi.admin.userOrganizationLimit",
               "Returns `{ id, organizationLimit }`, with null for the default.",
             ),
+            t.Object({ id: t.String(), organizationLimit: t.Nullable(count) }),
           ),
         }),
       },

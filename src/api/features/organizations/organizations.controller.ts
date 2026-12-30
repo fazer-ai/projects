@@ -14,6 +14,13 @@ import {
 } from "@/api/features/organizations/invites.service";
 import { organizationInputRefusal } from "@/api/features/organizations/organization-input";
 import {
+  AgentInstructionsSchema,
+  OrganizationInviteSchema,
+  OrganizationMemberSchema,
+  OrganizationSchema,
+  OrganizationSummarySchema,
+} from "@/api/features/organizations/organizations.schemas";
+import {
   claimNamingOffer,
   createOrganizationFor,
   getOrganization,
@@ -39,6 +46,7 @@ import {
   sessionDoc,
   successResponses,
 } from "@/api/lib/openapi";
+import { listSchema, nullableString } from "@/api/lib/response-schemas";
 import { parseId } from "@/shared/ids";
 import { literalUnion } from "@/shared/literal-union";
 import { EMAIL_MAX_LENGTH } from "@/shared/text-limits";
@@ -170,6 +178,7 @@ export const organizationsController = new Elysia({
               "openapi.organizations.currentOrganization",
               "The selected organization in `{ id, slug, name, role }`. The `role` is the caller’s role or, for an agent, its owner’s role.",
             ),
+            OrganizationSchema,
           ),
         }),
       },
@@ -210,6 +219,7 @@ export const organizationsController = new Elysia({
               "openapi.organizations.theOrganization",
               "The organization.",
             ),
+            OrganizationSchema,
           ),
         }),
       },
@@ -241,6 +251,7 @@ export const organizationsController = new Elysia({
               "openapi.organizations.theInstructionsForAgents",
               "`text` is markdown, empty when there are no instructions. `maxLength` is the most characters it takes. `updatedAt` and `updatedBy` say when it last changed and by whom, null if it never did.",
             ),
+            AgentInstructionsSchema,
           ),
         }),
       },
@@ -299,6 +310,7 @@ export const organizationsController = new Elysia({
               "openapi.organizations.theSavedInstructions",
               "The saved instructions, as the GET returns them.",
             ),
+            AgentInstructionsSchema,
           ),
         }),
       },
@@ -351,6 +363,7 @@ export const organizationsController = new Elysia({
               "openapi.organizations.whetherToShowTheSuggestion",
               "Returns `{ offer: boolean }`. Calls by anyone other than the owner and calls after the offer was consumed return `offer: false`.",
             ),
+            t.Object({ offer: t.Boolean() }),
           ),
         }),
       },
@@ -378,6 +391,7 @@ export const organizationsController = new Elysia({
         ...successResponses({
           200: jsonResponse(
             docText("openapi.organizations.theMembers", "The members."),
+            listSchema(OrganizationMemberSchema),
           ),
         }),
       },
@@ -417,6 +431,7 @@ export const organizationsController = new Elysia({
         ...successResponses({
           200: jsonResponse(
             docText("openapi.organizations.theMember", "The member."),
+            OrganizationMemberSchema,
           ),
         }),
       },
@@ -485,6 +500,7 @@ export const organizationsController = new Elysia({
         ...successResponses({
           200: jsonResponse(
             docText("openapi.organizations.theInvites", "The invites."),
+            listSchema(OrganizationInviteSchema),
           ),
         }),
       },
@@ -525,6 +541,11 @@ export const organizationsController = new Elysia({
               "openapi.organizations.theInviteWithDelivery",
               "The invitation with `delivery` set to `sent`, `failed` if the provider refused the message, or `disabled` if email is not configured. When delivery is `failed` or `disabled`, this response includes the invitation URL in `link`.",
             ),
+            t.Object({
+              invite: OrganizationInviteSchema,
+              delivery: literalUnion(["sent", "failed", "disabled"]),
+              link: nullableString,
+            }),
           ),
         }),
       },
@@ -590,6 +611,10 @@ export const organizationsController = new Elysia({
               "openapi.organizations.theOrganizations",
               "The organizations.",
             ),
+            t.Object({
+              data: t.Array(OrganizationSummarySchema),
+              lastOrganizationId: nullableString,
+            }),
           ),
         }),
       },
@@ -633,6 +658,12 @@ export const organizationsController = new Elysia({
               "openapi.organizations.createdOrganization",
               "The created organization in `{ id, slug, name, role }`. Its app address is `/<slug>`.",
             ),
+            t.Object({
+              id: t.String(),
+              slug: t.String(),
+              name: t.String(),
+              role: t.Literal("owner"),
+            }),
           ),
         }),
       },

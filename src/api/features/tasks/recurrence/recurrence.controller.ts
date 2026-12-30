@@ -4,6 +4,11 @@ import { viewerOf } from "@/api/features/tasks/projects/projects.service";
 import { DEFAULT_PREVIEW_COUNT } from "@/api/features/tasks/recurrence/engine";
 import { RecurrenceRuleError } from "@/api/features/tasks/recurrence/recurrence.rules";
 import {
+  CompletionsPageSchema,
+  RecurrencePreviewSchema,
+  RecurrenceWithNextSchema,
+} from "@/api/features/tasks/recurrence/recurrence.schemas";
+import {
   COMPLETIONS_DEFAULT_LIMIT,
   COMPLETIONS_MAX_LIMIT,
   listCompletions,
@@ -34,6 +39,7 @@ import {
   jsonResponse,
   successResponses,
 } from "@/api/lib/openapi";
+import { SuccessSchema } from "@/api/lib/response-schemas";
 import { RECURRENCE_SPEC_MAX_LENGTH } from "@/shared/text-limits";
 
 // NOTE: what a rule's fields mean, shared by setting a task's rule and previewing one.
@@ -163,6 +169,7 @@ export const recurrenceController = new Elysia({
               "openapi.recurrence.setATaskSRecurrence.response",
               "Returns the recurrence rule and `next`, up to five future dates calculated as if each occurrence were completed on its scheduled date.",
             ),
+            RecurrenceWithNextSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -209,6 +216,7 @@ export const recurrenceController = new Elysia({
               "openapi.recurrence.theRuleIsRemoved",
               "The rule is removed.",
             ),
+            SuccessSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -250,6 +258,7 @@ export const recurrenceController = new Elysia({
               "openapi.recurrence.theRuleAndItsNext",
               "The rule and its next dates.",
             ),
+            RecurrenceWithNextSchema,
           ),
         }),
       },
@@ -340,6 +349,7 @@ export const recurrenceController = new Elysia({
               "openapi.recurrence.theRuleAndItsDates",
               "Returns the normalized rule, including `rrule`, `shorthand` and `mode`, plus `next` with up to `count` dates at 12:00 in the rule’s timezone, starting at `dtstart` inclusive. The default count is 5 and the maximum is 366.",
             ),
+            RecurrencePreviewSchema,
           ),
         }),
       },
@@ -397,6 +407,7 @@ export const recurrenceController = new Elysia({
               "openapi.recurrence.aPageOfCompletions",
               "Returns `{ data, total, limit, offset }`. Each entry includes `occurrenceDueAt`, the due date when the occurrence was completed, and `nextDueAt`, the rolled due date or `null` if the series ended. It also includes `completedAt`, `completedBy`, `via` and `note`.",
             ),
+            CompletionsPageSchema,
           ),
         }),
       },

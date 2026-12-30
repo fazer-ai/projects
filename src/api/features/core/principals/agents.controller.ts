@@ -14,7 +14,11 @@ import {
   revokeApiKey,
 } from "@/api/features/core/api-keys/api-keys.service";
 import { avatarUrlOf } from "@/api/features/core/principals/avatar";
-import { OversightPageSchema } from "@/api/features/core/principals/principals.schemas";
+import {
+  AgentSchema,
+  ApiKeySchema,
+  OversightPageSchema,
+} from "@/api/features/core/principals/principals.schemas";
 import {
   AgentLimitError,
   type AgentListItem,
@@ -45,6 +49,13 @@ import {
   successResponses,
 } from "@/api/lib/openapi";
 import { PAGE_QUERY, pageQueryDocs } from "@/api/lib/page-query";
+import {
+  count,
+  extend,
+  listSchema,
+  nullableDateTime,
+  SuccessSchema,
+} from "@/api/lib/response-schemas";
 import { ID_PATTERN, parseId } from "@/shared/ids";
 import { ADMIN_AGENTS_PAGE_SIZE } from "@/shared/page-limits";
 
@@ -171,6 +182,12 @@ export const agentsController = new Elysia({
               "openapi.principals.theCallerSAgents",
               "The caller's agents.",
             ),
+            listSchema(
+              extend(AgentSchema, {
+                activeKeyCount: count,
+                lastUsedAt: nullableDateTime,
+              }),
+            ),
           ),
         }),
       },
@@ -275,6 +292,7 @@ export const agentsController = new Elysia({
               "openapi.principals.theNewAgent",
               "The newly created agent with `kind: AGENT`.",
             ),
+            AgentSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -338,6 +356,7 @@ export const agentsController = new Elysia({
         ...successResponses({
           200: jsonResponse(
             docText("openapi.principals.theUpdatedAgent", "The updated agent."),
+            AgentSchema,
           ),
         }),
       },
@@ -379,6 +398,7 @@ export const agentsController = new Elysia({
         ...successResponses({
           200: jsonResponse(
             docText("openapi.principals.theAgentSKeys", "The agent's keys."),
+            listSchema(ApiKeySchema),
           ),
         }),
       },
@@ -586,6 +606,7 @@ export const agentsController = new Elysia({
               "openapi.principals.theKeyIsRevoked",
               "The key is revoked.",
             ),
+            SuccessSchema,
           ),
         }),
       },
@@ -687,6 +708,7 @@ export const adminAgentsController = new Elysia({
               "openapi.principals.theKeyIsRevoked",
               "The key is revoked.",
             ),
+            SuccessSchema,
           ),
         }),
       },

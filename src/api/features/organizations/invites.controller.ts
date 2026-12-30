@@ -1,4 +1,6 @@
 import { Elysia, t } from "elysia";
+import { OrgRole } from "@/../generated/prisma/enums";
+import { OrganizationRefSchema } from "@/api/features/core/principals/principals.schemas";
 import {
   acceptInvite,
   InviteClosedError,
@@ -6,6 +8,7 @@ import {
   InviteNotFoundError,
   previewInvite,
 } from "@/api/features/organizations/invites.service";
+import { InvitePreviewSchema } from "@/api/features/organizations/organizations.schemas";
 import { authPlugin } from "@/api/lib/auth";
 import { translate } from "@/api/lib/i18n";
 import {
@@ -16,6 +19,7 @@ import {
   sessionDoc,
   successResponses,
 } from "@/api/lib/openapi";
+import { literalUnion } from "@/shared/literal-union";
 
 // NOTE: fazer-ai/projects#650 (docs/organizations.md, section 8.3). The invite's own routes, named by
 // its token, not by an organization: the page `/convite/<token>` reads it before anyone signs in, and
@@ -100,6 +104,7 @@ export const invitesController = new Elysia({
         ...successResponses({
           200: jsonResponse(
             docText("openapi.organizations.theInvite", "The invite."),
+            InvitePreviewSchema,
           ),
         }),
       },
@@ -138,6 +143,10 @@ export const invitesController = new Elysia({
               "openapi.organizations.theOrganizationJoined",
               "Returns `{ organization: { id, slug, name }, role }` for the membership.",
             ),
+            t.Object({
+              organization: OrganizationRefSchema,
+              role: literalUnion(Object.values(OrgRole)),
+            }),
           ),
         }),
       },

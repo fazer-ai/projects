@@ -3,6 +3,7 @@ import {
   PEOPLE_QUERY,
   serializePeoplePage,
 } from "@/api/features/core/principals/principals.http";
+import { PeoplePageSchema } from "@/api/features/core/principals/principals.schemas";
 import { searchPeople } from "@/api/features/core/principals/principals.service";
 import { approverCandidatesWhere } from "@/api/features/tasks/reviews/approvers.service";
 import { IdParam } from "@/api/features/tasks/tasks/tasks.http";
@@ -65,6 +66,7 @@ export const reviewApproversController = new Elysia({
         ...successResponses({
           200: jsonResponse(
             docText("openapi.reviews.aPageOfPeople", "A page of people."),
+            PeoplePageSchema,
           ),
         }),
       },

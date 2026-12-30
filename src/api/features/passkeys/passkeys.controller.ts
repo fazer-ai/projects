@@ -9,12 +9,20 @@ import {
   refusePasswordBudget,
 } from "@/api/features/auth/password-budget.service";
 import { passwordLoginRefusal } from "@/api/features/auth/password-login";
-import { sessionUser } from "@/api/features/auth/session-user";
+import {
+  SessionUserResponseSchema,
+  sessionUser,
+} from "@/api/features/auth/session-user";
 import {
   requireSecondFactorIfEnabled,
   TwoFactorError,
   twoFactorEnabledAtOf,
 } from "@/api/features/auth/two-factor.service";
+import {
+  PasskeyLoginOptionsSchema,
+  PasskeyRegisterOptionsSchema,
+  PasskeySchema,
+} from "@/api/features/passkeys/passkeys.schemas";
 import { authPlugin } from "@/api/lib/auth";
 import { inBackground } from "@/api/lib/background";
 import { translate } from "@/api/lib/i18n";
@@ -28,6 +36,7 @@ import {
   passwordBudgetErrors,
   successResponses,
 } from "@/api/lib/openapi";
+import { nullableDateTime, SuccessSchema } from "@/api/lib/response-schemas";
 import { passwordPruneMiddleware } from "@/api/middlewares/password-prune";
 import { TWO_FACTOR_CODE_MAX_LENGTH } from "@/shared/text-limits";
 import {
@@ -145,6 +154,7 @@ export const passkeysController = new Elysia({
             "openapi.passkeys.loginOptionsResponse",
             "Returns `{ challengeId, options }`. The signed token in `challengeId` expires after five minutes.",
           ),
+          PasskeyLoginOptionsSchema,
         ),
       }),
       ...doc(
@@ -211,6 +221,15 @@ export const passkeysController = new Elysia({
           ),
         ),
         security: [],
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.passkeys.success.signedIn",
+              "The person, signed in, with the authentication cookie set.",
+            ),
+            SessionUserResponseSchema,
+          ),
+        }),
       },
       beforeHandle: jsonRequestOnly,
       response: errors(400, 401, 415, 503),
@@ -242,6 +261,15 @@ export const passkeysController = new Elysia({
           ),
         ),
         security: SESSION_COOKIE_ONLY,
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.passkeys.success.list",
+              "The passkeys of the account.",
+            ),
+            t.Object({ passkeys: t.Array(PasskeySchema) }),
+          ),
+        }),
       },
       response: errors(401, 503),
     },
@@ -362,6 +390,7 @@ export const passkeysController = new Elysia({
               "openapi.passkeys.registrationOptionsResponse",
               "Returns `{ challengeId, options }` with a challenge that expires after five minutes. The options request a discoverable credential and exclude your existing passkeys. User verification is required by default and preferred when `conditional: true`.",
             ),
+            PasskeyRegisterOptionsSchema,
           ),
         }),
         ...doc(
@@ -437,6 +466,12 @@ export const passkeysController = new Elysia({
           ),
         ),
         security: SESSION_COOKIE_ONLY,
+        ...successResponses({
+          200: jsonResponse(
+            docText("openapi.passkeys.success.registered", "The new passkey."),
+            t.Object({ passkey: PasskeySchema }),
+          ),
+        }),
       },
       beforeHandle: jsonRequestOnly,
       response: errors(400, 401, 415, 503),
@@ -467,6 +502,15 @@ export const passkeysController = new Elysia({
           ),
         ),
         security: SESSION_COOKIE_ONLY,
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.passkeys.success.offer",
+              "`expiresAt` is null when there is nothing to offer.",
+            ),
+            t.Object({ offer: t.Boolean(), expiresAt: nullableDateTime }),
+          ),
+        }),
       },
       response: errors(401, 503),
     },
@@ -496,6 +540,15 @@ export const passkeysController = new Elysia({
           ),
         ),
         security: SESSION_COOKIE_ONLY,
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.passkeys.success.offerDismissed",
+              "The offer was declined.",
+            ),
+            SuccessSchema,
+          ),
+        }),
       },
       response: errors(401, 503),
     },
@@ -537,6 +590,15 @@ export const passkeysController = new Elysia({
           ),
         ),
         security: SESSION_COOKIE_ONLY,
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.passkeys.success.renamed",
+              "The passkey has its new name.",
+            ),
+            SuccessSchema,
+          ),
+        }),
       },
       response: errors(401, 404, 503),
     },
@@ -579,6 +641,15 @@ export const passkeysController = new Elysia({
           ),
         ),
         security: SESSION_COOKIE_ONLY,
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.passkeys.success.removed",
+              "The passkey was removed.",
+            ),
+            SuccessSchema,
+          ),
+        }),
       },
       response: {
         ...errors(401, 404, 503),

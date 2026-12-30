@@ -5,6 +5,10 @@ import {
   visibilityUserIdOf,
 } from "@/api/features/core/principals/principals.service";
 import {
+  NotificationPreferencesSchema,
+  NotificationsPageSchema,
+} from "@/api/features/notifications/notifications.schemas";
+import {
   announceTo,
   archiveNotifications,
   countUnread,
@@ -39,6 +43,7 @@ import {
   jsonResponse,
   successResponses,
 } from "@/api/lib/openapi";
+import { count } from "@/api/lib/response-schemas";
 import type { TransactionClient } from "@/api/lib/tx";
 import { ID_PATTERN, parseId } from "@/shared/ids";
 import { literalUnion } from "@/shared/literal-union";
@@ -341,6 +346,7 @@ export const notificationsController = new Elysia({
               "openapi.notifications.aPageOfNotifications",
               "Returns `{ data, total, unread, kindUnread, limit, offset, nextCursor }`. `total` counts all matches before pagination, `unread` counts all unread inbox notifications, and `kindUnread` counts unread notifications for the requested kinds or all kinds if none are specified. `nextCursor` is null at the end of the list or with `unreadFirst=true`. Each notification’s `path` opens its destination in the app, and `task`, `project`, `excerpt` and `dueAt` reflect the values at creation time. `actor` identifies who triggered the notification and includes `owner` for an agent. An `export_request` opens `/settings/export-import?scope=personal` and carries `exportRequest: { reason, deletionDueAt, organization }`, with reason `manual` or `deletion`. A `bug_report` (an instance operator is told of a new bug report) carries `bugReport: { id, excerpt }`. Its `path` (`/admin/bug-reports?report=<id>`) and `excerpt` (the start of the report) come only to an instance operator's session, and are null otherwise. A `bug_report_update` (news on a report of the caller's own) carries `bugReportUpdate: { id, status, version, reply, excerpt }`: the new status if it changed, the version that fixed it, whether a reply came, and the start of that reply or of the report. Review notifications carry `review.event`, the request ID and parties if recorded, and the current nudge state for a stalled request. If `review.nudge` is `told_today`, wait until `review.nudgeAvailableAt` to nudge again.",
             ),
+            NotificationsPageSchema,
           ),
         }),
       },
@@ -372,6 +378,7 @@ export const notificationsController = new Elysia({
               "openapi.notifications.theUnreadCount",
               "The unread count.",
             ),
+            t.Object({ unread: count }),
           ),
         }),
       },
@@ -443,6 +450,7 @@ export const notificationsController = new Elysia({
               "openapi.notifications.markNotificationsRead.result",
               "Returns `{ updated, unread }` with the number changed and the unread count after the update.",
             ),
+            t.Object({ updated: count, unread: count }),
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -483,6 +491,7 @@ export const notificationsController = new Elysia({
               "openapi.notifications.markNotificationsUnread.result",
               "Returns `{ updated, unread }` with the number changed and the unread count after the update.",
             ),
+            t.Object({ updated: count, unread: count }),
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -524,6 +533,7 @@ export const notificationsController = new Elysia({
               "openapi.notifications.howManyChangedAndThe",
               "How many changed, and the unread count.",
             ),
+            t.Object({ updated: count, unread: count }),
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -554,6 +564,7 @@ export const notificationsController = new Elysia({
               "openapi.notifications.thePreferences",
               "Returns `{ locale, channels: { <kind>: { web, push, email } }, available: { email } }`, with a flag for each delivery channel of each event kind (`bug_report` has no `email`). `locale` is the language of the emails and of the heading an agent of the person writes into a task it merges (with none saved, that heading follows the request, and `GET /me` answers `locale: null`), and `available.email` tells whether this server sends email.",
             ),
+            NotificationPreferencesSchema,
           ),
         }),
       },
@@ -606,6 +617,7 @@ export const notificationsController = new Elysia({
               "openapi.notifications.thePreferencesAfterTheChange",
               "The preferences after the change.",
             ),
+            NotificationPreferencesSchema,
           ),
         }),
         ...idempotencyKeyHeader(),

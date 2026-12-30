@@ -1,6 +1,12 @@
 import { Elysia, t } from "elysia";
 import { MAX_PAGINATION_OFFSET } from "@/api/features/core/principals/principals.service";
 import {
+  CommentOutcomesSchema,
+  CommentSchema,
+  CommentThreadPageSchema,
+  WrittenCommentSchema,
+} from "@/api/features/tasks/comments/comments.schemas";
+import {
   authorizeComment,
   authorizeCommentReader,
   authorizeCommentTarget,
@@ -43,6 +49,7 @@ import {
   jsonResponse,
   successResponses,
 } from "@/api/lib/openapi";
+import { extend, offsetPageSchema } from "@/api/lib/response-schemas";
 import type { TransactionClient } from "@/api/lib/tx";
 import { ID_PATTERN, parseId } from "@/shared/ids";
 import { REACTION_EMOJI_MAX_LENGTH } from "@/shared/reactions";
@@ -281,6 +288,7 @@ export const commentsController = new Elysia({
               "openapi.comments.aPageOfComments",
               "A page of top-level comments in `{ data, total, limit, offset }`, with pagination counting only top-level comments. Each item has `parentId: null`, up to its three newest `replies` in oldest-first order, and `repliesCount` for all its visible replies. Items with `deleted: true` have an empty body and empty mention and reaction arrays.",
             ),
+            CommentThreadPageSchema,
           ),
         }),
       },
@@ -326,6 +334,7 @@ export const commentsController = new Elysia({
               "openapi.comments.theNewComment",
               "The new comment, with recognized mentions in `mentionUserIds` and `mentionedHandles`. `withoutAccess` lists the mentioned people who cannot see where it was posted, each as `{ id, handle, name, kind, as }`. They are not notified.",
             ),
+            WrittenCommentSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -355,6 +364,7 @@ export const commentsController = new Elysia({
               "openapi.comments.aPageOfComments",
               "A page of top-level comments in `{ data, total, limit, offset }`, with pagination counting only top-level comments. Each item has `parentId: null`, up to its three newest `replies` in oldest-first order, and `repliesCount` for all its visible replies. Items with `deleted: true` have an empty body and empty mention and reaction arrays.",
             ),
+            CommentThreadPageSchema,
           ),
         }),
       },
@@ -400,6 +410,7 @@ export const commentsController = new Elysia({
               "openapi.comments.theNewComment",
               "The new comment, with recognized mentions in `mentionUserIds` and `mentionedHandles`. `withoutAccess` lists the mentioned people who cannot see where it was posted, each as `{ id, handle, name, kind, as }`. They are not notified.",
             ),
+            WrittenCommentSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -439,6 +450,7 @@ export const commentsController = new Elysia({
               "openapi.comments.theComment",
               "The comment, in the shape a thread answers it.",
             ),
+            CommentSchema,
           ),
         }),
       },
@@ -486,6 +498,7 @@ export const commentsController = new Elysia({
               "openapi.comments.aPageOfReplies",
               "A page of replies in `{ data, total, limit, offset }`.",
             ),
+            offsetPageSchema(CommentSchema),
           ),
         }),
       },
@@ -538,6 +551,7 @@ export const commentsController = new Elysia({
               "openapi.comments.theNewReply",
               "The new reply, with the root comment ID in `parentId` and recognized mentions in `mentionUserIds` and `mentionedHandles`. `withoutAccess` lists the mentioned people who cannot see where it was posted, each as `{ id, handle, name, kind, as }`. They are not notified.",
             ),
+            WrittenCommentSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -590,6 +604,9 @@ export const commentsController = new Elysia({
               "openapi.comments.theEditedCommentWithNotifications",
               "The edited comment, with `editedAt` and `editedBy`. The `notifications` array reports what happened to notifications for removed mentions and is empty when no mentions were removed. Entries contain `handle`, `channel` (`WEB`, `PUSH`, `EMAIL` or null for `not_sent`) and `outcome`. The outcomes are `removed` (unread and removed from the inbox), `kept_read` (already read and kept without the excerpt), `kept_as_comment` (kept as a comment notification), `not_sent` (no notification was sent), `pushed` (already delivered to the device) and `emailed` (already sent by email). `withoutAccess` lists the people the edit newly mentions who cannot see where the comment is, each as `{ id, handle, name, kind, as }`.",
             ),
+            extend(WrittenCommentSchema, {
+              notifications: CommentOutcomesSchema,
+            }),
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -642,6 +659,7 @@ export const commentsController = new Elysia({
               "openapi.comments.theEditedComment",
               "The edited comment, with its updated `editedAt`.",
             ),
+            CommentSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -712,6 +730,7 @@ export const commentsController = new Elysia({
               "openapi.comments.theCommentWithItsReactions",
               "The comment with `reactions`, an array of `{ emoji, count, users }` ordered by the oldest remaining reaction for each emoji.",
             ),
+            CommentSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -786,6 +805,7 @@ export const commentsController = new Elysia({
               "openapi.comments.theCommentWithItsReactions",
               "The comment with `reactions`, an array of `{ emoji, count, users }` ordered by the oldest remaining reaction for each emoji.",
             ),
+            CommentSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -833,6 +853,10 @@ export const commentsController = new Elysia({
               "openapi.comments.theCommentIsDeletedNotifications",
               "Returns `{ success: true, notifications }`. The `notifications` array is empty if the comment caused no notifications. Entries contain `handle`, `channel` (`WEB`, `PUSH`, `EMAIL` or null for `not_sent`) and `outcome`. The outcomes are `removed` (unread and removed from the inbox), `kept_read` (already read and kept without the excerpt), `kept_as_comment` (kept as a comment notification), `not_sent` (no notification was sent), `pushed` (already delivered to the device) and `emailed` (already sent by email).",
             ),
+            t.Object({
+              success: t.Literal(true),
+              notifications: CommentOutcomesSchema,
+            }),
           ),
         }),
         ...idempotencyKeyHeader(),

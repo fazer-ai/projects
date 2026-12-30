@@ -1,5 +1,6 @@
 import type { AuthenticationResponseJSON } from "@simplewebauthn/server";
 import { type Context, Elysia, t } from "elysia";
+import { IdentityProofOptionsSchema } from "@/api/features/auth/auth.schemas";
 import {
   type IdentityProof,
   IdentityProofError,
@@ -185,6 +186,7 @@ export const identityProofController = new Elysia({
               "openapi.identityProof.options.result",
               "Returns `{ recentSignIn, password, twoFactor, google, passkey }`, all booleans.",
             ),
+            IdentityProofOptionsSchema,
           ),
         }),
       },

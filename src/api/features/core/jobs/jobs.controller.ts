@@ -1,4 +1,5 @@
 import { Elysia, t } from "elysia";
+import { JobSchema } from "@/api/features/core/jobs/jobs.schemas";
 import {
   JOB_STATUSES,
   JOBS_LIST_MAX_LIMIT,
@@ -20,6 +21,7 @@ import {
   sessionDoc,
   successResponses,
 } from "@/api/lib/openapi";
+import { offsetPageSchema } from "@/api/lib/response-schemas";
 import { ID_PATTERN, parseId } from "@/shared/ids";
 import { literalUnion } from "@/shared/literal-union";
 
@@ -96,6 +98,7 @@ export const jobsController = new Elysia({
         ...successResponses({
           200: jsonResponse(
             docText("openapi.jobs.aPageOfJobs", "A page of jobs."),
+            offsetPageSchema(JobSchema),
           ),
         }),
       },
@@ -173,6 +176,7 @@ export const jobsController = new Elysia({
               "openapi.jobs.theJobBackInPending",
               "The job, back in PENDING.",
             ),
+            JobSchema,
           ),
         }),
         ...idempotencyKeyHeader(),

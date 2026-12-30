@@ -3,6 +3,7 @@ import { authPlugin, COOKIE_NAME, type SignInMethod } from "@/api/lib/auth";
 import { createDefaultAgent } from "@/shared/default-agent";
 import { DEFAULT_ORGANIZATION_ID } from "@/shared/organizations";
 import { prisma } from "@/tests/utils/integration-db";
+import { withPublishedBody } from "@/tests/utils/published-bodies";
 
 // NOTE: Shared fixtures for the integration files that exercise /api/v1 through the real app.
 // Everything goes through `BunRequest`: happy-dom's Request drops `Cookie` (docs/testing.md).
@@ -12,7 +13,7 @@ const app = (await import("@/app")).default;
 export const api = (
   path: string,
   init: RequestInit & { headers?: Record<string, string> } = {},
-) => app.handle(new BunRequest(`http://localhost${path}`, init));
+) => apiAt("http://localhost", path, init);
 
 // NOTE: The same request addressed to another host, for the origins the app answers on
 // (fazer-ai/projects#847): the host is what the app reads to tell them apart.
@@ -20,7 +21,12 @@ export const apiAt = (
   origin: string,
   path: string,
   init: RequestInit & { headers?: Record<string, string> } = {},
-) => app.handle(new BunRequest(`${origin}${path}`, init));
+) =>
+  withPublishedBody(
+    init.method ?? "GET",
+    `${origin}${path}`,
+    app.handle(new BunRequest(`${origin}${path}`, init)),
+  );
 
 export const json = (
   path: string,

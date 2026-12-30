@@ -632,6 +632,9 @@
       "listTheLicenceNoticesOfThe": {
         "description": "Each direct production dependency with its installed version and declared licence, read from the build output in production and from node_modules elsewhere.",
         "summary": "List the licence notices of the app's dependencies"
+      },
+      "success": {
+        "dependencies": "Every direct production dependency."
       }
     },
     "activity": {
@@ -690,6 +693,13 @@
       "setAUsersOrganizationLimit": {
         "description": "Raises or lowers the limit for one person. Lowering it removes no organization they already own. Available with `PLANS_ENABLED=true`, and 404 without it.",
         "summary": "Set how many organizations a user may own"
+      },
+      "success": {
+        "pendingCount": "The number of pending accounts.",
+        "pendingRefused": "The pending account was deleted.",
+        "reactivated": "The organization, active again: `suspendedAt` is null.",
+        "suspended": "The organization, with the time its access was suspended.",
+        "userRole": "The account, with its new role."
       },
       "suspendAnOrganization": {
         "description": "Suspends access through all of the organization's credentials until reactivation. Credentials stay in place and no data is deleted. Requires the instance operator's session.",
@@ -907,6 +917,12 @@
         "enrollment": "Returns a new `secret` and its `otpauthUri` for the authenticator app’s QR code.",
         "summary": "Start turning on two-step verification"
       },
+      "success": {
+        "googleSignedIn": "The person, signed in, with the authentication cookie set.",
+        "passwordReset": "The new password is set, and every session ended.",
+        "profileUpdated": "The account after the change.",
+        "resetToken": "The `resetToken` that `POST /auth/password/reset` takes."
+      },
       "theCodeCheckedOut": "Signed in, `{ user }` with the auth cookie set, or `{ twoFactorRequired, twoFactorToken }` for POST /auth/login/2fa.",
       "theCodeIsOnItsWay": "Answered the same for every address: `resendAfterSeconds` is how long to wait before asking again.",
       "theCookieWasCleared": "The cookie was cleared.",
@@ -1017,6 +1033,27 @@
         "response200": "In preview mode, returns `{ preview: true, report }` with the draft record. Resending the same report within 10 minutes returns the stored `report` and `deduplicated: true`.",
         "response201": "Returns the stored `report` and `deduplicated: false`. The record includes the description, supplied context and images, and server metadata in `server`.",
         "summary": "Report a problem"
+      },
+      "success": {
+        "adminImage": "The image, in its own type.",
+        "adminRead": "The report was marked as read.",
+        "adminReport": "The report, its deliveries and its conversation.",
+        "adminSummary": "The two counts.",
+        "deleted": "The report was erased.",
+        "destinationCreated": "The new destination, with the webhook's generated `secret`.",
+        "destinationDeleted": "The destination was deleted.",
+        "destinations": "The destinations, without their secrets.",
+        "destinationUpdated": "The destination after the change. The webhook `secret` comes only when it was rotated.",
+        "image": "The image, in its own type.",
+        "issue": "The link of the tracker issue.",
+        "read": "The report was marked as read.",
+        "replied": "The reply, as the conversation shows it.",
+        "report": "The report and its conversation.",
+        "reports": "Up to 20 reports, newest first.",
+        "secret": "The signing secret.",
+        "summary": "Whether there is an update to see.",
+        "tested": "The result of the test. `sent` comes for an email destination and `public` for a tracker.",
+        "tracker": "The repository, with the `revision` of the destination it was read for."
       },
       "testAReportDestinationAdmin": {
         "description": "Sends a test email or a signed `bug_report.test` webhook call. For a tracker, reads the repository and says whether it is public. Answers `{ ok, detail }`.",
@@ -1232,7 +1269,7 @@
       },
       "sessionProofForbidden": "Forbidden: the request came from an API key or an OAuth client, or the session has yet to prove who asks (`identity_required`, `identity_code_locked`, `identity_password_off`).",
       "theAccount": "Returns `{ id, handle, name, email, role, deletion, blockers, goesWith }`. `deletion` is null if no request is pending. `blockers` lists organizations where this person is the only owner and there are other members or the organization is suspended.",
-      "theDeletionState": "`deletion` is null or contains `id`, `requestedAt`, `dueAt`, and `via`. `blockers` lists organizations where you are the only owner and there are other members or the organization is suspended. `goesWith` lists organizations where you are the only member. Both lists use `{ id, slug, name }`, and `hiddenBlockers` and `hiddenGoesWith` count organizations omitted from them. `scheduleUrl` is the page where the person schedules it.",
+      "theDeletionState": "`deletion` is null or contains `id`, `requestedAt`, `dueAt`, and `via`. `blockers` lists organizations where you are the only owner and there are other members or the organization is suspended. `goesWith` lists organizations where you are the only member. Both lists use `{ id, slug, name, suspended }`, and `hiddenBlockers` and `hiddenGoesWith` count organizations omitted from them. `scheduleUrl` is the page where the person schedules it.",
       "theOpenRequest": "The open request.",
       "theOrganization": "The organization.",
       "theRequests": "Returns `{ data, total, page, pageSize, totalPages, mailEnabled }`. Each request identifies its `subject`, who requested it and how, when it is due, and when it was settled if applicable. For an open organization request, `name` and `slug` are the current ones, and `requestedAs` gives those at the time of the request if either has changed. `objectsPending` indicates pending file deletion, and `objectsBucketChanged` gives the `stored` and `current` buckets if a configuration change is blocking that work. `mailEnabled` indicates whether changes can trigger email notifications.",
@@ -1347,6 +1384,10 @@
       "list": {
         "description": "One row per forge this server configured (GitHub, each Forgejo host), saying whether your own account on it is connected, under which login, and whether the forge stopped accepting it. A link to a file on a connected forge opens inside the task, read with your account.",
         "summary": "My forge accounts"
+      },
+      "success": {
+        "disconnected": "The account was disconnected.",
+        "forges": "One row per forge of this server."
       }
     },
     "health": {
@@ -1358,7 +1399,10 @@
         "description": "200 once the database answers, 503 while it does not, takes longer than 2 s, or the process is shutting down. This is the probe a rolling deployment should poll; `/health` is liveness and never fails.",
         "summary": "Readiness probe"
       },
-      "serviceNameVersionEditionStatus": "Service name, version, edition, status and database probe."
+      "serviceNameVersionEditionStatus": "Service name, version, edition, status and database probe.",
+      "success": {
+        "ready": "The server is ready to take requests."
+      }
     },
     "i18n": {
       "listTheLocalesTheServerCan": {
@@ -1574,6 +1618,23 @@
         "summary": "Update an MCP client"
       }
     },
+    "mcpConnections": {
+      "success": {
+        "clientCreated": "The new client.",
+        "clientDeleted": "The client was deleted.",
+        "clientUpdated": "The client after the change.",
+        "connections": "The connected apps, most recent first.",
+        "disconnected": "How many tokens were revoked, and whether an approval was removed.",
+        "info": "What a client needs to connect. `dcrEnabled` says whether it can register itself.",
+        "tokenRevoked": "How many tokens were revoked."
+      }
+    },
+    "mcpOauth": {
+      "success": {
+        "registered": "The registered client. It is public, so there is no secret.",
+        "token": "The access token and the refresh token that replaces the one just used."
+      }
+    },
     "notifications": {
       "aPageOfNotifications": "Returns `{ data, total, unread, kindUnread, limit, offset, nextCursor }`. `total` counts all matches before pagination, `unread` counts all unread inbox notifications, and `kindUnread` counts unread notifications for the requested kinds or all kinds if none are specified. `nextCursor` is null at the end of the list or with `unreadFirst=true`. Each notification’s `path` opens its destination in the app, and `task`, `project`, `excerpt` and `dueAt` reflect the values at creation time. `actor` identifies who triggered the notification and includes `owner` for an agent. An `export_request` opens `/settings/export-import?scope=personal` and carries `exportRequest: { reason, deletionDueAt, organization }`, with reason `manual` or `deletion`. A `bug_report` (an instance operator is told of a new bug report) carries `bugReport: { id, excerpt }`. Its `path` (`/admin/bug-reports?report=<id>`) and `excerpt` (the start of the report) come only to an instance operator's session, and are null otherwise. A `bug_report_update` (news on a report of the caller's own) carries `bugReportUpdate: { id, status, version, reply, excerpt }`: the new status if it changed, the version that fixed it, whether a reply came, and the start of that reply or of the report. Review notifications carry `review.event`, the request ID and parties if recorded, and the current nudge state for a stalled request. If `review.nudge` is `told_today`, wait until `review.nudgeAvailableAt` to nudge again.",
       "archiveNotifications": {
@@ -1747,6 +1808,15 @@
       "startRegisteringAPasskey": {
         "description": "Starts passkey registration with a single-use challenge for `navigator.credentials.create`. A password or Google sign-in in the last five minutes is enough to verify your identity. Otherwise, verify with your current password or a Google ID token for the Google identity linked to your account.",
         "summary": "Start registering a passkey"
+      },
+      "success": {
+        "list": "The passkeys of the account.",
+        "offer": "`expiresAt` is null when there is nothing to offer.",
+        "offerDismissed": "The offer was declined.",
+        "registered": "The new passkey.",
+        "removed": "The passkey was removed.",
+        "renamed": "The passkey has its new name.",
+        "signedIn": "The person, signed in, with the authentication cookie set."
       }
     },
     "principals": {
@@ -2086,6 +2156,13 @@
         "summary": "Who can review a task"
       }
     },
+    "savedViews": {
+      "incompleteFilter": "The same tree in a view that names something in `missing`: the value there is `{ missing, name, workflow }`, where `missing` is its `ref`.",
+      "success": {
+        "tasks": "A page of the view's tasks.",
+        "view": "The saved view."
+      }
+    },
     "statuses": {
       "listTaskStatuses": {
         "all": "Use `all=true` to list statuses from every workflow, starting with the default workflow.",
@@ -2281,10 +2358,21 @@
       "whenTheItemChangedSince": "When the item changed since: the task as it is now, in the shape this route answers.",
       "withIfupdatedatWhenTheTask": "With `ifUpdatedAt`, when the task changed since: the task as it is now, in the shape this route answers."
     },
+    "twoFactor": {
+      "success": {
+        "confirmed": "Two-step verification is on. `recoveryCodes` is shown only here.",
+        "disabled": "Two-step verification is off.",
+        "recoveryCodes": "The new recovery codes, shown only here.",
+        "status": "`enabledAt` is null while two-step verification is off."
+      }
+    },
     "updates": {
       "checkWhetherANewerServerVersion": {
         "description": "Reads the latest version from UPDATE_CHECK_URL (cached, fail-open) and compares it with the running version. `enabled` is false when UPDATE_CHECK_URL is empty, and then nothing is requested. The instance operator only, from the web app.",
         "summary": "Check whether a newer server version is available"
+      },
+      "success": {
+        "updates": "`latestVersion` and `releaseUrl` are null when nothing was read."
       }
     },
     "usage": {

@@ -22,6 +22,7 @@ import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import { withNativeResponse } from "@/tests/utils/native-response";
 import { waitUntilBlocked } from "@/tests/utils/pg-waits";
 import { until } from "@/tests/utils/poll";
+import { withPublishedBody } from "@/tests/utils/published-bodies";
 
 const relyingParty = () => {
   const url = new URL(config.publicUrl);
@@ -58,16 +59,22 @@ async function call(
   // NOTE: Bun's native Response for the duration of the call (withNativeResponse): happy-dom's
   // (preloaded) strips Set-Cookie as a forbidden header, and a passkey login
   // is only proven by the session it issues.
-  const res = await withNativeResponse(() =>
-    api.handle(
-      new BunRequest(`http://localhost${path}`, {
-        method,
-        headers: {
-          ...(cookie ? { cookie } : {}),
-          ...(body === undefined ? {} : { "content-type": "application/json" }),
-        },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      }),
+  const res = await withPublishedBody(
+    method,
+    `http://localhost${path}`,
+    withNativeResponse(() =>
+      api.handle(
+        new BunRequest(`http://localhost${path}`, {
+          method,
+          headers: {
+            ...(cookie ? { cookie } : {}),
+            ...(body === undefined
+              ? {}
+              : { "content-type": "application/json" }),
+          },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        }),
+      ),
     ),
   );
   const text = await res.text();

@@ -1,6 +1,7 @@
 import { type Context, Elysia, t } from "elysia";
 import { viewerOf } from "@/api/features/tasks/projects/projects.service";
 import { IdParam } from "@/api/features/tasks/tasks/tasks.http";
+import { SavedViewSchema } from "@/api/features/tasks/views/saved-views.schemas";
 import {
   authorizeSavedViewWrite,
   createSavedView,
@@ -29,6 +30,7 @@ import {
   searchRefusal,
   TimezoneQuery,
 } from "@/api/features/tasks/views/views.http";
+import { TaskSearchPageSchema } from "@/api/features/tasks/views/views.schemas";
 import {
   readFilter,
   readSort,
@@ -46,6 +48,7 @@ import {
   jsonResponse,
   successResponses,
 } from "@/api/lib/openapi";
+import { listSchema, SuccessSchema } from "@/api/lib/response-schemas";
 import type { TransactionClient } from "@/api/lib/tx";
 import { parseId } from "@/shared/ids";
 import { SAVED_VIEW_NAME_MAX_LENGTH } from "@/shared/text-limits";
@@ -263,6 +266,7 @@ export const savedViewsController = new Elysia({
               "openapi.views.theSavedViews",
               "Returns `{ data }`, with `id`, `ownerId`, `shared`, `name`, `slug`, `filter`, `missing`, `sort`, `groupBy`, `layout`, `externalId`, `createdAt` and `updatedAt` for each view. `missing` lists the label and status conditions of an imported view that have no match here, and is empty for a complete one.",
             ),
+            listSchema(SavedViewSchema),
           ),
         }),
       },
@@ -331,6 +335,7 @@ export const savedViewsController = new Elysia({
         ...successResponses({
           201: jsonResponse(
             docText("openapi.views.theSavedView", "The saved view."),
+            SavedViewSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -349,10 +354,18 @@ export const savedViewsController = new Elysia({
     {
       requireScope: "read",
       params: IdParam,
-      detail: doc(
-        docText("openapi.views.getASavedView.summary", "Get a saved view"),
-        SHARED_NOTE,
-      ),
+      detail: {
+        ...doc(
+          docText("openapi.views.getASavedView.summary", "Get a saved view"),
+          SHARED_NOTE,
+        ),
+        ...successResponses({
+          200: jsonResponse(
+            docText("openapi.savedViews.success.view", "The saved view."),
+            SavedViewSchema,
+          ),
+        }),
+      },
       response: errors(401, 403, 404, 503),
     },
   )
@@ -376,16 +389,27 @@ export const savedViewsController = new Elysia({
         offset: t.Optional(OffsetQuery),
         tz: t.Optional(TimezoneQuery),
       }),
-      detail: doc(
-        docText(
-          "openapi.views.tasksOfASavedView.summary",
-          "Tasks of a saved view",
+      detail: {
+        ...doc(
+          docText(
+            "openapi.views.tasksOfASavedView.summary",
+            "Tasks of a saved view",
+          ),
+          docText(
+            "openapi.views.tasksOfASavedView.description",
+            "`POST /tasks/search` with the view's filter and sort, for the reader in `tz` (default: the reader's timezone). Answers `{ data, total, limit, offset, meta: { resolved, tz } }`. An imported view with conditions in `missing` answers 422 until its filter is completed.",
+          ),
         ),
-        docText(
-          "openapi.views.tasksOfASavedView.description",
-          "`POST /tasks/search` with the view's filter and sort, for the reader in `tz` (default: the reader's timezone). Answers `{ data, total, limit, offset, meta: { resolved, tz } }`. An imported view with conditions in `missing` answers 422 until its filter is completed.",
-        ),
-      ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.savedViews.success.tasks",
+              "A page of the view's tasks.",
+            ),
+            TaskSearchPageSchema,
+          ),
+        }),
+      },
       response: searchErrors(401, 403, 404, 503),
     },
   )
@@ -461,6 +485,7 @@ export const savedViewsController = new Elysia({
         ...successResponses({
           200: jsonResponse(
             docText("openapi.views.theUpdatedView", "The updated view."),
+            SavedViewSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -504,6 +529,7 @@ export const savedViewsController = new Elysia({
         ...successResponses({
           200: jsonResponse(
             docText("openapi.views.theViewIsDeleted", "The view is deleted."),
+            SuccessSchema,
           ),
         }),
         ...idempotencyKeyHeader(),

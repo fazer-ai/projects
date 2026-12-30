@@ -462,7 +462,10 @@ describeIntegration("the notification Inbox", () => {
       dedupeKey,
       entityType,
       entityId: entityId === null ? null : BigInt(entityId),
-      payload: { task: { id: entityId, title }, excerpt: title },
+      payload: {
+        ...(entityId === null ? {} : { task: { id: entityId, title } }),
+        excerpt: title,
+      },
     });
     await prisma.notification.createMany({
       data: [

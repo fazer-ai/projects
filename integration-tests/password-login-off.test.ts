@@ -7,6 +7,7 @@ import { authPlugin, COOKIE_NAME } from "@/api/lib/auth";
 import config from "@/config";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import { withNativeResponse } from "@/tests/utils/native-response";
+import { withPublishedBody } from "@/tests/utils/published-bodies";
 
 const PASSWORD = "stored-password-123";
 const EMAIL = "person@example.com";
@@ -38,16 +39,22 @@ async function call(
   path: string,
   body?: unknown,
 ) {
-  const res = await withNativeResponse(() =>
-    api.handle(
-      new BunRequest(`http://localhost${path}`, {
-        method,
-        headers: {
-          ...(cookie ? { cookie } : {}),
-          ...(body === undefined ? {} : { "content-type": "application/json" }),
-        },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      }),
+  const res = await withPublishedBody(
+    method,
+    `http://localhost${path}`,
+    withNativeResponse(() =>
+      api.handle(
+        new BunRequest(`http://localhost${path}`, {
+          method,
+          headers: {
+            ...(cookie ? { cookie } : {}),
+            ...(body === undefined
+              ? {}
+              : { "content-type": "application/json" }),
+          },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        }),
+      ),
     ),
   );
   const text = await res.text();

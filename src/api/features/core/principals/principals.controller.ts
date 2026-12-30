@@ -12,6 +12,11 @@ import {
   whoamiOf,
 } from "@/api/features/core/principals/principals.http";
 import {
+  MeSchema,
+  PeoplePageSchema,
+  PrincipalSchema,
+} from "@/api/features/core/principals/principals.schemas";
+import {
   getPersonByHandle,
   HANDLE_MAX_LENGTH,
   HANDLE_SCHEMA_PATTERN,
@@ -35,6 +40,7 @@ import {
   sessionDoc,
   successResponses,
 } from "@/api/lib/openapi";
+import { listSchema } from "@/api/lib/response-schemas";
 import type { TransactionClient } from "@/api/lib/tx";
 
 // NOTE: A PATCH of a principal's profile through the ledger: the caller's own (`PATCH /me`) or, for
@@ -120,6 +126,7 @@ export const principalsController = new Elysia({
               "openapi.principals.thePrincipal",
               "The user, effective scopes and authentication mode (`WEB` for a session cookie or `API_KEY` for an API key), with the organization’s `slug`, `name`, `role` and `agentInstructions` (its rules for agents, null when it has none). The user’s local date is in `today`, and `todayWeekday` is its lowercase English weekday from `monday` to `sunday`. For agents, `user.owner` is a `PrincipalOwner` with the owner’s profile picture. For people, it is null. `locale` is the language the person uses the app in (for an agent, its owner’s): `en`, `pt-BR` or null when none was saved yet.",
             ),
+            MeSchema,
           ),
         }),
       },
@@ -203,6 +210,7 @@ export const principalsController = new Elysia({
               "openapi.principals.thePrincipalAfterThePatch",
               "The principal, after the patch.",
             ),
+            MeSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -266,6 +274,7 @@ export const principalsController = new Elysia({
               "openapi.principals.thePersonAfterThePatch",
               "The person, after the patch.",
             ),
+            PrincipalSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -302,6 +311,7 @@ export const principalsController = new Elysia({
               "openapi.principals.aPageOfPeople",
               "A page of people and agents. Each agent has a `PrincipalOwner` in `owner`, with the owner’s profile picture. For people, `owner` is null.",
             ),
+            PeoplePageSchema,
           ),
         }),
       },
@@ -343,6 +353,7 @@ export const principalsController = new Elysia({
               "openapi.principals.personByHandleResponse",
               "The profile in `{ id, handle, name, kind, timezone, avatarUrl, owner }`. For an agent, `owner` contains `{ id, handle, name, avatarUrl }` for the person who owns it. For a person, `owner` is null.",
             ),
+            PrincipalSchema,
           ),
         }),
         ...doc(
@@ -380,6 +391,7 @@ export const principalsController = new Elysia({
             "openapi.principals.alwaysAnEmptyList",
             "Always an empty list.",
           ),
+          listSchema(t.Never()),
         ),
       }),
     },

@@ -1,6 +1,12 @@
-import Elysia from "elysia";
+import Elysia, { t } from "elysia";
 import { authPlugin } from "@/api/lib/auth";
-import { docText, errors, sessionDoc } from "@/api/lib/openapi";
+import {
+  docText,
+  errors,
+  jsonResponse,
+  sessionDoc,
+  successResponses,
+} from "@/api/lib/openapi";
 import config from "@/config";
 import { loadDependencyNotices } from "./about.service";
 
@@ -20,16 +26,35 @@ export const aboutController = new Elysia({
       dependencies: loadDependencyNotices(config.env === "production"),
     }),
     {
-      detail: sessionDoc(
-        docText(
-          "openapi.about.listTheLicenceNoticesOfThe.summary",
-          "List the licence notices of the app's dependencies",
+      detail: {
+        ...sessionDoc(
+          docText(
+            "openapi.about.listTheLicenceNoticesOfThe.summary",
+            "List the licence notices of the app's dependencies",
+          ),
+          docText(
+            "openapi.about.listTheLicenceNoticesOfThe.description",
+            "Each direct production dependency with its installed version and declared licence, read from the build output in production and from node_modules elsewhere.",
+          ),
         ),
-        docText(
-          "openapi.about.listTheLicenceNoticesOfThe.description",
-          "Each direct production dependency with its installed version and declared licence, read from the build output in production and from node_modules elsewhere.",
-        ),
-      ),
+        ...successResponses({
+          200: jsonResponse(
+            docText(
+              "openapi.about.success.dependencies",
+              "Every direct production dependency.",
+            ),
+            t.Object({
+              dependencies: t.Array(
+                t.Object({
+                  name: t.String(),
+                  version: t.String(),
+                  license: t.String(),
+                }),
+              ),
+            }),
+          ),
+        }),
+      },
       response: errors(401, 503),
     },
   );

@@ -14,6 +14,7 @@ import {
   PEOPLE_QUERY,
   serializePeopleOfProject,
 } from "@/api/features/core/principals/principals.http";
+import { ProjectPeoplePageSchema } from "@/api/features/core/principals/principals.schemas";
 import { visibilityUserIdOf } from "@/api/features/core/principals/principals.service";
 import { searchPeopleOfProject } from "@/api/features/tasks/projects/access.service";
 import { servedProjectIcon } from "@/api/features/tasks/projects/projects.icon";
@@ -21,6 +22,11 @@ import {
   COLOR_PATTERN,
   MembersConflictError,
 } from "@/api/features/tasks/projects/projects.rules";
+import {
+  ProjectAudienceSchema,
+  ProjectSchema,
+  ProjectTreeSchema,
+} from "@/api/features/tasks/projects/projects.schemas";
 import {
   createProject,
   deleteProject,
@@ -62,6 +68,7 @@ import {
   jsonResponse,
   successResponses,
 } from "@/api/lib/openapi";
+import { extend, SuccessSchema } from "@/api/lib/response-schemas";
 import type { TransactionClient } from "@/api/lib/tx";
 import { ID_PATTERN, parseId } from "@/shared/ids";
 import { literalUnion } from "@/shared/literal-union";
@@ -445,6 +452,7 @@ export const projectsController = new Elysia({
               "openapi.projects.theVisibleProjects",
               "Returns `{ data }`, ordered by `parentId` (roots first), `sortOrder` and `title`. Root `access` is `PUBLIC` or `PRIVATE`, and subproject `access` is `INHERIT` or `RESTRICTED`. Effective `visibility` is `public` or `members`, and for inherited access `accessFromId` identifies the nearest private ancestor or the root of a public branch, if visible. `openCount` counts visible open tasks in the project, `subtreeOpenCount` includes only descendants in this response, `hasClosedTasks` flags completed or canceled tasks, and `canManage` indicates permission to delete the project or change its access or members.",
             ),
+            ProjectTreeSchema,
           ),
         }),
       },
@@ -521,6 +529,7 @@ export const projectsController = new Elysia({
         ...successResponses({
           201: jsonResponse(
             docText("openapi.projects.theNewProject", "The new project."),
+            ProjectSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -570,6 +579,7 @@ export const projectsController = new Elysia({
         ...successResponses({
           200: jsonResponse(
             docText("openapi.projects.theProject", "The project."),
+            ProjectSchema,
           ),
         }),
       },
@@ -610,6 +620,7 @@ export const projectsController = new Elysia({
               "openapi.projects.theProjectSAudience",
               "Returns `{ everyone, admins, people }`. `everyone` indicates public access for every active user, and `admins` is true except for personal projects. Each active person is listed as `{ id, handle, name, kind, sources }`, with sources of `owner`, `member`, `ancestorOwner` or `ancestorMember`. An inaccessible ancestor has null `projectId` and `title`.",
             ),
+            ProjectAudienceSchema,
           ),
         }),
       },
@@ -653,6 +664,7 @@ export const projectsController = new Elysia({
               "openapi.projects.aPageOfPeopleWithAccess",
               "A page of people and agents in the shape of `GET /people`. `hasAccess` tells whether the person can see the project and its tasks. An agent has the access of its owner.",
             ),
+            ProjectPeoplePageSchema,
           ),
         }),
       },
@@ -732,6 +744,7 @@ export const projectsController = new Elysia({
               "openapi.projects.theUpdatedProject",
               "The updated project.",
             ),
+            ProjectSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -813,6 +826,7 @@ export const projectsController = new Elysia({
               "openapi.projects.theMovedProject",
               "Returns the moved project with `audienceChanged`, which is true if the move changes who can see it.",
             ),
+            extend(ProjectSchema, { audienceChanged: t.Boolean() }),
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -862,6 +876,7 @@ export const projectsController = new Elysia({
         ...successResponses({
           200: jsonResponse(
             docText("openapi.projects.theMergedSource", "The merged source."),
+            ProjectSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -918,6 +933,7 @@ export const projectsController = new Elysia({
               "openapi.projects.theArchivedProject",
               "The archived project.",
             ),
+            ProjectSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -963,6 +979,7 @@ export const projectsController = new Elysia({
               "openapi.projects.theProjectBackInThe",
               "The project, back in the tree.",
             ),
+            ProjectSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -1035,6 +1052,7 @@ export const projectsController = new Elysia({
               "openapi.projects.theProjectIsDeleted",
               "The project is deleted.",
             ),
+            SuccessSchema,
           ),
         }),
         ...idempotencyKeyHeader(),
@@ -1102,6 +1120,7 @@ export const projectsController = new Elysia({
               "openapi.projects.uploadAProjectSIcon.updatedProject",
               "Returns the updated project. Its `icon.url` serves the image to callers who can see the project.",
             ),
+            ProjectSchema,
           ),
         }),
       },

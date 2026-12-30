@@ -1,5 +1,9 @@
 import { Elysia } from "elysia";
 import {
+  OrganizationStorageSchema,
+  OrganizationUsageSchema,
+} from "@/api/features/usage/usage.schemas";
+import {
   organizationStorage,
   organizationUsage,
 } from "@/api/features/usage/usage.service";
@@ -41,6 +45,7 @@ export const usageController = new Elysia({
               "openapi.usage.theOrganizationSUsage",
               "Seat counts include owners, admins and members in `occupied`, and their open invitations in `reserved`. A null `seats.allowed` or `storage.allowedBytes` indicates no limit, and `agents.highestPerPerson` is the largest active agent count owned by one member. `requests.days` counts requests and quota refusals for all agent credentials of the person the caller is or represents. The per-person budget `perMinutePerPerson` is null if unlimited, and `people` is null for callers without organization owner or admin access.",
             ),
+            OrganizationUsageSchema,
           ),
         }),
       },
@@ -70,6 +75,7 @@ export const usageController = new Elysia({
               "openapi.usage.theOrganizationSStorage",
               "`usedBytes` includes files in the trash until they are removed for good. A null `allowedBytes` indicates no limit.",
             ),
+            OrganizationStorageSchema,
           ),
         }),
       },

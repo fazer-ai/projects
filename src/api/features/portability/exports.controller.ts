@@ -1,4 +1,8 @@
 import { Elysia, t } from "elysia";
+import {
+  ExportSchema,
+  PersonalExportRequestsSchema,
+} from "@/api/features/portability/exports.schemas";
 import { authPlugin } from "@/api/lib/auth";
 import { translate } from "@/api/lib/i18n";
 import { withRequestIdempotency } from "@/api/lib/idempotency";
@@ -15,6 +19,7 @@ import {
   successResponses,
 } from "@/api/lib/openapi";
 import { PAGE_QUERY, pageQueryDocs } from "@/api/lib/page-query";
+import { pageSchema } from "@/api/lib/page-schema";
 import { literalUnion } from "@/shared/literal-union";
 import { EXPORTS_PAGE_SIZE } from "@/shared/page-limits";
 import {
@@ -232,6 +237,7 @@ export const exportsController = new Elysia({
               "openapi.exports.started",
               "The export, PENDING or the one already running.",
             ),
+            ExportSchema,
           ),
         }),
       },
@@ -291,6 +297,10 @@ export const exportsController = new Elysia({
               "openapi.exports.theExports",
               "Returns `{ data, total, page, pageSize, totalPages, storage, mail }`. A READY export has a `downloadUrl` until its `expiresAt`, seven days after completion, when it becomes EXPIRED.",
             ),
+            pageSchema("data", ExportSchema, {
+              storage: literalUnion(["dir", "bucket"]),
+              mail: t.Boolean(),
+            }),
           ),
         }),
       },
@@ -322,6 +332,7 @@ export const exportsController = new Elysia({
               "openapi.exports.personalRequests.state",
               "`nextRequestAt` is null when a request can be sent now, and `recipients` counts the active people the request would reach, including the caller. `last` is null if there is no previous request. Otherwise it records the reason, requester, and counts in `asked` and `exported`.",
             ),
+            PersonalExportRequestsSchema,
           ),
         }),
       },
@@ -380,6 +391,7 @@ export const exportsController = new Elysia({
               "openapi.exports.personalRequests.sent",
               "Returns the updated state in the same format as `GET /v1/exports/personal-requests`.",
             ),
+            PersonalExportRequestsSchema,
           ),
         }),
       },
@@ -433,6 +445,7 @@ export const exportsController = new Elysia({
               "openapi.exports.theExport",
               "The export starts in PENDING, moves to RUNNING, and reaches READY, FAILED with `error`, or CANCELED. A READY export has a `downloadUrl` until `expiresAt`, seven days after completion, when it becomes EXPIRED. The ZIP contains `manifest.json`, `schema.json`, `data/<entity>.jsonl`, `csv/<entity>.csv`, and any included attachments and project icons.",
             ),
+            ExportSchema,
           ),
         }),
       },
@@ -518,6 +531,7 @@ export const exportsController = new Elysia({
         ...successResponses({
           200: jsonResponse(
             docText("openapi.exports.canceled", "The export, CANCELED."),
+            ExportSchema,
           ),
         }),
       },
