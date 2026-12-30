@@ -20,7 +20,10 @@ import {
   requireAnotherOperator,
   standingOf,
 } from "@/api/features/deletion/account-deletion.service";
-import { eraseAccount } from "@/api/features/deletion/account-erasure";
+import {
+  eraseAccount,
+  organizationsInviting,
+} from "@/api/features/deletion/account-erasure";
 import {
   bucketOf,
   deletionWarningAt,
@@ -319,7 +322,21 @@ export async function executeAccountDeletion(
         return { kind: "early" as const, runAt: dueAt };
       }
       const personId = row.userId;
-      const standing = await lockAndJudge(tx, personId);
+      // NOTE: fazer-ai/projects#1648. The person and their agents before any organization, in id order,
+      // as removing a member and taking the administrator role do. `NO KEY UPDATE`, so a write that
+      // holds an organization and only references them goes on; `eraseAccount` takes the rest.
+      await tx.$queryRaw`
+        SELECT id FROM users WHERE id = ${personId} OR owner_id = ${personId}
+        ORDER BY id FOR NO KEY UPDATE`;
+      const { email } = await tx.user.findUniqueOrThrow({
+        where: { id: personId },
+        select: { email: true },
+      });
+      const standing = await lockAndJudge(
+        tx,
+        personId,
+        await organizationsInviting(tx, email),
+      );
       if (standing.blockers.length > 0)
         return { kind: "held" as const, reason: "sole_owner" as const };
       const person = await tx.user.findUniqueOrThrow({

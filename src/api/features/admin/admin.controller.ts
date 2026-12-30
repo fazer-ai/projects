@@ -6,7 +6,6 @@ import {
   AdminUsersPageSchema,
 } from "@/api/features/admin/admin.schemas";
 import { OrganizationLimitTargetError } from "@/api/features/plans/organization-limit";
-import { SeatLimitError } from "@/api/features/plans/seats";
 import { authPlugin } from "@/api/lib/auth";
 import { translate } from "@/api/lib/i18n";
 import {
@@ -613,9 +612,10 @@ export const adminController = new Elysia({
             code: "last_operator",
           };
         }
-        // NOTE: a promotion that adds the person to a full plan (#695): the 409 `seat_limit` of
-        // `handleApiError`, with the plan and its seats.
-        if (error instanceof SeatLimitError) throw error;
+        // NOTE: fazer-ai/projects#1648. Only the row that is not there is a 404 (P2025). The rest is
+        // `handleApiError`'s: a promotion to a full plan (#695, the 409 `seat_limit`), a lock lost to
+        // another write, a database that did not answer.
+        if ((error as { code?: string }).code !== "P2025") throw error;
         set.status = 404;
         return {
           error: translate("errors.userNotFound", "User not found"),

@@ -113,8 +113,11 @@ export function useDescribeActivity(
     // NOTE: fazer-ai/projects#736 and #1636. Whom the action was done to, and whether that is who did it.
     const name = personName(meta.person);
     const whom = name ?? t("task.activity.someone", "someone");
+    // An erased account shares its row with its agents, so with nobody named the two may be different.
     const onThemselves =
-      typeof meta.userId === "string" && meta.userId === activity.actor?.id;
+      name !== null &&
+      typeof meta.userId === "string" &&
+      meta.userId === activity.actor?.id;
     // NOTE: exhaustive over what the API records on a task (fazer-ai/projects#278): an action added
     // to `ACTIVITY_ACTIONS.TASK` without a case here fails `tsc` at the `satisfies never`. The
     // cast is what the row may be, not what it is: an action this client does not know (a newer

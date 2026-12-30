@@ -688,7 +688,8 @@ async function redactImportPlans(
 // which have no mention list. Creating a task or a project waits for its organization's row, so only
 // the organizations about to change are locked (the ones the person signed too, which MOVED updates), in
 // id order as `lockOrganization` does, and each is read again under its lock (fazer-ai/projects#1485).
-// The ones with an invite to the person's address are locked with them, in the same order: an admin who
+// The ones with an invite to the person's address are held since the execution's first locks and asked
+// for again here, for an invite that came after them: an admin who
 // sends one again reads it under that lock and then writes it (fazer-ai/projects#1489).
 async function redactInstructions(
   tx: TransactionClient,
@@ -714,14 +715,7 @@ async function redactInstructions(
         (by !== null && ids.includes(by)) || redacted(text) !== text,
     )
     .map(({ id }) => id);
-  const inviting = email
-    ? await tx.organizationInvite.findMany({
-        where: { email, acceptedAt: null },
-        select: { orgId: true },
-        distinct: ["orgId"],
-      })
-    : [];
-  const holding = [...changing, ...inviting.map(({ orgId }) => orgId)];
+  const holding = [...changing, ...(await organizationsInviting(tx, email))];
   const locked = await tx.$queryRaw<
     { id: bigint; text: string | null; at: Date | null }[]
   >`
@@ -742,6 +736,21 @@ async function redactInstructions(
       select: { id: true },
     });
   }
+}
+
+// NOTE: the organizations whose admins may still write an invite to this address: an expired one can be
+// sent again, a revoked one is never written again.
+export async function organizationsInviting(
+  tx: TransactionClient,
+  email: string | null,
+): Promise<bigint[]> {
+  if (!email) return [];
+  const inviting = await tx.organizationInvite.findMany({
+    where: { email, acceptedAt: null, revokedAt: null },
+    select: { orgId: true },
+    distinct: ["orgId"],
+  });
+  return inviting.map(({ orgId }) => orgId);
 }
 
 function escapeRegex(text: string): string {

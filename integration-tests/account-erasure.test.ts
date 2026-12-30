@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
+import type { Prisma } from "@/../generated/prisma/client";
 import { createGoogleUser } from "@/api/features/auth/auth.service";
 import { accountSubject } from "@/api/features/auth/password-budget.service";
 import { retryJob } from "@/api/features/core/jobs/jobs.service";
@@ -1855,6 +1856,159 @@ describeIntegration("account erasure at the due date", () => {
       ).toBe(whose === "they sent" ? 1 : 0);
     },
   );
+
+  // NOTE: fazer-ai/projects#1648. Both are let past the administrators' lock with the execution first in
+  // its line: it goes on only if the person's row is already its own.
+  test("an administrator whose role is taken while their deletion runs is erased, and the other write finds nobody", async () => {
+    const { user: ana } = await signUp("ana@example.com", "time-a");
+    const { user: bia } = await signUp("bia@example.com", "time-b");
+    await prisma.user.updateMany({
+      where: { id: { in: [ana.id, bia.id] } },
+      data: { role: "ADMIN" },
+    });
+    const { deletion } = await schedule(await headersFor(ana, "time-a"));
+    await makeDue(BigInt(deletion.id));
+    const { updateUserRole } = await import(
+      "@/api/features/admin/admin.service"
+    );
+    let erasing: ReturnType<typeof executeAccountDeletion> | undefined;
+    let taking: Promise<unknown> = Promise.resolve();
+    // NOTE: read on the transaction's own connection: with the two writes waiting, the system client's
+    // pool has none left for a probe.
+    const waiting = async (tx: Prisma.TransactionClient, count: number) => {
+      const deadline = Date.now() + 3_000;
+      while (Date.now() < deadline) {
+        await tx.$executeRaw`SELECT pg_stat_clear_snapshot()`;
+        const [row] = await tx.$queryRaw<Array<{ n: number }>>`
+          SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+        if (row && row.n >= count) return;
+        await Bun.sleep(20);
+      }
+      throw new Error(`fewer than ${count} backends blocked on a lock`);
+    };
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('account_deletion_operators'))`;
+        erasing = executeAccountDeletion(BigInt(deletion.id), new Date());
+        erasing.catch(() => undefined);
+        await waiting(tx, 1);
+        taking = updateUserRole(ana.id, "USER").then(
+          () => "taken",
+          (error: { code?: string }) => error.code,
+        );
+        await waiting(tx, 2);
+      },
+      { timeout: 30_000 },
+    );
+    expect((await erasing)?.kind).toBe("executed");
+    expect(await taking).toBe("P2025");
+  });
+
+  test("waiting for one of their agents, the erasure holds no organization yet", async () => {
+    const { user: ana, orgId } = await signUp("ana@example.com", "time-a");
+    const headers = await headersFor(ana, "time-a");
+    const agents = await okJson<{ data: Array<{ id: string }> }>(
+      await api("/api/v1/agents", { headers }),
+    );
+    const { deletion } = await schedule(headers);
+    await makeDue(BigInt(deletion.id));
+    let erasing: ReturnType<typeof executeAccountDeletion> | undefined;
+    // NOTE: the order of deactivating an agent: its row, then each of its organizations.
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM users WHERE id = ${BigInt(agents.data[0]?.id as string)} FOR UPDATE`;
+        erasing = executeAccountDeletion(BigInt(deletion.id), new Date());
+        erasing.catch(() => undefined);
+        await waitForLockWaiter(15_000);
+        await tx.$queryRaw`SELECT id FROM organizations WHERE id = ${orgId} FOR NO KEY UPDATE NOWAIT`;
+      },
+      { timeout: 30_000 },
+    );
+    expect((await erasing)?.kind).toBe("executed");
+  });
+
+  test("a role change that waits too long for the person's row is not answered as a person who is not there", async () => {
+    const { user: ana } = await signUp("ana@example.com", "time-a");
+    const { user: bia } = await signUp("bia@example.com", "time-b");
+    await prisma.user.updateMany({
+      where: { id: { in: [ana.id, bia.id] } },
+      data: { role: "ADMIN" },
+    });
+    const headers = await headersFor(ana, "time-a");
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM users WHERE id = ${bia.id} FOR UPDATE`;
+        const answer = await json(
+          `/api/admin/users/${bia.id}/role`,
+          "PATCH",
+          { role: "USER" },
+          headers,
+        );
+        expect(answer.status).toBe(503);
+      },
+      { timeout: 30_000 },
+    );
+    const missing = await json(
+      "/api/admin/users/999999999/role",
+      "PATCH",
+      { role: "USER" },
+      headers,
+    );
+    expect(missing.status).toBe(404);
+  });
+
+  test.each([
+    ["revoked", false],
+    ["expired", true],
+    ["open", true],
+  ])(
+    "an organization with only an invite to their address, %s, is held by the erasure: %p",
+    async (state, waits) => {
+      const { user: bia, orgId } = await signUp("bia@example.com", "time-b");
+      // NOTE: the later id, so an execution that waits for the first must not hold it yet.
+      const { user: ana, orgId: own } = await signUp(
+        "ana@example.com",
+        "time-a",
+      );
+      expect(own).toBeGreaterThan(orgId);
+      await prisma.organizationInvite.create({
+        data: {
+          orgId,
+          email: "ana@example.com",
+          role: "member",
+          tokenHash: "a".repeat(64),
+          invitedById: bia.id,
+          expiresAt: new Date(Date.now() + (state === "expired" ? -DAY : DAY)),
+          revokedAt: state === "revoked" ? new Date() : null,
+        },
+      });
+      const { deletion } = await schedule(await headersFor(ana, "time-a"));
+      await makeDue(BigInt(deletion.id));
+      let erasing: ReturnType<typeof executeAccountDeletion> | undefined;
+      await prisma.$transaction(
+        async (tx) => {
+          await lockOrganization(tx, orgId);
+          erasing = executeAccountDeletion(BigInt(deletion.id), new Date());
+          erasing.catch(() => undefined);
+          if (!waits) {
+            expect((await erasing).kind).toBe("executed");
+            return;
+          }
+          await waitForLockWaiter(15_000);
+          await tx.$queryRaw`SELECT id FROM organizations WHERE id = ${own} FOR NO KEY UPDATE NOWAIT`;
+        },
+        { timeout: 30_000 },
+      );
+      expect((await erasing)?.kind).toBe("executed");
+      expect(
+        await prisma.organizationInvite.count({
+          where: { email: "ana@example.com" },
+        }),
+      ).toBe(0);
+    },
+  );
+
   // NOTE: fazer-ai/projects#1583. An e-mail about an organization's deletion is a job keyed by the owner.
   test("no e-mail planned for them as an organization's owner keeps their id, sent or not, and the other owner's stay", async () => {
     await prisma.$executeRaw`SELECT setval(pg_get_serial_sequence('users', 'id'), GREATEST(7360000000, (SELECT max(id) FROM users)))`;

@@ -86,6 +86,17 @@ describe("the Activity tab says who", () => {
     }
   });
 
+  // NOTE: fazer-ai/projects#1648. An erased person and their agent are one row, "Conta excluída", so the
+  // same id on both sides does not say that one took the task for themselves.
+  test("an erased account assigning an erased account keeps the neutral words", () => {
+    expect(said("task.assigned", { userId: "1", person: null })).toBe(
+      "assigned someone",
+    );
+    expect(said("task.unassigned", { userId: "1", person: null })).toBe(
+      "removed an assignee",
+    );
+  });
+
   test("a change by the system is never read as done to themselves", () => {
     expect(said("task.assigned", { userId: "2", person: BRUNO }, null)).toBe(
       "assigned the task to Bruno",

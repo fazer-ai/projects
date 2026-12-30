@@ -293,10 +293,16 @@ async function cancelJobsOf(tx: Tx, requestId: bigint) {
 // NOTE: the person's standing judged under the lock of every organization they are in (the judgment
 // reads the memberships again, so one committed after the last read of the lock loop is locked too
 // and judged again, Codex r3 on #946). The schedule and the execution both judge through here.
-export async function lockAndJudge(tx: Tx, personId: bigint) {
+// `together` are organizations the caller needs besides those, taken in the same first statement so
+// that one id order holds for all of them.
+export async function lockAndJudge(
+  tx: Tx,
+  personId: bigint,
+  together: bigint[] = [],
+) {
   const locked = new Set<bigint>();
   for (;;) {
-    await lockEveryOrganizationOf(tx, personId, locked);
+    await lockEveryOrganizationOf(tx, personId, locked, together);
     const standing = await standingOf(tx, personId);
     if (standing.orgIds.every((id) => locked.has(id))) return standing;
   }
@@ -310,6 +316,7 @@ async function lockEveryOrganizationOf(
   tx: Tx,
   personId: bigint,
   locked: Set<bigint>,
+  together: bigint[],
 ) {
   for (;;) {
     const memberships = await tx.organizationMember.findMany({
@@ -317,9 +324,9 @@ async function lockEveryOrganizationOf(
       select: { orgId: true },
       orderBy: { orgId: "asc" },
     });
-    const fresh = memberships
-      .map((m) => m.orgId)
-      .filter((id) => !locked.has(id));
+    const fresh = [
+      ...new Set([...memberships.map((m) => m.orgId), ...together]),
+    ].filter((id) => !locked.has(id));
     if (fresh.length === 0) return;
     // NOTE: fazer-ai/projects#1610. One the purge took away meanwhile locks nothing, and its membership
     // is gone from the next read.
@@ -699,9 +706,8 @@ export async function scheduleAccountDeletionAsOperator(
     });
     if (!person || !sameHandle(target.handle, person.handle))
       throw new AccountDeletionError("account_not_found");
-    // NOTE: Codex r2 on #965. An open request is refused before any organization's lock: the execution
-    // of that request locks the organizations and then this row, so judging first would take the two
-    // in the opposite order and deadlock with it.
+    // NOTE: Codex r2 on #965. An open request is refused before any organization's lock, so it does not
+    // hold them while the execution of that request runs.
     if (await openRequestOf(tx, target.userId))
       throw new AccountDeletionError("already_scheduled", [], 0, true);
     const standing = await lockAndJudge(tx, target.userId);
