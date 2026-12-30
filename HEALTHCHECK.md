@@ -82,7 +82,7 @@ As the container's health check command:
 wget -qO- http://127.0.0.1:3000/api/health/ready
 ```
 
-`wget` ships in `oven/bun:1-alpine` (curl does not) and exits non-zero on any
+`wget` ships in the `oven/bun` Alpine image (curl does not) and exits non-zero on any
 error status, so the command inverts correctly with no extra shell.
 
 ## Test it through the real app, not the controller

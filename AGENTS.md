@@ -85,7 +85,7 @@ Colors are CSS variables in `public/index.css`, each defined for both themes, wi
 ## Development setup
 
 - Before configuring `DATABASE_URL` in `.env`, check for existing PostgreSQL instances by scanning ports (e.g. `ss -tlnp | grep 543` or similar). Use port 5432 as the default, but if it is already in use by another service, pick the next available port (5433, 5434, etc.) and set `POSTGRES_PORT` accordingly in `.env`
-- **`bun` is pinned as a devDependency on purpose**, and `packageManager` in `package.json` is what points CI at the same version: keep the two on the same version, and never add `[install] peer = false` to `bunfig.toml`. Symptom of drift: `bun run test` prints a different Bun version than `bun --version`. Why: [`docs/bun-version.md`](docs/bun-version.md)
+- **`bun` is pinned as a devDependency on purpose**, and `packageManager` in `package.json` is what points CI at the same version: keep the two and every `FROM oven/bun` of the `Dockerfile` on the same version (`tests/scripts/bun-version-pin.test.ts`), and never add `[install] peer = false` to `bunfig.toml`. Symptom of drift: `bun run test` prints a different Bun version than `bun --version`. Why: [`docs/bun-version.md`](docs/bun-version.md)
 
 ## Common commands
 

@@ -2,12 +2,12 @@
 # input of every `bun install` on each release and rebuild node_modules from scratch. The install
 # steps read this copy instead, with the version pinned and husky's `prepare` dropped, so they only
 # rerun when a dependency changes. The image still gets the real package.json from the source.
-FROM oven/bun:1-alpine AS manifest
+FROM oven/bun:1.4.5-alpine AS manifest
 WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun -e 'const f = Bun.file("package.json"); const p = await f.json(); p.version = "0.0.0"; delete p.scripts?.prepare; await Bun.write("package.json", `${JSON.stringify(p, null, 2)}\n`);'
 
-FROM oven/bun:1-alpine AS build
+FROM oven/bun:1.4.5-alpine AS build
 
 WORKDIR /app
 
@@ -34,13 +34,13 @@ RUN DATABASE_URL="postgres://postgres:postgres@localhost:5432/dummy" bun prisma 
 RUN bun run build
 
 # Install production dependencies only
-FROM oven/bun:1-alpine AS prod-deps
+FROM oven/bun:1.4.5-alpine AS prod-deps
 
 WORKDIR /app
 COPY --from=manifest /app/package.json /app/bun.lock ./
 RUN bun install --frozen-lockfile --production --ignore-scripts
 
-FROM oven/bun:1-alpine AS release
+FROM oven/bun:1.4.5-alpine AS release
 
 WORKDIR /app
 
