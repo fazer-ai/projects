@@ -3,8 +3,6 @@
 import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 import { act, cleanup, render } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router";
-import { setPageOrganizationSlugForTests } from "@/client/lib/pageOrganization";
-import { PUSH_OPEN_MESSAGE } from "@/client/sw/push";
 import { stubModule } from "@/tests/utils/stub-module";
 import { installFakeApi } from "../utils/fakeApi";
 
@@ -24,6 +22,11 @@ await stubModule("@/client/lib/taskLinks", {
   useTaskNavigation: () =>
     gateOn ? { guardNavigation: (go: () => void) => guarded.push(go) } : null,
 });
+
+const { setPageOrganizationSlugForTests } = await import(
+  "@/client/lib/pageOrganization"
+);
+const { PUSH_OPEN_MESSAGE } = await import("@/client/sw/push");
 
 const { PushOpener } = await import(
   "@/client/components/notifications/PushOpener"

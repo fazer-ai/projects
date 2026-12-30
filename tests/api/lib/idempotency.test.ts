@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { encryptJson } from "@/api/lib/crypto";
 import {
   mockIdempotencyCreate,
   mockIdempotencyDelete,
@@ -11,6 +10,8 @@ import {
 } from "@/tests/utils/prisma-mock";
 
 await setupPrismaMock();
+
+const { encryptJson } = await import("@/api/lib/crypto");
 
 const {
   IDEMPOTENCY_KEY_MAX_LENGTH,

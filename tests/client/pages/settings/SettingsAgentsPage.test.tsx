@@ -14,7 +14,6 @@ import {
 } from "@testing-library/react";
 import type { ReactNode } from "react";
 import type { App } from "@/app";
-import { ToastProvider } from "@/client/components/Toast";
 import { expectEmptyState } from "@/tests/utils/empty-state";
 import { stubModule } from "@/tests/utils/stub-module";
 
@@ -161,6 +160,8 @@ await stubModule(
     };
   })(),
 );
+
+const { ToastProvider } = await import("@/client/components/Toast");
 
 const { SettingsAgentsPage } = await import(
   "@/client/pages/settings/SettingsAgentsPage"

@@ -4,18 +4,16 @@ import { afterEach, describe, expect, test } from "bun:test";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { HelpPopover } from "@/client/components/HelpPopover";
-import {
-  Modal,
-  type ModalController,
-  useModalController,
-} from "@/client/components/Modal";
-import { ToastProvider, useToast } from "@/client/components/Toast";
-import { useShortcut } from "@/client/hooks/useShortcut";
+import type { ModalController } from "@/client/components/Modal";
 import { reactI18nextMock } from "@/tests/utils/fake-t";
 import { stubModule } from "@/tests/utils/stub-module";
 
 await stubModule("react-i18next", reactI18nextMock());
+
+const { HelpPopover } = await import("@/client/components/HelpPopover");
+const { Modal, useModalController } = await import("@/client/components/Modal");
+const { ToastProvider, useToast } = await import("@/client/components/Toast");
+const { useShortcut } = await import("@/client/hooks/useShortcut");
 
 // NOTE: fazer-ai/projects#276. A modal Radix dialog traps the focus (FocusScope): any focus outside
 // its content is taken back, so F8, the hotkey Radix gives the toasts' region, left the focus in the

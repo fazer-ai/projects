@@ -19,7 +19,6 @@ import {
   within,
 } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider, useLocation } from "react-router";
-import { resetTaskMutationsForTests } from "@/client/lib/taskMutations";
 import type { Status, Task } from "@/client/lib/tasks";
 import type { FilterNode } from "@/shared/filter-dsl";
 import { reactI18nextMock } from "@/tests/utils/fake-t";
@@ -34,6 +33,10 @@ import { makeTask } from "../utils/taskFixture";
 import { findToast } from "../utils/toasts";
 
 await stubModule("react-i18next", reactI18nextMock());
+
+const { resetTaskMutationsForTests } = await import(
+  "@/client/lib/taskMutations"
+);
 
 const { TaskBoard } = await import("@/client/components/board/TaskBoard");
 const { ToastProvider } = await import("@/client/components/Toast");

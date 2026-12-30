@@ -2,8 +2,6 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { Elysia } from "elysia";
 import { serializeCookie } from "elysia/cookies";
 import type { UserRole } from "@/../generated/prisma/client";
-import { authPlugin, LEGACY_COOKIE_NAME } from "@/api/lib/auth";
-import { verifiedSessionUserIdForLimiter } from "@/api/lib/session-request";
 import config from "@/config";
 import { stubModule } from "@/tests/utils/stub-module";
 
@@ -32,6 +30,11 @@ const mockPrisma = {
 };
 
 await stubModule("@/api/lib/prisma", { default: mockPrisma });
+
+const { authPlugin, LEGACY_COOKIE_NAME } = await import("@/api/lib/auth");
+const { verifiedSessionUserIdForLimiter } = await import(
+  "@/api/lib/session-request"
+);
 
 const original = { env: config.env, publicUrl: config.publicUrl };
 

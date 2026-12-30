@@ -20,7 +20,6 @@ import {
 } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router";
-import { resetEmojiForTests } from "@/client/lib/projectIcons";
 import type { ProjectTreeNode as ProjectNode } from "@/client/lib/projects";
 import type { ProjectIcon } from "@/shared/project-icon";
 import { expectEmptyState } from "@/tests/utils/empty-state";
@@ -39,6 +38,8 @@ await stubModule("@/client/contexts/AuthContext", {
   useAuth: () => ({ user: { id: "1", role: "USER", email: "a@example.com" } }),
   AuthProvider: ({ children }: { children: ReactNode }) => children,
 });
+
+const { resetEmojiForTests } = await import("@/client/lib/projectIcons");
 
 const { ProjectActionsProvider } = await import(
   "@/client/components/projects/ProjectActions"

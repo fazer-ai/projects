@@ -21,8 +21,6 @@ import {
   within,
 } from "@testing-library/react";
 import type { App } from "@/app";
-import { ToastProvider } from "@/client/components/Toast";
-import { markAnswered } from "@/client/lib/answeredAt";
 import { expectEmptyState } from "@/tests/utils/empty-state";
 import { reactI18nextMock } from "@/tests/utils/fake-t";
 import { stubModule } from "@/tests/utils/stub-module";
@@ -139,6 +137,9 @@ await stubModule(
     };
   })(),
 );
+
+const { ToastProvider } = await import("@/client/components/Toast");
+const { markAnswered } = await import("@/client/lib/answeredAt");
 
 const { AdminAgentsOversight } = await import(
   "@/client/components/admin/AdminAgentsOversight"
@@ -738,6 +739,9 @@ describe("AdminAgentsOversight", () => {
       // NOTE: the body lands 4 s past the reset: the read goes as it lands.
       await settle(4_999);
       expect(reads).toBe(2);
+      await settle(1);
+      await settle(1);
+      // NOTE: a timer of 0 ms armed by an answer fires on the next advance (Bun 1.5).
       await settle(1);
       expect(reads).toBe(3);
     } finally {

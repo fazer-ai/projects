@@ -11,7 +11,12 @@ import { stubModule } from "@/tests/utils/stub-module";
 // not saved, and the dialog puts the server's value beside the person's with the choice of each.
 
 const sent: Array<{ key: string; body: Record<string, unknown> }> = [];
-let answer: () => Response = () => Response.json({});
+// NOTE: an edit made with a connection is sent by itself on a 0 ms timer, which can fire before the test
+// says what the server answers (Bun 1.5): until then nothing answers, and the edit keeps waiting.
+const noAnswer = (): Response => {
+  throw new TypeError("Failed to fetch");
+};
+let answer: () => Response = noAnswer;
 await stubModule("@/client/lib/api", {
   appRequest: async (_path: string, init: RequestInit) => {
     const headers = init.headers as Record<string, string>;
@@ -69,6 +74,7 @@ beforeEach(async () => {
   localStorage.clear();
   store.clear();
   sent.length = 0;
+  answer = noAnswer;
   failQueuePut = false;
   queue.resetOfflineQueueForTests();
   await cache.setOfflineUser("7");
@@ -472,6 +478,7 @@ describe("the queued writes on screen", () => {
       store.set(key, { ...entry, body: JSON.stringify(write) });
     }
     queue.resetOfflineQueueForTests();
+    sent.length = 0;
     await act(async () => {
       await queue.replayQueue();
     });

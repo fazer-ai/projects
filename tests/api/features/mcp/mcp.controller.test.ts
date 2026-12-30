@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { Elysia } from "elysia";
 import { DefaultContext } from "elysia-rate-limit";
-import { handleApiError } from "@/api/lib/error-handler";
 import {
   mockAgent,
   mockApiKeyFindUnique,
@@ -11,6 +10,8 @@ import {
 } from "@/tests/utils/prisma-mock";
 
 await setupPrismaMock();
+
+const { handleApiError } = await import("@/api/lib/error-handler");
 
 const { mcpController } = await import("@/api/features/mcp/mcp.controller");
 const { protectedResourceMetadataUrl } = await import(

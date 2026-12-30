@@ -25,6 +25,8 @@ const { afterAll, afterEach, beforeEach, jest, mock, setSystemTime } = bunTest;
 //   `beforeAll` included, and the file that faked it is reported when the process ends, failing no
 //   test of the innocent file;
 // - still fake when the process ends: put back and reported, naming the owner.
+// Since 1.5 Bun itself puts the system time and the timers back between two files, so at a file's load
+// this only still finds the API clock.
 // The clock is always put back before anything is reported.
 //
 // Whether the system time is fake is read from the clock itself, so a route the wrappers miss is

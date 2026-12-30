@@ -11,8 +11,6 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { ToastProvider } from "@/client/components/Toast";
-import { ApiError } from "@/client/lib/tasks";
 import en from "@/client/locales/en.json";
 import { expectEmptyState } from "@/tests/utils/empty-state";
 import { createTestI18n, i18nWrapper } from "@/tests/utils/i18n";
@@ -255,6 +253,9 @@ await stubModule("@/client/contexts/ProjectTreeContext", {
     ],
   }),
 });
+
+const { ToastProvider } = await import("@/client/components/Toast");
+const { ApiError } = await import("@/client/lib/tasks");
 
 const { ImportSection } = await import("@/client/pages/settings/ImportSection");
 

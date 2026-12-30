@@ -17,8 +17,6 @@ import {
   useNavigate,
   useSearchParams,
 } from "react-router";
-import { useGoogleSignIn } from "@/client/hooks/useGoogleSignIn";
-import { resolveSafeRedirect } from "@/client/lib/safeRedirect";
 import { stubModule } from "@/tests/utils/stub-module";
 
 const mockLogin = mock((_: unknown) => {});
@@ -68,6 +66,9 @@ await stubModule("@/client/lib/api", {
     },
   },
 });
+
+const { useGoogleSignIn } = await import("@/client/hooks/useGoogleSignIn");
+const { resolveSafeRedirect } = await import("@/client/lib/safeRedirect");
 
 const USER: GoogleUser = {
   id: "u1",

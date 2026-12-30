@@ -9,7 +9,6 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import { boardFilter } from "@/client/lib/taskBoard";
 import { todayFilter, upcomingFilter } from "@/shared/view-filters";
 import { stubModule } from "@/tests/utils/stub-module";
 import { MIDDAY } from "../utils/middayClock";
@@ -116,6 +115,8 @@ await stubModule("@/client/lib/api", {
     return answer;
   },
 });
+
+const { boardFilter } = await import("@/client/lib/taskBoard");
 
 const cache = await import("@/client/lib/offlineCache");
 const users = new Map<string, Map<string, unknown>>();

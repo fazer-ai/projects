@@ -31,10 +31,15 @@ await stubModule("@/client/contexts/ThemeContext", {
   ThemeProvider: ({ children }: { children: ReactNode }) => children,
 });
 
-import { Sidebar } from "@/client/components/Sidebar";
-import { ToastProvider, useToast } from "@/client/components/Toast";
-import { SidebarProvider, useSidebar } from "@/client/contexts/SidebarContext";
-import { TasksLiveProvider } from "@/client/contexts/TasksLiveContext";
+const { Sidebar } = await import("@/client/components/Sidebar");
+const { ToastProvider, useToast } = await import("@/client/components/Toast");
+const { SidebarProvider, useSidebar } = await import(
+  "@/client/contexts/SidebarContext"
+);
+const { TasksLiveProvider } = await import(
+  "@/client/contexts/TasksLiveContext"
+);
+
 import { installFakeApi } from "../utils/fakeApi";
 
 let hook: ReturnType<typeof useSidebar> | null = null;

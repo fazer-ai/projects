@@ -11,7 +11,6 @@ import {
 } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router";
-import { ToastProvider } from "@/client/components/Toast";
 import { NOTIFICATION_EVENT_KINDS } from "@/shared/notifications";
 import { expectEmptyState } from "@/tests/utils/empty-state";
 import { stubModule } from "@/tests/utils/stub-module";
@@ -22,6 +21,8 @@ await stubModule("@/client/contexts/AuthContext", {
   useBugReportsEnabled: () => false,
   AuthProvider: ({ children }: { children: ReactNode }) => children,
 });
+
+const { ToastProvider } = await import("@/client/components/Toast");
 
 const { SettingsNotificationsPage } = await import(
   "@/client/pages/settings/SettingsNotificationsPage"

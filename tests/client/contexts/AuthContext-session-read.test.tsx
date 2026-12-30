@@ -63,6 +63,8 @@ async function open() {
     </ThemeProvider>,
   );
   expect(await screen.findByText("who 1")).toBeInTheDocument();
+  // NOTE: the text is on screen before the effect that listens for the person coming back has run.
+  await act(async () => {});
   get.mockClear();
 }
 

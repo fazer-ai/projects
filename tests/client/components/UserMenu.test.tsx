@@ -57,10 +57,10 @@ await stubModule("react-i18next", {
   }),
 });
 
-import { useUnsavedChanges } from "@/client/components/Modal";
-import { NavGuardProvider } from "@/client/components/NavGuard";
-import { UserMenu } from "@/client/components/UserMenu";
-import { initPwa } from "@/client/lib/pwa";
+const { useUnsavedChanges } = await import("@/client/components/Modal");
+const { NavGuardProvider } = await import("@/client/components/NavGuard");
+const { UserMenu } = await import("@/client/components/UserMenu");
+const { initPwa } = await import("@/client/lib/pwa");
 
 // NOTE: the real install store, driven by the browser event it listens for, rather than a stub of
 // usePwa, so this file exercises the store the menu reads.

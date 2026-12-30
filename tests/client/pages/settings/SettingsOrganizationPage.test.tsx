@@ -10,8 +10,6 @@ import {
 } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router";
-import { NavGuardProvider } from "@/client/components/NavGuard";
-import { ToastProvider } from "@/client/components/Toast";
 import { stubModule } from "@/tests/utils/stub-module";
 
 // NOTE: fazer-ai/projects#649 (Codex r3 on #771). A new slug is a new address, so saving one leaves the
@@ -138,6 +136,9 @@ await stubModule("@/client/lib/api", {
     },
   },
 });
+
+const { NavGuardProvider } = await import("@/client/components/NavGuard");
+const { ToastProvider } = await import("@/client/components/Toast");
 
 const { SettingsOrganizationPage } = await import(
   "@/client/pages/settings/SettingsOrganizationPage"

@@ -19,9 +19,11 @@ await stubModule("react-i18next", {
   }),
 });
 
-import { DensityProvider } from "@/client/contexts/DensityContext";
-import { ThemeProvider } from "@/client/contexts/ThemeContext";
-import { SettingsPreferencesPage } from "@/client/pages/settings/SettingsPreferencesPage";
+const { DensityProvider } = await import("@/client/contexts/DensityContext");
+const { ThemeProvider } = await import("@/client/contexts/ThemeContext");
+const { SettingsPreferencesPage } = await import(
+  "@/client/pages/settings/SettingsPreferencesPage"
+);
 
 let restore: (() => void) | null = null;
 afterEach(() => {

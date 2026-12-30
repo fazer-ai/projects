@@ -19,10 +19,6 @@ import {
   useLocation,
   useNavigate,
 } from "react-router";
-import { useUnsavedChanges } from "@/client/components/Modal";
-import { TaskPanelHost } from "@/client/components/TaskPanel";
-import { ToastProvider } from "@/client/components/Toast";
-import { backgroundLocationOf } from "@/client/lib/taskLinks";
 import type { TaskLink } from "@/client/lib/tasks";
 import { stubModule } from "../../utils/stub-module";
 
@@ -45,6 +41,11 @@ function linksOf(taskId: string): TaskLink[] {
 await stubModule("@/client/lib/tasks", {
   fetchLinks: async (taskId: string) => linksOf(taskId),
 });
+
+const { useUnsavedChanges } = await import("@/client/components/Modal");
+const { TaskPanelHost } = await import("@/client/components/TaskPanel");
+const { ToastProvider } = await import("@/client/components/Toast");
+const { backgroundLocationOf } = await import("@/client/lib/taskLinks");
 const { TaskLinks } = await import("@/client/components/tasks/TaskLinks");
 
 const PANEL = { name: /^Task #/ };

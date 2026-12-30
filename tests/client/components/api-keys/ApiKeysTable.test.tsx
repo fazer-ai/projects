@@ -9,12 +9,7 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import {
-  type ApiKeyRow,
-  ApiKeysTable,
-} from "@/client/components/api-keys/ApiKeysTable";
-import { MeContext } from "@/client/contexts/MeContext";
-import { advanceNowForTests } from "@/client/hooks/useNow";
+import type { ApiKeyRow } from "@/client/components/api-keys/ApiKeysTable";
 import { stubModule } from "@/tests/utils/stub-module";
 
 await stubModule("react-i18next", {
@@ -30,6 +25,12 @@ await stubModule("react-i18next", {
     i18n: { language: "en" },
   }),
 });
+
+const { ApiKeysTable } = await import(
+  "@/client/components/api-keys/ApiKeysTable"
+);
+const { MeContext } = await import("@/client/contexts/MeContext");
+const { advanceNowForTests } = await import("@/client/hooks/useNow");
 
 const ACTIVE_ROW: ApiKeyRow = {
   id: "1",

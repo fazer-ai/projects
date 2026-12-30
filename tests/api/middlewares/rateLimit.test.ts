@@ -1,16 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import Elysia, { t } from "elysia";
 import { DefaultContext } from "elysia-rate-limit";
-import { parseTrustedProxies } from "@/api/lib/clientIp";
-import {
-  apiKeyRateLimitMiddleware,
-  bearerVerifyRateLimitMiddleware,
-  createClientKey,
-  isCredentialRequest,
-  isLocalReadinessProbe,
-  rateLimitMiddleware,
-  strictRateLimitMiddleware,
-} from "@/api/middlewares/rateLimit";
 import config from "@/config";
 import { withNativeResponse } from "@/tests/utils/native-response";
 import {
@@ -19,6 +9,17 @@ import {
 } from "@/tests/utils/prisma-mock";
 
 await setupPrismaMock();
+
+const { parseTrustedProxies } = await import("@/api/lib/clientIp");
+const {
+  apiKeyRateLimitMiddleware,
+  bearerVerifyRateLimitMiddleware,
+  createClientKey,
+  isCredentialRequest,
+  isLocalReadinessProbe,
+  rateLimitMiddleware,
+  strictRateLimitMiddleware,
+} = await import("@/api/middlewares/rateLimit");
 const app = (await import("@/app")).default;
 
 const postJson = (path: string, body: unknown) =>

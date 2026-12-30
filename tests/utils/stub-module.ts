@@ -11,6 +11,12 @@ import { afterAll, mock } from "bun:test";
 // The real module is loaded with `import()`, not `require()`: for a package the two resolve to
 // different builds (react-i18next's `main` is CommonJS, its `module` is ESM), and handing back the
 // CommonJS copy would leave the app holding a second react-i18next instance.
+//
+// NOTE: since Bun 1.5 a module mocked for the first time in a file is evaluated again together with
+// everything an earlier file had loaded on top of it. An `import` of app code above the stubs keeps the
+// old copy while the page under test gets the new one, and the two do not share a context ("useToast must
+// be used within ToastProvider"). So app code is imported below the stubs, with `await import()`
+// (tests/stub-order-fence.test.ts).
 const registerModuleMock = mock.module.bind(mock);
 const reals = new Map<string, Record<string, unknown>>();
 

@@ -12,8 +12,6 @@ import {
   within,
 } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router";
-import { ToastProvider } from "@/client/components/Toast";
-import { INBOX_PAGE_SIZE, InboxPage } from "@/client/pages/InboxPage";
 import { reactI18nextMock } from "@/tests/utils/fake-t";
 import { stubModule } from "@/tests/utils/stub-module";
 import { fakeCallsInFlight, installFakeApi } from "../utils/fakeApi";
@@ -45,6 +43,9 @@ const heldMs = () => {
 await stubModule("@/client/contexts/TasksLiveContext", {
   useLiveHold: () => heldMs,
 });
+
+const { ToastProvider } = await import("@/client/components/Toast");
+const { INBOX_PAGE_SIZE, InboxPage } = await import("@/client/pages/InboxPage");
 
 // NOTE: The Inbox page of fazer-ai/projects#88: newest first as the server sends it, filters by
 // unread, archived and kind in the address, marks read and archives per row, and pages on.

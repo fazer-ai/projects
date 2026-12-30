@@ -4,11 +4,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { BoardQuery } from "@/client/lib/taskBoard";
-import { PROJECT_BOARD_DEFAULTS } from "@/client/lib/taskBoard";
 import { reactI18nextMock } from "@/tests/utils/fake-t";
 import { stubModule } from "@/tests/utils/stub-module";
 
 await stubModule("react-i18next", reactI18nextMock());
+
+const { PROJECT_BOARD_DEFAULTS } = await import("@/client/lib/taskBoard");
 
 const { DisplayPopover } = await import(
   "@/client/components/board/DisplayPopover"

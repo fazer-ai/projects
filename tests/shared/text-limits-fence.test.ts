@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { Glob } from "bun";
-import { BUG_REPORT_LIMITS } from "@/api/features/bug-reports/bug-reports.limits";
 import { RESUME_TEMPLATE_MAX } from "@/shared/agent-sessions";
 import { FILTER_TEXT_MAX_LENGTH } from "@/shared/filter-dsl";
 import {
@@ -33,6 +32,10 @@ import {
 import { setupPrismaMock } from "@/tests/utils/prisma-mock";
 
 await setupPrismaMock();
+
+const { BUG_REPORT_LIMITS } = await import(
+  "@/api/features/bug-reports/bug-reports.limits"
+);
 const app = (await import("@/app")).default;
 const { listTools } = await import("@/api/features/mcp/mcp.server");
 const { MCP_TOOLS } = await import("@/api/features/mcp/mcp.tools");

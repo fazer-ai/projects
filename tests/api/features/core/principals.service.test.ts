@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
-import { memberWhere } from "@/api/features/core/principals/active-user";
 import {
   mockActivityCreate,
   mockCount,
@@ -14,6 +13,10 @@ import {
 } from "@/tests/utils/prisma-mock";
 
 await setupPrismaMock();
+
+const { memberWhere } = await import(
+  "@/api/features/core/principals/active-user"
+);
 
 const {
   createAgent,

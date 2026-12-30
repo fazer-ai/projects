@@ -9,8 +9,6 @@ import {
   screen,
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { NavGuardProvider } from "@/client/components/NavGuard";
-import { ToastProvider } from "@/client/components/Toast";
 import { ORGANIZATION_AGENT_INSTRUCTIONS_MAX_LENGTH as MAX } from "@/shared/text-limits";
 import { stubModule } from "@/tests/utils/stub-module";
 
@@ -78,6 +76,9 @@ await stubModule("@/client/lib/api", {
     },
   },
 });
+
+const { NavGuardProvider } = await import("@/client/components/NavGuard");
+const { ToastProvider } = await import("@/client/components/Toast");
 
 const { OrganizationAgentInstructionsSection } = await import(
   "@/client/pages/settings/OrganizationAgentInstructionsSection"

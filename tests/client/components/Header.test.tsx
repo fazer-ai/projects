@@ -25,13 +25,14 @@ await stubModule("@/client/contexts/ThemeContext", {
   ThemeProvider: ({ children }: { children: ReactNode }) => children,
 });
 
-import { Header } from "@/client/components/Header";
-import {
-  PageTrailProvider,
-  usePageTrail,
-} from "@/client/contexts/PageTrailContext";
-import { QuickCaptureProvider } from "@/client/contexts/QuickCaptureContext";
-import { SidebarProvider } from "@/client/contexts/SidebarContext";
+const { Header } = await import("@/client/components/Header");
+const { PageTrailProvider, usePageTrail } = await import(
+  "@/client/contexts/PageTrailContext"
+);
+const { QuickCaptureProvider } = await import(
+  "@/client/contexts/QuickCaptureContext"
+);
+const { SidebarProvider } = await import("@/client/contexts/SidebarContext");
 
 function renderHeader(path = "/") {
   return render(

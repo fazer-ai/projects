@@ -8,12 +8,7 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import {
-  ConfirmDialog,
-  type ConfirmPayload,
-  useModalController,
-} from "@/client/components";
-import { ToastProvider } from "@/client/components/Toast";
+import type { ConfirmPayload } from "@/client/components";
 import en from "@/client/locales/en.json";
 import { expectEmptyState } from "@/tests/utils/empty-state";
 import { createTestI18n, i18nWrapper } from "@/tests/utils/i18n";
@@ -72,6 +67,11 @@ await stubModule("@/client/lib/api", {
     },
   },
 });
+
+const { ConfirmDialog, useModalController } = await import(
+  "@/client/components"
+);
+const { ToastProvider } = await import("@/client/components/Toast");
 
 const { OrganizationInvitesSection } = await import(
   "@/client/pages/settings/OrganizationInvitesSection"

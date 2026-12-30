@@ -11,13 +11,7 @@ import {
 } from "@testing-library/react";
 import { useState } from "react";
 import { MemoryRouter, useLocation } from "react-router";
-import {
-  ConfirmDialog,
-  type ConfirmPayload,
-} from "@/client/components/ConfirmDialog";
-import { useModalController } from "@/client/components/Modal";
-import { NavGuardProvider } from "@/client/components/NavGuard";
-import { ToastProvider } from "@/client/components/Toast";
+import type { ConfirmPayload } from "@/client/components/ConfirmDialog";
 import { stubModule } from "@/tests/utils/stub-module";
 
 // NOTE: fazer-ai/projects#1585. The banner and the section over one read of the organization's deletion.
@@ -102,6 +96,11 @@ await stubModule("@/client/lib/api", {
     },
   },
 });
+
+const { ConfirmDialog } = await import("@/client/components/ConfirmDialog");
+const { useModalController } = await import("@/client/components/Modal");
+const { NavGuardProvider } = await import("@/client/components/NavGuard");
+const { ToastProvider } = await import("@/client/components/Toast");
 
 const { OrganizationDeletionBanner } = await import(
   "@/client/components/OrganizationDeletionBanner"

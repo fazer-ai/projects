@@ -13,7 +13,6 @@ import {
 } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { createMemoryRouter, RouterProvider, useLocation } from "react-router";
-import { addDays, todayIn, zonedIso } from "@/client/lib/taskDates";
 import { reactI18nextMock } from "@/tests/utils/fake-t";
 import { stubModule } from "@/tests/utils/stub-module";
 import { type FakeCall, installFakeApi, reply } from "../utils/fakeApi";
@@ -25,6 +24,8 @@ holdMidday();
 // NOTE: The real English catalogue, whatever another file registered: the page is asserted by its
 // translated text.
 await stubModule("react-i18next", reactI18nextMock());
+
+const { addDays, todayIn, zonedIso } = await import("@/client/lib/taskDates");
 
 const { ToastProvider } = await import("@/client/components/Toast");
 const { MeContext } = await import("@/client/contexts/MeContext");

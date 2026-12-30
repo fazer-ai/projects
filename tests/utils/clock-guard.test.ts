@@ -86,50 +86,27 @@ describe("guardClock", () => {
     expect(code).not.toBe(0);
   });
 
-  // NOTE: Codex r1 on #157. A preload's afterAll runs once per process, so a leak from the afterAll of
-  // a file that is not the last reached the next one, and the guard blamed the next file's test, or
-  // missed the leak when that file put the clock back itself.
-  // The leak is put back as the next file loads, before its beforeAll: one that fixes its own clock
-  // (Codex r2) or waits on a timer and reads the date (Codex r3) runs on the real clock.
-  const TIME_LEFT =
-    "left a fake system time (setSystemTime(date) with no setSystemTime())";
-  const TIMERS_LEFT =
-    "left fake timers on (jest.useFakeTimers() with no jest.useRealTimers())";
+  // NOTE: fazer-ai/projects#157. Bun 1.5 puts the system time and the timers back between two test files
+  // (oven-sh/bun#49571), so a clock left fake by the afterAll of a file that is not the last reaches
+  // nobody. If a later Bun stops doing it, the guard puts it back as the next file loads and reports
+  // it, and this test fails.
   test.each([
-    ["after-all.fixture.ts", "reads-timers.fixture.ts", TIME_LEFT],
-    ["after-all.fixture.ts", "restores.fixture.ts", TIME_LEFT],
-    ["after-all.fixture.ts", "file-level.fixture.ts", TIME_LEFT],
-    ["after-all.fixture.ts", "file-level-timers.fixture.ts", TIME_LEFT],
-    ["after-all-timers.fixture.ts", "reads-timers.fixture.ts", TIMERS_LEFT],
-    ["after-all-timers.fixture.ts", "file-level.fixture.ts", TIMERS_LEFT],
-    ["after-all.fixture.ts", "waits-in-before-all.fixture.ts", TIME_LEFT],
-    [
-      "after-all-timers.fixture.ts",
-      "waits-in-before-all.fixture.ts",
-      TIMERS_LEFT,
-    ],
+    ["after-all.fixture.ts", "reads-timers.fixture.ts"],
+    ["after-all.fixture.ts", "restores.fixture.ts"],
+    ["after-all.fixture.ts", "file-level.fixture.ts"],
+    ["after-all.fixture.ts", "file-level-timers.fixture.ts"],
+    ["after-all-timers.fixture.ts", "reads-timers.fixture.ts"],
+    ["after-all-timers.fixture.ts", "file-level.fixture.ts"],
+    ["after-all.fixture.ts", "waits-in-before-all.fixture.ts"],
+    ["after-all-timers.fixture.ts", "waits-in-before-all.fixture.ts"],
   ])(
-    "a clock left fake by %s's afterAll, followed by %s, names that file and fails no test of the next one",
-    async (leaker, next, left) => {
+    "a clock left fake by %s's afterAll does not reach %s",
+    async (leaker, next) => {
       const { code, output, progress } = await runFixtures(leaker, next);
       expect(progress).toEndWith(`/tests/fixtures/clock-guard/${next}`);
-      // NOTE: reported once, not again by the guard's own restore. Report lines are counted, not
-      // occurrences, so an annotation repeating the message elsewhere cannot count.
-      const report = `tests/fixtures/clock-guard/${leaker} ${left} when it ended`;
-      expect(
-        output
-          .split("\n")
-          .filter((line) => line.replace(/^error: /, "").startsWith(report)),
-      ).toHaveLength(1);
-      expect(output).not.toContain(`${next} left`);
-      // NOTE: the one failure is the report at the end of the run, which Bun lists as unnamed; no test
-      // of the next file failed.
-      const failures = output
-        .split("\n")
-        .filter((line) => line.startsWith("(fail)"));
-      expect(failures).toHaveLength(1);
-      expect(failures[0]).toStartWith("(fail) (unnamed)");
-      expect(code).not.toBe(0);
+      expect(output).not.toContain(" left ");
+      expect(output).toContain(" 0 fail");
+      expect(code).toBe(0);
     },
   );
 

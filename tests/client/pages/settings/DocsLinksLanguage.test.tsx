@@ -3,11 +3,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
-import i18n from "@/client/lib/i18n";
 import { stubModule } from "@/tests/utils/stub-module";
 
 // NOTE: fazer-ai/docs#49. The documentation links open in the interface's language: with the
 // interface in Portuguese, the pt-BR page, which has no prefix.
+const { default: i18n } = await import("@/client/lib/i18n");
 const t = i18n.getFixedT("pt-BR");
 await stubModule("react-i18next", {
   useTranslation: () => ({

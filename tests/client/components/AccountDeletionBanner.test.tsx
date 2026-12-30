@@ -2,7 +2,6 @@
 
 import { afterEach, expect, test } from "bun:test";
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { ToastProvider } from "@/client/components/Toast";
 import { stubModule } from "@/tests/utils/stub-module";
 
 // NOTE: fazer-ai/projects#1585. The account's notice follows what happens elsewhere, on the signals the
@@ -26,6 +25,8 @@ await stubModule("@/client/lib/api", {
     },
   },
 });
+
+const { ToastProvider } = await import("@/client/components/Toast");
 
 const { AccountDeletionBanner } = await import(
   "@/client/components/AccountDeletionBanner"

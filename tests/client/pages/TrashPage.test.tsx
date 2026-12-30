@@ -11,13 +11,14 @@ import {
   within,
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { ToastProvider } from "@/client/components/Toast";
-import { TrashPage } from "@/client/pages/TrashPage";
 import { reactI18nextMock } from "@/tests/utils/fake-t";
 import { stubModule } from "@/tests/utils/stub-module";
 import { installFakeApi } from "../utils/fakeApi";
 
 await stubModule("react-i18next", reactI18nextMock());
+
+const { ToastProvider } = await import("@/client/components/Toast");
+const { TrashPage } = await import("@/client/pages/TrashPage");
 
 // NOTE: fazer-ai/projects#387. The trash lists what the server sends, with who deleted each task,
 // when, and when it goes for good; Restore and Delete for good act on one row.

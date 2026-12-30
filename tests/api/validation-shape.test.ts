@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { t, ValidationError } from "elysia";
 import type { Principal } from "@/api/lib/auth";
-import { handleApiError } from "@/api/lib/error-handler";
 import { mockUser, setupPrismaMock } from "@/tests/utils/prisma-mock";
 
 await setupPrismaMock();
+
+const { handleApiError } = await import("@/api/lib/error-handler");
 const app = (await import("@/app")).default;
 const { callTool } = await import("@/api/features/mcp/mcp.server");
 const { MCP_TOOLS } = await import("@/api/features/mcp/mcp.tools");

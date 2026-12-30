@@ -9,7 +9,6 @@ import {
 } from "bun:test";
 import { treaty } from "@elysiajs/eden";
 import { Elysia } from "elysia";
-import logger from "@/api/lib/logger";
 import config from "@/config";
 import {
   mockCount,
@@ -35,6 +34,7 @@ await stubModule("jose", {
   jwtVerify: mockJwtVerify,
 });
 
+const { default: logger } = await import("@/api/lib/logger");
 const {
   verifyGoogleIdToken,
   upsertGoogleUser,

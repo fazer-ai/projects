@@ -20,17 +20,7 @@ import {
   RouterProvider,
   useLocation,
 } from "react-router";
-import { useTaskActions } from "@/client/components/tasks/useTaskActions";
 import type { TasksSocket } from "@/client/contexts/TasksLiveContext";
-import {
-  offerCommentsCount,
-  resetCommentCountsForTests,
-} from "@/client/lib/commentCounts";
-import {
-  patchFields,
-  resetTaskMutationsForTests,
-} from "@/client/lib/taskMutations";
-import { tick as partsTick } from "@/client/lib/taskParts";
 import type { Status, Task } from "@/client/lib/tasks";
 import ptBR from "@/client/locales/pt-BR.json";
 import type { FilterNode } from "@/shared/filter-dsl";
@@ -53,6 +43,17 @@ import { findToast, toastTexts } from "../utils/toasts";
 import { raiseWaitCeiling } from "../utils/waitCeiling";
 
 await stubModule("react-i18next", reactI18nextMock());
+
+const { useTaskActions } = await import(
+  "@/client/components/tasks/useTaskActions"
+);
+const { offerCommentsCount, resetCommentCountsForTests } = await import(
+  "@/client/lib/commentCounts"
+);
+const { patchFields, resetTaskMutationsForTests } = await import(
+  "@/client/lib/taskMutations"
+);
+const { tick: partsTick } = await import("@/client/lib/taskParts");
 
 const { TaskBoard } = await import("@/client/components/board/TaskBoard");
 const { ToastProvider } = await import("@/client/components/Toast");

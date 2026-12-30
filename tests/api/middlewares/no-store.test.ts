@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import Elysia from "elysia";
 import { DefaultContext } from "elysia-rate-limit";
-import { apiNoStoreMiddleware } from "@/api/middlewares/no-store";
-import { rateLimitMiddleware } from "@/api/middlewares/rateLimit";
 import { setupPrismaMock } from "@/tests/utils/prisma-mock";
 
 await setupPrismaMock();
+
+const { apiNoStoreMiddleware } = await import("@/api/middlewares/no-store");
+const { rateLimitMiddleware } = await import("@/api/middlewares/rateLimit");
 const app = (await import("@/app")).default;
 
 // NOTE: fazer-ai/projects#258. Every answer under /api is about a person or a credential, so none may

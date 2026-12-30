@@ -10,17 +10,18 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { useState } from "react";
-import {
-  type PickerOption,
-  PickerPopover,
-} from "@/client/components/tasks/PickerPopover";
-import { setOfflineUser } from "@/client/lib/offlineCache";
+import type { PickerOption } from "@/client/components/tasks/PickerPopover";
 import { expectEmptyState } from "@/tests/utils/empty-state";
 import { reactI18nextMock } from "@/tests/utils/fake-t";
 import { stubModule } from "@/tests/utils/stub-module";
 import { deferred } from "../utils/fakeApi";
 
 await stubModule("react-i18next", reactI18nextMock());
+
+const { PickerPopover } = await import(
+  "@/client/components/tasks/PickerPopover"
+);
+const { setOfflineUser } = await import("@/client/lib/offlineCache");
 
 const OPTIONS: PickerOption[] = [
   { id: "1", label: "fiscal" },

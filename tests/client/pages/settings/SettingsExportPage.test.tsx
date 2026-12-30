@@ -12,7 +12,6 @@ import {
   within,
 } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router";
-import { ToastProvider } from "@/client/components/Toast";
 import en from "@/client/locales/en.json";
 import { expectEmptyState } from "@/tests/utils/empty-state";
 import { createTestI18n, i18nWrapper } from "@/tests/utils/i18n";
@@ -154,6 +153,8 @@ await stubModule("@/client/pages/settings/ImportSection", {
   ImportSection: () => null,
 });
 
+const { ToastProvider } = await import("@/client/components/Toast");
+
 const { SettingsExportPage } = await import(
   "@/client/pages/settings/SettingsExportPage"
 );
@@ -177,6 +178,14 @@ function renderPage(at = "/settings/export-import") {
       wrapper: i18nWrapper(createTestI18n("en", { en: { translation: en } })),
     },
   );
+}
+
+// NOTE: the title is on screen before the history has answered.
+async function opened() {
+  expect(await screen.findByText("Export")).toBeTruthy();
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
 }
 
 beforeEach(() => {
@@ -211,7 +220,7 @@ test("an owner has one export section with the choice, the organization's warnin
     item({ id: "2", scope: "personal" }),
   ];
   renderPage();
-  expect(await screen.findByText("Export")).toBeTruthy();
+  await opened();
   expect(screen.getAllByRole("button", { name: "Request export" }).length).toBe(
     1,
   );
@@ -266,7 +275,7 @@ test("a member sees no choice and exports their own Pessoal", async () => {
     item({ id: "2", scope: "personal" }),
   ];
   renderPage();
-  expect(await screen.findByText("Export")).toBeTruthy();
+  await opened();
   expect(screen.queryByRole("radiogroup")).toBeNull();
   expect(screen.queryByText("Organization")).toBeNull();
   expect(screen.getAllByRole("button", { name: "Download zip" }).length).toBe(
@@ -284,7 +293,7 @@ test("a member sees no choice and exports their own Pessoal", async () => {
 // that follows asks for the organization's zip.
 test("the link of a request opens the export with My Pessoal chosen, one click from asking", async () => {
   renderPage("/settings/export-import?scope=personal");
-  expect(await screen.findByText("Export")).toBeTruthy();
+  await opened();
   const personal = screen.getByRole("radio", { name: "My Pessoal" });
   expect((personal as HTMLInputElement).checked).toBe(true);
   await act(async () => {
@@ -346,7 +355,7 @@ test("the owner's request goes out after the confirmation and the block shows it
 test("a member never reads the request's state nor sees its button", async () => {
   role = "member";
   renderPage();
-  expect(await screen.findByText("Export")).toBeTruthy();
+  await opened();
   expect(
     screen.queryByRole("button", {
       name: "Ask members to export their Pessoal",
@@ -359,7 +368,7 @@ test("a member never reads the request's state nor sees its button", async () =>
 // link opened again from the bell changes nothing, and the next click asks for the organization's zip.
 test("choosing Organization after following the link drops the link's parameter", async () => {
   renderPage("/settings/export-import?scope=personal");
-  expect(await screen.findByText("Export")).toBeTruthy();
+  await opened();
   expect(screen.getByTestId("search").textContent).toBe("?scope=personal");
   await act(async () => {
     fireEvent.click(screen.getByRole("radio", { name: "Organization" }));

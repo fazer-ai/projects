@@ -3,11 +3,6 @@ import { Type } from "@sinclair/typebox";
 import type { TaskChange } from "@/api/features/tasks/tasks/tasks.service";
 import type { Principal } from "@/api/lib/auth";
 import {
-  ProEditionError,
-  RequestOrganizationError,
-  ServiceUnavailableError,
-} from "@/api/lib/errors";
-import {
   mockIdempotencyCreate,
   mockIdempotencyFindUnique,
   mockIdempotencyUpdateMany,
@@ -17,6 +12,9 @@ import {
 } from "@/tests/utils/prisma-mock";
 
 await setupPrismaMock();
+
+const { ProEditionError, RequestOrganizationError, ServiceUnavailableError } =
+  await import("@/api/lib/errors");
 
 const { callTool, listTools } = await import("@/api/features/mcp/mcp.server");
 const { defineTool, McpToolError } = await import(

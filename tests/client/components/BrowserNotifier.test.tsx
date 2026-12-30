@@ -4,11 +4,6 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter, useLocation, useNavigate } from "react-router";
-import { MeContext } from "@/client/contexts/MeContext";
-import { NotificationsProvider } from "@/client/contexts/NotificationsContext";
-import { TasksLiveProvider } from "@/client/contexts/TasksLiveContext";
-import { writeBrowserPrefs } from "@/client/lib/browserNotifications";
-import { backgroundLocationOf } from "@/client/lib/taskLinks";
 import { stubModule } from "@/tests/utils/stub-module";
 import { installFakeApi, reply } from "../utils/fakeApi";
 import { fakeSockets } from "../utils/fakeSockets";
@@ -21,6 +16,16 @@ await stubModule("@/client/contexts/AuthContext", {
   useAuth: () => ({ user: { id: "1" } }),
   AuthProvider: ({ children }: { children: ReactNode }) => children,
 });
+
+const { MeContext } = await import("@/client/contexts/MeContext");
+const { NotificationsProvider } = await import(
+  "@/client/contexts/NotificationsContext"
+);
+const { TasksLiveProvider } = await import(
+  "@/client/contexts/TasksLiveContext"
+);
+const { writeBrowserPrefs } = await import("@/client/lib/browserNotifications");
+const { backgroundLocationOf } = await import("@/client/lib/taskLinks");
 
 const { BrowserNotifier } = await import(
   "@/client/components/notifications/BrowserNotifier"

@@ -1,12 +1,13 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client";
 import { t, ValidationError } from "elysia";
-import { SeatLimitError } from "@/api/features/plans/seats";
-import { handleApiError } from "@/api/lib/error-handler";
-import { ProEditionError } from "@/api/lib/errors";
 import { setupPrismaMock } from "@/tests/utils/prisma-mock";
 
 await setupPrismaMock();
+
+const { SeatLimitError } = await import("@/api/features/plans/seats");
+const { handleApiError } = await import("@/api/lib/error-handler");
+const { ProEditionError } = await import("@/api/lib/errors");
 const app = (await import("@/app")).default;
 
 // The OpenAPI spec documents every /api error as `{ error: string }` (src/api/lib/openapi.ts), and

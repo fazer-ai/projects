@@ -11,7 +11,6 @@ import {
 } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router";
-import { ToastProvider } from "@/client/components/Toast";
 import { installFakeApi, reply } from "@/tests/client/utils/fakeApi";
 import { stubModule } from "@/tests/utils/stub-module";
 
@@ -42,6 +41,8 @@ await stubModule("react-i18next", {
     i18n: { language: "en" },
   }),
 });
+
+const { ToastProvider } = await import("@/client/components/Toast");
 
 const { NamingOffer } = await import("@/client/components/NamingOffer");
 

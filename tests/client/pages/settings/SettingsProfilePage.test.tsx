@@ -19,8 +19,6 @@ import {
   within,
 } from "@testing-library/react";
 import { MemoryRouter, NavLink, Route, Routes } from "react-router";
-import { NavGuardProvider } from "@/client/components/NavGuard";
-import { ToastProvider } from "@/client/components/Toast";
 import { setSectionsWidth } from "@/tests/utils/sections-width";
 import { stubModule } from "@/tests/utils/stub-module";
 
@@ -122,6 +120,9 @@ await stubModule("@/client/lib/api", {
     },
   },
 });
+
+const { NavGuardProvider } = await import("@/client/components/NavGuard");
+const { ToastProvider } = await import("@/client/components/Toast");
 
 const { SettingsProfilePage } = await import(
   "@/client/pages/settings/SettingsProfilePage"

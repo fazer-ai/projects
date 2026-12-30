@@ -10,7 +10,6 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { ToastProvider } from "@/client/components/Toast";
 import en from "@/client/locales/en.json";
 import ptBR from "@/client/locales/pt-BR.json";
 import { installFakeApi } from "@/tests/client/utils/fakeApi";
@@ -28,6 +27,8 @@ await stubModule("react-i18next", {
     i18n: { language: "en" },
   }),
 });
+
+const { ToastProvider } = await import("@/client/components/Toast");
 
 const { McpConnectionsCard } = await import(
   "@/client/components/agents/McpConnectionsCard"

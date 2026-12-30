@@ -12,8 +12,6 @@ import {
   within,
 } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { ROW_OVERSCAN_PX } from "@/client/components/board/useRowWindow";
-import { resetTaskMutationsForTests } from "@/client/lib/taskMutations";
 import type { Status, Task } from "@/client/lib/tasks";
 import { reactI18nextMock } from "@/tests/utils/fake-t";
 import { stubModule } from "@/tests/utils/stub-module";
@@ -24,6 +22,13 @@ import { makeTask } from "../utils/taskFixture";
 holdMidday();
 
 await stubModule("react-i18next", reactI18nextMock());
+
+const { ROW_OVERSCAN_PX } = await import(
+  "@/client/components/board/useRowWindow"
+);
+const { resetTaskMutationsForTests } = await import(
+  "@/client/lib/taskMutations"
+);
 
 const { TaskBoard } = await import("@/client/components/board/TaskBoard");
 const { ToastProvider } = await import("@/client/components/Toast");

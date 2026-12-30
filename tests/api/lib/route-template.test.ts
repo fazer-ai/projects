@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { routeTemplate } from "@/api/lib/error-reporting";
 import { setupPrismaMock } from "@/tests/utils/prisma-mock";
 
 await setupPrismaMock();
+
+const { routeTemplate } = await import("@/api/lib/error-reporting");
 const app = (await import("@/app")).default;
 
 // NOTE: Codex r7 on #639. An error report is tagged with the route a request matched, never the

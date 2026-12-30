@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { Elysia } from "elysia";
 import { SignJWT } from "jose";
 import type { UserRole } from "@/../generated/prisma/client";
-import { authPlugin, COOKIE_NAME } from "@/api/lib/auth";
 import config from "@/config";
 import { stubModule } from "@/tests/utils/stub-module";
 
@@ -42,6 +41,8 @@ const mockPrisma = {
 await stubModule("@/api/lib/prisma", {
   default: mockPrisma,
 });
+
+const { authPlugin, COOKIE_NAME } = await import("@/api/lib/auth");
 
 function base64urlToBase64(input: string): string {
   const replaced = input.replace(/-/g, "+").replace(/_/g, "/");

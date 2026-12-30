@@ -10,11 +10,6 @@ import {
   waitFor,
 } from "@testing-library/react";
 import type { ReactNode } from "react";
-import {
-  markBrowserNotificationsUnsupported,
-  readBrowserPrefs,
-  writeBrowserPrefs,
-} from "@/client/lib/browserNotifications";
 import { stubModule } from "@/tests/utils/stub-module";
 
 // NOTE: fazer-ai/projects#186: browser notifications are off until the person turns them on, the
@@ -29,6 +24,12 @@ await stubModule("@/client/contexts/AuthContext", {
   useBugReportsEnabled: () => bugReports,
   AuthProvider: ({ children }: { children: ReactNode }) => children,
 });
+
+const {
+  markBrowserNotificationsUnsupported,
+  readBrowserPrefs,
+  writeBrowserPrefs,
+} = await import("@/client/lib/browserNotifications");
 
 const { BrowserNotificationsSection } = await import(
   "@/client/pages/settings/BrowserNotificationsSection"

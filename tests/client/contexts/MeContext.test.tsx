@@ -2,8 +2,6 @@
 
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
-import i18n from "@/client/lib/i18n";
-import { OFFLINE_CACHED_HEADER } from "@/client/lib/offlineCache";
 import { stubModule } from "@/tests/utils/stub-module";
 import { installFakeApi } from "../utils/fakeApi";
 
@@ -14,6 +12,9 @@ await stubModule("@/client/contexts/AuthContext", {
     organizationNotFound,
   }),
 });
+
+const { default: i18n } = await import("@/client/lib/i18n");
+const { OFFLINE_CACHED_HEADER } = await import("@/client/lib/offlineCache");
 
 const { MeProvider, useMe } = await import("@/client/contexts/MeContext");
 const { setPageOrganizationSlugForTests } = await import(

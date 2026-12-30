@@ -1,12 +1,13 @@
 import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 import { Elysia, t } from "elysia";
-import logger, { logAccess } from "@/api/lib/logger";
 import {
   mockApiKeyFindUnique,
   setupPrismaMock,
 } from "@/tests/utils/prisma-mock";
 
 await setupPrismaMock();
+
+const { default: logger, logAccess } = await import("@/api/lib/logger");
 const app = (await import("@/app")).default;
 const { generateApiKeyToken } = await import(
   "@/api/features/core/api-keys/api-keys.service"

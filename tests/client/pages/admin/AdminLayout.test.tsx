@@ -15,7 +15,6 @@ import {
   Routes,
   useLocation,
 } from "react-router";
-import { DrawnBehindPanelContext } from "@/client/lib/unsavedGuard";
 import { reactI18nextMock } from "@/tests/utils/fake-t";
 import { setSectionsWidth } from "@/tests/utils/sections-width";
 import { stubModule } from "@/tests/utils/stub-module";
@@ -46,6 +45,8 @@ await stubModule("@/client/lib/adminBugReportSummary", {
   useAdminBugReportSummary: (enabled: boolean) =>
     enabled ? { new: newReports, newReplies: 0 } : null,
 });
+
+const { DrawnBehindPanelContext } = await import("@/client/lib/unsavedGuard");
 
 const { AdminLayout } = await import("@/client/pages/admin/AdminLayout");
 const { appRoutes } = await import("@/client/routes");

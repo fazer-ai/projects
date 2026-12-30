@@ -10,17 +10,18 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { type ReactNode, useEffect, useRef } from "react";
-import { HelpPopover } from "@/client/components/HelpPopover";
-import { Modal, useModalController } from "@/client/components/Modal";
-import {
-  type PickerOption,
-  PickerPopover,
-} from "@/client/components/tasks/PickerPopover";
+import type { PickerOption } from "@/client/components/tasks/PickerPopover";
 import { reactI18nextMock } from "@/tests/utils/fake-t";
 import { stubModule } from "@/tests/utils/stub-module";
 import { deferred } from "../utils/fakeApi";
 
 await stubModule("react-i18next", reactI18nextMock());
+
+const { HelpPopover } = await import("@/client/components/HelpPopover");
+const { Modal, useModalController } = await import("@/client/components/Modal");
+const { PickerPopover } = await import(
+  "@/client/components/tasks/PickerPopover"
+);
 
 // NOTE: fazer-ai/projects#237. A modal Radix dialog locks scrolling everywhere except inside its own
 // content (react-remove-scroll drops every wheel and touch move whose target is outside it), so a

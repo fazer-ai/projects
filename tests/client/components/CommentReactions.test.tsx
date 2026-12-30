@@ -12,12 +12,13 @@ import {
   within,
 } from "@testing-library/react";
 import { useState } from "react";
-import { resetEmojiForTests } from "@/client/lib/projectIcons";
 import { reactI18nextMock } from "@/tests/utils/fake-t";
 import { stubModule } from "@/tests/utils/stub-module";
 import { installFakeApi } from "../utils/fakeApi";
 
 await stubModule("react-i18next", reactI18nextMock());
+
+const { resetEmojiForTests } = await import("@/client/lib/projectIcons");
 
 const { CommentReactions, useReactionToggle } = await import(
   "@/client/components/tasks/CommentReactions"

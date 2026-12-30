@@ -3,17 +3,16 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { type ReactNode, useEffect, useRef } from "react";
-import {
-  Modal,
-  type ModalController,
-  useModalController,
-  useUnsavedChanges,
-} from "@/client/components/Modal";
-import { ToastProvider, useToast } from "@/client/components/Toast";
+import type { ModalController } from "@/client/components/Modal";
 import { reactI18nextMock } from "@/tests/utils/fake-t";
 import { stubModule } from "@/tests/utils/stub-module";
 
 await stubModule("react-i18next", reactI18nextMock());
+
+const { Modal, useModalController, useUnsavedChanges } = await import(
+  "@/client/components/Modal"
+);
+const { ToastProvider, useToast } = await import("@/client/components/Toast");
 
 // NOTE: fazer-ai/projects#334. A modal Radix dialog marks everything outside its content
 // `aria-hidden` (`hideOthers`), except any element carrying `aria-live` and its ancestors. So the

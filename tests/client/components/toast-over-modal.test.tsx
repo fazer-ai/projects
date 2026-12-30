@@ -15,29 +15,36 @@ import {
 } from "@testing-library/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { MemoryRouter } from "react-router";
-import { HelpPopover } from "@/client/components/HelpPopover";
-import {
-  Modal,
-  useModalController,
-  useUnsavedChanges,
-} from "@/client/components/Modal";
-import { usePortalContainer } from "@/client/components/PortalContainer";
-import * as RadixPopover from "@/client/components/RadixPopover";
-import { ToastProvider, useToast } from "@/client/components/Toast";
-import { Tooltip } from "@/client/components/Tooltip";
-import { AttachmentViewerProvider } from "@/client/components/tasks/AttachmentViewer";
-import {
-  type PickerOption,
-  PickerPopover,
-} from "@/client/components/tasks/PickerPopover";
-import { SetDateButton } from "@/client/components/tasks/SetDateButton";
-import { TaskAttachments } from "@/client/components/tasks/TaskAttachments";
-import { CAPTURES_ESCAPE_ATTR } from "@/client/lib/keyboard";
+import type { PickerOption } from "@/client/components/tasks/PickerPopover";
 import { reactI18nextMock } from "@/tests/utils/fake-t";
 import { stubModule } from "@/tests/utils/stub-module";
 import { installFakeApi } from "../utils/fakeApi";
 
 await stubModule("react-i18next", reactI18nextMock());
+
+const { HelpPopover } = await import("@/client/components/HelpPopover");
+const { Modal, useModalController, useUnsavedChanges } = await import(
+  "@/client/components/Modal"
+);
+const { usePortalContainer } = await import(
+  "@/client/components/PortalContainer"
+);
+const RadixPopover = await import("@/client/components/RadixPopover");
+const { ToastProvider, useToast } = await import("@/client/components/Toast");
+const { Tooltip } = await import("@/client/components/Tooltip");
+const { AttachmentViewerProvider } = await import(
+  "@/client/components/tasks/AttachmentViewer"
+);
+const { PickerPopover } = await import(
+  "@/client/components/tasks/PickerPopover"
+);
+const { SetDateButton } = await import(
+  "@/client/components/tasks/SetDateButton"
+);
+const { TaskAttachments } = await import(
+  "@/client/components/tasks/TaskAttachments"
+);
+const { CAPTURES_ESCAPE_ATTR } = await import("@/client/lib/keyboard");
 
 // NOTE: fazer-ai/projects#302. A Radix toast is a DismissableLayer, and Radix hands Escape to the
 // topmost layer only: a toast raised while a modal is open became that layer and took the modal's
