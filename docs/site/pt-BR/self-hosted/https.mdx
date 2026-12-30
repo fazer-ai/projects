@@ -30,7 +30,11 @@ Se outro programa usa a porta 80 ou 443, o comando para antes de mudar qualquer 
 
 ## Com o seu proxy
 
-Instale sem `--caddy`. Encaminhe para `127.0.0.1:3000` se o proxy estiver no host, ou para `app:3000` se estiver em um contêiner na rede do Compose. Troque o domínio abaixo e teste o WebSocket.
+Instale sem `--caddy`. Encaminhe para `127.0.0.1:3000` se o proxy estiver no host, ou para `<projeto>-app-1:3000` se estiver em um contêiner na rede do Compose.
+
+`<projeto>` é o nome do projeto do Compose, o `COMPOSE_PROJECT_NAME` do `.env` ou, sem ele, o nome da pasta: `projects-app-1:3000` em `~/projects`. Não use `app:3000`: um proxy nas redes de duas instalações encontra um `app` em cada uma e pode cair na errada.
+
+Troque o domínio abaixo e teste o WebSocket.
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' --http1.1 --max-time 5 \

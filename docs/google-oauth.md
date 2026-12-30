@@ -60,7 +60,7 @@ An operator who prefers to name the administrator from the shell runs `bun set-a
 - Remove the `POST /auth/google` route and the `providers` field in `GET /auth/me` from `src/api/features/auth/auth.controller.ts`
 - Drop the Google-related helpers (`getUserByGoogleId`, `createGoogleUser`, `linkGoogleIdToUser`) from `src/api/features/auth/auth.service.ts`
 - Revert the Prisma schema: drop the `googleId` field and write a new migration (`ALTER TABLE "users" DROP COLUMN "google_id";`) once the replacement sign-in no longer needs it
-- Removing Google leaves the password as the only sign-in, and the first-run setup with no way to complete: give `SetupPage.tsx` a password setup or name the first admin with `bun set-admin`, drop the Google buttons from `LoginPage.tsx` and `SignupPage.tsx`, and the `providers` state from `AuthContext.tsx`
+- Removing Google leaves the password as the only sign-in. Keep the email and password form of `SetupPage.tsx`, which is how the first administrator is created, and remove only its Google button. Drop the Google buttons from `LoginPage.tsx` and `SignupPage.tsx`, and the `providers` state from `AuthContext.tsx`
 - Remove `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and the three `GOOGLE_*_URL` from `.env.example`, and `googleClientId`/`googleOAuthEnabled`/`googleClientSecret`/`google` from `src/config.ts`
 - Delete `src/client/components/GoogleCodeSignInButton.tsx`, `src/client/components/icons/GoogleIcon.tsx`, `real-module-tests/client/components/GoogleSignInButton.test.tsx`, `tests/client/components/GoogleCodeSignInButton.test.tsx`, `tests/client/lib/google.test.ts`, `integration-tests/google-code.test.ts` and `integration-tests/helpers/google.ts`, and the `POST /auth/google/code` route
 - `bun remove jose`

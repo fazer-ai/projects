@@ -251,6 +251,41 @@ describe("ForgotPasswordPage", () => {
     expect(order).toContain("login");
   });
 
+  test("passwords that do not match are announced on submit, not while typing, and send nothing", async () => {
+    renderPage();
+    await goToCodeStep();
+    await typeCode("123456");
+    const sent = mockReset.mock.calls.length;
+    const type = (label: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    const announced = () =>
+      screen
+        .queryAllByRole("status")
+        .filter((region) => region.textContent === "Passwords do not match");
+    const save = () =>
+      act(async () => {
+        fireEvent.click(
+          screen.getByRole("button", { name: "Save new password" }),
+        );
+      });
+
+    type("New password", "newpassword1");
+    type("Confirm Password", "newpassword2");
+    expect(screen.getByText("Passwords do not match")).toBeTruthy();
+    expect(announced()).toHaveLength(0);
+
+    await save();
+    expect(announced()).toHaveLength(1);
+    type("Confirm Password", "newpassword");
+    expect(announced()).toHaveLength(0);
+
+    await save();
+    expect(announced()).toHaveLength(1);
+    type("New password", "newpassword");
+    expect(announced()).toHaveLength(0);
+    expect(mockReset.mock.calls.length).toBe(sent);
+  });
+
   // NOTE: Codex r12 on #642. Someone signed in who resets their own password is signed out here,
   // offline copy included, rather than trusting a reread that can fail or answer from that copy.
   test("a reset done while signed in signs this device out before the login page", async () => {

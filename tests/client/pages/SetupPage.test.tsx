@@ -470,10 +470,17 @@ describe("SetupPage with a password", () => {
     });
 
     expect(mockSetupPost).not.toHaveBeenCalled();
-    expect(screen.getByText("Passwords do not match")).toBeDefined();
-    expect(document.activeElement).toBe(
-      screen.getByLabelText("Confirm Password"),
-    );
+    const confirm = screen.getByLabelText("Confirm Password");
+    expect(document.activeElement).toBe(confirm);
+    expect(confirm.getAttribute("aria-invalid")).toBe("true");
+    // NOTE: fazer-ai/projects#1646. Announced too: Enter in this field moves the focus nowhere.
+    const announced = () =>
+      screen
+        .getAllByRole("status")
+        .filter((region) => region.textContent === "Passwords do not match");
+    expect(announced()).toHaveLength(1);
+    fireEvent.change(confirm, { target: { value: "password12" } });
+    expect(announced()).toHaveLength(0);
   });
 
   // NOTE: fazer-ai/projects#1105. As in the template, the token is the form's last field, right before
@@ -569,9 +576,9 @@ describe("SetupPage with a password", () => {
     ).toContain("Enter the setup token from the server log.");
 
     // NOTE: and announced, since the focus did not move.
-    expect(screen.getByRole("status").textContent).toBe(
-      "Enter the setup token from the server log.",
-    );
+    expect(
+      screen.getAllByRole("status").map((region) => region.textContent),
+    ).toContain("Enter the setup token from the server log.");
 
     fireEvent.change(token, { target: { value: "abc123" } });
     expect(

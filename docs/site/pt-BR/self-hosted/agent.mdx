@@ -167,7 +167,7 @@ Com o Caddy, o certificado sai na primeira requisição (pode levar um minuto). 
 Com proxy próprio:
 
 1. Configure WebSocket, `X-Forwarded-For`, `TRUSTED_PROXIES` e o tamanho do corpo como em [HTTPS e proxy reverso](./https.mdx).
-2. Encaminhe para `127.0.0.1:3000` ou para a porta de `--port` se o proxy estiver no host. Se estiver num contêiner ligado à rede do compose, encaminhe para `app:3000`.
+2. Encaminhe para `127.0.0.1:3000` ou para a porta de `--port` se o proxy estiver no host. Se estiver num contêiner ligado à rede do compose, encaminhe para `<projeto>-app-1:3000`, com o nome do projeto do Compose (`projects-app-1:3000` em `~/projects`), nunca para `app:3000`, que uma segunda instalação também tem.
 
 De fora do servidor:
 

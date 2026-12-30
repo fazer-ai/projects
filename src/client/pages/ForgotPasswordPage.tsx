@@ -79,6 +79,9 @@ export function ForgotPasswordPage() {
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [submitted, setSubmitted] = useState(false);
+  // NOTE: fazer-ai/projects#1646. The field says the mismatch from the first character typed; only a
+  // submit announces it, since Enter in the confirmation moves the focus nowhere.
+  const [mismatchSent, setMismatchSent] = useState(false);
   const [error, setError] = useState("");
   const [codeError, setCodeError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -191,6 +194,7 @@ export function ForgotPasswordPage() {
   const handlePasswordSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setSubmitted(true);
+    setMismatchSent(confirm !== password);
     if (!canSave || loading) return;
     setError("");
     setLoading(true);
@@ -427,7 +431,10 @@ export function ForgotPasswordPage() {
               autoComplete="new-password"
               showPasswordToggle
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                setMismatchSent(false);
+              }}
               required
               autoFocus
               disabled={loading}
@@ -452,7 +459,10 @@ export function ForgotPasswordPage() {
               autoComplete="new-password"
               showPasswordToggle
               value={confirm}
-              onChange={(e) => setConfirm(e.target.value)}
+              onChange={(e) => {
+                setConfirm(e.target.value);
+                setMismatchSent(false);
+              }}
               required
               disabled={loading}
               errorMessage={
@@ -461,6 +471,10 @@ export function ForgotPasswordPage() {
                   : undefined
               }
             />
+            <p role="status" className="sr-only">
+              {mismatchSent &&
+                t("auth.passwordsNoMatch", "Passwords do not match")}
+            </p>
           </div>
           <Button
             type="submit"

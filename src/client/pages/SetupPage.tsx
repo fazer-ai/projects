@@ -170,8 +170,8 @@ export function SetupPage() {
       form.reportValidity();
       return;
     }
-    // NOTE: the mismatch is told at the confirmation field, which takes focus, so it is announced and
-    // in view on a short screen; the page's error line sits above the organization fields.
+    // NOTE: the mismatch is told at the confirmation field, which takes focus, so it is in view on a
+    // short screen; the page's error line sits above the organization fields.
     if (password !== confirmPassword) {
       setMismatch(true);
       confirmInputRef.current?.focus();
@@ -410,6 +410,12 @@ export function SetupPage() {
                   disabled={pending}
                   placeholder="••••••••"
                 />
+                {/* NOTE: as for the token: Enter in this field leaves the focus where it is, and the
+                message under it is not a live region. */}
+                <p role="status" className="sr-only">
+                  {mismatch &&
+                    t("auth.passwordsNoMatch", "Passwords do not match")}
+                </p>
               </div>
 
               {tokenField}

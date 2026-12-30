@@ -30,7 +30,11 @@ If another program uses port 80 or 443, the command stops before it changes anyt
 
 ## With your own proxy
 
-Install without `--caddy`. Forward to `127.0.0.1:3000` for a proxy on the host, or to `app:3000` for a proxy container on the Compose network. Replace the domain below and test the WebSocket.
+Install without `--caddy`. Forward to `127.0.0.1:3000` for a proxy on the host, or to `<project>-app-1:3000` for a proxy container on the Compose network.
+
+`<project>` is the Compose project's name, the `COMPOSE_PROJECT_NAME` of `.env` or, without it, the folder's name: `projects-app-1:3000` in `~/projects`. Don't use `app:3000`: a proxy on the networks of two installations finds an `app` in each and can reach the wrong one.
+
+Replace the domain below and test the WebSocket.
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' --http1.1 --max-time 5 \
