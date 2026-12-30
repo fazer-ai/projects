@@ -14,7 +14,7 @@ import {
 
 await setupPrismaMock();
 
-const { authPlugin, bearerChallenge, LEGACY_COOKIE_NAME } = await import(
+const { authPlugin, bearerChallenge, COOKIE_NAME } = await import(
   "@/api/lib/auth"
 );
 const { generateApiKeyToken, hashApiKeyToken } = await import(
@@ -30,7 +30,7 @@ const withHeaders = (
 ) => new BunRequest(url, { ...init, headers: { ...init.headers, ...headers } });
 
 const cookieRequest = (url: string, token: string, init: RequestInit = {}) =>
-  withHeaders(url, { Cookie: `${LEGACY_COOKIE_NAME}=${token}` }, init);
+  withHeaders(url, { Cookie: `${COOKIE_NAME}=${token}` }, init);
 
 const bearerRequest = (url: string, token: string, init: RequestInit = {}) =>
   withHeaders(url, { Authorization: `Bearer ${token}` }, init);
@@ -181,7 +181,7 @@ describe("resolvePrincipal", () => {
 
     const res = await app.handle(
       withHeaders("http://localhost/read", {
-        Cookie: `${LEGACY_COOKIE_NAME}=${session}`,
+        Cookie: `${COOKIE_NAME}=${session}`,
         Authorization: `Bearer ${generateApiKeyToken()}`,
       }),
     );
@@ -196,7 +196,7 @@ describe("resolvePrincipal", () => {
     for (const header of ["Bearer", "Bearer ", "bearer   "]) {
       const res = await app.handle(
         withHeaders("http://localhost/read", {
-          Cookie: `${LEGACY_COOKIE_NAME}=${session}`,
+          Cookie: `${COOKIE_NAME}=${session}`,
           Authorization: header,
         }),
       );
@@ -210,7 +210,7 @@ describe("resolvePrincipal", () => {
     // NOTE: a different scheme is not a Bearer attempt, so the cookie still applies.
     const basic = await app.handle(
       withHeaders("http://localhost/read", {
-        Cookie: `${LEGACY_COOKIE_NAME}=${session}`,
+        Cookie: `${COOKIE_NAME}=${session}`,
         Authorization: "Basic dXNlcjpwYXNz",
       }),
     );

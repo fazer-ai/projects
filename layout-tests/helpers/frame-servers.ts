@@ -8,7 +8,7 @@ import { securityHeaderOptions } from "@/api/lib/security-headers";
 // cannot answer with. Prints one line, `FRAME_SERVERS <json>`, with the ports, and runs until
 // killed.
 export const FRAME_MARKER = "projects inside the frame";
-export const FRAME_COOKIE = "projects_auth_token";
+export const FRAME_COOKIE = "projects_session";
 
 function parent(frameUrl: () => string) {
   return new Elysia()

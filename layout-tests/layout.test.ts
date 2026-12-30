@@ -839,7 +839,7 @@ async function sweep(
     });
     if (cookieValue) {
       await context.addCookies([
-        { name: "projects_auth_token", value: cookieValue, url: base },
+        { name: "projects_session", value: cookieValue, url: base },
       ]);
     }
     await context.route(
@@ -1697,7 +1697,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
         });
         await context.addCookies([
           {
-            name: "projects_auth_token",
+            name: "projects_session",
             value: cookie.slice(cookie.indexOf("=") + 1),
             url: origin,
           },
@@ -1778,7 +1778,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
         const context = await browser.newContext({ viewport });
         try {
           await context.addCookies([
-            { name: "projects_auth_token", value: cookieValue, url: origin },
+            { name: "projects_session", value: cookieValue, url: origin },
           ]);
           await context.route(
             (url) => url.origin !== new URL(origin).origin,
@@ -1832,7 +1832,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
       });
       try {
         await context.addCookies([
-          { name: "projects_auth_token", value: cookieValue, url: origin },
+          { name: "projects_session", value: cookieValue, url: origin },
         ]);
         await context.route(
           (url) => url.origin !== new URL(origin).origin,
@@ -1952,7 +1952,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
       });
       try {
         await context.addCookies([
-          { name: "projects_auth_token", value: cookieValue, url: origin },
+          { name: "projects_session", value: cookieValue, url: origin },
         ]);
         await context.route(
           (url) => url.origin !== new URL(origin).origin,
@@ -2049,7 +2049,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
       });
       try {
         await context.addCookies([
-          { name: "projects_auth_token", value: cookieValue, url: origin },
+          { name: "projects_session", value: cookieValue, url: origin },
         ]);
         await context.route(
           (url) => url.origin !== new URL(origin).origin,
@@ -2120,7 +2120,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
       });
       try {
         await context.addCookies([
-          { name: "projects_auth_token", value: cookieValue, url: origin },
+          { name: "projects_session", value: cookieValue, url: origin },
         ]);
         await context.route(
           (url) => url.origin !== new URL(origin).origin,
@@ -2254,7 +2254,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
           });
           try {
             await context.addCookies([
-              { name: "projects_auth_token", value: cookieValue, url: origin },
+              { name: "projects_session", value: cookieValue, url: origin },
             ]);
             await context.route(
               (url) => url.origin !== new URL(origin).origin,
@@ -2665,7 +2665,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
         });
         try {
           await context.addCookies([
-            { name: "projects_auth_token", value: cookieValue, url: origin },
+            { name: "projects_session", value: cookieValue, url: origin },
           ]);
           await context.route(
             (url) => url.origin !== new URL(origin).origin,
@@ -2801,7 +2801,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
           });
           try {
             await context.addCookies([
-              { name: "projects_auth_token", value: cookieValue, url: origin },
+              { name: "projects_session", value: cookieValue, url: origin },
             ]);
             await context.route(
               (url) => url.origin !== new URL(origin).origin,
@@ -2950,7 +2950,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
       });
       try {
         await context.addCookies([
-          { name: "projects_auth_token", value: cookieValue, url: origin },
+          { name: "projects_session", value: cookieValue, url: origin },
         ]);
         await context.route(
           (url) => url.origin !== new URL(origin).origin,
@@ -3067,7 +3067,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
     "the exact time a key's cell opened closes when the keys' table scrolls the cell out of view",
     async () => {
       const cookieValue = await modalSession();
-      await createKeyByCookie(`projects_auth_token=${cookieValue}`, {
+      await createKeyByCookie(`projects_session=${cookieValue}`, {
         name: "notebook",
         scopes: ["read"],
         expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
@@ -3076,7 +3076,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
       const context = await browser.newContext({ viewport, locale: "en-US" });
       try {
         await context.addCookies([
-          { name: "projects_auth_token", value: cookieValue, url: origin },
+          { name: "projects_session", value: cookieValue, url: origin },
         ]);
         await context.route(
           (url) => url.origin !== new URL(origin).origin,
@@ -3173,7 +3173,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
         const context = await browser.newContext({ viewport });
         try {
           await context.addCookies([
-            { name: "projects_auth_token", value: cookieValue, url: origin },
+            { name: "projects_session", value: cookieValue, url: origin },
           ]);
           await context.route(
             (url) => url.origin !== new URL(origin).origin,
@@ -3241,7 +3241,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
         const context = await browser.newContext({ viewport, locale: "en-US" });
         try {
           await context.addCookies([
-            { name: "projects_auth_token", value: cookieValue, url: origin },
+            { name: "projects_session", value: cookieValue, url: origin },
           ]);
           await context.route(
             (url) => url.origin !== new URL(origin).origin,
@@ -3449,7 +3449,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
         viewport: { width: REVIEW_WIDTHS[0] ?? 1440, height: 860 },
       });
       await context.addCookies([
-        { name: "projects_auth_token", value: cookieValue, url: origin },
+        { name: "projects_session", value: cookieValue, url: origin },
       ]);
       await context.route(
         (url) => url.origin !== new URL(origin).origin,
@@ -3624,7 +3624,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
       });
       try {
         await context.addCookies([
-          { name: "projects_auth_token", value: cookieValue, url: origin },
+          { name: "projects_session", value: cookieValue, url: origin },
         ]);
         const page = await context.newPage();
         await page.goto(`${origin}/t/${taskId}`);
@@ -3684,7 +3684,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
     async () => {
       const { cookieValue, taskId } = await seededTask();
       for (const title of ["Second", "Third"])
-        await post(`projects_auth_token=${cookieValue}`, "/api/v1/tasks", {
+        await post(`projects_session=${cookieValue}`, "/api/v1/tasks", {
           title,
         });
       const found: string[] = [];
@@ -3698,7 +3698,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
         });
         try {
           await context.addCookies([
-            { name: "projects_auth_token", value: cookieValue, url: origin },
+            { name: "projects_session", value: cookieValue, url: origin },
           ]);
           const page = await context.newPage();
           await page.goto(`${origin}/t/${taskId}`);
@@ -3788,7 +3788,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
       const { cookieValue, taskId } = await seededTask();
       const context = await browser.newContext();
       await context.addCookies([
-        { name: "projects_auth_token", value: cookieValue, url: origin },
+        { name: "projects_session", value: cookieValue, url: origin },
       ]);
       let late = 0;
       let keep: number | undefined;
@@ -4122,7 +4122,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
       const context = await browser.newContext();
       await context.addCookies([
         {
-          name: "projects_auth_token",
+          name: "projects_session",
           value: cookie.slice(cookie.indexOf("=") + 1),
           url: origin,
         },
@@ -4219,7 +4219,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
       const context = await browser.newContext();
       await context.addCookies([
         {
-          name: "projects_auth_token",
+          name: "projects_session",
           value: cookie.slice(cookie.indexOf("=") + 1),
           url: origin,
         },
@@ -4333,7 +4333,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
       const context = await browser.newContext();
       await context.addCookies([
         {
-          name: "projects_auth_token",
+          name: "projects_session",
           value: cookie.slice(cookie.indexOf("=") + 1),
           url: origin,
         },
@@ -4488,7 +4488,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
       const context = await browser.newContext();
       await context.addCookies([
         {
-          name: "projects_auth_token",
+          name: "projects_session",
           value: cookie.slice(cookie.indexOf("=") + 1),
           url: origin,
         },
@@ -4677,7 +4677,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
       const context = await browser.newContext();
       await context.addCookies([
         {
-          name: "projects_auth_token",
+          name: "projects_session",
           value: cookie.slice(cookie.indexOf("=") + 1),
           url: origin,
         },
@@ -4823,7 +4823,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
       const context = await browser.newContext();
       await context.addCookies([
         {
-          name: "projects_auth_token",
+          name: "projects_session",
           value: cookie.slice(cookie.indexOf("=") + 1),
           url: origin,
         },
@@ -4917,7 +4917,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
       const context = await browser.newContext();
       await context.addCookies([
         {
-          name: "projects_auth_token",
+          name: "projects_session",
           value: cookie.slice(cookie.indexOf("=") + 1),
           url: origin,
         },
@@ -5210,7 +5210,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
       const context = await browser.newContext();
       await context.addCookies([
         {
-          name: "projects_auth_token",
+          name: "projects_session",
           value: cookie.slice(cookie.indexOf("=") + 1),
           url: origin,
         },
@@ -5387,7 +5387,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
       const context = await browser.newContext();
       await context.addCookies([
         {
-          name: "projects_auth_token",
+          name: "projects_session",
           value: cookie.slice(cookie.indexOf("=") + 1),
           url: origin,
         },
@@ -5614,7 +5614,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
       const context = await browser.newContext();
       await context.addCookies([
         {
-          name: "projects_auth_token",
+          name: "projects_session",
           value: cookie.slice(cookie.indexOf("=") + 1),
           url: origin,
         },
@@ -5709,7 +5709,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
         });
         try {
           await context.addCookies([
-            { name: "projects_auth_token", value: cookieValue, url: origin },
+            { name: "projects_session", value: cookieValue, url: origin },
           ]);
           const page = await openAgentModal(context, origin);
           if (!own) await throttleCpu(context, page);
@@ -5814,7 +5814,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
         });
         try {
           await context.addCookies([
-            { name: "projects_auth_token", value: cookieValue, url: origin },
+            { name: "projects_session", value: cookieValue, url: origin },
           ]);
           const page = await openAgentModal(context, origin);
           if (!own) await throttleCpu(context, page);
@@ -5877,7 +5877,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
         });
         try {
           await context.addCookies([
-            { name: "projects_auth_token", value: cookieValue, url: origin },
+            { name: "projects_session", value: cookieValue, url: origin },
           ]);
 
           // A scrolled body through a change of width only.
@@ -6065,7 +6065,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
         ];
         try {
           await context.addCookies([
-            { name: "projects_auth_token", value: cookieValue, url: origin },
+            { name: "projects_session", value: cookieValue, url: origin },
           ]);
           for (const { name, closes, act } of cases) {
             // NOTE: the action has to land while the slide runs, and the time it takes Playwright
@@ -6370,7 +6370,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
               reducedMotion,
             });
             await context.addCookies([
-              { name: "projects_auth_token", value: cookieValue, url: origin },
+              { name: "projects_session", value: cookieValue, url: origin },
             ]);
             const page = await openAgentModal(context, origin);
             const errors = watchModalErrors(page);
@@ -6475,7 +6475,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
         });
         try {
           await context.addCookies([
-            { name: "projects_auth_token", value: cookieValue, url: origin },
+            { name: "projects_session", value: cookieValue, url: origin },
           ]);
           const page = await openAgentModal(context, origin);
           const errors = watchModalErrors(page);
@@ -6593,7 +6593,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
         });
         try {
           await context.addCookies([
-            { name: "projects_auth_token", value: cookieValue, url: origin },
+            { name: "projects_session", value: cookieValue, url: origin },
           ]);
           for (const change of ["grows", "shrinks"] as const) {
             const page = await context.newPage();
@@ -6710,7 +6710,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
         const longName = `client-${"x".repeat(190)}`;
         try {
           await context.addCookies([
-            { name: "projects_auth_token", value: cookieValue, url: origin },
+            { name: "projects_session", value: cookieValue, url: origin },
           ]);
           const cases = [
             {
@@ -6846,7 +6846,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
             if (local) {
               await local.addCookies([
                 {
-                  name: "projects_auth_token",
+                  name: "projects_session",
                   value: cookieValue,
                   url: origin,
                 },
@@ -6956,7 +6956,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
       `${engine.name}: a picker in a dialog is whole on a short window, and a footer's buttons stay on a narrow one`,
       async () => {
         const cookieValue = await modalSession();
-        const cookie = `projects_auth_token=${cookieValue}`;
+        const cookie = `projects_session=${cookieValue}`;
         // NOTE: only an owner is offered to cancel the deletion.
         await prisma.organizationMember.updateMany({
           where: { user: { email: "ana@example.com" } },
@@ -6974,7 +6974,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
         });
         try {
           await context.addCookies([
-            { name: "projects_auth_token", value: cookieValue, url: origin },
+            { name: "projects_session", value: cookieValue, url: origin },
           ]);
           await context.addInitScript(() => {
             localStorage.setItem("@app:language", "pt-BR");
@@ -7140,7 +7140,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
         });
         try {
           await context.addCookies([
-            { name: "projects_auth_token", value: cookieValue, url: origin },
+            { name: "projects_session", value: cookieValue, url: origin },
           ]);
           const page = await openAgentModal(context, origin);
           await page.setViewportSize({ width: 320, height: 160 });
@@ -7316,7 +7316,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
     });
     await context.addCookies([
       {
-        name: "projects_auth_token",
+        name: "projects_session",
         value: cookie.slice(cookie.indexOf("=") + 1),
         url: origin,
       },
@@ -8030,7 +8030,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
       });
       await context.addCookies([
         {
-          name: "projects_auth_token",
+          name: "projects_session",
           value: cookie.slice(cookie.indexOf("=") + 1),
           url: origin,
         },
@@ -8098,7 +8098,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
         await context.clearCookies();
         await context.addCookies([
           {
-            name: "projects_auth_token",
+            name: "projects_session",
             value: cleoCookie.slice(cleoCookie.indexOf("=") + 1),
             url: origin,
           },
@@ -8301,7 +8301,7 @@ describeIntegration("no control is painted over on the app's pages", () => {
   ) {
     const context = await browser.newContext(options);
     await context.addCookies([
-      { name: "projects_auth_token", value: cookieValue, url: origin },
+      { name: "projects_session", value: cookieValue, url: origin },
     ]);
     return context;
   }

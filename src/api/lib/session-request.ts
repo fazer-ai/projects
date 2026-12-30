@@ -29,10 +29,7 @@ async function verify(request: Request): Promise<string | null> {
     {} as Context["set"],
     request.headers.get("cookie"),
   );
-  const userId = await sessionUserIdOfRequest(
-    request,
-    sessionTokenOf(jar).token,
-  );
+  const userId = await sessionUserIdOfRequest(request, sessionTokenOf(jar));
   return userId === null ? null : userId.toString();
 }
 

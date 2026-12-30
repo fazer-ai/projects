@@ -1576,8 +1576,8 @@
       "sessionCookie": {
         "type": "apiKey",
         "in": "cookie",
-        "name": "projects_auth_token",
-        "description": "JWT de sessão definido pelas rotas de login em um cookie HttpOnly. O mesmo token é gravado em `projects_auth_token` e em `__Host-projects_session` em produção ou `projects_session` nos demais ambientes. `bun setup` renomeia os dois cookies para cada projeto."
+        "name": "__Host-projects_session",
+        "description": "JWT de sessão definido pelas rotas de login em um cookie HttpOnly, `__Host-projects_session` em produção com HTTPS e `projects_session` nos demais ambientes. `bun setup` renomeia o cookie para cada projeto."
       },
       "bearerToken": {
         "type": "http",

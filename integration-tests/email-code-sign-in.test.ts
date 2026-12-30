@@ -17,7 +17,7 @@ import {
   requestSignInCode,
   requestSignupCode,
 } from "@/api/features/auth/signup.service";
-import { LEGACY_COOKIE_NAME } from "@/api/lib/auth";
+import { COOKIE_NAME } from "@/api/lib/auth";
 import { backgroundSettled } from "@/api/lib/background";
 import { clearMailOutbox, mailOutbox } from "@/api/lib/mail";
 import { totpAt, totpStep } from "@/api/lib/totp";
@@ -66,8 +66,7 @@ async function call(
   const setCookie = res.headers.get("set-cookie");
   return {
     status: res.status,
-    session:
-      setCookie?.match(new RegExp(`${LEGACY_COOKIE_NAME}=[^;]+`))?.[0] ?? null,
+    session: setCookie?.match(new RegExp(`${COOKIE_NAME}=[^;]+`))?.[0] ?? null,
     json: text ? (JSON.parse(text) as Record<string, unknown>) : {},
   };
 }

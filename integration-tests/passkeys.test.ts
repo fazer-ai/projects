@@ -14,7 +14,7 @@ import {
   registerPasskey,
   registrationOptions,
 } from "@/api/features/passkeys/passkeys.service";
-import { authPlugin, LEGACY_COOKIE_NAME } from "@/api/lib/auth";
+import { authPlugin, COOKIE_NAME } from "@/api/lib/auth";
 import { passwordFingerprint } from "@/api/lib/password-fingerprint";
 import config from "@/config";
 import { fakeAuthenticator } from "@/tests/utils/fake-authenticator";
@@ -46,7 +46,7 @@ async function sessionFor(user: { id: bigint; passwordHash: string | null }) {
       new BunRequest("http://localhost/mint", { method: "POST" }),
     )
   ).text();
-  return `${LEGACY_COOKIE_NAME}=${token}`;
+  return `${COOKIE_NAME}=${token}`;
 }
 
 async function call(
@@ -74,8 +74,7 @@ async function call(
   const setCookie = res.headers.get("set-cookie");
   return {
     status: res.status,
-    session:
-      setCookie?.match(new RegExp(`${LEGACY_COOKIE_NAME}=[^;]+`))?.[0] ?? null,
+    session: setCookie?.match(new RegExp(`${COOKIE_NAME}=[^;]+`))?.[0] ?? null,
     json: text ? (JSON.parse(text) as Record<string, unknown>) : {},
   };
 }

@@ -14,7 +14,7 @@ import {
   registerUserSocket,
   unregisterUserSocket,
 } from "@/api/features/realtime/realtime.service";
-import { authPlugin, LEGACY_COOKIE_NAME } from "@/api/lib/auth";
+import { authPlugin, COOKIE_NAME } from "@/api/lib/auth";
 import { clearMailOutbox, mailOutbox } from "@/api/lib/mail";
 import config from "@/config";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
@@ -103,7 +103,7 @@ describeIntegration("password reset codes against a real database", () => {
         await (
           await app.handle(
             new BunRequest("http://localhost/auth/me", {
-              headers: { Cookie: `${LEGACY_COOKIE_NAME}=${session}` },
+              headers: { Cookie: `${COOKIE_NAME}=${session}` },
             }),
           )
         ).json()

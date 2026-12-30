@@ -64,7 +64,7 @@ import { searchController } from "@/api/features/tasks/views/views.controller";
 import { workflowsController } from "@/api/features/tasks/workflows/workflows.controller";
 import { updatesController } from "@/api/features/updates/updates.controller";
 import { usageController } from "@/api/features/usage/usage.controller";
-import { LEGACY_COOKIE_NAME } from "@/api/lib/auth";
+import { HOST_COOKIE_NAME } from "@/api/lib/auth";
 import {
   docText,
   hoistRequestDocs,
@@ -119,10 +119,10 @@ const api = new Elysia()
             sessionCookie: {
               type: "apiKey",
               in: "cookie",
-              name: LEGACY_COOKIE_NAME,
+              name: HOST_COOKIE_NAME,
               description: docText(
                 "openapi.api.sessionJwtSetByThe",
-                "Session JWT set by the sign-in routes in an HttpOnly cookie. The same token is written to `projects_auth_token` and to `__Host-projects_session` in production or `projects_session` elsewhere. `bun setup` renames both cookies for each project.",
+                "Session JWT set by the sign-in routes in an HttpOnly cookie, `__Host-projects_session` in production over HTTPS and `projects_session` elsewhere. `bun setup` renames the cookie for each project.",
               ),
             },
             bearerToken: {

@@ -33,10 +33,15 @@ const mockPrisma = {
 
 await stubModule("@/api/lib/prisma", { default: mockPrisma });
 
-const originalEnv = config.env;
+const original = { env: config.env, publicUrl: config.publicUrl };
 
-function useEnv(env: "development" | "production") {
-  (config as { env: string }).env = env;
+function useEnv(
+  env: "development" | "production",
+  publicUrl = env === "production"
+    ? "https://projects.example.com"
+    : "http://localhost:3000",
+) {
+  Object.assign(config, { env, publicUrl });
 }
 
 beforeEach(() => {
@@ -44,7 +49,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  (config as { env: string }).env = originalEnv;
+  Object.assign(config, original);
 });
 
 function setCookieLines(cookie: unknown): string[] {
@@ -131,6 +136,21 @@ describe("the session cookie's name", () => {
     );
   });
 
+  // NOTE: Safari drops a `__Host-` cookie at http://localhost, so there the image would never keep the
+  // session.
+  test("the production image at a plain HTTP address uses the name with no prefix, and signs in with it", async () => {
+    useEnv("production", "http://localhost:3000");
+    const { token, setCookie } = await login();
+    expect(lineFor(setCookie, "projects_session")).toBe(
+      `projects_session=${token}; Max-Age=2592000; Path=/; HttpOnly; Secure; SameSite=Lax`,
+    );
+    expect(setCookie.some((l) => l.startsWith("__Host-"))).toBe(false);
+    const response = await app().handle(
+      withCookies("/me", { projects_session: token }),
+    );
+    expect((await response.json()).userId).toBe("1");
+  });
+
   test("in development it has no prefix and is not Secure", async () => {
     useEnv("development");
     const { token, setCookie } = await login();
@@ -169,116 +189,54 @@ describe("the session cookie's name", () => {
   });
 });
 
-describe("during the transition release the old name is the session", () => {
-  test("a new-name cookie left without the old one (signed out by the previous release) signs nobody in and is cleared", async () => {
-    useEnv("production");
-    const { token } = await login();
+// NOTE: fazer-ai/projects#876. The old name has no `__Host-` prefix, so another application of the same
+// domain can plant it: nothing reads it.
+describe("only the session cookie is the session", () => {
+  const me = async (cookies: Record<string, string>) =>
+    (await app().handle(withCookies("/me", cookies))).json();
+  const limited = (cookies: Record<string, string>) =>
+    verifiedSessionUserIdForLimiter(withCookies("/x", cookies));
 
-    const response = await app().handle(
-      withCookies("/me", { "__Host-projects_session": token }),
-    );
-    const body = await response.json();
-
-    expect(body.userId).toBeNull();
-    const line = lineFor(body.setCookie, "__Host-projects_session");
-    expect(line?.startsWith("__Host-projects_session=;")).toBe(true);
-    expect(attributes(line ?? "")).toEqual(
-      expect.arrayContaining(["max-age=0", "path=/", "secure"]),
-    );
-  });
-
-  test("the per-person rate limiter does not count a new-name cookie left without the old one", async () => {
-    useEnv("production");
-    const { token } = await login();
-
-    const userId = await verifiedSessionUserIdForLimiter(
-      withCookies("/x", { "__Host-projects_session": token }),
-    );
-
-    expect(userId).toBeNull();
-  });
-});
-
-describe("a session signed in before the rename", () => {
   for (const env of ["production", "development"] as const) {
-    test(`a request with only the old cookie signs in, gets the new one and keeps the old (${env})`, async () => {
+    const current =
+      env === "production" ? "__Host-projects_session" : "projects_session";
+
+    test(`alone it signs in, for the rate limiter too, and is not written again (${env})`, async () => {
       useEnv(env);
       const { token } = await login();
-      const current =
-        env === "production" ? "__Host-projects_session" : "projects_session";
-
-      const response = await app().handle(
-        withCookies("/me", { [LEGACY_COOKIE_NAME]: token }),
-      );
-      const body = await response.json();
-
+      const body = await me({ [current]: token });
       expect(body.userId).toBe("1");
-      const moved = lineFor(body.setCookie, current);
-      expect(moved?.startsWith(`${current}=${token};`)).toBe(true);
-      expect(attributes(moved ?? "")).toContain("path=/");
-      // NOTE: a replica of the previous release still reads only the old name (rolling update,
-      // rollback), so the old cookie is not cleared.
-      expect(lineFor(body.setCookie, LEGACY_COOKIE_NAME)).toBeUndefined();
+      expect(body.setCookie).toEqual([]);
+      expect(await limited({ [current]: token })).toBe("1");
+    });
+
+    test(`a request with only the old cookie is signed out and gets no cookie (${env})`, async () => {
+      useEnv(env);
+      const { token } = await login();
+      const body = await me({ [LEGACY_COOKIE_NAME]: token });
+      expect(body.userId).toBeNull();
+      expect(body.setCookie).toEqual([]);
+      expect(await limited({ [LEGACY_COOKIE_NAME]: token })).toBeNull();
+    });
+
+    test(`an old cookie beside it changes nothing, whichever of the two is bad (${env})`, async () => {
+      useEnv(env);
+      const { token } = await login();
+      const good = { [current]: token, [LEGACY_COOKIE_NAME]: "planted" };
+      expect((await me(good)).userId).toBe("1");
+      expect(await limited(good)).toBe("1");
+      const bad = { [current]: "stale", [LEGACY_COOKIE_NAME]: token };
+      const body = await me(bad);
+      expect(body.userId).toBeNull();
+      expect(body.setCookie).toEqual([]);
+      expect(await limited(bad)).toBeNull();
     });
   }
 
-  test("an old cookie with an invalid token signs nobody in and is not copied", async () => {
-    useEnv("production");
-
-    const response = await app().handle(
-      withCookies("/me", { [LEGACY_COOKIE_NAME]: "not-a-jwt" }),
-    );
-    const body = await response.json();
-
-    expect(body.userId).toBeNull();
-    expect(lineFor(body.setCookie, "__Host-projects_session")).toBeUndefined();
-  });
-
-  test("with both cookies holding different tokens the old one signs in and the new one is overwritten with it", async () => {
+  test("in production the name with no prefix is not the session", async () => {
     useEnv("production");
     const { token } = await login();
-
-    const response = await app().handle(
-      withCookies("/me", {
-        "__Host-projects_session": "stale",
-        [LEGACY_COOKIE_NAME]: token,
-      }),
-    );
-    const body = await response.json();
-
-    expect(body.userId).toBe("1");
-    expect(
-      lineFor(body.setCookie, "__Host-projects_session")?.startsWith(
-        `__Host-projects_session=${token};`,
-      ),
-    ).toBe(true);
-    expect(lineFor(body.setCookie, LEGACY_COOKIE_NAME)).toBeUndefined();
-  });
-
-  test("with a valid new cookie and an invalid old one nobody is signed in", async () => {
-    useEnv("production");
-    const { token } = await login();
-
-    const response = await app().handle(
-      withCookies("/me", {
-        "__Host-projects_session": token,
-        [LEGACY_COOKIE_NAME]: "stale",
-      }),
-    );
-    const body = await response.json();
-
-    expect(body.userId).toBeNull();
-  });
-
-  test("the per-person rate limiter counts the old cookie as the person's", async () => {
-    useEnv("production");
-    const { token } = await login();
-
-    const userId = await verifiedSessionUserIdForLimiter(
-      withCookies("/x", { [LEGACY_COOKIE_NAME]: token }),
-    );
-
-    expect(userId).toBe("1");
+    expect((await me({ projects_session: token })).userId).toBeNull();
   });
 });
 
@@ -303,5 +261,25 @@ describe("signing out", () => {
         expect.arrayContaining(["max-age=0", "path=/", "secure"]),
       );
     }
+  });
+
+  test.each([
+    ["only the session cookie", { "__Host-projects_session": "x" }],
+    ["only the old one", { [LEGACY_COOKIE_NAME]: "x" }],
+  ])("a sign-out with %s expires both names", async (_name, cookies) => {
+    useEnv("production");
+    const response = await app().handle(
+      withCookies("/logout", cookies, "POST"),
+    );
+    const { setCookie } = await response.json();
+    for (const name of ["__Host-projects_session", LEGACY_COOKIE_NAME])
+      expect(lineFor(setCookie, name)).toStartWith(`${name}=; Max-Age=0;`);
+  });
+
+  test("a sign-out that carried neither, as another site's form sends it, expires nothing", async () => {
+    useEnv("production");
+    const response = await app().handle(withCookies("/logout", {}, "POST"));
+    const { setCookie } = await response.json();
+    expect(setCookie).toEqual([]);
   });
 });

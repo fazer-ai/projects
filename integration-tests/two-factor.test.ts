@@ -12,7 +12,7 @@ import {
   TWO_FACTOR_MAX_ATTEMPTS,
   TWO_FACTOR_MAX_FAILURES_PER_DAY,
 } from "@/api/features/auth/two-factor.service";
-import { authPlugin, LEGACY_COOKIE_NAME } from "@/api/lib/auth";
+import { authPlugin, COOKIE_NAME } from "@/api/lib/auth";
 import { decryptJson } from "@/api/lib/crypto";
 import { passwordFingerprint } from "@/api/lib/password-fingerprint";
 import { totpAt, totpStep } from "@/api/lib/totp";
@@ -35,7 +35,7 @@ async function sessionFor(user: { id: bigint; passwordHash: string | null }) {
       new BunRequest("http://localhost/mint", { method: "POST" }),
     )
   ).text();
-  return `${LEGACY_COOKIE_NAME}=${token}`;
+  return `${COOKIE_NAME}=${token}`;
 }
 
 async function call(
@@ -63,8 +63,7 @@ async function call(
   const setCookie = res.headers.get("set-cookie");
   return {
     status: res.status,
-    session:
-      setCookie?.match(new RegExp(`${LEGACY_COOKIE_NAME}=[^;]+`))?.[0] ?? null,
+    session: setCookie?.match(new RegExp(`${COOKIE_NAME}=[^;]+`))?.[0] ?? null,
     json: text ? (JSON.parse(text) as Record<string, unknown>) : {},
   };
 }
@@ -248,7 +247,7 @@ describeIntegration("two-step verification", () => {
     const token = first.json.twoFactorToken as string;
 
     // NOTE: the pending token never passes as a session.
-    expect(await me(`${LEGACY_COOKIE_NAME}=${token}`)).toBeNull();
+    expect(await me(`${COOKIE_NAME}=${token}`)).toBeNull();
 
     const second = await call(null, "POST", "/auth/login/2fa", {
       token,
@@ -260,7 +259,7 @@ describeIntegration("two-step verification", () => {
 
   test("a session cookie is not a pending token", async () => {
     const { secret, step } = await enroll(ana);
-    const sessionValue = ana.cookie.slice(LEGACY_COOKIE_NAME.length + 1);
+    const sessionValue = ana.cookie.slice(COOKIE_NAME.length + 1);
     const r = await call(null, "POST", "/auth/login/2fa", {
       token: sessionValue,
       code: totpAt(secret, step),

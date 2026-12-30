@@ -49,7 +49,7 @@ async function call(
       headers: {
         ...(token
           ? {
-              cookie: `${LEGACY_COOKIE_NAME}=${token}; ${sessionCookieName()}=${token}`,
+              cookie: `${sessionCookieName()}=${token}`,
             }
           : {}),
         ...(init.hidden ? { [PAGE_HIDDEN_HEADER]: "1" } : {}),
@@ -67,9 +67,9 @@ async function call(
   };
   return {
     response,
-    cookie: set(LEGACY_COOKIE_NAME).value,
-    maxAge: set(LEGACY_COOKIE_NAME).maxAge,
-    renamed: set(sessionCookieName()).value,
+    cookie: set(sessionCookieName()).value,
+    maxAge: set(sessionCookieName()).maxAge,
+    legacy: set(LEGACY_COOKIE_NAME).value,
   };
 }
 async function me(token: string, hidden = false) {
@@ -130,8 +130,8 @@ describeIntegration("a session in use is extended (#1548)", () => {
   test("past a day it is extended under both names, as the same session, and only by /auth/me", async () => {
     const session = await aged(await signIn(), 20);
     expect((await call("/api/v1/me", session)).cookie).toBeNull();
-    const { cookie, maxAge, renamed } = await me(session);
-    expect(renamed).toBe(cookie);
+    const { cookie, maxAge, legacy } = await me(session);
+    expect(legacy).toBe(cookie);
     const [before, after] = [claimsOf(session), claimsOf(cookie as string)];
     expect(Math.abs(after.exp - now() - 30 * DAY)).toBeLessThan(60);
     expect(Math.abs(maxAge - 30 * DAY)).toBeLessThan(60);
@@ -240,7 +240,7 @@ describeIntegration("a session in use is extended (#1548)", () => {
       const ws = new BunWebSocket(
         `ws://localhost:${server.port}/api/realtime/echo`,
         {
-          headers: { Cookie: `${LEGACY_COOKIE_NAME}=${token}` },
+          headers: { Cookie: `${sessionCookieName()}=${token}` },
         } as unknown as string[],
       );
       const state: { code: number | null } = { code: null };

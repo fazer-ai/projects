@@ -19,7 +19,7 @@ const { protectedResourceMetadataUrl } = await import(
 const { MCP_TOOLS } = await import("@/api/features/mcp/mcp.tools");
 const { mcpMaxRequestBodySize } = await import("@/api/features/mcp/mcp.limits");
 const config = (await import("@/config")).default;
-const { authPlugin, BEARER_CHALLENGE, LEGACY_COOKIE_NAME } = await import(
+const { authPlugin, BEARER_CHALLENGE, COOKIE_NAME } = await import(
   "@/api/lib/auth"
 );
 const { generateApiKeyToken, hashApiKeyToken } = await import(
@@ -101,7 +101,7 @@ describe("the MCP controller", () => {
 
   test("a session cookie is not a credential here", async () => {
     const res = await post(TOOLS_LIST, {
-      Cookie: `${LEGACY_COOKIE_NAME}=whatever`,
+      Cookie: `${COOKIE_NAME}=whatever`,
     });
     expect(res.status).toBe(401);
     expect(mockApiKeyFindUnique).not.toHaveBeenCalled();

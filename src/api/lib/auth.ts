@@ -55,17 +55,15 @@ import { PAGE_HIDDEN_HEADER } from "@/shared/page-hidden";
 // Exported so tests can send a real session cookie without hardcoding a name
 // that `bun setup` rewrites.
 //
-// fazer-ai/projects#693: the session cookie is `__Host-projects_session` whenever it is `Secure`
-// (production). The prefix makes the browser refuse it unless it is `Secure`, has `Path=/` and no
+// fazer-ai/projects#693: the session cookie is `__Host-projects_session` in production
+// over HTTPS. The prefix makes the browser refuse it unless it is `Secure`, has `Path=/` and no
 // `Domain`, so no sibling `*.fazer.ai` application can set or overwrite the session. Over plain
-// HTTP (development) the name has no prefix: a browser drops a `__Host-` cookie that is not
-// `Secure`, and Safari refuses `Secure` on `http://localhost`.
+// HTTP the name has no prefix (`sessionCookieName`).
 export const COOKIE_BASE_NAME = "projects_session";
-const HOST_COOKIE_NAME = `__Host-${COOKIE_BASE_NAME}`;
-// NOTE: the name before #693. In the release that introduces the new name, this one is still the
-// session: it is the only name the previous release reads, so a rolling update or a rollback keeps
-// sign-in and sign-out consistent across both versions. The new name is written beside it with the
-// same token, and the next release (fazer-ai/projects#721) switches the reader to the new name.
+export const HOST_COOKIE_NAME = `__Host-${COOKIE_BASE_NAME}`;
+// NOTE: the name before #693, which nothing here reads any more (fazer-ai/projects#876): with no
+// prefix, a sibling application can plant it. It is still written on sign-in and cleared on sign-out
+// for one release, because it is the only name the previous release reads (rolling update, rollback).
 export const LEGACY_COOKIE_NAME = "projects_auth_token";
 
 // NOTE: fazer-ai/projects#1548 (docs/auth.md, "How long a session lasts"). A session ends
@@ -89,14 +87,19 @@ function endedSessionKeptUntil(): Date {
   return new Date((nowInSeconds() + SESSION_IDLE_S + DAY_S) * 1000);
 }
 
-// NOTE: read at call time, not at import, so the name and the `Secure` flag always come from the
-// same `config.env` and can never disagree.
+// NOTE: read at call time, not at import, so the name and the `Secure` flag come from the same
+// `config.env`: a prefixed name is always `Secure`.
 function secureSession(): boolean {
   return config.env === "production";
 }
 
+// NOTE: fazer-ai/projects#876. Safari drops a `__Host-` cookie at `http://localhost`, where it keeps a
+// `Secure` one with no prefix (measured on WebKit 27.2; Chromium 161 keeps both). So the image tried at
+// `http://localhost:3000`, which PUBLIC_URL then says, keeps its session under the name without it.
 export function sessionCookieName(): string {
-  return secureSession() ? HOST_COOKIE_NAME : COOKIE_BASE_NAME;
+  return secureSession() && config.publicUrl.toLowerCase().startsWith("https:")
+    ? HOST_COOKIE_NAME
+    : COOKIE_BASE_NAME;
 }
 
 // NOTE: the name in this process's environment, for tests and the API document. Request handling
@@ -114,20 +117,10 @@ function sessionCookieAttributes() {
 
 type CookieValues = Record<string, { value?: unknown } | undefined>;
 
-// NOTE: the session token a request carries, read from the legacy name during the transition
-// release (see LEGACY_COOKIE_NAME): a sign-out through the previous release clears only that name,
-// so a new-name cookie without it is a signed-out session, never one to resurrect. `mirrored` says
-// whether the new name already holds the same token. Shared with the rate limiter
-// (session-request.ts), so both sign in the same cookie.
-export function sessionTokenOf(jar: CookieValues): {
-  token: unknown;
-  mirrored: boolean;
-} {
-  const legacy = jar[LEGACY_COOKIE_NAME]?.value;
-  return {
-    token: legacy || undefined,
-    mirrored: Boolean(legacy) && jar[sessionCookieName()]?.value === legacy,
-  };
+// NOTE: the session token a request carries, from the session cookie alone. Shared with the rate
+// limiter (session-request.ts), so both sign in the same cookie.
+export function sessionTokenOf(jar: CookieValues): unknown {
+  return jar[sessionCookieName()]?.value || undefined;
 }
 
 type WritableCookie = {
@@ -139,8 +132,7 @@ type WritableCookie = {
 // no `Path`, so the browser scopes the deletion to the request's directory and keeps the `Path=/`
 // cookie, and a `__Host-` deletion without `Secure` and `Path=/` is refused outright.
 function expireCookie(cookie: WritableCookie | undefined): void {
-  if (!cookie || cookie.value === undefined) return;
-  cookie.set({
+  cookie?.set({
     ...sessionCookieAttributes(),
     value: "",
     maxAge: 0,
@@ -334,9 +326,8 @@ export const authPlugin = new Elysia({ name: "auth" })
     }),
   )
   .derive({ as: "global" }, ({ jwt, cookie, request, server }) => {
-    // NOTE: fazer-ai/projects#693. For one release the session is written under both names, so a
-    // replica of the previous release (rolling update, rollback) still recognizes a sign-in or an
-    // extension made here. The release after this one stops writing the legacy one.
+    // NOTE: fazer-ai/projects#876. Also under the old name for one more release (see
+    // LEGACY_COOKIE_NAME), an extension like a sign-in.
     const writeSessionCookies = (token: string, maxAge: number): void => {
       for (const name of [sessionCookieName(), LEGACY_COOKIE_NAME])
         cookie[name]?.set({
@@ -351,10 +342,7 @@ export const authPlugin = new Elysia({ name: "auth" })
       // with a Bearer header: the Bearer wins on the cookie-only routes too, as in
       // `resolvePrincipal`. The rate limiter reads the request through the same function, so it
       // counts exactly the sessions this accepts.
-      const { token, mirrored } = sessionTokenOf(cookie);
-      // NOTE: fazer-ai/projects#693. A new-name cookie left without the legacy one was signed out
-      // through the previous release (which clears only the legacy name): it is cleared, not used.
-      if (!token) expireCookie(cookie[sessionCookieName()]);
+      const token = sessionTokenOf(cookie);
       const claims = await sessionClaimsOfRequest(request, token);
       if (claims === null) return null;
       const { userId } = claims;
@@ -407,19 +395,6 @@ export const authPlugin = new Elysia({ name: "auth" })
       // NOTE: a token signed under another password is a revoked session (fazer-ai/projects#632): the
       // reason someone resets a password is usually that a session leaked.
       if (!sessionPasswordMatches(claims.pwd, user.passwordHash)) return null;
-      // NOTE: fazer-ai/projects#693. The new name mirrors the legacy session with the same token,
-      // so the release that switches the reader to it (#721) signs nobody out. The legacy cookie
-      // stays: a replica of the previous release reads only that name.
-      if (!mirrored) {
-        cookie[sessionCookieName()]?.set({
-          ...sessionCookieAttributes(),
-          value: token,
-          // NOTE: fazer-ai/projects#1548, the token's own end, never a new one.
-          ...(claims.expiresAt === null
-            ? {}
-            : { maxAge: claims.expiresAt - nowInSeconds() }),
-        });
-      }
       // NOTE: fazer-ai/projects#648. A session acts in organization 1 until the slug routes (S6);
       // the cookie-shaped routes (`/auth/me`) read the person's membership in it.
       setOrganization(DEFAULT_ORGANIZATION_ID, user.id);
@@ -567,7 +542,7 @@ export const authPlugin = new Elysia({ name: "auth" })
         if (!session) return null;
         // NOTE: a page nobody is looking at must not keep a session alive.
         if (request.headers.has(PAGE_HIDDEN_HEADER)) return session.user;
-        const { token } = sessionTokenOf(cookie);
+        const token = sessionTokenOf(cookie);
         try {
           const payload = (await jwt.verify(token as string)) as
             | JWTPayload
@@ -598,7 +573,7 @@ export const authPlugin = new Elysia({ name: "auth" })
         userId: bigint;
         sessionId: string;
       } | null> {
-        const claims = await sessionClaimsOf(sessionTokenOf(cookie).token);
+        const claims = await sessionClaimsOf(sessionTokenOf(cookie));
         if (!claims) return null;
         const { userId, sessionId } = claims;
         try {
@@ -623,8 +598,12 @@ export const authPlugin = new Elysia({ name: "auth" })
         return { userId, sessionId };
       },
       clearAuthCookie() {
-        expireCookie(cookie[sessionCookieName()]);
-        expireCookie(cookie[LEGACY_COOKIE_NAME]);
+        // NOTE: both names whenever the request carried one, so a sign-out ends with neither, and none
+        // when it carried none: a page on another site can post here, `SameSite=Lax` keeps the cookies
+        // out of that request but not the answer's expiry out of the browser.
+        const names = [sessionCookieName(), LEGACY_COOKIE_NAME];
+        if (!names.some((name) => cookie[name]?.value)) return;
+        for (const name of names) expireCookie(cookie[name]);
       },
       // NOTE: The browser session only. Kept for the /auth routes, which are cookie-shaped by
       // definition; everything under /api/v1 goes through `resolvePrincipal`.

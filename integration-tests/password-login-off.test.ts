@@ -3,7 +3,7 @@ import { Elysia } from "elysia";
 import api from "@/api";
 import { hashPassword } from "@/api/features/auth/auth.service";
 import { completeSetup } from "@/api/features/auth/setup.service";
-import { authPlugin, LEGACY_COOKIE_NAME } from "@/api/lib/auth";
+import { authPlugin, COOKIE_NAME } from "@/api/lib/auth";
 import config from "@/config";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import { withNativeResponse } from "@/tests/utils/native-response";
@@ -29,7 +29,7 @@ async function sessionFor(
       new BunRequest("http://localhost/mint", { method: "POST" }),
     )
   ).text();
-  return `${LEGACY_COOKIE_NAME}=${token}`;
+  return `${COOKIE_NAME}=${token}`;
 }
 
 async function call(

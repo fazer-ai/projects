@@ -9,7 +9,7 @@ import {
 import { Elysia } from "elysia";
 import { upsertGoogleUser } from "@/api/features/auth/google.service";
 import { completeSetup } from "@/api/features/auth/setup.service";
-import { authPlugin, LEGACY_COOKIE_NAME } from "@/api/lib/auth";
+import { authPlugin, COOKIE_NAME } from "@/api/lib/auth";
 import { clearMailOutbox, mailOutbox } from "@/api/lib/mail";
 import config from "@/config";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
@@ -77,7 +77,7 @@ async function passwordSession(user: {
       }),
     }),
   );
-  return `${LEGACY_COOKIE_NAME}=${await res.text()}`;
+  return `${COOKIE_NAME}=${await res.text()}`;
 }
 
 async function sessionEmail(cookie: string): Promise<string | null> {

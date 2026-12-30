@@ -1,9 +1,5 @@
 import { Elysia } from "elysia";
-import {
-  authPlugin,
-  LEGACY_COOKIE_NAME,
-  type SignInMethod,
-} from "@/api/lib/auth";
+import { authPlugin, COOKIE_NAME, type SignInMethod } from "@/api/lib/auth";
 import { createDefaultAgent } from "@/shared/default-agent";
 import { DEFAULT_ORGANIZATION_ID } from "@/shared/organizations";
 import { prisma } from "@/tests/utils/integration-db";
@@ -159,7 +155,7 @@ export async function sessionCookieFor(
     }),
   );
   const { token } = (await res.json()) as { token: string };
-  return `${LEGACY_COOKIE_NAME}=${token}`;
+  return `${COOKIE_NAME}=${token}`;
 }
 
 // NOTE: A person has no keys of their own (fazer-ai/projects#80): this mints a key for one of

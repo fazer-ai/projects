@@ -14,7 +14,7 @@ import {
 
 await setupPrismaMock();
 
-const { authPlugin, LEGACY_COOKIE_NAME } = await import("@/api/lib/auth");
+const { authPlugin, COOKIE_NAME } = await import("@/api/lib/auth");
 const {
   rateLimitMiddleware,
   sessionRateLimitMiddleware,
@@ -54,7 +54,7 @@ const signed = (
 
 const get = (token?: string, path = "/api/health") =>
   new BunRequest(`http://localhost${path}`, {
-    headers: token ? { cookie: `${LEGACY_COOKIE_NAME}=${token}` } : {},
+    headers: token ? { cookie: `${COOKIE_NAME}=${token}` } : {},
   });
 
 const heads = (res: Response) => ({
@@ -145,7 +145,7 @@ describe("per-person rate limiting (fazer-ai/projects#300)", () => {
     const post = (token: string) =>
       new BunRequest("http://localhost/api/auth/google", {
         method: "POST",
-        headers: { cookie: `${LEGACY_COOKIE_NAME}=${token}` },
+        headers: { cookie: `${COOKIE_NAME}=${token}` },
       });
     expect((await instance.handle(post(ana))).status).toBe(200);
     expect((await instance.handle(post(bia))).status).toBe(200);
@@ -189,7 +189,7 @@ describe("per-person rate limiting (fazer-ai/projects#300)", () => {
     const both = () =>
       new BunRequest("http://localhost/api/health", {
         headers: {
-          cookie: `${LEGACY_COOKIE_NAME}=${ana}`,
+          cookie: `${COOKIE_NAME}=${ana}`,
           Authorization: "Bearer fzp_unknown",
         },
       });
@@ -218,7 +218,7 @@ describe("per-person rate limiting (fazer-ai/projects#300)", () => {
       await instance.handle(
         new BunRequest("http://localhost/api/health", {
           headers: {
-            cookie: `other=1; ${LEGACY_COOKIE_NAME}=${ana}; theme=dark`,
+            cookie: `other=1; ${COOKIE_NAME}=${ana}; theme=dark`,
           },
         }),
       ),
@@ -227,7 +227,7 @@ describe("per-person rate limiting (fazer-ai/projects#300)", () => {
     const empty = heads(
       await instance.handle(
         new BunRequest("http://localhost/api/health", {
-          headers: { cookie: `${LEGACY_COOKIE_NAME}=` },
+          headers: { cookie: `${COOKIE_NAME}=` },
         }),
       ),
     );
@@ -283,21 +283,21 @@ describe("the limiter and getAuthUser() agree on who a cookie signs in", () => {
       .setExpirationTime("7d")
       .sign(new TextEncoder().encode(config.jwtSecret));
     const headers: Record<string, string> = {
-      plain: `${LEGACY_COOKIE_NAME}=${real}`,
-      dotsEncodedOnce: `${LEGACY_COOKIE_NAME}=${real.replaceAll(".", "%2E")}`,
-      dotsEncodedTwice: `${LEGACY_COOKIE_NAME}=${real.replaceAll(".", "%252E")}`,
-      quoted: `${LEGACY_COOKIE_NAME}="${real}"`,
-      amongOthers: `a=1; ${LEGACY_COOKIE_NAME}=${real}; b=2`,
-      repeated: `${LEGACY_COOKIE_NAME}=${real}; ${LEGACY_COOKIE_NAME}=garbage`,
-      repeatedGarbageFirst: `${LEGACY_COOKIE_NAME}=garbage; ${LEGACY_COOKIE_NAME}=${real}`,
-      numericUserId: `${LEGACY_COOKIE_NAME}=${numeric}`,
-      hs512: `${LEGACY_COOKIE_NAME}=${hs512}`,
-      forged: `${LEGACY_COOKIE_NAME}=${await signed("not-the-secret", { userId: "1" }, "7d")}`,
-      expired: `${LEGACY_COOKIE_NAME}=${await signed(config.jwtSecret, { userId: "1" }, now - 60)}`,
-      nonNumericUserId: `${LEGACY_COOKIE_NAME}=${await signed(config.jwtSecret, { userId: "x" }, "7d")}`,
-      jsonValue: `${LEGACY_COOKIE_NAME}=${encodeURIComponent('{"userId":"1"}')}`,
-      badPercentEncoding: `${LEGACY_COOKIE_NAME}=%E0%A4%A`,
-      empty: `${LEGACY_COOKIE_NAME}=`,
+      plain: `${COOKIE_NAME}=${real}`,
+      dotsEncodedOnce: `${COOKIE_NAME}=${real.replaceAll(".", "%2E")}`,
+      dotsEncodedTwice: `${COOKIE_NAME}=${real.replaceAll(".", "%252E")}`,
+      quoted: `${COOKIE_NAME}="${real}"`,
+      amongOthers: `a=1; ${COOKIE_NAME}=${real}; b=2`,
+      repeated: `${COOKIE_NAME}=${real}; ${COOKIE_NAME}=garbage`,
+      repeatedGarbageFirst: `${COOKIE_NAME}=garbage; ${COOKIE_NAME}=${real}`,
+      numericUserId: `${COOKIE_NAME}=${numeric}`,
+      hs512: `${COOKIE_NAME}=${hs512}`,
+      forged: `${COOKIE_NAME}=${await signed("not-the-secret", { userId: "1" }, "7d")}`,
+      expired: `${COOKIE_NAME}=${await signed(config.jwtSecret, { userId: "1" }, now - 60)}`,
+      nonNumericUserId: `${COOKIE_NAME}=${await signed(config.jwtSecret, { userId: "x" }, "7d")}`,
+      jsonValue: `${COOKIE_NAME}=${encodeURIComponent('{"userId":"1"}')}`,
+      badPercentEncoding: `${COOKIE_NAME}=%E0%A4%A`,
+      empty: `${COOKIE_NAME}=`,
     };
     const seen: Record<
       string,
@@ -350,8 +350,8 @@ describe("the limiter and both kinds of route agree on mixed credentials", () =>
           : null,
       ),
     );
-    const cookie = `${LEGACY_COOKIE_NAME}=${await sessionOf(7)}`;
-    const forged = `${LEGACY_COOKIE_NAME}=${await signed("not-the-secret", { userId: "7" }, "7d")}`;
+    const cookie = `${COOKIE_NAME}=${await sessionOf(7)}`;
+    const forged = `${COOKIE_NAME}=${await signed("not-the-secret", { userId: "7" }, "7d")}`;
     const cases: Record<string, Record<string, string>> = {
       validCookieInvalidBearer: { cookie, authorization: "Bearer fzp_invalid" },
       validCookieEmptyBearer: { cookie, authorization: "Bearer" },
@@ -443,7 +443,7 @@ describe("the limiter and both kinds of route agree on mixed credentials", () =>
     const guarded = new Elysia()
       .use(authPlugin)
       .get("/auth-only", () => ({ ok: true }), { requireAuth: true });
-    const cookie = `${LEGACY_COOKIE_NAME}=${await sessionOf(7)}`;
+    const cookie = `${COOKIE_NAME}=${await sessionOf(7)}`;
     const statuses: Record<string, number> = {};
     for (const [name, headers] of Object.entries({
       cookieOnly: { cookie } as Record<string, string>,
@@ -536,7 +536,7 @@ describe("the real app at its default budgets", () => {
   test("two signed-in people on one IP at 250 requests each get no 429", () => {
     const script = `
       const { SignJWT } = await import("jose");
-      const { LEGACY_COOKIE_NAME } = await import("./src/api/lib/auth.ts");
+      const { COOKIE_NAME } = await import("./src/api/lib/auth.ts");
       const app = (await import("./src/app.ts")).default;
       const key = new TextEncoder().encode(process.env.JWT_SECRET);
       const mint = (id) => new SignJWT({ userId: String(id), email: null, role: "USER" })
@@ -546,7 +546,7 @@ describe("the real app at its default budgets", () => {
       for (let i = 0; i < 250; i++) {
         for (const token of tokens) {
           const res = await app.handle(new Request("http://localhost/api/health", {
-            headers: { cookie: LEGACY_COOKIE_NAME + "=" + token },
+            headers: { cookie: COOKIE_NAME + "=" + token },
           }));
           counts[res.status] = (counts[res.status] ?? 0) + 1;
         }

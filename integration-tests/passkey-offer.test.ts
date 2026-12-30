@@ -4,11 +4,7 @@ import api from "@/api";
 import { hashPassword } from "@/api/features/auth/auth.service";
 import { completeSetup } from "@/api/features/auth/setup.service";
 import { PASSKEY_OFFER } from "@/api/features/passkeys/offer";
-import {
-  authPlugin,
-  LEGACY_COOKIE_NAME,
-  type SignInMethod,
-} from "@/api/lib/auth";
+import { authPlugin, COOKIE_NAME, type SignInMethod } from "@/api/lib/auth";
 import { totpAt, totpStep } from "@/api/lib/totp";
 import config from "@/config";
 import { fakeAuthenticator } from "@/tests/utils/fake-authenticator";
@@ -47,8 +43,7 @@ async function call(
   const setCookie = res.headers.get("set-cookie");
   return {
     status: res.status,
-    session:
-      setCookie?.match(new RegExp(`${LEGACY_COOKIE_NAME}=[^;]+`))?.[0] ?? null,
+    session: setCookie?.match(new RegExp(`${COOKIE_NAME}=[^;]+`))?.[0] ?? null,
     json: text ? (JSON.parse(text) as Record<string, unknown>) : {},
   };
 }
@@ -126,7 +121,7 @@ async function sessionVia(
       new BunRequest("http://localhost/mint", { method: "POST" }),
     )
   ).text();
-  return `${LEGACY_COOKIE_NAME}=${token}`;
+  return `${COOKIE_NAME}=${token}`;
 }
 
 // NOTE: the app clock is moved from here, but a passkey sign-in records its

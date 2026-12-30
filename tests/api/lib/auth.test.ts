@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { Elysia } from "elysia";
 import { SignJWT } from "jose";
 import type { UserRole } from "@/../generated/prisma/client";
-import { authPlugin, LEGACY_COOKIE_NAME } from "@/api/lib/auth";
+import { authPlugin, COOKIE_NAME } from "@/api/lib/auth";
 import config from "@/config";
 import { stubModule } from "@/tests/utils/stub-module";
 
@@ -18,7 +18,7 @@ function cookieRequest(
 ): Request {
   return new BunRequest(url, {
     ...init,
-    headers: { ...init.headers, Cookie: `${LEGACY_COOKIE_NAME}=${token}` },
+    headers: { ...init.headers, Cookie: `${COOKIE_NAME}=${token}` },
   });
 }
 
@@ -255,7 +255,7 @@ describe("authPlugin", () => {
     test("the request actually carries the cookie", () => {
       const request = cookieRequest("http://localhost/x", "abc");
 
-      expect(request.headers.get("cookie")).toBe(`${LEGACY_COOKIE_NAME}=abc`);
+      expect(request.headers.get("cookie")).toBe(`${COOKIE_NAME}=abc`);
     });
 
     async function mintToken(role: "USER" | "ADMIN"): Promise<string> {

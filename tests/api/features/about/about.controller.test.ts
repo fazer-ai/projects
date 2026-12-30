@@ -11,7 +11,7 @@ setupPrismaMock();
 const { aboutController } = await import(
   "@/api/features/about/about.controller"
 );
-const { authPlugin, LEGACY_COOKIE_NAME } = await import("@/api/lib/auth");
+const { authPlugin, COOKIE_NAME } = await import("@/api/lib/auth");
 const { collectDependencyNotices } = await import(
   "@/../scripts/lib/dependency-notices"
 );
@@ -25,7 +25,7 @@ async function mintCookie(): Promise<string> {
   const res = await minter.handle(
     new BunRequest("http://localhost/mint", { method: "POST" }),
   );
-  return `${LEGACY_COOKIE_NAME}=${await res.text()}`;
+  return `${COOKIE_NAME}=${await res.text()}`;
 }
 
 const app = new Elysia().use(aboutController);

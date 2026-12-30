@@ -29,7 +29,7 @@ import {
   resetPasswordPruneInterval,
   startDuePasswordPrune,
 } from "@/api/features/auth/password-budget.service";
-import { authPlugin, LEGACY_COOKIE_NAME } from "@/api/lib/auth";
+import { authPlugin, COOKIE_NAME } from "@/api/lib/auth";
 import { localeMiddleware } from "@/api/middlewares/locale";
 import { strictRateLimitMiddleware } from "@/api/middlewares/rateLimit";
 import app from "@/app";
@@ -65,7 +65,7 @@ async function sessionFor(user: { id: bigint; passwordHash: string | null }) {
       new BunRequest("http://localhost/mint", { method: "POST" }),
     )
   ).text();
-  return `${LEGACY_COOKIE_NAME}=${token}`;
+  return `${COOKIE_NAME}=${token}`;
 }
 
 async function call(
@@ -90,8 +90,7 @@ async function call(
   const setCookie = res.headers.get("set-cookie");
   return {
     status: res.status,
-    session:
-      setCookie?.match(new RegExp(`${LEGACY_COOKIE_NAME}=[^;]+`))?.[0] ?? null,
+    session: setCookie?.match(new RegExp(`${COOKIE_NAME}=[^;]+`))?.[0] ?? null,
     json: text ? (JSON.parse(text) as Record<string, unknown>) : {},
     limits: limitHeaders(res.headers),
   };

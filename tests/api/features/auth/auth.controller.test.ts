@@ -32,7 +32,7 @@ const { completeSetup, initSetupState } = await import(
   "@/api/features/auth/setup.service"
 );
 
-const { authPlugin, LEGACY_COOKIE_NAME } = await import("@/api/lib/auth");
+const { authPlugin, COOKIE_NAME } = await import("@/api/lib/auth");
 
 // NOTE: Ported from bunfire#251. The session cookie travels on Bun's native Request: happy-dom's
 // drops `Cookie` as a forbidden header (see docs/testing.md), and treaty builds on the global one.
@@ -61,7 +61,7 @@ async function authedJson(
       method,
       headers: {
         "content-type": "application/json",
-        Cookie: `${LEGACY_COOKIE_NAME}=${token}`,
+        Cookie: `${COOKIE_NAME}=${token}`,
       },
       body: JSON.stringify(body),
     }),

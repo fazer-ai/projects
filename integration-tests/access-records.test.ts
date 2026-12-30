@@ -12,7 +12,7 @@ import {
 } from "@/api/features/core/access-records/access-records.jobs";
 import { runPlanner } from "@/api/features/core/jobs/jobs.service";
 import { registerAppJobs } from "@/api/jobs";
-import { LEGACY_COOKIE_NAME } from "@/api/lib/auth";
+import { COOKIE_NAME } from "@/api/lib/auth";
 import { backgroundSettled } from "@/api/lib/background";
 import { runInOrganization } from "@/api/lib/org-context";
 import { DEFAULT_ORGANIZATION_ID } from "@/shared/organizations";
@@ -70,7 +70,7 @@ async function login(email: string, headers: Record<string, string> = {}) {
   });
   const cookie = response.headers
     .get("set-cookie")
-    ?.match(new RegExp(`${LEGACY_COOKIE_NAME}=[^;]+`))?.[0];
+    ?.match(new RegExp(`${COOKIE_NAME}=[^;]+`))?.[0];
   return { status: response.status, cookie };
 }
 

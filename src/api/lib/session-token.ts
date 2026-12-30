@@ -29,8 +29,6 @@ export interface SessionClaims {
   // NOTE: fazer-ai/projects#1548. What a sign-out records (`ended_sessions`) and what every extended
   // copy of the cookie keeps.
   sessionId: string;
-  // NOTE: seconds; null for a token with no expiry, which the app never signs.
-  expiresAt: number | null;
 }
 
 // NOTE: fazer-ai/projects#1548. A token from before sessions had an id is named by what it says: the
@@ -59,7 +57,6 @@ export async function sessionClaimsOf(
       authMethod: payload.auth_method,
       authTime: payload.auth_time,
       sessionId: sessionIdOf(payload.jti, token),
-      expiresAt: typeof payload.exp === "number" ? payload.exp : null,
     };
   } catch {
     // NOTE: a non-numeric subject is a forged or legacy token shape, not a session.

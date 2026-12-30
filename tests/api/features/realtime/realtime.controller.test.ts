@@ -19,7 +19,7 @@ const { realtimeController } = await import(
 const { closeUserSockets, publishStatusesChange, setPublisher, socketUserIds } =
   await import("@/api/features/realtime/realtime.service");
 const { backgroundSettled } = await import("@/api/lib/background");
-const { LEGACY_COOKIE_NAME } = await import("@/api/lib/auth");
+const { COOKIE_NAME } = await import("@/api/lib/auth");
 
 // NOTE: tests/happy-dom.ts captures Bun's native WebSocket and Response classes
 // before happy-dom replaces them globally. Bun.serve needs the native
@@ -143,7 +143,7 @@ describe("a person's open sockets can be closed by the server", () => {
       options?: { headers?: Record<string, string> },
     ) => WebSocket;
     const ws = new WS(baseUrl, {
-      headers: { Cookie: `${LEGACY_COOKIE_NAME}=${token}` },
+      headers: { Cookie: `${COOKIE_NAME}=${token}` },
     });
     const closed = new Promise<number>((resolve, reject) => {
       const timeout = setTimeout(
@@ -205,7 +205,7 @@ describe("a person's open sockets can be closed by the server", () => {
       options?: { headers?: Record<string, string> },
     ) => WebSocket;
     const ws = new WS(baseUrl, {
-      headers: { Cookie: `${LEGACY_COOKIE_NAME}=${token}` },
+      headers: { Cookie: `${COOKIE_NAME}=${token}` },
     });
     const code = await new Promise<number>((resolve, reject) => {
       const timeout = setTimeout(
@@ -246,7 +246,7 @@ describe("a person's open sockets can be closed by the server", () => {
       options?: { headers?: Record<string, string> },
     ) => WebSocket;
     const ws = new WS(baseUrl, {
-      headers: { Cookie: `${LEGACY_COOKIE_NAME}=${token}` },
+      headers: { Cookie: `${COOKIE_NAME}=${token}` },
     });
     const code = await new Promise<number>((resolve, reject) => {
       const timeout = setTimeout(
@@ -293,7 +293,7 @@ describe("a person's open sockets can be closed by the server", () => {
       options?: { headers?: Record<string, string> },
     ) => WebSocket;
     const ws = new WS(baseUrl, {
-      headers: { Cookie: `${LEGACY_COOKIE_NAME}=${token}` },
+      headers: { Cookie: `${COOKIE_NAME}=${token}` },
     });
     try {
       const code = await new Promise<number>((resolve, reject) => {
@@ -340,7 +340,7 @@ describe("a person's open sockets can be closed by the server", () => {
       options?: { headers?: Record<string, string> },
     ) => WebSocket;
     const ws = new WS(baseUrl, {
-      headers: { Cookie: `${LEGACY_COOKIE_NAME}=${token}` },
+      headers: { Cookie: `${COOKIE_NAME}=${token}` },
     });
     const heard: string[] = [];
     ws.addEventListener("message", (event) => heard.push(String(event.data)));
@@ -391,7 +391,7 @@ describe("what a client sends through the socket", () => {
         options?: { headers?: Record<string, string> },
       ) => WebSocket & { ping(): void };
       const ws = new WS(baseUrl, {
-        headers: { Cookie: `${LEGACY_COOKIE_NAME}=${token}` },
+        headers: { Cookie: `${COOKIE_NAME}=${token}` },
       });
       const heard: string[] = [];
       ws.addEventListener("message", (event) =>

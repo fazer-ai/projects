@@ -1576,8 +1576,8 @@
       "sessionCookie": {
         "type": "apiKey",
         "in": "cookie",
-        "name": "projects_auth_token",
-        "description": "Session JWT set by the sign-in routes in an HttpOnly cookie. The same token is written to `projects_auth_token` and to `__Host-projects_session` in production or `projects_session` elsewhere. `bun setup` renames both cookies for each project."
+        "name": "__Host-projects_session",
+        "description": "Session JWT set by the sign-in routes in an HttpOnly cookie, `__Host-projects_session` in production over HTTPS and `projects_session` elsewhere. `bun setup` renames the cookie for each project."
       },
       "bearerToken": {
         "type": "http",
