@@ -3,8 +3,7 @@
 // date, which erases the account (`account-erasure.ts`) and hands the organizations where the person
 // was alone to the organization's own purge (#885), due at once.
 
-import type { DeletionRequest } from "@/../generated/prisma/client";
-import { deleteObject } from "@/api/features/attachments/attachments.storage";
+import { type DeletionRequest, Prisma } from "@/../generated/prisma/client";
 import {
   type JobHandler,
   registerJobHandler,
@@ -28,13 +27,12 @@ import {
   dueAtAfterWarning,
 } from "@/api/features/deletion/deletion.rules";
 import {
-  DELETION_OBJECT_TIMEOUT_MS,
-  DELETION_OBJECTS_BATCH,
-  DELETION_OBJECTS_PASS_BUDGET_MS,
   DELETION_OBJECTS_RETRY_MS,
-  secondPassAfter,
-  withDeadline,
-} from "@/api/features/deletion/organization-deletion.jobs";
+  deleteKeysOf,
+  type KeysOwner,
+  retryIfItPasses,
+} from "@/api/features/deletion/deletion-objects";
+import { secondPassAfter } from "@/api/features/deletion/organization-deletion.jobs";
 import {
   deletionJobKey,
   ORGANIZATION_DELETION_KIND,
@@ -511,55 +509,15 @@ const runWarning: JobHandler = async (job, { now }) => {
   }
 };
 
-// NOTE: one pass over the request's keys from where it stands, saved batch by batch as a compare-and-set
-// on the position and on the pass (`objects_first_deleted_at` null for the first). A key the bucket
-// refuses stops the pass, to be tried again.
-async function deleteKeysOfAccount(
-  requestId: bigint,
-  first: boolean,
-  keys: string[],
-  done: number,
-): Promise<"complete" | "failed" | "lost" | "paused"> {
-  const started = Date.now();
-  let position = done;
-  while (position < keys.length) {
-    // NOTE: Codex r6 on #962. A pass stops at the purge's budget and the job comes back at once from
-    // the saved position, so a run never outlives its claim.
-    if (Date.now() - started >= DELETION_OBJECTS_PASS_BUDGET_MS)
-      return "paused";
-    const batch = keys.slice(position, position + DELETION_OBJECTS_BATCH);
-    const results = await Promise.allSettled(
-      batch.map((key) =>
-        withDeadline(deleteObject(key), DELETION_OBJECT_TIMEOUT_MS),
-      ),
-    );
-    const refused = results.findIndex((r) => r.status === "rejected");
-    const advanced = refused === -1 ? batch.length : refused;
-    if (advanced > 0) {
-      const { count } = await instanceTransaction((tx) =>
-        tx.deletionRequest.updateMany({
-          where: {
-            id: requestId,
-            objectsDone: position,
-            objectsDeletedAt: null,
-            objectsFirstDeletedAt: first ? null : { not: null },
-          },
-          data: { objectsDone: position + advanced },
-        }),
-      );
-      if (count !== 1) return "lost";
-      position += advanced;
-    }
-    if (refused !== -1) {
-      logger.warn(
-        { err: (results[refused] as PromiseRejectedResult).reason },
-        "account deletion: a file was not deleted from the bucket; the next pass tries again",
-      );
-      return "failed";
-    }
-  }
-  return "complete";
-}
+// NOTE: the account's keys, read and written across organizations, since the request names none. Both
+// passes come after the execution, and the first one's end is stamped on the request.
+const ACCOUNT_KEYS: KeysOwner = {
+  label: "account deletion",
+  run: instanceTransaction,
+  inPass: (pass) =>
+    Prisma.sql`subject = 'account' AND executed_at IS NOT NULL
+      AND (objects_first_deleted_at IS NULL) = ${pass === "first"}`,
+};
 
 // NOTE: the two passes over the files of the person's Pessoal: the first right after the execution, the
 // second a day after the last moment an upload URL of them could still write (`objects_second_pass_at`),
@@ -577,67 +535,38 @@ export async function deleteAccountObjects(
         executedAt: { not: null },
         objectsDeletedAt: null,
       },
+      select: { objectsFirstDeletedAt: true, objectsSecondPassAt: true },
     }),
   );
   if (!row) return { done: true };
-  const retry = {
-    done: false,
-    runAt: new Date(now.getTime() + DELETION_OBJECTS_RETRY_MS),
-  };
-  const current = bucketOf(config.attachments);
-  // NOTE: Codex r6 on #962. A request executed with attachments off is bound to the first bucket
-  // configured after; one already bound waits for its own.
-  let bound = row.objectsBucket;
-  if (bound === null && current !== null) {
-    await instanceTransaction((tx) =>
-      tx.deletionRequest.updateMany({
-        where: { id: requestId, objectsBucket: null },
-        data: { objectsBucket: current },
-      }),
-    );
-    bound =
-      (
-        await instanceTransaction((tx) =>
-          tx.deletionRequest.findUnique({
-            where: { id: requestId },
-            select: { objectsBucket: true },
-          }),
-        )
-      )?.objectsBucket ?? null;
-  }
-  if (!config.attachments || current !== bound) {
-    logger.warn(
-      { requestId: requestId.toString(), bound: row.objectsBucket, current },
-      "account deletion: the bucket of the files is not configured; they wait",
-    );
-    return retry;
-  }
   const first = row.objectsFirstDeletedAt === null;
   const secondAt = row.objectsSecondPassAt ?? now;
   if (!first && now < secondAt) return { done: false, runAt: secondAt };
-  const pass = await deleteKeysOfAccount(
+  const pass = await deleteKeysOf(
+    ACCOUNT_KEYS,
     requestId,
-    first,
-    row.objectKeys,
-    row.objectsDone,
+    first ? "first" : "second",
   );
-  if (pass === "failed") return retry;
-  // NOTE: Codex r6 on #962. Another run moved the position: this one stops, and the next read says
-  // whether there is work left.
-  if (pass === "lost" || pass === "paused") return { done: false, runAt: now };
-  await instanceTransaction((tx) =>
-    tx.deletionRequest.updateMany({
-      where: {
-        id: requestId,
-        objectsDeletedAt: null,
-        objectsDone: row.objectKeys.length,
-        objectsFirstDeletedAt: first ? null : { not: null },
-      },
-      data: first
-        ? { objectsFirstDeletedAt: now, objectsDone: 0 }
-        : { objectKeys: [], objectsDone: 0, objectsDeletedAt: now },
-    }),
+  if (pass === "failed")
+    return {
+      done: false,
+      runAt: new Date(now.getTime() + DELETION_OBJECTS_RETRY_MS),
+    };
+  if (pass === "paused") return { done: false, runAt: now };
+  const settled = await instanceTransaction((tx) =>
+    first
+      ? tx.$executeRaw`
+          UPDATE deletion_requests SET objects_first_deleted_at = ${now}, objects_done = 0
+          WHERE id = ${requestId} AND objects_deleted_at IS NULL AND ${ACCOUNT_KEYS.inPass("first")}
+            AND objects_done = cardinality(object_keys)`
+      : tx.$executeRaw`
+          UPDATE deletion_requests
+          SET object_keys = ARRAY[]::text[], objects_done = 0, objects_deleted_at = ${now}
+          WHERE id = ${requestId} AND objects_deleted_at IS NULL AND ${ACCOUNT_KEYS.inPass("second")}
+            AND objects_done = cardinality(object_keys)`,
   );
+  // NOTE: another run moved the list meanwhile: the next read says whether there is work left.
+  if (settled !== 1) return { done: false, runAt: now };
   return first ? { done: false, runAt: secondAt } : { done: true };
 }
 
@@ -654,21 +583,18 @@ function requestOf(raw: unknown): bigint | null {
 const runObjects: JobHandler = async (job, { now }) => {
   const requestId = requestOf(job.payload);
   if (requestId === null) return { result: "fail", error: "bad payload" };
-  const payload = { requestId };
   try {
-    const step = await deleteAccountObjects(payload.requestId, now);
+    const step = await deleteAccountObjects(requestId, now);
     return step.done || !step.runAt
       ? { result: "done" }
       : { result: "reschedule", runAt: step.runAt };
   } catch (error) {
-    logger.warn(
-      { err: error, requestId: payload.requestId.toString() },
-      "account deletion: the pass over the bucket failed, trying again later",
+    return retryIfItPasses(
+      error,
+      job,
+      now,
+      "account deletion: the pass over the bucket",
     );
-    return {
-      result: "reschedule",
-      runAt: new Date(now.getTime() + DELETION_OBJECTS_RETRY_MS),
-    };
   }
 };
 

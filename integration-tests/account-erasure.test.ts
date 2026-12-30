@@ -31,6 +31,7 @@ import config from "@/config";
 import { isErasedHandle } from "@/shared/handles";
 import { lockOrganization } from "@/shared/organizations";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
+import { installNativeAbortSignal } from "@/tests/utils/native-abort-signal";
 import {
   bucket,
   bucketUp,
@@ -152,7 +153,9 @@ async function traces(ids: bigint[], texts: string[]) {
 }
 
 describeIntegration("account erasure at the due date", () => {
+  let restoreAbortSignal: () => void;
   beforeEach(async () => {
+    restoreAbortSignal = installNativeAbortSignal();
     config.organizationsMode = "multi";
     await backgroundSettled();
     clearMailOutbox();
@@ -161,6 +164,7 @@ describeIntegration("account erasure at the due date", () => {
     await prisma.$executeRaw`DELETE FROM jobs WHERE kind LIKE 'account_deletion%' OR kind LIKE 'organization_deletion%'`;
   });
   afterEach(async () => {
+    restoreAbortSignal();
     config.organizationsMode = original.organizationsMode;
     config.mail.enabled = original.mailEnabled;
     await backgroundSettled();

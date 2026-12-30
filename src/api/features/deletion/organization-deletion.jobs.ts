@@ -17,8 +17,8 @@
 // - `deletion_objects` deletes the keys once more a day later (a PUT that started before its URL
 //   expired may still be streaming at the first delete, as the attachments sweep knows), and clears
 //   them from the request; it keeps trying while the bucket refuses;
-// - in both, only a trouble that passes (`willPass`) sends the job back with its attempts untouched;
-//   any other error is the queue's to retry and then to show as DEAD (docs/jobs.md);
+// - in both, only a trouble that passes (`willPass`, deletion-objects.ts) sends the job back with its
+//   attempts untouched; any other error is the queue's to retry and then to show as DEAD (docs/jobs.md);
 // - `organization_deletion_warning` a week before the due date: the owners' e-mail;
 // - `organization_deletion_notice` one owner's e-mail (`organization-deletion.notices.ts`).
 // The jobs name no organization (`org_id` null): the purge deletes every job of the organization, and
@@ -27,13 +27,11 @@
 // transaction, and the keys are on the request before any row goes, so an object never outlives the
 // last row a later pass acts on.
 
+import { Prisma } from "@/../generated/prisma/client";
 import { CLOCK_SKEW_MS } from "@/api/features/attachments/attachments.jobs";
-import { deleteObject } from "@/api/features/attachments/attachments.storage";
 import { releaseDuplicatesOfOrganization } from "@/api/features/bug-reports/bug-reports.service";
 import {
-  type ClaimedJob,
   type JobHandler,
-  type JobResult,
   registerJobHandler,
   upsertJob,
 } from "@/api/features/core/jobs/jobs.service";
@@ -43,6 +41,14 @@ import {
   type PhotoSize,
 } from "@/api/features/core/principals/photos.service";
 import { bucketOf } from "@/api/features/deletion/deletion.rules";
+import {
+  abortedAfter,
+  BucketRefusedError,
+  DELETION_OBJECTS_RETRY_MS,
+  deleteKeysOf,
+  type KeysOwner,
+  retryIfItPasses,
+} from "@/api/features/deletion/deletion-objects";
 import {
   activeOwnerIds,
   ORGANIZATION_DELETION_NOTICE_KIND,
@@ -64,15 +70,9 @@ import {
   abortMultipart,
   exportObjectsOf,
   removeLocal,
-  removePrefix,
 } from "@/api/features/portability/exports.storage";
 import { dropOwnedArchive } from "@/api/features/portability/imports.service";
 import { closeUserSocketsIn } from "@/api/features/realtime/realtime.service";
-import {
-  isCommitCutShort,
-  isTransientDatabaseError,
-  isWriteConflictError,
-} from "@/api/lib/errors";
 import logger from "@/api/lib/logger";
 import { runInOrganization } from "@/api/lib/org-context";
 import prisma from "@/api/lib/prisma";
@@ -80,13 +80,18 @@ import type { TransactionClient } from "@/api/lib/tx";
 import config from "@/config";
 import { lockOrganization } from "@/shared/organizations";
 
+export {
+  abortedAfter,
+  DELETION_OBJECTS_BATCH,
+  DELETION_OBJECTS_RETRY_MS,
+  DELETION_REFUSED_BATCHES,
+} from "@/api/features/deletion/deletion-objects";
+
 export const DELETION_OBJECTS_KIND = "deletion_objects";
 // NOTE: the second delete of every key waits this long after the first, the attachments sweep's
 // tombstone day: a PUT that started before its URL expired may still be streaming when the first
 // delete runs.
 export const DELETION_OBJECTS_SECOND_PASS_MS = 24 * 60 * 60_000;
-// NOTE: a bucket that refuses is tried again this much later, for as long as it takes.
-export const DELETION_OBJECTS_RETRY_MS = 5 * 60_000;
 // NOTE: the budgets of the two transactions. A run does the hide (re-run, cheap, on every run) and
 // then one heavy step at most, the rows or a bucket pass, so a run stays inside the queue's claim
 // lifetime (`JOBS_CLAIM_TTL_MS`, 5 minutes) and the reaper never hands a live purge to another
@@ -906,57 +911,6 @@ function payloadOf(raw: unknown): Payload | null {
   }
 }
 
-// NOTE: fazer-ai/projects#900. A bucket that refused work a row batch needed. It waits like any bucket
-// that refuses, for as long as it takes, and never spends the job's attempts.
-class BucketRefusedError extends Error {
-  constructor(cause: unknown) {
-    super("the bucket refused to abort an export's upload", { cause });
-    this.name = "BucketRefusedError";
-  }
-}
-
-// NOTE: fazer-ai/projects#900. What passes by itself: the database away or busy, a race lost to another
-// transaction, a bucket that refuses. A transaction that outlived its own budget is not here, although
-// a slow database can cause it: one that never fits its budget would come back forever with nobody
-// told, and the queue's attempts already give a slow spell its retries.
-function willPass(error: unknown): boolean {
-  return (
-    error instanceof BucketRefusedError ||
-    isTransientDatabaseError(error) ||
-    isCommitCutShort(error) ||
-    isWriteConflictError(error)
-  );
-}
-
-// NOTE: the end of a run that threw. Once the hide committed nobody can cancel or reach the
-// organization, and past the rows the job is all that knows the keys, so a trouble that passes never
-// spends the attempts: the run is tried again later from the saved progress. Anything else is thrown
-// for the queue to count: retried with its backoff, then DEAD with the error, where the operator sees
-// it and `retryJob` carries on from the same progress.
-function retryIfItPasses(
-  error: unknown,
-  job: ClaimedJob,
-  now: Date,
-  what: string,
-): JobResult {
-  const about = { err: error, jobId: job.id.toString(), payload: job.payload };
-  if (!willPass(error)) {
-    logger.error(
-      { ...about, attempt: job.attempts, maxAttempts: job.maxAttempts },
-      `organization deletion: ${what} failed`,
-    );
-    throw error;
-  }
-  logger.warn(
-    about,
-    `organization deletion: ${what} failed, trying again later`,
-  );
-  return {
-    result: "reschedule",
-    runAt: new Date(now.getTime() + DELETION_OBJECTS_RETRY_MS),
-  };
-}
-
 const runPurge: JobHandler = async (job, { now }) => {
   const payload = payloadOf(job.payload);
   if (!payload) return { result: "fail", error: "bad payload" };
@@ -973,7 +927,12 @@ const runPurge: JobHandler = async (job, { now }) => {
       if (due) return { result: "reschedule", runAt: due.dueAt };
     }
   } catch (error) {
-    return retryIfItPasses(error, job, now, "a purge run");
+    return retryIfItPasses(
+      error,
+      job,
+      now,
+      "organization deletion: a purge run",
+    );
   }
   if (outcome.kind === "retry")
     return { result: "reschedule", runAt: outcome.runAt };
@@ -990,203 +949,20 @@ const runPurge: JobHandler = async (job, { now }) => {
   return { result: "done" };
 };
 
-// NOTE: one pass over the bucket's work stops after this long and goes on in the next run, well
-// inside the queue's claim lifetime, with its progress kept on the request.
-export const DELETION_OBJECTS_PASS_BUDGET_MS = 60_000;
-export const DELETION_OBJECTS_BATCH = 25;
-// NOTE: one delete that hangs counts as refused after this long, so a stalled bucket sends the job
-// back for another try well inside its claim instead of holding it until the reaper takes it.
-export const DELETION_OBJECT_TIMEOUT_MS = 30_000;
+// NOTE: the organization's keys, read and written in the request's organization. The first pass is
+// before the rows go, the second after the execution.
+const ORGANIZATION_KEYS: KeysOwner = {
+  label: "organization deletion",
+  run: (work) => work(prisma),
+  inPass: (pass) => Prisma.sql`(executed_at IS NULL) = ${pass === "first"}`,
+};
 
-export function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new Error(`bucket delete took longer than ${ms} ms`)),
-      ms,
-    );
-  });
-  return Promise.race([work, deadline]).finally(() => clearTimeout(timer));
-}
-
-// NOTE: fazer-ai/projects#900. `withDeadline`, and past the deadline the request itself is cancelled
-// through its signal: a delete nobody waits for any more must not go on beside the next try.
-export function abortedAfter<T>(
-  ms: number,
-  work: (signal: AbortSignal) => Promise<T>,
-): Promise<T> {
-  return withDeadline(work(AbortSignal.timeout(ms)), ms);
-}
-
-type Pass = "complete" | "failed" | "paused";
-
-// NOTE: how many keys a pass reads at a time, and how many batches refused whole, one after the other,
-// end it: that is a bucket down, not a bad key, and it must not be asked for every key of a long list.
-const DELETION_KEYS_PAGE = 1000;
-export const DELETION_REFUSED_BATCHES = 4;
-const REFUSED_KEYS_LOGGED = 5;
-
-// NOTE: where a pass stands and the next keys of it, or null when the request is not in that pass
-// (settled, or its rows already gone for the first, not yet for the second).
-async function keysAhead(
+export function deleteKeysFrom(
   requestId: bigint,
   pass: "first" | "second",
-): Promise<{ done: number; total: number; keys: string[] } | null> {
-  const [row] = await prisma.$queryRaw<
-    Array<{ done: number; total: number; keys: string[] }>
-  >`SELECT objects_done AS done, cardinality(object_keys) AS total,
-      object_keys[objects_done + 1 : objects_done + ${DELETION_KEYS_PAGE}::int] AS keys
-    FROM deletion_requests
-    WHERE id = ${requestId} AND objects_deleted_at IS NULL
-      AND (executed_at IS NULL) = ${pass === "first"}`;
-  return row ?? null;
-}
-
-// NOTE: saves a batch: the keys gone count as done and the refused ones move to the end of the list, so
-// everything before `objects_done` was deleted and nothing after it was. A compare-and-set on the
-// pass, on the position and on the batch itself still being there: a refused batch leaves the position
-// where it was with other keys at it, and a run that stalled over the first ones would otherwise count
-// those as deleted. The rest of the list is taken from the row, which another run may have appended to.
-async function saveBatch(
-  requestId: bigint,
-  pass: "first" | "second",
-  position: number,
-  batch: string[],
-  gone: string[],
-  refused: string[],
-): Promise<boolean> {
-  const count = await prisma.$executeRaw`
-    UPDATE deletion_requests SET
-      object_keys = CASE WHEN ${refused.length === 0} THEN object_keys ELSE
-        object_keys[1 : ${position}::int] || ${gone}::text[]
-          || object_keys[${position + batch.length + 1}::int : cardinality(object_keys)]
-          || ${refused}::text[] END,
-      objects_done = ${position + gone.length}
-    WHERE id = ${requestId} AND objects_deleted_at IS NULL
-      AND (executed_at IS NULL) = ${pass === "first"}
-      AND objects_done = ${position}
-      AND object_keys[${position + 1}::int : ${position + batch.length}::int] = ${batch}::text[]`;
-  return count === 1;
-}
-
-// NOTE: deletes the request's keys from where the pass stands on, a batch at a time, saving after each
-// batch how far it got. A key the bucket refuses does not stop the others (fazer-ai/projects#900): it
-// goes to the end of the list and is tried again by a later pass. Answers `complete` only with every
-// key gone, `failed` when some were refused (or the bucket is turned off, which is a failure to retry,
-// never an empty bucket), and `paused` past its budget. The save is a compare-and-set (`saveBatch`): a
-// run whose claim expired while it stalled, and whose work another run took over, writes nothing and
-// stops. Runs in the request's organization, with no transaction open.
-export async function deleteKeysFrom(
-  requestId: bigint,
-  pass: "first" | "second",
-  {
-    budgetMs = DELETION_OBJECTS_PASS_BUDGET_MS,
-    timeoutMs = DELETION_OBJECT_TIMEOUT_MS,
-  }: { budgetMs?: number; timeoutMs?: number } = {},
-): Promise<Pass> {
-  let ahead = await keysAhead(requestId, pass);
-  if (!ahead) return "paused";
-  // NOTE: the keys this pass has yet to try, once each. The untried are always at the front.
-  let left = ahead.total - ahead.done;
-  // NOTE: a pass whose every key was already confirmed is complete, bucket or not.
-  if (left <= 0) return "complete";
-  if (!config.attachments) {
-    logger.warn(
-      { requestId: requestId.toString(), keys: left },
-      "organization deletion: attachments are off; the objects wait in the bucket until they are back on",
-    );
-    return "failed";
-  }
-  // NOTE: the keys are in the bucket the request is bound to. A pass against another (the
-  // configuration moved meanwhile) would count as deleted files it never reached, so it stops, like a
-  // bucket that refuses, until the configuration names that bucket again; the operator's list says
-  // why (`objectsBucketChanged`). A request with no bucket yet (hidden with attachments off) is bound
-  // to this one.
-  const current = bucketOf(config.attachments);
-  let bound = await boundBucket(requestId);
-  if (bound === undefined) return "paused";
-  if (bound === null) {
-    await prisma.deletionRequest.updateMany({
-      where: { id: requestId, objectsBucket: null },
-      data: { objectsBucket: current },
-    });
-    bound = await boundBucket(requestId);
-  }
-  if (bound !== current) {
-    logger.warn(
-      { requestId: requestId.toString(), bound, current },
-      "organization deletion: the bucket configured is not the one the files are in; the purge waits",
-    );
-    return "failed";
-  }
-  const started = Date.now();
-  let position = ahead.done;
-  let keys = ahead.keys;
-  let deleted = 0;
-  let refusedInARow = 0;
-  const refusals: string[] = [];
-  let reason: unknown;
-  let outOfTime = false;
-  while (left > 0) {
-    if (keys.length === 0) {
-      ahead = await keysAhead(requestId, pass);
-      if (!ahead || ahead.done !== position || ahead.keys.length === 0)
-        return "paused";
-      keys = ahead.keys;
-    }
-    const batch = keys.slice(0, Math.min(DELETION_OBJECTS_BATCH, left));
-    keys = keys.slice(batch.length);
-    const results = await Promise.allSettled(
-      // NOTE: a key ending in `/` is an export's prefix (`exportObjectsOf`): every object under it.
-      batch.map((k) =>
-        abortedAfter(timeoutMs, (signal) =>
-          k.endsWith("/")
-            ? removePrefix("bucket", k, signal)
-            : deleteObject(k, signal),
-        ),
-      ),
-    );
-    const gone = batch.filter((_, i) => results[i]?.status === "fulfilled");
-    const refused = batch.filter((_, i) => results[i]?.status !== "fulfilled");
-    if (!(await saveBatch(requestId, pass, position, batch, gone, refused)))
-      return "paused";
-    position += gone.length;
-    left -= batch.length;
-    deleted += gone.length;
-    refusals.push(...refused);
-    reason ??= results.find((r) => r.status === "rejected")?.reason;
-    refusedInARow = gone.length === 0 ? refusedInARow + 1 : 0;
-    if (refusedInARow >= DELETION_REFUSED_BATCHES) break;
-    if (Date.now() - started >= budgetMs && left > 0) {
-      outOfTime = true;
-      break;
-    }
-  }
-  if (refusals.length > 0)
-    logger.warn(
-      {
-        err: reason,
-        requestId: requestId.toString(),
-        refused: refusals.length,
-        keys: refusals.slice(0, REFUSED_KEYS_LOGGED),
-        deleted,
-      },
-      "organization deletion: the bucket refused some objects; a later pass tries them again",
-    );
-  // NOTE: out of time goes on at once only when the pass got somewhere, or a list of refused keys
-  // longer than a pass would ask the bucket for them without a pause.
-  if (outOfTime && (deleted > 0 || refusals.length === 0)) return "paused";
-  return refusals.length > 0 ? "failed" : "complete";
-}
-
-async function boundBucket(
-  requestId: bigint,
-): Promise<string | null | undefined> {
-  const row = await prisma.deletionRequest.findUnique({
-    where: { id: requestId },
-    select: { objectsBucket: true },
-  });
-  return row ? row.objectsBucket : undefined;
+  options?: Parameters<typeof deleteKeysOf>[3],
+) {
+  return deleteKeysOf(ORGANIZATION_KEYS, requestId, pass, options);
 }
 
 // NOTE: the second delete of the purged organization's keys, a day after the first. Read and written
@@ -1242,7 +1018,12 @@ const runObjects: JobHandler = async (job, { now }) => {
       ? { result: "done" }
       : { result: "reschedule", runAt: step.runAt };
   } catch (error) {
-    return retryIfItPasses(error, job, now, "the second pass over the bucket");
+    return retryIfItPasses(
+      error,
+      job,
+      now,
+      "organization deletion: the second pass over the bucket",
+    );
   }
 };
 
