@@ -116,7 +116,7 @@ Este repositório contém o código aberto da edição Free. O fazer.ai projects
 
 ### Instalação e operação
 
-- O script `deploy/projects.sh` instala o app, atualiza com backup prévio e faz backup do banco sob demanda. Você também pode rodar o app no Coolify.
+- O script `deploy/projects.sh` instala o app, atualiza com backup prévio e faz backup do banco sob demanda.
 - Uma ou várias organizações por instância, com página de administração para consultar usuários, limites e uso e aviso de versão nova para quem administra.
 - Interface em português e em inglês.
 

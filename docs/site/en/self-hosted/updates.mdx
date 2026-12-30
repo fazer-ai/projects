@@ -111,3 +111,130 @@ For later updates, add `EXPORTS_DIR: /app/storage/exports` and the volume `stora
 A branch created from a tag has nothing to pull from, so `git pull --ff-only` fails on it. Follow **A new base version** in [Source code and your own image](./source-code.mdx), which fetches the tags, moves your changes to the new tag, builds and runs the update.
 
 </details>
+
+<details>
+<summary>Installation made with Coolify</summary>
+
+The repository no longer includes `docker-compose.coolify.yml`. The script is now the one way to install fazer.ai projects. Your installation keeps running because Coolify has its own copy of the file, but future releases won't update that file, so it's worth switching to the script.
+
+The new installation keeps your database, the files on the app volume, the secrets Coolify generated and the rest of your app settings. It uses none of the new secrets, so nobody needs to sign in again or change their password, and only the S3 settings move because attachments stay in the same bucket.
+
+The app goes down in step 5. With Coolify's proxy, it's back at the end of that step. With Caddy, it's back only at the end of step 6.
+
+Nothing gets deleted in Coolify before the last step. You can go back safely only until the new app opens at your address, because from then on what people write is saved only in the new installation.
+
+Check the running version in **Settings**, under **About**, and choose the tag for that version or a newer one. Run everything on the Coolify server in the same Bash terminal, as a user who can run Docker.
+
+1. Find your installation's app and Postgres containers in the list. Replace the example names with the ones you found to save the app container name in `APP` and the Postgres container name in `PG`.
+
+   ```bash
+   docker ps --format '{{.Names}}  {{.Image}}' | grep -E 'projects|postgres'
+   ```
+
+   ```bash
+   APP=projects-abc123
+   PG=postgres-abc123
+   address=$(docker exec "$APP" printenv DATABASE_URL | sed 's#.*@##; s#?.*##')
+   docker exec "$APP" getent hosts "${address%%[:/]*}" | awk '{ print $1 }' |
+     grep -qxFf <(docker inspect --format '{{range .NetworkSettings.Networks}}{{println .IPAddress}}{{end}}' "$PG" | grep .) &&
+     test "${address##*/}" = "$(docker exec "$PG" printenv POSTGRES_DB)" && echo "app and database match"
+   ```
+
+   It worked if it prints `app and database match`. If it doesn't, check both names. If your app uses a database outside the installation's Postgres container, stop here, because these steps would copy the wrong database.
+
+2. Download the script on Free or clone the repository on Pro as shown in [Install](./docker-compose.mdx), then use the command below with your current domain and the tag you chose to write the files without starting any services. The command is for Pro. On Free, replace the script path with `~/projects.sh`.
+
+   ```bash
+   ~/fazer-ai-projects-pro/deploy/projects.sh install --version vX.Y.Z --domain projects.example.com --no-start
+   ```
+
+   It worked if the last line starts with `not started (--no-start)`. If it stops with `error:`, nothing changed.
+
+   If the error says a `projects` directory, project or data already exists, the server has another installation. Stop here and don't delete anything, because these steps don't cover that case.
+
+3. Copy the secrets and settings from the running container into the new `.env` without printing their values. They replace the ones the script generated.
+
+   ```bash
+   cd ~/projects
+   env_of() { docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$1"; }
+   (
+     umask 077
+     test -z "$(docker compose ps -aq)" || { echo "this folder already has an installation, nothing changed"; exit 1; }
+     { env_of "$APP" | grep -v '^POSTGRES_' | grep -vxFf <(env_of "$(docker inspect --format '{{.Image}}' "$APP")"); env_of "$PG" | grep '^POSTGRES_PASSWORD='; } |
+       awk '/=/ && !/^(NODE_ENV|PORT|PUBLIC_URL|CDN_URL|CORS_ORIGIN|EXPORTS_DIR|DOMAIN|(MIGRATION_)?DATABASE_(URL|HOST|PORT|USER|PASSWORD|NAME)|(COOLIFY|SERVICE|PROJECTS|COMPOSE)_[A-Z0-9_]+)=/ {
+         i = index($0, "="); v = substr($0, i + 1); gsub(/[\\"$]/, "\\\\&", v)
+         if (v != "") print substr($0, 1, i) "\"" v "\""
+       }' > coolify.env
+     test "$(grep -cE '^(POSTGRES_PASSWORD|JWT_SECRET|ENCRYPTION_KEY)=' coolify.env)" = 3 &&
+       awk -F= 'NR == FNR { moved[$1]; next } !($1 in moved)' coolify.env .env > .env.new &&
+       cat coolify.env >> .env.new && mv .env.new .env && rm coolify.env && echo "configuration copied"
+   )
+   ```
+
+   It worked if it prints `configuration copied`. The command skips settings that are empty in Coolify. If you left `UPDATE_CHECK_URL` empty to turn off the new version notice, add the line `UPDATE_CHECK_URL=` to `.env`.
+
+   It also leaves out `CORS_ORIGIN` and the database addresses. If you had other addresses in `CORS_ORIGIN`, write it again in `.env`. If your app connected with the `projects_app` role, read [Leaving the Coolify stack](https://github.com/fazer-ai/projects/blob/main/docs/self-hosting.md#leaving-the-coolify-stack) before step 5, because the role has to be created again.
+
+4. If Coolify's proxy (Traefik) handles other services on the server, keep it for HTTPS and create `~/projects/compose.override.yaml` with the contents below, replacing the domain on both `Host` lines. If fazer.ai projects is the only service, skip this step and turn on Caddy in step 6.
+
+   ```yaml title="~/projects/compose.override.yaml"
+   services:
+     app:
+       networks: [default, coolify]
+       # Coolify's own database is also called postgres on its network: this keeps the name for yours.
+       links: [postgres]
+       labels:
+         - traefik.enable=true
+         - traefik.docker.network=coolify
+         - traefik.http.routers.projects.rule=Host(`projects.example.com`)
+         - traefik.http.routers.projects.entrypoints=https
+         - traefik.http.routers.projects.tls.certresolver=letsencrypt
+         - traefik.http.routers.projects-http.rule=Host(`projects.example.com`)
+         - traefik.http.routers.projects-http.entrypoints=http
+         - traefik.http.routers.projects-http.middlewares=projects-https
+         - traefik.http.middlewares.projects-https.redirectscheme.scheme=https
+         - traefik.http.services.projects.loadbalancer.server.port=3000
+
+   networks:
+     coolify:
+       external: true
+   ```
+
+5. Stop the old app, copy the database and files, and start the new app.
+
+   ```bash
+   (
+     umask 077
+     set -o pipefail
+     docker compose create &&
+       docker stop -t 30 "$APP" &&
+       docker compose up -d --wait postgres &&
+       docker exec "$PG" sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > coolify.dump &&
+       docker compose exec -T postgres pg_restore -U projects -d projects --no-owner --no-acl --exit-on-error < coolify.dump &&
+       docker cp "$APP:/app/storage/." - | docker cp - "$(docker compose ps -aq app):/app/storage" &&
+       docker compose up -d --wait &&
+       echo "data moved"
+   )
+   ```
+
+   It worked if the last line is `data moved`.
+
+6. Only if you skipped step 4, stop the server's proxy in Coolify to free up ports 80 and 443. Turn on Caddy.
+
+   ```bash
+   ~/fazer-ai-projects-pro/deploy/projects.sh https
+   ```
+
+   It worked if the last line shows your domain followed by `answers`.
+
+7. Open your usual address and use your existing account to check your tasks and open an attachment.
+
+   It worked if your tasks appear and the attachment opens. Stop the resource in Coolify, because the old container starts up again whenever Docker restarts. Make a [backup](./backup.mdx) and delete `~/projects/coolify.dump`, which holds a full copy of the database. Only then delete the resource in Coolify, which deletes the old data. For future updates, follow the steps at the top of this page.
+
+If anything fails before the new app opens at your address, the directory created in step 2 holds the new installation. In that directory only, run `docker compose down -v` to remove the copied data, then run `docker start "$APP"` to bring the old one back up and restart the proxy in Coolify if you stopped it in step 6.
+
+To try again, delete that same directory and start over at step 2.
+
+If the new app already opened at your address, don't run `docker compose down -v`, because it deletes everything people wrote since then. Keep the new installation running and see [Troubleshooting](./troubleshooting.mdx).
+
+</details>

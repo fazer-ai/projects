@@ -7,7 +7,17 @@ import { join, resolve } from "node:path";
 // whatever the registry moved it to.
 const DEPLOY = resolve(import.meta.dir, "../../deploy");
 
-type Service = { image?: string; environment?: Record<string, string> };
+type Service = {
+  image?: string;
+  environment?: Record<string, string>;
+  command?: unknown;
+  entrypoint?: unknown;
+  restart?: string;
+  stop_grace_period?: string;
+  depends_on?: Record<string, { condition?: string }>;
+  healthcheck?: { test?: string[] };
+  volumes?: string[];
+};
 type Compose = { services: Record<string, Service> };
 
 const read = (name: string) => Bun.file(join(DEPLOY, name)).text();
@@ -105,5 +115,74 @@ describe("deploy/", () => {
     const caddyfile = await read("Caddyfile");
     expect(caddyfile).toMatch(/^\{\$DOMAIN\} \{$/m);
     expect(caddyfile).toMatch(/reverse_proxy app:3000/);
+  });
+
+  // NOTE: fazer-ai/projects#1491. The template this repository takes fixes from has its own one-click
+  // compose, and a merge that brings it back would ship a second install that nothing tests.
+  test("the only compose outside deploy/ is the development database's", async () => {
+    const root = join(DEPLOY, "..");
+    const found = await Array.fromAsync(
+      new Bun.Glob("*compose*.{yml,yaml}").scan({ cwd: root, dot: true }),
+    );
+    expect(found).toEqual(["docker-compose.yml"]);
+  });
+
+  // NOTE: fazer-ai/projects#1491. `deploy/compose.yaml` is the only compose an installation runs, so
+  // what a start and a stop promise is held here.
+  test("the app has more time to stop than its drain, its close and the pool take", async () => {
+    const app = (await compose("compose.yaml")).services.app;
+    const seconds = Number(app?.stop_grace_period?.match(/^(\d+)s$/)?.[1]);
+    // The defaults of src/config.ts: 8 s of drain, 10 s of close, and 2 s for the pool.
+    expect(seconds).toBeGreaterThan(8 + 10 + 2);
+  });
+
+  test("a start runs the image's own command, which migrates and then hands the process to the app", async () => {
+    const app = (await compose("compose.yaml")).services.app;
+    expect(app?.command).toBeUndefined();
+    expect(app?.entrypoint).toBeUndefined();
+    const dockerfile = await Bun.file(join(DEPLOY, "../Dockerfile")).text();
+    const cmd = [...dockerfile.matchAll(/^CMD (.+)$/gm)].at(-1)?.[1] ?? "[]";
+    // `exec`, so the app is the process that gets Docker's SIGTERM.
+    expect(JSON.parse(cmd)).toEqual([
+      "sh",
+      "-c",
+      "bun prisma migrate deploy && exec bun src/index.ts",
+    ]);
+  });
+
+  test("the app starts after a healthy database, reports readiness, and both come back after a reboot", async () => {
+    const { app, postgres } = (await compose("compose.yaml")).services;
+    expect(app?.depends_on?.postgres?.condition).toBe("service_healthy");
+    expect(app?.healthcheck?.test?.join(" ")).toContain("/api/health/ready");
+    expect(postgres?.healthcheck?.test?.join(" ")).toContain(
+      "pg_isready -h 127.0.0.1",
+    );
+    expect([app?.restart, postgres?.restart]).toEqual([
+      "unless-stopped",
+      "unless-stopped",
+    ]);
+  });
+
+  test("the three secrets have no default, in the compose or in .env.example", async () => {
+    const { app, postgres } = (await compose("compose.yaml")).services;
+    expect(app?.environment?.JWT_SECRET).toMatch(/^\$\{JWT_SECRET:\?[^}]*\}$/);
+    expect(app?.environment?.ENCRYPTION_KEY).toMatch(
+      /^\$\{ENCRYPTION_KEY:\?[^}]*\}$/,
+    );
+    expect(app?.environment?.DATABASE_URL).toMatch(/:\$\{POSTGRES_PASSWORD:\?/);
+    expect(postgres?.environment?.POSTGRES_PASSWORD).toMatch(
+      /^\$\{POSTGRES_PASSWORD:\?[^}]*\}$/,
+    );
+    const example = await read(".env.example");
+    for (const name of ["POSTGRES_PASSWORD", "JWT_SECRET", "ENCRYPTION_KEY"]) {
+      expect(example.split("\n")).toContain(`${name}=`);
+    }
+  });
+
+  test("the database and the app's files live on named volumes", async () => {
+    const { app, postgres } = (await compose("compose.yaml")).services;
+    expect(postgres?.volumes).toContain("postgres:/var/lib/postgresql");
+    expect(app?.volumes).toContain("storage:/app/storage");
+    expect(app?.environment?.EXPORTS_DIR).toMatch(/^\/app\/storage\//);
   });
 });

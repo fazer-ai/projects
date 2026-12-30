@@ -537,8 +537,8 @@ const config = {
   // process keeps serving while the readiness probe answers 503, so a proxy routing on health takes it
   // out of rotation (it must outlast the healthcheck's interval times its retries); then the listener
   // closes and requests in flight get up to `timeoutMs` to finish. The sum, plus 2 s to release the
-  // pool, must stay under the platform's stop timeout: 20 s by default, against Coolify's 30 s
-  // (Docker's own default is 10 s).
+  // pool, must stay under the platform's stop timeout: 20 s by default, against the 30 s of
+  // deploy/compose.yaml (Docker's own default is 10 s).
   shutdown: {
     drainMs: parseMs(SHUTDOWN_DRAIN_MS, "SHUTDOWN_DRAIN_MS", 8000),
     timeoutMs: parseMs(SHUTDOWN_TIMEOUT_MS, "SHUTDOWN_TIMEOUT_MS", 10000),

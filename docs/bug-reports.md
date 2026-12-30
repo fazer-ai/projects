@@ -11,7 +11,7 @@ Off by default in every edition (Free, Pro and Cloud, with no edition marker: th
 - the `bug_report_*` MCP tools are left out of `tools/list` and a call to one answers `unknown_tool`, as for a tool that does not exist (each declares `enabled`, read on every request, `src/api/features/mcp/tools/define.ts`).
 - `GET /api/auth/me` answers `bugReportsEnabled: false`, and the client hides the user menu item, the Settings tab, the Admin's two sections and the sidebar's count, and redirects their routes.
 
-A deployment that wants it sets `BUG_REPORTS_ENABLED=true` in its environment (`.env.example`, `docker-compose.coolify.yml`): the Cloud turns it on in its own manifest in `fazer-ai/infra`, so the fazer.ai team reads the Cloud's reports. On, a self-hosted Free or Pro instance keeps its reports in its own database and Admin and never sends them to fazer.ai.
+A deployment that wants it sets `BUG_REPORTS_ENABLED=true` in its environment (`.env.example`): the Cloud turns it on in its own manifest in `fazer-ai/infra`, so the fazer.ai team reads the Cloud's reports. On, a self-hosted Free or Pro instance keeps its reports in its own database and Admin and never sends them to fazer.ai.
 
 ## Organizations
 

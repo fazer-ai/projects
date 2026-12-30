@@ -2,7 +2,7 @@ import logger from "@/api/lib/logger";
 
 // NOTE: fazer-ai/projects#648 (docs/organizations.md, section 7.1). Row-level security binds only a
 // connection that is neither a superuser nor BYPASSRLS, and the Postgres user a fresh install gets
-// (Coolify's, the compose file's) is a superuser: an install that never switched DATABASE_URL to the
+// (the compose file's) is a superuser: an install that never switched DATABASE_URL to the
 // app role runs with the second barrier silently off. One query at boot says so.
 //
 // What it does about it depends on how many organizations the install can have. With more than one

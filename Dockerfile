@@ -103,7 +103,6 @@ HEALTHCHECK --interval=20s --timeout=10s --start-period=30s --retries=5 \
   CMD wget -qO- http://127.0.0.1:${PORT:-3000}/api/health || exit 1
 
 # NOTE: default boot: apply migrations, then run the server, which handles SIGTERM with a drain and
-# a graceful close (docs/self-hosting.md). Orchestrators may
-# override this (docker-compose.coolify.yml does), e.g. to run the migration as
-# a one-shot pre-deploy step on platforms with rolling deploys.
+# a graceful close (docs/self-hosting.md). deploy/compose.yaml relies on it. Orchestrators may
+# override it, e.g. to run the migration as a one-shot pre-deploy step on platforms with rolling deploys.
 CMD ["sh", "-c", "bun prisma migrate deploy && exec bun src/index.ts"]

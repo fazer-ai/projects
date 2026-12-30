@@ -80,10 +80,8 @@ server {
 </details>
 
 <details>
-<summary>Traefik and Coolify</summary>
+<summary>Traefik</summary>
 
 Traefik forwards WebSockets and appends the client IP by default. It also leaves request body size unlimited by default.
-
-In Coolify, create a Docker Compose resource using the installation's `compose.yaml`, enter the variables from `.env`, and set the domain on the `app` service at port `3000`. The repository's `docker-compose.coolify.yml` is the one-click alternative: it pulls the Free or the Pro image, matching the repository, at the release tag you set in `PROJECTS_VERSION`.
 
 </details>

@@ -116,7 +116,7 @@ This repository contains the open source code for the Free edition. fazer.ai pro
 
 ### Installation and operation
 
-- The `deploy/projects.sh` script installs the app, backs up the database before updates, and runs database backups on demand. You can also run the app on Coolify.
+- The `deploy/projects.sh` script installs the app, backs up the database before updates, and runs database backups on demand.
 - Run one or more organizations per instance. Administrators can check users, limits, and usage on the admin page and get notified when a new version is available.
 - The interface is available in Portuguese and English.
 

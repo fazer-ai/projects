@@ -105,7 +105,7 @@ export function loggableConfig(value: Record<string, unknown>): string {
 
 // NOTE: In production, avoid pino transports (which use thread-stream worker threads)
 // because the compiled binary's virtual FS prevents resolving packages like real-require.
-// Write JSON to stdout instead — Docker/Coolify captures stdout natively.
+// Write JSON to stdout instead — Docker captures stdout natively.
 let logger = pino(
   config.env === "production"
     ? {

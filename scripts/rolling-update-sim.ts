@@ -1,6 +1,6 @@
 // Simulates a rolling update on the local Docker daemon and counts the requests it breaks
 // (docs/self-hosting.md, "Measure it"). A Postgres, a Traefik that routes only to healthy containers (the
-// proxy Coolify runs, configured from container labels the same way), the OLD image serving, a client
+// proxy many platforms run, configured from container labels the same way), the OLD image serving, a client
 // sending a steady stream of requests through the proxy, then the swap: start the NEW image, wait
 // until it is healthy on the readiness probe, stop the old one with the platform's stop timeout, and
 // keep the load going until well after it is gone. Everything it creates is named after the run and

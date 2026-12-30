@@ -23,7 +23,7 @@ does not fix a database that is down: it adds a crash loop to an outage.
 
 ## The failure
 
-Rolling deploys (Coolify Applications, Dokploy, Swarm, Kubernetes readiness
+Rolling deploys (Dokploy, Swarm, Kubernetes readiness
 probes) all work the same way: start the replacement, wait for it to report
 healthy, then stop the container that is currently serving. So whatever the
 platform polls **defines what "healthy" is allowed to mean**.
@@ -76,7 +76,7 @@ different jobs, and that one is liveness.
 
 How a deployment uses both probes (the graceful shutdown, the migration rule, the platform's fields) is in [`docs/self-hosting.md`](docs/self-hosting.md). The probe itself:
 
-Coolify Application → *Configuration → Healthcheck*, type `cmd`:
+As the container's health check command:
 
 ```
 wget -qO- http://127.0.0.1:3000/api/health/ready

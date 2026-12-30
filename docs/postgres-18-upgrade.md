@@ -2,9 +2,9 @@
 
 ## In short
 
-moving an existing PG 17 volume to PostgreSQL 18. Two things changed together — the major version *and* the image's storage layout (`PGDATA` is now a per-major subdirectory, so the mount moved from `/var/lib/postgresql/data` to `/var/lib/postgresql`). The container exits 1 rather than starting empty, so the failure is loud but takes the service down under Coolify's `restart: always`. Read before redeploying a stack that already has data.
+moving an existing PG 17 volume to PostgreSQL 18. Two things changed together — the major version *and* the image's storage layout (`PGDATA` is now a per-major subdirectory, so the mount moved from `/var/lib/postgresql/data` to `/var/lib/postgresql`). The container exits 1 rather than starting empty, so the failure is loud but takes the service down under `restart: always`. Read before redeploying a stack that already has data.
 
-projects moved from `postgres:17-alpine` to `postgres:18-alpine` in both `docker-compose.yml` (dev) and `docker-compose.coolify.yml` (deploy).
+projects moved from `postgres:17-alpine` to `postgres:18-alpine` in `docker-compose.yml` (dev). `deploy/compose.yaml` was born on 18.
 
 **A fresh project needs nothing from this document.** It only matters for an environment that already has PostgreSQL 17 data in its volume. Postgres majors are not upgraded in place by swapping the image tag: the new server refuses a data directory written by the previous major.
 
@@ -20,7 +20,7 @@ Two separate things changed at once, and conflating them is the main source of c
    +  - postgres_data:/var/lib/postgresql
    ```
 
-Both compose files were updated to the new mount. Keeping the old `/var/lib/postgresql/data` mount would still work today, but it is the layout Postgres now advises against, and it makes the *next* major upgrade harder rather than easier.
+The compose file was updated to the new mount. Keeping the old `/var/lib/postgresql/data` mount would still work today, but it is the layout Postgres now advises against, and it makes the *next* major upgrade harder rather than easier.
 
 ## The failure mode is loud, not silent
 
@@ -33,7 +33,7 @@ Verified against `postgres:18-alpine` (18.6) with a volume carrying real PG 17 d
 
 The entrypoint checks both locations and refuses to start rather than initializing an empty cluster alongside the old files. **Your data is not touched, and you will not get a silently empty database.**
 
-What you get instead is downtime. Under Coolify the postgres service has `restart: always`, so it crashloops, and the app has `depends_on: postgres: condition: service_healthy`, so it never comes up. A redeploy without running the migration below takes the service down until you do.
+What you get instead is downtime. In a deployed stack the postgres service has `restart: always` or `unless-stopped`, so it crashloops, and the app has `depends_on: postgres: condition: service_healthy`, so it never comes up. A redeploy without running the migration below takes the service down until you do.
 
 ## Migration procedure (dump/restore)
 
@@ -71,7 +71,7 @@ docker run --rm -v postgres_data:/from -v postgres_data_pg17_backup:/to alpine \
 docker volume rm postgres_data
 ```
 
-Substitute the real volume name: `projects_postgres_data` in dev, `postgres` (Coolify-prefixed) in a deployed stack. Confirm with `docker volume ls`.
+Substitute the real volume name: `projects_postgres_data` in dev, `<project>_postgres` in a deployed stack. Confirm with `docker volume ls`.
 
 ### 3. Start 18 and restore
 
