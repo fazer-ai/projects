@@ -16,6 +16,7 @@ import {
 } from "@/api/features/tasks/projects/projects.service";
 import type { Principal } from "@/api/lib/auth";
 import { RequestOrganizationError } from "@/api/lib/errors";
+import { lockPerson } from "@/api/lib/lock-person";
 import logger from "@/api/lib/logger";
 import { sendMail } from "@/api/lib/mail";
 import { runInOrganization } from "@/api/lib/org-context";
@@ -385,7 +386,8 @@ export async function acceptInvite(
   const orgId = found.orgId;
   return runInOrganization(orgId, person.id, () =>
     prisma.$transaction(async (tx) => {
-      // NOTE: the person's Pessoal there comes first, before any lock of the acceptance's own. Its
+      await lockPerson(tx, person.id);
+      // NOTE: the person's Pessoal there comes next, before any other lock of the acceptance's own. Its
       // insert takes, in `assign_project_number` (migration `org_numbers`), the Pessoal's lock, the
       // default workflow's and last the organization's counter, which is the organization's row: the
       // order every create of a project or a task takes, so the counter's lock is held after every

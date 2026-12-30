@@ -57,6 +57,9 @@ export const ACCOUNT_DELETION_RETRY_MS = 5 * 60_000;
 // many tasks purges them one by one: the default five seconds would roll it back on every try.
 export const ACCOUNT_DELETION_TRANSACTION_MS = 5 * 60_000;
 export const ACCOUNT_DELETION_WARNING_RETRY_MS = 15 * 60_000;
+// NOTE: fazer-ai/projects#1654. After a send that may have reached the person (over SMTP an answer lost
+// after the message has no key to drop the next one by), or that trying again soon does not change.
+export const ACCOUNT_DELETION_WARNING_LOST_RETRY_MS = 24 * 60 * 60_000;
 // NOTE: the verifier on #962. The files of the person's Pessoal, deleted from the bucket after the
 // execution, twice, like an organization's purge (docs/deletion.md, section 8).
 export const ACCOUNT_DELETION_OBJECTS_KIND = "account_deletion_objects";
@@ -463,7 +466,7 @@ const runExecution: JobHandler = async (job, { now }) => {
 export async function sendAccountDeletionWarning(
   requestId: bigint,
   now: Date,
-): Promise<"done" | "retry" | { early: Date }> {
+): Promise<"done" | "retry" | { lost: Date } | { early: Date }> {
   const found = await instanceTransaction(async (tx) => {
     const row = await tx.deletionRequest.findFirst({
       where: {
@@ -494,8 +497,24 @@ export async function sendAccountDeletionWarning(
     isCredential(found.row) &&
     now.getTime() - opensAt.getTime() > ACCOUNT_DELETION_WARNING_RETRY_MS;
   const dueAt = late ? dueAtAfterWarning(now) : found.row.dueAt;
-  if (!(await notifyPerson({ ...found.row, dueAt }, "warning", found.goesWith)))
-    return "retry";
+  const sent = await notifyPerson(
+    { ...found.row, dueAt },
+    "warning",
+    found.goesWith,
+  );
+  if (sent === "lost") {
+    // NOTE: a day later, and never past the date: from two days before it, half of what is left, so a
+    // server fixed on the last day still warns the person before the account goes.
+    const wait = Math.min(
+      ACCOUNT_DELETION_WARNING_LOST_RETRY_MS,
+      Math.max(
+        ACCOUNT_DELETION_WARNING_RETRY_MS,
+        (found.row.dueAt.getTime() - now.getTime()) / 2,
+      ),
+    );
+    return { lost: new Date(now.getTime() + wait) };
+  }
+  if (sent !== "sent") return sent;
   await instanceTransaction((tx) =>
     tx.deletionRequest.updateMany({
       where: { id: found.row.id, warnedAt: null },
@@ -516,7 +535,10 @@ const runWarning: JobHandler = async (job, { now }) => {
     const outcome = await sendAccountDeletionWarning(payload.requestId, now);
     if (outcome === "done") return { result: "done" };
     if (outcome === "retry") return retry;
-    return { result: "reschedule", runAt: outcome.early };
+    return {
+      result: "reschedule",
+      runAt: "lost" in outcome ? outcome.lost : outcome.early,
+    };
   } catch (error) {
     logger.warn(
       { err: error, requestId: payload.requestId.toString() },

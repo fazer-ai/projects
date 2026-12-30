@@ -30,7 +30,7 @@ import { inBackground } from "@/api/lib/background";
 import { instanceTransaction } from "@/api/lib/cross-org";
 import { inLocale, type Locale, requestLocale } from "@/api/lib/i18n";
 import logger from "@/api/lib/logger";
-import { isMailEnabled, sendMail } from "@/api/lib/mail";
+import { isMailEnabled, MailDeliveryError, sendMail } from "@/api/lib/mail";
 import config from "@/config";
 import {
   DEFAULT_ORGANIZATION_ID,
@@ -570,13 +570,14 @@ async function cancelFor(
 
 // NOTE: to the person's own address, in the locale of the request, with the link to their profile
 // settings (no organization in the address: the app opens the one they were in last). A failure is
-// logged without the address and never fails the write, which is already committed.
+// logged without the address and never fails the write, which is already committed. `lost` is a failure
+// the transport does not call retryable: the message may have been delivered, or was refused for good.
 export async function notifyPerson(
   row: Pick<DeletionRequest, "id" | "userId" | "dueAt" | "locale">,
   notice: "scheduled" | "canceled" | "warning",
   goesWith: string[] = [],
-): Promise<boolean> {
-  if (!isMailEnabled() || row.userId === null) return false;
+): Promise<"sent" | "retry" | "lost"> {
+  if (!isMailEnabled() || row.userId === null) return "retry";
   try {
     const person = await instanceTransaction((tx) =>
       tx.user.findUnique({
@@ -584,7 +585,7 @@ export async function notifyPerson(
         select: { email: true, timezone: true },
       }),
     );
-    if (!person?.email) return false;
+    if (!person?.email) return "retry";
     const locale = (row.locale === "en" ? "en" : "pt-BR") as Locale;
     const url = accountDeletionPage();
     const message = inLocale(locale, () => {
@@ -607,7 +608,7 @@ export async function notifyPerson(
       idempotencyKey:
         notice === "warning" ? `${key}:${row.dueAt.getTime()}` : key,
     });
-    return true;
+    return "sent";
   } catch (error) {
     const value = error as { name?: unknown; status?: unknown } | null;
     logger.warn(
@@ -620,7 +621,9 @@ export async function notifyPerson(
       },
       "account deletion: the person's e-mail was not sent",
     );
-    return false;
+    return error instanceof MailDeliveryError && !error.retryable
+      ? "lost"
+      : "retry";
   }
 }
 

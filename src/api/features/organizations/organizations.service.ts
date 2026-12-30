@@ -29,6 +29,7 @@ import { openReviewWhere } from "@/api/features/tasks/reviews/reviews.rules";
 import { settleReviews } from "@/api/features/tasks/reviews/reviews.service";
 import { withAudiences } from "@/api/features/tasks/tasks/tasks.service";
 import type { Principal } from "@/api/lib/auth";
+import { lockPerson } from "@/api/lib/lock-person";
 import { runInOrganization } from "@/api/lib/org-context";
 import prisma from "@/api/lib/prisma";
 import {
@@ -420,6 +421,7 @@ export async function createOrganizationFor(
       const orgId = await reserveOrganizationId(prisma);
       const created = await runInOrganization(orgId, userId, () =>
         prisma.$transaction(async (tx) => {
+          await lockPerson(tx, userId);
           await takeOwnership(tx, userId, { self: true });
           const organization = await createOwnedOrganization(tx, {
             orgId,

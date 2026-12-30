@@ -3,6 +3,7 @@ import { OrganizationLimitError } from "@/api/features/plans/organization-limit"
 import { SeatLimitError } from "@/api/features/plans/seats";
 import { reportError } from "@/api/lib/error-reporting";
 import {
+  AccountGoneError,
   isCrossOrganizationRefusal,
   isTransientDatabaseError,
   ProEditionError,
@@ -148,6 +149,9 @@ export function handleApiError({
         )
       : new Response(sizeRefusal.error, { status: 422 });
   }
+
+  if (error instanceof AccountGoneError)
+    return fail(translate("errors.unauthorized", "Unauthorized"), 401);
 
   // NOTE: docs/editions.md, section 6. A Free stub reached a branch only the Pro has.
   if (error instanceof ProEditionError) {

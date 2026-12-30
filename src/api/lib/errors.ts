@@ -262,3 +262,12 @@ export class RequestOrganizationError extends Error {
     this.name = "RequestOrganizationError";
   }
 }
+
+// NOTE: fazer-ai/projects#1654. The person of the request was erased between its authentication and its
+// write: answered like a session nobody is behind.
+export class AccountGoneError extends Error {
+  constructor() {
+    super("the account no longer exists");
+    this.name = "AccountGoneError";
+  }
+}
