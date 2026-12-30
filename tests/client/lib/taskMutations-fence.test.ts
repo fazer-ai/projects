@@ -13,6 +13,8 @@ const TASK_WRITE_EXPORTS = [
   "deleteTask",
   "setRecurrence",
   "removeRecurrence",
+  "previewMerge",
+  "mergeTask",
 ];
 
 // NOTE: an import can rename what it pulls in (`import { patchTask as apiPatchTask }`), so the fence

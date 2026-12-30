@@ -52,15 +52,20 @@ import {
   readCachedJson,
 } from "@/client/lib/offlineCache";
 import {
+  hasPendingWrites,
+  hasRefusedEdits,
   isQueuedResult,
   isTemporaryId,
   markQueuedResult,
   offlineIdentity,
   onServerTask,
   otherIdsOf,
+  queueUnreadable,
   realIdOf,
+  refreshQueue,
   setKnownTask,
   taskFieldOf,
+  useQueuedWrites,
   withQueued,
   writtenFields,
 } from "@/client/lib/offlineQueue";
@@ -78,8 +83,10 @@ import { tick } from "@/client/lib/taskParts";
 import {
   completeTask as apiCompleteTask,
   deleteTask as apiDeleteTask,
+  mergeTask as apiMergeTask,
   moveTask as apiMoveTask,
   patchTask as apiPatchTask,
+  previewMerge as apiPreviewMerge,
   removeRecurrence as apiRemoveRecurrence,
   reopenTask as apiReopenTask,
   setRecurrence as apiSetRecurrence,
@@ -87,6 +94,10 @@ import {
   type CompleteResult,
   copyReadStamp,
   isBehindWrite,
+  MergeNotSentError,
+  type MergePreview,
+  type MergeResult,
+  type MergeStop,
   newKey,
   type RecurrenceWithNext,
   type Task,
@@ -94,11 +105,13 @@ import {
 } from "@/client/lib/tasks";
 import {
   enqueueForTask,
+  enqueueForTasks,
   enqueueUnlessAheadFails,
   fuse,
   pendingSettled,
   resetTaskWriteQueueForTests,
   setKeyAliases,
+  settledFor,
 } from "@/client/lib/taskWriteQueue";
 import type { ChecklistToggle } from "@/shared/checklist";
 import type { ReviewOnApprove } from "@/shared/reviews";
@@ -974,6 +987,73 @@ export function moveTaskTo(taskId: string, projectId: string): Promise<Task> {
       }),
     ),
   );
+}
+
+// --- merge ------------------------------------------------------------------------------------
+// NOTE: fazer-ai/projects#1341. A merge copies what the server has, so it goes behind the writes of
+// both tasks, and is not sent while one of them has a write waiting on this device: a passage deleted
+// from the source offline would be copied into the target and stay there. Nor while the server refused
+// an edit of one of them and the person has not decided on it, for the same reason. Asked of the queue
+// as it is kept, since another tab may hold a write this one has not loaded.
+async function nothingHeld(taskIds: readonly string[]): Promise<void> {
+  await refreshQueue();
+  if (queueUnreadable())
+    throw new MergeNotSentError({ why: "queueUnreadable" });
+  const [held] = holdsOf(taskIds);
+  if (held) throw new MergeNotSentError(held);
+}
+
+export type MergeHold = Extract<MergeStop, { taskId: string }>;
+
+function holdsOf(taskIds: readonly string[]): MergeHold[] {
+  return taskIds.flatMap((taskId): MergeHold[] =>
+    hasPendingWrites(taskId)
+      ? [{ why: "waiting", taskId }]
+      : hasRefusedEdits(taskId)
+        ? [{ why: "refused", taskId }]
+        : [],
+  );
+}
+
+export async function previewTaskMerge(
+  id: string,
+  intoId: string,
+): Promise<MergePreview> {
+  await Promise.all([settledFor(id), settledFor(intoId)]);
+  await nothingHeld([id, intoId]);
+  return apiPreviewMerge(id, intoId);
+}
+
+export function mergeTaskInto(
+  id: string,
+  intoId: string,
+  // NOTE: `stillMadeBy` is asked again once the wait is over (`submittedBy`).
+  {
+    confirmAudience,
+    stillMadeBy,
+  }: { confirmAudience?: string; stillMadeBy: () => void },
+): Promise<MergeResult> {
+  return withBusy(id, () =>
+    withBusy(intoId, () =>
+      enqueueForTasks([id, intoId], async () => {
+        await nothingHeld([id, intoId]);
+        try {
+          stillMadeBy();
+        } catch {
+          throw new MergeNotSentError({ why: "otherPerson" });
+        }
+        // NOTE: the answer is not kept as the target's snapshot: an edit begun on its text from before
+        // the merge would then be saved over the merged one with no conflict.
+        return apiMergeTask(id, intoId, { confirmAudience });
+      }),
+    ),
+  );
+}
+
+// NOTE: what holds a merge of these tasks on this device now, for the screen that would merge them.
+export function useMergeHolds(taskIds: readonly string[]): MergeHold[] {
+  useQueuedWrites();
+  return holdsOf(taskIds);
 }
 
 // --- reorder ----------------------------------------------------------------------------------

@@ -1,5 +1,11 @@
 import { ExternalLink, GitMerge, ShieldAlert, X } from "lucide-react";
-import { useEffect, useId, useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/client/components/Button";
 import {
@@ -8,21 +14,29 @@ import {
   useOnModalOpen,
 } from "@/client/components/Modal";
 import { Skeleton } from "@/client/components/Skeleton";
-import { useMergePreviewText } from "@/client/components/tasks/MergeTaskDialog";
+import {
+  mergeFailureText,
+  mergeStopText,
+  useMergePreviewText,
+} from "@/client/components/tasks/MergeTaskDialog";
 import type { TaskSelection } from "@/client/components/tasks/TaskListContext";
 import { useMergeToast } from "@/client/components/tasks/useMergeToast";
 import { useTasksLive } from "@/client/contexts/TasksLiveContext";
 import { useOpenTask } from "@/client/lib/taskLinks";
-import { submittedBy } from "@/client/lib/taskMutations";
+import {
+  mergeTaskInto,
+  previewTaskMerge,
+  submittedBy,
+  useMergeHolds,
+} from "@/client/lib/taskMutations";
 import {
   ApiError,
   isMergeRefusal,
+  MergeNotSentError,
   type MergePreview,
   mergeLanded,
-  mergeTask,
-  previewMerge,
 } from "@/client/lib/tasks";
-import { cn, errorMessage } from "@/client/lib/utils";
+import { cn } from "@/client/lib/utils";
 
 export interface BulkMergeTask {
   id: string;
@@ -159,22 +173,39 @@ export function BulkMergeDialog({
   const keep = keeper ?? tasks[0]?.id ?? null;
   const others = tasks.filter((task) => task.id !== keep);
   const otherIds = others.map((task) => task.id).join(",");
+  // NOTE: fazer-ai/projects#1341. The previews are read again when what holds a merge of these tasks on
+  // this device changes.
+  const holds = useMergeHolds(modal.isOpen ? tasks.map((task) => task.id) : []);
+  const holdKey = running
+    ? ""
+    : holds.map((hold) => `${hold.why}:${hold.taskId}`).join(",");
+
+  // NOTE: a sign-in empties the queue too, and changes what holds the merge: the previews read again for
+  // that stay bound to whoever asked for the first ones, and only a choice of the person binds anew.
+  const asked = useRef<{ choice: string; madeBy: () => void } | null>(null);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `round` reads the previews again on purpose.
   useEffect(() => {
+    if (!modal.isOpen) asked.current = null;
     if (!modal.isOpen || !keep || otherIds === "") return;
     let current = true;
+    // NOTE: the old checks go before the new ones are read: a tick given to what they showed would
+    // otherwise count for an audience only the new ones name.
+    setPreviews(null);
     setWidenConfirmed(false);
-    const madeBy = submittedBy();
+    const choice = `${keep} ${otherIds} ${round}`;
+    const madeBy =
+      asked.current?.choice === choice ? asked.current.madeBy : submittedBy();
+    asked.current = { choice, madeBy };
     void Promise.all(
       otherIds.split(",").map(
         (id): Promise<BulkPreview> =>
-          previewMerge(id, keep).then(
+          previewTaskMerge(id, keep).then(
             (preview) => ({ id, preview, error: null }),
             (error: unknown) => ({
               id,
               preview: null,
-              error: errorMessage(
+              error: mergeFailureText(
                 t,
                 error,
                 t(
@@ -191,7 +222,7 @@ export function BulkMergeDialog({
     return () => {
       current = false;
     };
-  }, [modal.isOpen, keep, otherIds, t, round]);
+  }, [modal.isOpen, keep, otherIds, t, round, holdKey]);
 
   const checked =
     previews?.keeper === keep &&
@@ -244,20 +275,8 @@ export function BulkMergeDialog({
     let audienceChanged = false;
     for (const task of others) {
       try {
-        stillMadeBy();
-      } catch {
-        failed = {
-          id: task.id,
-          unknown: false,
-          reason: t(
-            "task.bulkMerge.otherPerson",
-            "someone else signed in on this browser, so nothing more was sent",
-          ),
-        };
-        break;
-      }
-      try {
-        await mergeTask(task.id, keep, {
+        await mergeTaskInto(task.id, keep, {
+          stillMadeBy,
           confirmAudience: widenConfirmed ? keys.get(task.id) : undefined,
         });
         merged.push(task.id);
@@ -286,11 +305,21 @@ export function BulkMergeDialog({
             : {
                 id: task.id,
                 unknown: false,
-                reason: errorMessage(
-                  t,
-                  error,
-                  t("task.mergeDialog.failed", "Could not merge the task"),
-                ),
+                reason:
+                  error instanceof MergeNotSentError &&
+                  error.stop.why === "otherPerson"
+                    ? t(
+                        "task.bulkMerge.otherPerson",
+                        "someone else signed in on this browser, so nothing more was sent",
+                      )
+                    : mergeFailureText(
+                        t,
+                        error,
+                        t(
+                          "task.mergeDialog.failed",
+                          "Could not merge the task",
+                        ),
+                      ),
               };
         break;
       }
@@ -511,7 +540,16 @@ export function BulkMergeDialog({
               {recheck}
             </p>
           )}
-          {checked === null ? (
+          {holdKey !== "" ? (
+            <div
+              role="status"
+              className="flex flex-col gap-1 text-sm text-text-primary"
+            >
+              {holds.map((hold) => (
+                <p key={hold.taskId}>{mergeStopText(t, hold)}</p>
+              ))}
+            </div>
+          ) : checked === null ? (
             <div role="status" className="flex flex-col gap-2">
               <span className="sr-only">
                 {t("task.bulkMerge.checking", "Checking the merges…")}

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import {
   currentGeneration,
   enqueueForTask,
+  enqueueForTasks,
   fuse,
   resetTaskWriteQueueForTests,
 } from "@/client/lib/taskWriteQueue";
@@ -53,5 +54,50 @@ describe("round 38 review, team decision item 4: a write's generation is the val
     expect(await first).toBe("first");
     expect(await other).toBe("other");
     expect(await third).toBe("third");
+  });
+});
+
+// NOTE: fazer-ai/projects#1341. A merge is one write over two tasks.
+describe("a write over several tasks", () => {
+  test("goes behind the writes of each one, failed ones too, and the next write of each goes behind it", async () => {
+    const order: string[] = [];
+    const first = deferred<void>();
+    const second = deferred<void>();
+    const a = enqueueForTask("a", async () => {
+      await first.promise;
+      order.push("a");
+      throw new Error("refused");
+    });
+    a.catch(() => {});
+    const b = enqueueForTask("b", async () => {
+      await second.promise;
+      order.push("b");
+    });
+    const both = enqueueForTasks(["a", "b"], async () => {
+      order.push("both");
+    });
+    const after = Promise.all(
+      ["a", "b"].map((id) =>
+        enqueueForTask(id, async () => {
+          order.push(`after ${id}`);
+        }),
+      ),
+    );
+    second.resolve();
+    await b;
+    expect(order).toEqual(["b"]);
+    first.resolve();
+    await both;
+    await after;
+    expect(order).toEqual(["b", "a", "both", "after a", "after b"]);
+  });
+
+  test("two over the same tasks in opposite order both go (bug: each waiting for the other)", async () => {
+    const order: string[] = [];
+    await Promise.all([
+      enqueueForTasks(["a", "b"], async () => order.push("ab")),
+      enqueueForTasks(["b", "a"], async () => order.push("ba")),
+    ]);
+    expect(order).toEqual(["ab", "ba"]);
   });
 });

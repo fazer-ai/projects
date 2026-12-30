@@ -615,6 +615,17 @@ export function hasPendingWrites(taskId: string | null): boolean {
   );
 }
 
+// NOTE: fazer-ai/projects#1341. An edit of the task the server refused, kept until the person decides on
+// it (`dismissWrite`, `redoWrite`): the server's task is not the one they meant to leave.
+export function hasRefusedEdits(taskId: string): boolean {
+  return state.writes.some(
+    (write) =>
+      write.state === "failed" &&
+      write.kind !== "comment" &&
+      sameTask(write.taskId, taskId),
+  );
+}
+
 // NOTE: a project's thread has comments waiting, which a new one goes behind (Codex r15 on #438).
 export function hasPendingProjectComments(projectId: string): boolean {
   return state.writes.some(

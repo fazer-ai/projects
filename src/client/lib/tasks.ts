@@ -450,6 +450,26 @@ type MergeAnswer = DataOf<TaskRoute["merge"]["post"]>;
 export type MergePreview = Extract<MergeAnswer, { dryRun: true }>;
 export type MergeResult = Exclude<MergeAnswer, { dryRun: true }>;
 
+// NOTE: fazer-ai/projects#1341. Why this client stopped a merge, or its dry run, with nothing written:
+// - waiting: a task of it has writes on this device that have not reached the server, which would copy
+//   the task as it was before them;
+// - refused: the server refused an edit of the task, and the person has not decided on it yet;
+// - queueUnreadable: the queue could not be read, so it may hold such a write;
+// - otherPerson: someone else signed in since the merge was asked for;
+// - serverBehind: the dry run came from a server that does not know `audienceKey` (a replica behind
+//   during a deploy, or an image put back). It does not count every reader the merge would add, and
+//   would write it with no confirmation.
+export type MergeStop =
+  | { why: "waiting" | "refused"; taskId: string }
+  | { why: "queueUnreadable" | "otherPerson" | "serverBehind" };
+
+export class MergeNotSentError extends Error {
+  constructor(readonly stop: MergeStop) {
+    super(`merge not sent: ${stop.why}`);
+    this.name = "MergeNotSentError";
+  }
+}
+
 export async function previewMerge(
   id: string,
   intoId: string,
@@ -458,6 +478,8 @@ export async function previewMerge(
     await api.api.v1.tasks({ id }).merge.post({ intoId, dryRun: true }),
   );
   if (!("dryRun" in answer)) throw new Error("merge preview without dryRun");
+  if (!("audienceKey" in answer))
+    throw new MergeNotSentError({ why: "serverBehind" });
   return answer;
 }
 
@@ -487,10 +509,11 @@ export async function mergeTask(
 // Anything else (nobody answered, the body broke halfway, the server failed) may have committed.
 export function isMergeRefusal(error: unknown): boolean {
   return (
-    error instanceof ApiError &&
-    !error.unreadable &&
-    error.status >= 400 &&
-    error.status < 500
+    error instanceof MergeNotSentError ||
+    (error instanceof ApiError &&
+      !error.unreadable &&
+      error.status >= 400 &&
+      error.status < 500)
   );
 }
 

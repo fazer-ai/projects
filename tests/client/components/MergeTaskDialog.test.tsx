@@ -31,10 +31,14 @@ import { TasksLiveProvider } from "@/client/contexts/TasksLiveContext";
 import {
   OFFLINE_CACHED_HEADER,
   OFFLINE_READ_STAMP_HEADER,
+  setOfflineUser,
 } from "@/client/lib/offlineCache";
 import { resetOfflineQueueForTests } from "@/client/lib/offlineQueue";
 import { resetPendingTicksForTests } from "@/client/lib/pendingTicks";
-import { resetTaskMutationsForTests } from "@/client/lib/taskMutations";
+import {
+  patchFields,
+  resetTaskMutationsForTests,
+} from "@/client/lib/taskMutations";
 import { tick } from "@/client/lib/taskParts";
 import type { Task } from "@/client/lib/tasks";
 import { expectEmptyState } from "@/tests/utils/empty-state";
@@ -47,6 +51,15 @@ import {
   reply,
 } from "../utils/fakeApi";
 import { UNPACED } from "../utils/livePace";
+import {
+  answerIfConnected,
+  dismissRefused,
+  editOffline,
+  installMemoryQueue,
+  QUEUED_PATCH,
+  reconnect,
+  reconnectRefused,
+} from "../utils/memoryQueue";
 import { makeTask } from "../utils/taskFixture";
 import { findToast } from "../utils/toasts";
 import { raiseWaitCeiling } from "../utils/waitCeiling";
@@ -76,6 +89,8 @@ function LocationProbe() {
 }
 
 raiseWaitCeiling();
+
+installMemoryQueue();
 
 let restore: (() => void) | null = null;
 afterEach(() => {
@@ -129,6 +144,7 @@ function setup({
   readAfterMerge,
   heldRead,
   search,
+  patch,
   host = false,
 }: {
   dryRun: (body: Record<string, unknown>) => unknown;
@@ -141,6 +157,8 @@ function setup({
   // it was asked.
   heldRead?: (id: string) => Promise<void> | undefined;
   search?: (body: Record<string, unknown>) => unknown;
+  // NOTE: what the answer of an edit waits for.
+  patch?: () => Promise<void>;
   // NOTE: the app's own panel host, whose Discard remounts the body (`discardBody`).
   host?: boolean;
 }) {
@@ -163,6 +181,12 @@ function setup({
       const asked = answer instanceof Response ? answer : { ...answer };
       return held.then(() => asked);
     },
+    "PATCH /api/v1/tasks/:id": async (call) => {
+      await patch?.();
+      return answerIfConnected(tasks[call.path.split("/").pop() as string]);
+    },
+    [QUEUED_PATCH]: (call) =>
+      answerIfConnected(tasks[call.path.split("/").pop() as string]),
     "GET /api/v1/statuses": () => ({ data: [] }),
     "GET /api/v1/labels": () => ({ data: [] }),
     "POST /api/v1/tasks/search": (call) =>
@@ -754,6 +778,144 @@ describe("Merge into… after the first review (Codex r1 on #1338)", () => {
       "li",
     ) as HTMLElement;
     expect(within(toast).getByRole("button", { name: "Undo" })).toBeTruthy();
+  });
+
+  // NOTE: fazer-ai/projects#1341.
+  const WAITING =
+    /^#(12|70) has changes made on this device that have not reached the server yet\./;
+  const sentTo = (api: ReturnType<typeof setup>) =>
+    api.calls.filter((c) => c.path === "/api/v1/tasks/12/merge").length;
+
+  test.each(["12", "70"])(
+    "a write of #%s waiting on this device holds the check and the merge, and once it is sent the merge is checked and goes (bug: a passage deleted offline copied into the target)",
+    async (id) => {
+      const api = setup({ dryRun: () => preview() });
+      await screen.findByDisplayValue("Login quebra no Safari");
+      await act(() => editOffline(id, "Login"));
+      const dialog = await pickSeventy();
+      const told = await within(dialog).findByText(WAITING);
+      expect(told.textContent).toStartWith(`#${id} has`);
+      // NOTE: the check it refused says the same, and is told once, never as an error.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+      expect(within(dialog).getAllByText(WAITING)).toHaveLength(1);
+      expect(within(dialog).queryByRole("alert")).toBeNull();
+      const button = within(dialog).getByRole("button", {
+        name: /Merge into #70/,
+      }) as HTMLButtonElement;
+      expect(button.disabled).toBe(true);
+      expect(sentTo(api)).toBe(0);
+
+      await reconnect(id);
+      await within(dialog).findByText(
+        /No comments, files or subtasks go to #70/,
+      );
+      expect(within(dialog).queryByText(WAITING)).toBeNull();
+      fireEvent.click(button);
+      expect(await screen.findByText("#12 merged into #70")).toBeTruthy();
+      expect(sentTo(api)).toBe(2);
+    },
+  );
+
+  test("someone else signing in while a write holds the merge ends it: the merge is not checked again as them", async () => {
+    const api = setup({ dryRun: () => preview() });
+    await screen.findByDisplayValue("Login quebra no Safari");
+    await act(() => editOffline("12", "Login"));
+    const dialog = await pickSeventy();
+    await within(dialog).findByText(WAITING);
+    await act(() => setOfflineUser("8"));
+    await within(dialog).findByText(
+      /^Someone else signed in on this browser since this merge was checked/,
+    );
+    expect(within(dialog).queryByText(WAITING)).toBeNull();
+    expect(
+      (
+        within(dialog).getByRole("button", {
+          name: /Merge into #70/,
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    expect(sentTo(api)).toBe(0);
+  });
+
+  test("a write kept after the check takes the preview away and turns Merge off", async () => {
+    const api = setup({ dryRun: () => preview() });
+    const dialog = await pickSeventy();
+    await within(dialog).findByText(/No comments, files or subtasks go to #70/);
+    await act(() => editOffline("12", "Login"));
+    await within(dialog).findByText(WAITING);
+    expect(
+      within(dialog).queryByText(/No comments, files or subtasks go/),
+    ).toBeNull();
+    expect(
+      (
+        within(dialog).getByRole("button", {
+          name: /Merge into #70/,
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    expect(sentTo(api)).toBe(1);
+  });
+
+  test("a waiting write the server refuses still holds the merge, says so, and lets it go once the person decides", async () => {
+    const api = setup({ dryRun: () => preview() });
+    await screen.findByDisplayValue("Login quebra no Safari");
+    await act(() => editOffline("70", "Login"));
+    const dialog = await pickSeventy();
+    await within(dialog).findByText(WAITING);
+    await reconnectRefused("70");
+    await within(dialog).findByText(/^#70 has a change that was not saved\./);
+    expect(within(dialog).queryByText(WAITING)).toBeNull();
+    expect(
+      (
+        within(dialog).getByRole("button", {
+          name: /Merge into #70/,
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    expect(sentTo(api)).toBe(0);
+    await dismissRefused("70");
+    await within(dialog).findByText(/No comments, files or subtasks go to #70/);
+  });
+
+  test("the check waits for a write of either task still on its way", async () => {
+    const saved = deferred<void>();
+    const api = setup({ dryRun: () => preview(), patch: () => saved.promise });
+    await screen.findByDisplayValue("Login quebra no Safari");
+    const write = patchFields("70", { priority: 2 });
+    const dialog = await pickSeventy();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(sentTo(api)).toBe(0);
+    await act(async () => {
+      saved.resolve();
+      await write;
+    });
+    await within(dialog).findByText(/No comments, files or subtasks go to #70/);
+    expect(sentTo(api)).toBe(1);
+  });
+
+  test("a dry run from a server that says nothing of the audience is refused, and no merge is sent (bug: a personal task shown to the admins with no warning)", async () => {
+    const api = setup({
+      dryRun: () => {
+        const { audienceKey: _unknown, ...old } = preview();
+        return old;
+      },
+    });
+    const dialog = await pickSeventy();
+    await within(dialog).findByText(
+      /^The server is on a version that cannot say who would read/,
+    );
+    expect(
+      (
+        within(dialog).getByRole("button", {
+          name: /Merge into #70/,
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    expect(sentTo(api)).toBe(1);
   });
 
   test("the merge sends the audience key only once the wider audience is confirmed, and a 409 audience_unconfirmed reads the merge again and asks again (Codex r2 on #1338)", async () => {

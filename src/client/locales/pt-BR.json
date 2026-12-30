@@ -3170,15 +3170,18 @@
         "subtasks_other": "{{count}} subtarefas"
       },
       "previewFailed": "Não foi possível conferir este merge",
+      "queueUnreadable": "Não foi possível ler as alterações guardadas neste dispositivo, então nada foi enviado. Recarregue a página e tente de novo.",
       "refusal": {
         "cycle": "O merge faria de #{{target}} subtarefa de si mesma, porque uma das duas tarefas está acima da outra entre as subtarefas.",
         "other": "Este merge não pode ser feito.",
         "privacy": "Só o dono do projeto de #{{source}} ou um admin pode mesclá-la numa tarefa que mais gente vê.",
         "uploads": "Um arquivo ainda está sendo enviado para #{{source}}. Espere o envio terminar e tente de novo."
       },
+      "refusedEdit": "#{{number}} tem uma alteração que não foi salva. Abra a tarefa e decida o que fazer com ela antes de mesclar.",
       "results": "Tarefas encontradas",
       "search": "Buscar a tarefa que fica",
       "searchFailed": "Não foi possível buscar as tarefas",
+      "serverBehind": "O servidor está numa versão que não informa quem leria a tarefa mesclada, então nada foi enviado. Tente de novo em alguns minutos.",
       "stillMerged": "Continuam mescladas: {{list}}.",
       "title": "Mesclar #{{number}} em…",
       "titleBare": "Mesclar em…",
@@ -3190,7 +3193,8 @@
       "undone_other": "Merges desfeitos",
       "undoOtherPerson": "O desfazer parou: outra pessoa entrou neste navegador.",
       "undoUnknown": "Não se sabe se #{{number}} voltou: o servidor não confirmou.",
-      "undoUnknownHint": "Abra a tarefa para conferir."
+      "undoUnknownHint": "Abra a tarefa para conferir.",
+      "waiting": "#{{number}} tem alterações feitas neste dispositivo que ainda não chegaram ao servidor. A mescla é liberada quando elas forem enviadas."
     },
     "move": {
       "done": "Movida para {{project}}",

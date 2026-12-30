@@ -358,7 +358,10 @@ describe("every write leaves what it learned about the task in the snapshot", ()
     ];
     // NOTE: a reorder answers positions for several tasks, which every row reads from its list's
     // reread, so no snapshot is read for what it changes.
-    const writesWithoutTaskState = ["reorderInProject"];
+    // NOTE: fazer-ai/projects#1341. A merge leaves the target's new text out of the cache on purpose:
+    // kept as this tab's own version, an edit begun on the text from before it would be saved over the
+    // merged one with no conflict. Both screens read the tasks again.
+    const writesWithoutTaskState = ["mergeTaskInto", "reorderInProject"];
     const notWrites = [
       "AheadFailedError",
       "clearTaskSnapshots",
@@ -367,6 +370,7 @@ describe("every write leaves what it learned about the task in the snapshot", ()
       "getTaskSnapshotReadAt",
       "isTaskBusy",
       "newestVersion",
+      "previewTaskMerge",
       "sameOutside",
       "readAfterReorders",
       "recordTaskRead",
@@ -374,6 +378,7 @@ describe("every write leaves what it learned about the task in the snapshot", ()
       "restorableDate",
       // NOTE: fazer-ai/projects#1314. Who a write was made by, read by the merge screens' loops.
       "submittedBy",
+      "useMergeHolds",
       "useTaskBusy",
       "useTaskSnapshot",
     ];

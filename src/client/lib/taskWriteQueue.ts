@@ -62,6 +62,22 @@ export function enqueueForTask<T>(
   return run;
 }
 
+// NOTE: fazer-ai/projects#1341. One write that belongs to several tasks (a merge): it goes behind the
+// writes of every one of them, and the next write of any goes behind it. It takes its place in all the
+// chains at once, so two such writes over the same tasks never wait for each other.
+export function enqueueForTasks<T>(
+  taskIds: readonly string[],
+  action: () => Promise<T>,
+): Promise<T> {
+  const run = Promise.all(taskIds.map(priorOf)).then(action);
+  const settled = run.catch(() => {});
+  for (const id of taskIds) {
+    generations.set(id, currentGeneration(id) + 1);
+    chains.set(id, settled);
+  }
+  return run;
+}
+
 // NOTE: resolves once every write queued under `key` so far has settled, success or failure (the
 // stored chain already swallows rejections, see `enqueueForTask`).
 export function settledFor(key: string): Promise<void> {

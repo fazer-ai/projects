@@ -16,15 +16,20 @@ import { useTasksLive } from "@/client/contexts/TasksLiveContext";
 import { useTypeahead } from "@/client/hooks/useLoadOnOpen";
 import { useProjectTitle } from "@/client/hooks/useProjectTitle";
 import { sameTaskId } from "@/client/lib/offlineQueue";
-import { submittedBy } from "@/client/lib/taskMutations";
+import {
+  mergeTaskInto,
+  previewTaskMerge,
+  submittedBy,
+  useMergeHolds,
+} from "@/client/lib/taskMutations";
 import {
   ApiError,
   fetchRecentTasks,
   isMergeRefusal,
+  MergeNotSentError,
   type MergePreview,
+  type MergeStop,
   mergeLanded,
-  mergeTask,
-  previewMerge,
   type SearchTask,
   searchTasksByText,
 } from "@/client/lib/tasks";
@@ -262,6 +267,50 @@ export function useMergePreviewText(): (preview: MergePreview) => {
   };
 }
 
+// NOTE: why this client did not send a merge or its preview (fazer-ai/projects#1341).
+export function mergeStopText(t: TFunction, stop: MergeStop): string {
+  switch (stop.why) {
+    case "waiting":
+      return t(
+        "task.mergeDialog.waiting",
+        "#{{number}} has changes made on this device that have not reached the server yet. The merge can go once they are sent.",
+        { number: stop.taskId },
+      );
+    case "refused":
+      return t(
+        "task.mergeDialog.refusedEdit",
+        "#{{number}} has a change that was not saved. Open the task and decide what to do with it before merging.",
+        { number: stop.taskId },
+      );
+    case "queueUnreadable":
+      return t(
+        "task.mergeDialog.queueUnreadable",
+        "The changes kept on this device could not be read, so nothing was sent. Reload the page and try again.",
+      );
+    case "otherPerson":
+      return t(
+        "task.mergeDialog.otherPerson",
+        "Someone else signed in on this browser since this merge was checked, so nothing was sent. Choose the task again to check it as the person signed in now.",
+      );
+    case "serverBehind":
+      return t(
+        "task.mergeDialog.serverBehind",
+        "The server is on a version that cannot say who would read the merged task, so nothing was sent. Try again in a few minutes.",
+      );
+  }
+}
+
+// NOTE: for both screens that merge: this client's own reasons, or the server's.
+export function mergeFailureText(
+  t: TFunction,
+  error: unknown,
+  fallback: string,
+): string {
+  return error instanceof MergeNotSentError
+    ? mergeStopText(t, error.stop)
+    : errorMessage(t, error, fallback);
+}
+
 // NOTE: fazer-ai/projects#1314. "Merge into…" of the task panel: a search for the task that stays,
 // then the dry run's preview of what goes along and what ends, and the merge. The task that goes
 // becomes a redirect: the panel follows it to the target (`useMergedRedirect`), and the toast's Undo
@@ -365,6 +414,10 @@ export function MergeTaskDialog({
     showEmpty: true,
   });
 
+  const holds = useMergeHolds(source && target ? [source.id, target.id] : []);
+  const hold = merging ? undefined : holds[0];
+  const holdKey = hold && `${hold.why}:${hold.taskId}`;
+
   const choose = (task: MergeTarget, again: string | null = null) => {
     if (!source) return;
     const mine = ++session.current;
@@ -374,14 +427,14 @@ export function MergeTaskDialog({
     setWidenConfirmed(false);
     setRecheck(again);
     madeBy.current = submittedBy();
-    previewMerge(source.id, task.id).then(
+    previewTaskMerge(source.id, task.id).then(
       (answer) => {
         if (mine === session.current) setPreview(answer);
       },
       (error: unknown) => {
         if (mine !== session.current) return;
         setFailure(
-          errorMessage(
+          mergeFailureText(
             t,
             error,
             t("task.mergeDialog.previewFailed", "Could not check this merge"),
@@ -390,6 +443,31 @@ export function MergeTaskDialog({
       },
     );
   };
+
+  // NOTE: fazer-ai/projects#1341. Once nothing holds the merge, the preview is read again: what was
+  // shown, or refused, came before.
+  const wasHeld = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only the end of the hold reads it again.
+  useEffect(() => {
+    if (holdKey !== undefined) {
+      wasHeld.current = true;
+      return;
+    }
+    if (!wasHeld.current || merging) return;
+    wasHeld.current = false;
+    if (!modal.isOpen || !target) return;
+    // NOTE: a sign-in empties the queue too, and ends the hold: this merge stays the one of whoever
+    // chose it, and is not checked again for whoever came after.
+    try {
+      madeBy.current?.();
+    } catch {
+      session.current++;
+      setPreview(null);
+      setFailure(mergeStopText(t, { why: "otherPerson" }));
+      return;
+    }
+    choose(target);
+  }, [holdKey, merging]);
 
   const back = () => {
     session.current++;
@@ -408,12 +486,7 @@ export function MergeTaskDialog({
     } catch {
       session.current++;
       setPreview(null);
-      setFailure(
-        t(
-          "task.mergeDialog.otherPerson",
-          "Someone else signed in on this browser since this merge was checked, so nothing was sent. Choose the task again to check it as the person signed in now.",
-        ),
-      );
+      setFailure(mergeStopText(t, { why: "otherPerson" }));
       return;
     }
     setMerging(true);
@@ -431,7 +504,8 @@ export function MergeTaskDialog({
       void invalidate();
     };
     try {
-      await mergeTask(source.id, target.id, {
+      await mergeTaskInto(source.id, target.id, {
+        stillMadeBy,
         confirmAudience:
           widenConfirmed && preview.audienceKey !== null
             ? preview.audienceKey
@@ -469,7 +543,7 @@ export function MergeTaskDialog({
                 "The server did not confirm the merge, and #{{number}} could not be read to check it. Open it to see whether it was merged.",
                 { number: source.id },
               )
-            : errorMessage(
+            : mergeFailureText(
                 t,
                 error,
                 t("task.mergeDialog.failed", "Could not merge the task"),
@@ -481,7 +555,9 @@ export function MergeTaskDialog({
     settled();
   };
 
-  const words = preview ? previewText(preview) : null;
+  // NOTE: a preview read before a write held now says nothing about the merge that would go.
+  const words = preview && !hold ? previewText(preview) : null;
+  const holdText = hold ? mergeStopText(t, hold) : null;
 
   return (
     <Modal
@@ -545,7 +621,7 @@ export function MergeTaskDialog({
               {recheck}
             </p>
           )}
-          {!preview && !failure ? (
+          {!preview && !failure && !holdText ? (
             <div role="status" className="flex flex-col gap-2">
               <span className="sr-only">
                 {t("common.loading", "Loading...")}
@@ -601,7 +677,13 @@ export function MergeTaskDialog({
               )}
             </div>
           )}
-          {failure && (
+          {/* NOTE: not an error of the merge: it waits for the writes, or for the person. */}
+          {holdText && (
+            <p role="status" className="text-text-primary">
+              {holdText}
+            </p>
+          )}
+          {failure && !holdText && (
             <p role="alert" className="text-error">
               {failure}
             </p>

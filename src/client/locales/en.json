@@ -3089,15 +3089,18 @@
         "subtasks_other": "{{count}} subtasks"
       },
       "previewFailed": "Could not check this merge",
+      "queueUnreadable": "The changes kept on this device could not be read, so nothing was sent. Reload the page and try again.",
       "refusal": {
         "cycle": "The merge would make #{{target}} a subtask of itself, because one of the two tasks sits above the other among the subtasks.",
         "other": "This merge cannot be done.",
         "privacy": "Only the owner of the project of #{{source}} or an admin can merge it into a task more people see.",
         "uploads": "A file is still being sent to #{{source}}. Wait for it to finish and try again."
       },
+      "refusedEdit": "#{{number}} has a change that was not saved. Open the task and decide what to do with it before merging.",
       "results": "Tasks found",
       "search": "Search the task that stays",
       "searchFailed": "Could not search the tasks",
+      "serverBehind": "The server is on a version that cannot say who would read the merged task, so nothing was sent. Try again in a few minutes.",
       "stillMerged": "Still merged: {{list}}.",
       "title": "Merge #{{number}} into…",
       "titleBare": "Merge into…",
@@ -3108,7 +3111,8 @@
       "undone_other": "Merges undone",
       "undoOtherPerson": "Undo stopped: someone else signed in on this browser.",
       "undoUnknown": "It is not known whether #{{number}} came back: the server did not confirm it.",
-      "undoUnknownHint": "Open it to check."
+      "undoUnknownHint": "Open it to check.",
+      "waiting": "#{{number}} has changes made on this device that have not reached the server yet. The merge can go once they are sent."
     },
     "move": {
       "done": "Moved to {{project}}",

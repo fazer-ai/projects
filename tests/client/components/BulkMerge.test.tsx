@@ -19,11 +19,15 @@ import { TaskListProvider } from "@/client/components/tasks/TaskListContext";
 import { TaskRow } from "@/client/components/tasks/TaskRow";
 import { MeContext } from "@/client/contexts/MeContext";
 import { TasksLiveProvider } from "@/client/contexts/TasksLiveContext";
+import { setOfflineUser } from "@/client/lib/offlineCache";
 import {
   resetOfflineQueueForTests,
   resolveTemporaryIdForTests,
 } from "@/client/lib/offlineQueue";
-import { resetTaskMutationsForTests } from "@/client/lib/taskMutations";
+import {
+  patchFields,
+  resetTaskMutationsForTests,
+} from "@/client/lib/taskMutations";
 import type { Task } from "@/client/lib/tasks";
 import {
   cutMidBody,
@@ -32,6 +36,14 @@ import {
   installFakeApi,
   reply,
 } from "../utils/fakeApi";
+import {
+  answerIfConnected,
+  editOffline,
+  installMemoryQueue,
+  QUEUED_PATCH,
+  reconnect,
+  signInOffline,
+} from "../utils/memoryQueue";
 import { makeTask } from "../utils/taskFixture";
 import { findToast } from "../utils/toasts";
 import { raiseWaitCeiling } from "../utils/waitCeiling";
@@ -45,9 +57,13 @@ const OFFLINE_USER_KEY = "@app:offline-user";
 // undoes every merge of the action in reverse order.
 
 raiseWaitCeiling();
+installMemoryQueue();
 
 let restore: (() => void) | null = null;
+// NOTE: what the answer of an edit sent now waits for.
+let held: Promise<void> | undefined;
 afterEach(() => {
+  held = undefined;
   cleanup();
   restore?.();
   restore = null;
@@ -199,6 +215,16 @@ async function setup(tasks: Task[], server: Server = {}) {
         }
       );
     },
+    "PATCH /api/v1/tasks/:id": async (call) => {
+      await held;
+      return answerIfConnected(
+        tasks.find((task) => task.id === call.path.split("/").pop()),
+      );
+    },
+    [QUEUED_PATCH]: (call) =>
+      answerIfConnected(
+        tasks.find((task) => task.id === call.path.split("/").pop()),
+      ),
     "GET /api/v1/tasks/:id": (call) =>
       server.task?.(call.path.split("/")[4] as string) ??
       reply(404, { error: "Task not found" }),
@@ -583,6 +609,105 @@ describe("the bulk merge after the second review (Codex r2 on #1338)", () => {
     return dialog;
   }
 
+  // NOTE: fazer-ai/projects#1341.
+  test("a write waiting on one of the tasks names it and holds every merge until it is sent (bug: the task copied as it was before the edit)", async () => {
+    const { api } = await setup(TASKS);
+    await act(() => editOffline("31", "Terceira cópia"));
+    await selectAll(["Original", "Segunda cópia", "Terceira cópia"]);
+    fireEvent.click(screen.getByRole("button", { name: "Merge 3 tasks" }));
+    const dialog = await screen.findByRole("dialog", { name: "Merge 3 tasks" });
+    await within(dialog).findByText(/^#31 has changes made on this device/);
+    const button = within(dialog).getByRole("button", {
+      name: "Merge into #22",
+    }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    await reconnect("31");
+    await waitFor(() => expect(button.disabled).toBe(false));
+    expect(within(dialog).queryByText(/has changes made/)).toBeNull();
+    fireEvent.click(button);
+    expect(await screen.findByText("2 tasks merged into #22")).toBeTruthy();
+    expect(mergeBodies(api)).toHaveLength(2);
+  });
+
+  test("a write kept after the checks takes them away and turns the merge off", async () => {
+    await signInOffline();
+    await setup(TASKS);
+    await selectAll(["Original", "Segunda cópia"]);
+    fireEvent.click(screen.getByRole("button", { name: "Merge 2 tasks" }));
+    const dialog = await screen.findByRole("dialog", { name: "Merge 2 tasks" });
+    const button = within(dialog).getByRole("button", {
+      name: "Merge into #22",
+    }) as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(false));
+    // NOTE: another edit still on its way holds the new check, so the old one is all there is.
+    const saved = deferred<void>();
+    held = saved.promise;
+    const write = patchFields("25", { priority: 2 });
+    await act(() => editOffline("25", "Segunda cópia"));
+    expect(button.disabled).toBe(true);
+    await within(dialog).findByText(/^#25 has changes made on this device/);
+    await act(async () => {
+      saved.resolve();
+      await write;
+    });
+  });
+
+  test("the checks from before the wait go with it, so a tick never covers an audience they did not name", async () => {
+    const answers = deferred<void>();
+    let late = false;
+    const { api } = await setup(TASKS, {
+      dryRun: async (id, intoId) => {
+        if (late) await answers.promise;
+        return preview(id, intoId, { widensAudience: true });
+      },
+    });
+    await act(() => editOffline("25", "Segunda cópia"));
+    const dialog = await openDialog([
+      "Original",
+      "Segunda cópia",
+      "Quarta cópia",
+    ]);
+    await within(dialog).findByText(/^#25 has changes made on this device/);
+    late = true;
+    await reconnect("25");
+    expect(within(dialog).queryByText(/These cannot go into/)).toBeNull();
+    expect(within(dialog).queryByRole("checkbox")).toBeNull();
+    await act(async () => answers.resolve());
+    const box = await within(dialog).findByRole("checkbox");
+    expect(box.getAttribute("aria-checked") ?? "false").toBe("false");
+    expect(
+      (
+        within(dialog).getByRole("button", {
+          name: "Merge into #22",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    expect(mergeBodies(api)).toEqual([]);
+  });
+
+  test("a dry run that says nothing of the audience refuses that merge", async () => {
+    const { api } = await setup(TASKS, {
+      dryRun: (id, intoId) => {
+        const { audienceKey: _unknown, ...old } = preview(id, intoId);
+        return old;
+      },
+    });
+    await selectAll(["Original", "Segunda cópia"]);
+    fireEvent.click(screen.getByRole("button", { name: "Merge 2 tasks" }));
+    const dialog = await screen.findByRole("dialog", { name: "Merge 2 tasks" });
+    await within(dialog).findByText(
+      /^#25: The server is on a version that cannot say/,
+    );
+    expect(
+      (
+        within(dialog).getByRole("button", {
+          name: "Merge into #22",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    expect(mergeBodies(api)).toEqual([]);
+  });
+
   test("the audience key goes only with the merges that widen the audience, once confirmed", async () => {
     const { api } = await setup(TASKS, {
       dryRun: (id, intoId) =>
@@ -705,6 +830,48 @@ describe("the bulk merge after the second review (Codex r2 on #1338)", () => {
       "#40 was not merged: someone else signed in on this browser, so nothing more was sent",
     );
     expect(mergeBodies(api).map(([id]) => id)).toEqual(["25"]);
+  });
+
+  test("someone else signing in while a merge waits behind an edit: told as in the rest of the batch, and nothing is sent", async () => {
+    localStorage.setItem(OFFLINE_USER_KEY, "1");
+    const { api } = await setup(TASKS);
+    const dialog = await openDialog(["Original", "Segunda cópia"]);
+    const merge = within(dialog).getByRole("button", {
+      name: "Merge into #22",
+    });
+    await waitFor(() => expect(merge).toBeEnabled());
+    const saved = deferred<void>();
+    held = saved.promise;
+    const write = patchFields("25", { priority: 2 });
+    fireEvent.click(merge);
+    localStorage.setItem(OFFLINE_USER_KEY, "2");
+    await act(async () => {
+      saved.resolve();
+      await write.catch(() => {});
+    });
+    const report = await within(dialog).findByRole("alert");
+    expect(report.textContent).toContain(
+      "#25 was not merged: someone else signed in on this browser, so nothing more was sent",
+    );
+    expect(mergeBodies(api)).toEqual([]);
+  });
+
+  test("someone else signing in while a write holds the merges: what was chosen before stays the first person's, and nothing is sent", async () => {
+    const { api } = await setup(TASKS);
+    await act(() => editOffline("25", "Segunda cópia"));
+    const dialog = await openDialog(["Original", "Segunda cópia"]);
+    await within(dialog).findByText(/^#25 has changes made on this device/);
+    await act(() => setOfflineUser("8"));
+    const merge = within(dialog).getByRole("button", {
+      name: "Merge into #22",
+    });
+    await waitFor(() => expect(merge).toBeEnabled());
+    fireEvent.click(merge);
+    const report = await within(dialog).findByRole("alert");
+    expect(report.textContent).toContain(
+      "#25 was not merged: someone else signed in on this browser, so nothing more was sent",
+    );
+    expect(mergeBodies(api)).toEqual([]);
   });
 
   test("someone else signing in midway stops the undo: nothing more is sent", async () => {
