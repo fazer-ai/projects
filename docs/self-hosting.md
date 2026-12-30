@@ -76,7 +76,7 @@ Every variable is in `.env.example`, with its default and what it does. The ones
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Sign-in with Google ([`google-oauth.md`](google-oauth.md)). |
 | `MAIL_PROVIDER` and its settings | Transactional mail ([`email.md`](email.md)): invites, password resets, notifications and, with `ACCOUNT_VERIFICATION=email`, the sign-up codes. |
 | `GITHUB_OAUTH_*`, `FORGEJO_OAUTH_<n>_*` | A link to a file on GitHub or on a listed Forgejo host shows the file inside the task, read with the account each person connects in Profile ([`forge-files.md`](forge-files.md), "Configuration"). One OAuth app per forge, one numbered group per Forgejo host; a forge without its app is off and its links stay plain links. |
-| `ATTACHMENTS_S3_*` | The bucket for task attachments, all four or none ([`attachments.md`](attachments.md)). |
+| `ATTACHMENTS_ENABLED`, `ATTACHMENTS_S3_*` | The bucket for task attachments ([`attachments.md`](attachments.md)). **One or the other is required in production**: the four S3 variables, or `ATTACHMENTS_ENABLED=false` to run without attachments. With neither, or with both, the app refuses to boot. |
 | `EXPORTS_DIR` | Where an export is spooled and, with no bucket, where its zip is kept for seven days (default `./data/exports`, `/app/storage/exports` in `deploy/compose.yaml`, on its volume). With no bucket, one replica owns it, so an instance with several replicas sets the `ATTACHMENTS_S3_*` bucket. Give it a volume, or a container replacement loses the ready exports (`portability.md` section 3.6). |
 | `IMPORT_MAX_TASKS`, `IMPORT_MAX_ARCHIVE_BYTES` | The bounds of one import run: the tasks it may write (default 50,000) and the size of the archive it reads, in bytes (default 5 GB). An archive over either is refused in the plan, with the number, before anything is written (`portability.md` section 8). With `deploy/compose.yaml` a line in `.env` sets either. |
 | `DATABASE_POOL_MAX` | Connections the app opens to Postgres (default 10), split between the requests and the system work. An export's snapshot holds one request connection for its whole read, so below 3 an export fails at once instead of making requests wait. |
@@ -172,6 +172,10 @@ The image has `wget` and no `curl`: a health check written as `wget -qO- http://
 Pin the image to a release tag (`vX.Y.Z`), never to `latest`: a moving tag changes what runs without anyone deciding it, and a pinned one makes the rollback a one-field change. To update, change the tag and redeploy; the new container migrates on start.
 
 The version a server runs is the one the About page shows: `BUN_PUBLIC_APP_VERSION` when the build was stamped with a full release number (`1.2.3`, a leading `v` and a suffix allowed), otherwise the `version` field of `package.json`, which the release workflow stamps with the tag before building (a stamp that is a git sha is not a version, so `package.json`'s is used). The repository carries `0.0.0`, and that is what `bun dev` runs: older than any release, so with a source configured it is told about the latest one like any other server.
+
+### Updating from v1.47.0: attachments without a bucket
+
+The release after v1.47.0 refuses to boot in production without the attachments' bucket unless `ATTACHMENTS_ENABLED=false` is set (fazer-ai/projects#1027). An installation with the bucket changes nothing. `deploy/projects.sh update` writes `ATTACHMENTS_ENABLED=false` to `.env` when the installation has neither. Any other installation without a bucket sets it before deploying the new tag, and passes it to the app: an older Compose guide's `app` service lists its own `environment`. A Coolify stack moves with [the guide](#leaving-the-coolify-stack) instead of changing its tag.
 
 ### Leaving the Coolify stack
 

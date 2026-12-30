@@ -732,6 +732,25 @@ cmd_check_backup() {
   say "the backup restores; the throwaway copy is removed"
 }
 
+# NOTE: fazer-ai/projects#1027. A release since then does not start in production without the
+# attachments' bucket unless ATTACHMENTS_ENABLED=false says so. An installation that has neither runs
+# without attachments today, so the update writes it down instead of leaving the app stopped. Read from
+# the effective configuration, since a compose.override.yaml may be what sets the bucket. Any of the
+# variables with a value is the operator's choice, and stays.
+keep_attachments_off() {
+  local config
+  config=$(dc config) || die "docker compose config failed with this .env"
+  if printf '%s\n' "$config" | awk '
+    $1 ~ /^ATTACHMENTS_(ENABLED|S3_(ENDPOINT|BUCKET|ACCESS_KEY_ID|SECRET_ACCESS_KEY)):$/ &&
+      $2 != "" && $2 != "\"\"" && $2 != "null" { found = 1 }
+    END { exit !found }
+  '; then
+    return 0
+  fi
+  env_set ATTACHMENTS_ENABLED false
+  say "no attachments bucket is set: wrote ATTACHMENTS_ENABLED=false to .env, so the app keeps running without attachments"
+}
+
 cmd_update() {
   test -n "$VERSION" || die "--version is required (the release tag, like v1.26.0)"
   check_version "$VERSION"
@@ -751,6 +770,7 @@ cmd_update() {
       die "already on $target with $(env_get PROJECTS_IMAGE): to switch to $IMAGE, build it under another --tag, so each tag names one image"
     fi
     say "already on $target in .env; checking that it runs"
+    keep_attachments_off
     start
     rm -rf ".release-$target"
     return 0
@@ -807,13 +827,15 @@ cmd_update() {
   # NOTE: no copy of the files in use: compose.yaml and compose.caddy.yaml were just checked to be
   # the release's own, a Caddyfile is never replaced, and .env only gets PROJECTS_VERSION (and
   # PROJECTS_IMAGE with --image), whose values before are printed here, to go back by hand when the
-  # new version does not start and the closing line never comes.
+  # new version does not start and the closing line never comes, and ATTACHMENTS_ENABLED=false when
+  # nothing says how attachments run, which an older release ignores.
   local image_before
   image_before=$(env_get PROJECTS_IMAGE)
   say "in use before this update: $current ($image_before)"
   step "applying $target"
   test -e Caddyfile || cp "$r/Caddyfile" .
   cp "$r/compose.yaml" "$r/compose.caddy.yaml" "$r/.env.example" .
+  keep_attachments_off
   test -z "$IMAGE" || env_set PROJECTS_IMAGE "$IMAGE"
   env_set PROJECTS_VERSION "$target"
   start

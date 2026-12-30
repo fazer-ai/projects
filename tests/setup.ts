@@ -126,6 +126,9 @@ for (const name of ATTACHMENT_VARS) {
       ? ""
       : (process.env[`TEST_ATTACHMENTS_S3_${name}`]?.trim() ?? "");
 }
+// NOTE: fazer-ai/projects#1027. And the switch empty, so those variables alone decide, whatever a
+// developer's `.env` says.
+process.env.ATTACHMENTS_ENABLED = "";
 process.env.JWT_SECRET = "test-secret-key-for-testing-only";
 // NOTE: fazer-ai/projects#1032. The suites predate ACCOUNT_VERIFICATION and sign people up with the mailed
 // code, so they run with `email` (mail is the in-memory outbox here); the tests of the pending sign-up set

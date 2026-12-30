@@ -73,7 +73,7 @@ O script compara `compose.yaml` e `compose.caddy.yaml` com os arquivos da versã
 
 O script valida o Compose novo com seu `.env` e conserva o seu `Caddyfile`. Se o da versão nova for diferente, ele fica salvo como `Caddyfile.vX.Y.Z` para você comparar.
 
-O script faz backup do banco, copia os arquivos da versão nova, troca `PROJECTS_VERSION`, sobe os serviços e confere o health. `--no-backup` pula o backup do banco.
+O script faz backup do banco, copia os arquivos da versão nova, troca `PROJECTS_VERSION`, grava `ATTACHMENTS_ENABLED=false` no `.env` se não houver bucket de anexos, sobe os serviços e confere o health. `--no-backup` pula o backup do banco.
 
 </details>
 
@@ -82,7 +82,7 @@ O script faz backup do banco, copia os arquivos da versão nova, troca `PROJECTS
 
 Se o `.env` da sua instalação não tem `PROJECTS_IMAGE`, o script recusa o update. Continue atualizando como antes: faça o backup com o script, troque a tag na linha `image:` do `compose.yaml` e suba a versão nova.
 
-Antes de subir, confira duas coisas no `compose.yaml`. Se a lista `environment` do `app` não tem `ACCOUNT_VERIFICATION`, acrescente `ACCOUNT_VERIFICATION: ${ACCOUNT_VERIFICATION:?}` e defina o valor no `.env`, porque a versão nova não sobe sem ele (veja [Configuração](./configuration.mdx)).
+Antes de subir, confira três coisas no `compose.yaml`. Se a lista `environment` do `app` não tem `ACCOUNT_VERIFICATION`, acrescente `ACCOUNT_VERIFICATION: ${ACCOUNT_VERIFICATION:?}` e defina o valor no `.env`, porque a versão nova não sobe sem ele (veja [Configuração](./configuration.mdx)).
 
 Com `ACCOUNT_VERIFICATION=email`, o app também não sobe sem e-mail. Repasse do mesmo jeito `MAIL_FROM`, `MAIL_PROVIDER` se você a usa e as variáveis do provedor: `RESEND_API_KEY`, ou `SMTP_HOST` com as `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER` e `SMTP_PASSWORD` que o seu servidor de e-mail pede. Antes de subir, confira o que o `app` vai receber, sem mostrar os valores:
 
@@ -93,6 +93,8 @@ docker compose config app | awk '$1 ~ /^(ACCOUNT_VERIFICATION|MAIL_PROVIDER|MAIL
 Para o app subir, `ACCOUNT_VERIFICATION` tem que aparecer como `definido` e, com `email`, também `MAIL_FROM` e `RESEND_API_KEY` ou `SMTP_HOST`. As outras variáveis do SMTP não impedem a subida, mas sem elas o e-mail não sai, então confira que aparecem todas que a instalação antiga usava.
 
 Depois de subir, clique em **Esqueceu a senha?** na tela de login, peça a redefinição para o seu e-mail e confira que a mensagem chega.
+
+Se você não usa bucket S3, acrescente também `ATTACHMENTS_ENABLED: "false"` à lista `environment` do `app`. Sem bucket e sem essa linha, a versão nova não sobe.
 
 Se o `app` não tem volume, os arquivos de importação pendentes ficam dentro do contêiner e somem quando ele é trocado, mesmo com bucket S3. Sem bucket, as exportações prontas também. Termine as importações e baixe as exportações antes.
 
@@ -165,6 +167,9 @@ Confira a versão em uso em **Configurações**, na seção **Sobre**, e escolha
          i = index($0, "="); v = substr($0, i + 1); gsub(/[\\"$]/, "\\\\&", v)
          if (v != "") print substr($0, 1, i) "\"" v "\""
        }' > coolify.env
+     if grep -q '^ATTACHMENTS_S3_BUCKET=' coolify.env && ! grep -q '^ATTACHMENTS_ENABLED=' coolify.env; then
+       echo 'ATTACHMENTS_ENABLED="true"' >> coolify.env
+     fi
      test "$(grep -cE '^(POSTGRES_PASSWORD|JWT_SECRET|ENCRYPTION_KEY)=' coolify.env)" = 3 &&
        awk -F= 'NR == FNR { moved[$1]; next } !($1 in moved)' coolify.env .env > .env.new &&
        cat coolify.env >> .env.new && mv .env.new .env && rm coolify.env && echo "configuration copied"

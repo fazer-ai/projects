@@ -99,6 +99,25 @@ docker compose logs app | sed 's/token=[A-Za-z0-9_-]*/token=REDACTED/g'
 
 </details>
 
+## The app does not start and asks for an attachments bucket
+
+```text
+Attachments need a bucket in production
+```
+
+<details>
+<summary>How to fix</summary>
+
+To run without attachments, set `ATTACHMENTS_ENABLED=false` in `.env`. To use attachments, set `ATTACHMENTS_ENABLED=true` and the four bucket variables (see [Configuration](./configuration.mdx)). Apply the change from `~/projects`.
+
+```bash
+docker compose up -d
+```
+
+On an installation made before the script, `app` does not read `.env`. Write the same variables in the `app` service's `environment` list, in the Compose file, with the value in quotes (`ATTACHMENTS_ENABLED: "false"`).
+
+</details>
+
 ## The app does not start and asks for ACCOUNT_VERIFICATION
 
 ```text

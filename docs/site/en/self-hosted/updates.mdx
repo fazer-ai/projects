@@ -73,7 +73,7 @@ The script compares `compose.yaml` and `compose.caddy.yaml` with the files from 
 
 The script validates the new Compose configuration with your `.env` and keeps your `Caddyfile`. If the new version's differs, it is saved as `Caddyfile.vX.Y.Z` for you to compare.
 
-The script backs up the database, copies in the new files, changes `PROJECTS_VERSION`, starts the services, and checks app health. `--no-backup` skips the database backup.
+The script backs up the database, copies in the new files, changes `PROJECTS_VERSION`, writes `ATTACHMENTS_ENABLED=false` to `.env` if there is no attachments bucket, starts the services, and checks app health. `--no-backup` skips the database backup.
 
 </details>
 
@@ -82,7 +82,7 @@ The script backs up the database, copies in the new files, changes `PROJECTS_VER
 
 If your installation's `.env` has no `PROJECTS_IMAGE`, the script refuses the update. Keep updating it as before: back up with the script, change the tag on the `image:` line of `compose.yaml`, and start the new version.
 
-Before starting it, check two things in `compose.yaml`. If the `app` service's `environment` list has no `ACCOUNT_VERIFICATION`, add `ACCOUNT_VERIFICATION: ${ACCOUNT_VERIFICATION:?}` and set the value in `.env`, because the new version does not start without it (see [Configuration](./configuration.mdx)).
+Before starting it, check three things in `compose.yaml`. If the `app` service's `environment` list has no `ACCOUNT_VERIFICATION`, add `ACCOUNT_VERIFICATION: ${ACCOUNT_VERIFICATION:?}` and set the value in `.env`, because the new version does not start without it (see [Configuration](./configuration.mdx)).
 
 With `ACCOUNT_VERIFICATION=email`, the app also does not start without email. Pass `MAIL_FROM`, `MAIL_PROVIDER` if you use it, and the provider's variables the same way: `RESEND_API_KEY`, or `SMTP_HOST` with the `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER` and `SMTP_PASSWORD` your mail server needs. Before starting it, check what the `app` will receive, without printing the values:
 
@@ -93,6 +93,8 @@ docker compose config app | awk '$1 ~ /^(ACCOUNT_VERIFICATION|MAIL_PROVIDER|MAIL
 For the app to start, `ACCOUNT_VERIFICATION` must show as `set` and, with `email`, so must `MAIL_FROM` and `RESEND_API_KEY` or `SMTP_HOST`. The other SMTP variables do not block the start, but without them no email goes out, so check that every one the old installation used shows up.
 
 After starting it, click **Forgot password?** on the sign-in screen, request a reset for your email and check that the message arrives.
+
+If you do not use an S3 bucket, also add `ATTACHMENTS_ENABLED: "false"` to the `app` service's `environment` list. Without a bucket and without that line, the new version does not start.
 
 If `app` has no volume, pending import files live inside the container and are gone when it is replaced, even with an S3 bucket. Without a bucket the ready exports do too. Finish the imports and download the exports first.
 
@@ -165,6 +167,9 @@ Check the running version in **Settings**, under **About**, and choose the tag f
          i = index($0, "="); v = substr($0, i + 1); gsub(/[\\"$]/, "\\\\&", v)
          if (v != "") print substr($0, 1, i) "\"" v "\""
        }' > coolify.env
+     if grep -q '^ATTACHMENTS_S3_BUCKET=' coolify.env && ! grep -q '^ATTACHMENTS_ENABLED=' coolify.env; then
+       echo 'ATTACHMENTS_ENABLED="true"' >> coolify.env
+     fi
      test "$(grep -cE '^(POSTGRES_PASSWORD|JWT_SECRET|ENCRYPTION_KEY)=' coolify.env)" = 3 &&
        awk -F= 'NR == FNR { moved[$1]; next } !($1 in moved)' coolify.env .env > .env.new &&
        cat coolify.env >> .env.new && mv .env.new .env && rm coolify.env && echo "configuration copied"

@@ -356,6 +356,8 @@ describe("projects.sh install", () => {
     expect(e.PROJECTS_VERSION).toBe("v1.25.0");
     expect(e.DOMAIN).toBe("projects.example.com");
     expect(e.COMPOSE_PROJECT_NAME).toBe("projects");
+    // NOTE: fazer-ai/projects#1027. A new installation has no bucket and starts.
+    expect(e.ATTACHMENTS_ENABLED).toBe("false");
     const secrets = ["POSTGRES_PASSWORD", "JWT_SECRET", "ENCRYPTION_KEY"].map(
       (k) => e[k],
     );
@@ -1343,6 +1345,76 @@ describe("projects.sh update", () => {
     expect(r.code).toBe(0);
     expect(r.out).toContain("already on v1.26.0");
     expect(r.calls).toContain("compose up -d --wait --remove-orphans");
+  });
+
+  // NOTE: fazer-ai/projects#1027. An installation made before the variable has neither it nor a bucket.
+  describe("how attachments run", () => {
+    const forget = () => {
+      const file = join(dir(), ".env");
+      writeFileSync(
+        file,
+        readFileSync(file, "utf8").replace(/^ATTACHMENTS_ENABLED=.*\n/m, ""),
+      );
+    };
+    const effective = (line: string) =>
+      writeFileSync(
+        join(fake, "config-yaml"),
+        `services:\n  app:\n    environment:\n      ATTACHMENTS_S3_REGION: auto\n${line}      DATABASE_URL: postgres://projects:pw@postgres:5432/projects\n  postgres:\n    image: postgres\n`,
+      );
+
+    test("with no bucket and nothing said, the update writes ATTACHMENTS_ENABLED=false before it starts, and says so", () => {
+      for (const line of [
+        "",
+        '      ATTACHMENTS_ENABLED: ""\n      ATTACHMENTS_S3_BUCKET: ""\n',
+        "      ATTACHMENTS_S3_BUCKET: null\n",
+      ]) {
+        forget();
+        effective(line);
+        const r = update(["--no-backup"]);
+        expect(r.code).toBe(0);
+        expect(env(dir()).ATTACHMENTS_ENABLED).toBe("false");
+        expect(r.out).toContain("wrote ATTACHMENTS_ENABLED=false to .env");
+        writeFileSync(
+          join(dir(), ".env"),
+          readFileSync(join(dir(), ".env"), "utf8").replace(
+            "PROJECTS_VERSION=v1.26.0",
+            "PROJECTS_VERSION=v1.25.0",
+          ),
+        );
+        for (const f of ["compose.yaml", "compose.caddy.yaml"])
+          writeFileSync(
+            join(dir(), f),
+            sh(["git", "show", `v1.25.0:deploy/${f}`], src),
+          );
+      }
+    });
+
+    test("an update run again on the tag already in .env writes it too, before it starts", () => {
+      expect(update(["--no-backup"]).code).toBe(0);
+      forget();
+      effective("");
+      const r = update(["--no-backup"]);
+      expect(r.code).toBe(0);
+      expect(r.out).toContain("already on v1.26.0");
+      expect(env(dir()).ATTACHMENTS_ENABLED).toBe("false");
+    });
+
+    for (const line of [
+      "      ATTACHMENTS_S3_ENDPOINT: https://s3.example.com\n",
+      "      ATTACHMENTS_S3_BUCKET: mine\n",
+      "      ATTACHMENTS_S3_ACCESS_KEY_ID: id\n",
+      "      ATTACHMENTS_S3_SECRET_ACCESS_KEY: key\n",
+      '      ATTACHMENTS_ENABLED: "true"\n',
+      '      ATTACHMENTS_ENABLED: "false"\n',
+    ])
+      test(`an update leaves .env alone when the configuration already has ${line.trim().split(":")[0]} (${line.trim().split(" ")[1]})`, () => {
+        forget();
+        effective(line);
+        const r = update(["--no-backup"]);
+        expect(r.code).toBe(0);
+        expect(env(dir()).ATTACHMENTS_ENABLED).toBeUndefined();
+        expect(r.out).not.toContain("ATTACHMENTS_ENABLED");
+      });
   });
 
   test("the preflight reads the compose.override.yaml that Compose loads by itself", () => {

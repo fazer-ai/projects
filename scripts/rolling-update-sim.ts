@@ -117,6 +117,8 @@ async function startApp(
     "-e",
     "ACCOUNT_VERIFICATION=admin",
     "-e",
+    "ATTACHMENTS_ENABLED=false",
+    "-e",
     `DATABASE_URL=postgres://postgres:postgres@${DB}:5432/app`,
     "-e",
     "RATE_LIMIT_PER_MIN=1000000",

@@ -246,7 +246,7 @@ An installation made before the script (no `PROJECTS_IMAGE` in `.env`) refuses t
 
 1. Back up with the script and proceed only if it succeeds.
 2. With the person's agreement, change the tag on the `image:` line of `compose.yaml`.
-3. Before starting it, follow the two checks of [Update](./updates.mdx) for that installation: `ACCOUNT_VERIFICATION` in the `app` service's `environment` list and, with no volume on `app` and no bucket, the exports and imports that live inside the container.
+3. Before starting it, follow the checks of [Update](./updates.mdx) for that installation: `ACCOUNT_VERIFICATION` in the `app` service's `environment` list, `ATTACHMENTS_ENABLED: "false"` in the same list if there is no bucket and, with no volume on `app` and no bucket, the exports and imports that live inside the container.
 4. Run `docker compose pull && docker compose up -d --wait`.
 
 See [Update](./updates.mdx).

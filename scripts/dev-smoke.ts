@@ -204,6 +204,12 @@ async function productionProbes(baseUrl: string): Promise<Probe[]> {
   ];
 }
 
+// NOTE: fazer-ai/projects#1027. Production takes a bucket or ATTACHMENTS_ENABLED=false, and refuses both
+// together: with no bucket in the environment the smoke says it runs without attachments.
+const hasBucket = ["ENDPOINT", "BUCKET", "ACCESS_KEY_ID", "SECRET_ACCESS_KEY"]
+  .map((name) => process.env[`ATTACHMENTS_S3_${name}`]?.trim())
+  .some(Boolean);
+
 async function bootServer(): Promise<{
   baseUrl: string;
   stop: () => Promise<void>;
@@ -219,6 +225,7 @@ async function bootServer(): Promise<{
       // NOTE: fazer-ai/projects#1032. Production takes no default for it, and the probes sign nobody up.
       // After the spread: a `.env` copied from `.env.example` carries it empty, which production refuses.
       ACCOUNT_VERIFICATION: process.env.ACCOUNT_VERIFICATION?.trim() || "admin",
+      ...(!hasBucket && { ATTACHMENTS_ENABLED: "false" }),
       NODE_ENV: MODE,
       PORT: String(PORT),
     },

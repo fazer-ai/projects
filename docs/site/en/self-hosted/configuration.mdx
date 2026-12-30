@@ -62,10 +62,13 @@ Transactional email sends invitations, sign-up and sign-in codes, and password r
 
 ## Attachments
 
-Attachments stay disabled unless you set the first four variables. While attachments are disabled, the app stores no attachment files in the database or on disk.
+To use attachments, set `ATTACHMENTS_ENABLED=true` and the four bucket variables. To run without them, keep `ATTACHMENTS_ENABLED=false`, as in the `.env` of a new installation.
+
+The app does not start without one of the two, or with both at once. While attachments are disabled, the app stores no attachment files in the database or on disk.
 
 | Variable | What it does |
 | --- | --- |
+| `ATTACHMENTS_ENABLED` | `true` turns attachments on and needs the four bucket variables. `false` runs without attachments. |
 | `ATTACHMENTS_S3_ENDPOINT` | The endpoint for the S3-compatible bucket, such as R2, AWS, or MinIO. |
 | `ATTACHMENTS_S3_BUCKET` | Name of the private bucket. |
 | `ATTACHMENTS_S3_ACCESS_KEY_ID`, `ATTACHMENTS_S3_SECRET_ACCESS_KEY` | The access key and secret, with access limited to this bucket. |

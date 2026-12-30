@@ -54,6 +54,7 @@ async function run(env: Record<string, string>) {
       // NOTE: fazer-ai/projects#1032. With no mail the sign-up cannot verify by code, and production
       // takes no default: the probe says so on purpose.
       ACCOUNT_VERIFICATION: "admin",
+      ATTACHMENTS_ENABLED: "false",
       SENTRY_DSN: "",
       SENTRY_ENVIRONMENT: "",
       ...env,

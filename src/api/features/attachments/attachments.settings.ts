@@ -28,21 +28,34 @@ export const ATTACHMENT_DEFAULTS = {
 } as const;
 
 // NOTE: Task attachments in a private S3-compatible bucket (Cloudflare R2 in production,
-// fazer-ai/projects#210, docs/attachments.md). Off without the four S3 variables, and the app boots and
-// works without them (the routes answer 503 and the panel says so). Some of the four but not all is a
-// typo, not a choice, so it refuses to boot naming what is missing. `ATTACHMENTS_S3_REGION` is `auto`
+// fazer-ai/projects#210, docs/attachments.md). Some of the four S3 variables but not all is a typo, not
+// a choice, so it refuses to boot naming what is missing. Without any of them it depends on where the
+// app runs (fazer-ai/projects#1027): outside production attachments are off and the app works (the
+// routes answer 503 and the panel says so), but production refuses to boot, since an app that takes
+// files and answers every one with 503 can go unnoticed there. Production runs without attachments only
+// when the operator says so, `ATTACHMENTS_ENABLED=false`. `ATTACHMENTS_S3_REGION` is `auto`
 // for R2. The limits: 100 MB per file (the same default in every edition), 5 MB for the MCP tool that carries the bytes in the call itself,
 // and five minutes of life for a presigned URL, which is a bearer token.
-export function parseAttachmentsConfig(env: {
-  endpoint?: string;
-  bucket?: string;
-  accessKeyId?: string;
-  secretAccessKey?: string;
-  region?: string;
-  maxBytes?: string;
-  inlineMaxBytes?: string;
-  urlTtlSeconds?: string;
-}): AttachmentsConfig | null {
+export function parseAttachmentsConfig(
+  env: {
+    enabled?: string;
+    endpoint?: string;
+    bucket?: string;
+    accessKeyId?: string;
+    secretAccessKey?: string;
+    region?: string;
+    maxBytes?: string;
+    inlineMaxBytes?: string;
+    urlTtlSeconds?: string;
+  },
+  production: boolean,
+): AttachmentsConfig | null {
+  const enabled = (env.enabled ?? "").trim();
+  if (enabled !== "" && enabled !== "true" && enabled !== "false") {
+    throw new Error(
+      `ATTACHMENTS_ENABLED must be "true" or "false" (or unset), got "${env.enabled}".`,
+    );
+  }
   const required = {
     ATTACHMENTS_S3_ENDPOINT: (env.endpoint ?? "").trim(),
     ATTACHMENTS_S3_BUCKET: (env.bucket ?? "").trim(),
@@ -52,10 +65,23 @@ export function parseAttachmentsConfig(env: {
   const missing = Object.entries(required)
     .filter(([, value]) => value === "")
     .map(([name]) => name);
-  if (missing.length === Object.keys(required).length) return null;
+  const none = missing.length === Object.keys(required).length;
+  if (enabled === "false") {
+    if (none) return null;
+    const set = Object.keys(required).filter((name) => !missing.includes(name));
+    throw new Error(
+      `ATTACHMENTS_ENABLED=false turns attachments off, but ${set.join(", ")} ${set.length === 1 ? "is" : "are"} set. Leave the S3 variables empty to run without attachments, or set ATTACHMENTS_ENABLED=true to use the bucket.`,
+    );
+  }
+  if (none) {
+    if (!production && enabled !== "true") return null;
+    throw new Error(
+      `Attachments need a bucket${production ? " in production" : ""}, and ${missing.join(", ")} are empty. Set all four, or ATTACHMENTS_ENABLED=false to run without attachments on purpose.`,
+    );
+  }
   if (missing.length > 0) {
     throw new Error(
-      `Attachments need all four S3 variables, and ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} empty. Set every one of them, or none to run without attachments.`,
+      `Attachments need all four S3 variables, and ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} empty. Set every one of them, or clear all four and set ATTACHMENTS_ENABLED=false to run without attachments.`,
     );
   }
   try {
@@ -105,17 +131,23 @@ export function parseAttachmentsConfig(env: {
   };
 }
 
+// NOTE: for a CLI: it works on what is there, and whether production may run without a bucket is the
+// app's boot to refuse, so an environment with none reads as attachments off here.
 export function attachmentsSettingsFromEnv(
   env: Record<string, string | undefined> = process.env,
 ): AttachmentsConfig | null {
-  return parseAttachmentsConfig({
-    endpoint: env.ATTACHMENTS_S3_ENDPOINT,
-    bucket: env.ATTACHMENTS_S3_BUCKET,
-    accessKeyId: env.ATTACHMENTS_S3_ACCESS_KEY_ID,
-    secretAccessKey: env.ATTACHMENTS_S3_SECRET_ACCESS_KEY,
-    region: env.ATTACHMENTS_S3_REGION,
-    maxBytes: env.ATTACHMENTS_MAX_BYTES,
-    inlineMaxBytes: env.ATTACHMENTS_INLINE_MAX_BYTES,
-    urlTtlSeconds: env.ATTACHMENTS_URL_TTL_SECONDS,
-  });
+  return parseAttachmentsConfig(
+    {
+      enabled: env.ATTACHMENTS_ENABLED,
+      endpoint: env.ATTACHMENTS_S3_ENDPOINT,
+      bucket: env.ATTACHMENTS_S3_BUCKET,
+      accessKeyId: env.ATTACHMENTS_S3_ACCESS_KEY_ID,
+      secretAccessKey: env.ATTACHMENTS_S3_SECRET_ACCESS_KEY,
+      region: env.ATTACHMENTS_S3_REGION,
+      maxBytes: env.ATTACHMENTS_MAX_BYTES,
+      inlineMaxBytes: env.ATTACHMENTS_INLINE_MAX_BYTES,
+      urlTtlSeconds: env.ATTACHMENTS_URL_TTL_SECONDS,
+    },
+    false,
+  );
 }

@@ -62,10 +62,13 @@ O e-mail transacional envia convites, códigos de cadastro e de login e a redefi
 
 ## Anexos
 
-Sem as quatro primeiras variáveis, os anexos ficam desligados e o app não guarda arquivo no banco nem no disco.
+Para usar anexos, defina `ATTACHMENTS_ENABLED=true` e as quatro variáveis do bucket. Para rodar sem anexos, deixe `ATTACHMENTS_ENABLED=false`, como vem no `.env` de uma instalação nova.
+
+O app não sobe sem uma das duas coisas, nem com as duas ao mesmo tempo. Sem anexos, ele não guarda arquivo no banco nem no disco.
 
 | Variável | Para que serve |
 | --- | --- |
+| `ATTACHMENTS_ENABLED` | `true` liga os anexos e pede as quatro variáveis do bucket. `false` roda sem anexos. |
 | `ATTACHMENTS_S3_ENDPOINT` | O endpoint do bucket S3 compatível (R2, AWS, MinIO). |
 | `ATTACHMENTS_S3_BUCKET` | O nome do bucket, privado. |
 | `ATTACHMENTS_S3_ACCESS_KEY_ID`, `ATTACHMENTS_S3_SECRET_ACCESS_KEY` | A chave, com acesso só a esse bucket. |

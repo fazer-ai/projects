@@ -56,6 +56,7 @@ const PRODUCTION = {
   NODE_ENV: "production",
   JWT_SECRET: "a-production-secret-for-the-boot-test",
   ENCRYPTION_KEY: "a-production-encryption-key-for-the-boot-test",
+  ATTACHMENTS_ENABLED: "false",
 };
 
 describe("PASSWORD_LOGIN_ENABLED", () => {
@@ -189,5 +190,24 @@ describe("ACCOUNT_VERIFICATION", () => {
     expect(withMail.stderr).not.toContain("ACCOUNT_VERIFICATION");
     expect(withMail.exitCode).toBe(0);
     expect(withMail.config.verification).toBe("email");
+  });
+});
+
+// NOTE: fazer-ai/projects#1027.
+describe("ATTACHMENTS_ENABLED", () => {
+  const env = { ...PRODUCTION, ACCOUNT_VERIFICATION: "admin" };
+
+  test("production without the bucket stops the boot, and with false it boots", async () => {
+    const refused = await boot({ ...env, ATTACHMENTS_ENABLED: "" });
+    expect(refused.exitCode).not.toBe(0);
+    expect(refused.stderr).toContain("Attachments need a bucket in production");
+    expect((await boot(env)).exitCode).toBe(0);
+  });
+
+  test("development without the bucket boots", async () => {
+    expect(
+      (await boot({ NODE_ENV: "development", ATTACHMENTS_ENABLED: "" }))
+        .exitCode,
+    ).toBe(0);
   });
 });

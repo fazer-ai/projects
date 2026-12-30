@@ -246,7 +246,7 @@ Uma instalação feita antes do script (sem `PROJECTS_IMAGE` no `.env`) recusa o
 
 1. Faça o backup com o script e só prossiga se ele terminar bem.
 2. Com o acordo da pessoa, troque a tag na linha `image:` do `compose.yaml`.
-3. Antes de subir, siga os dois cuidados de [Atualizar](./updates.mdx) para essa instalação: `ACCOUNT_VERIFICATION` na lista `environment` do `app` e, sem volume no `app` e sem bucket, as exportações e importações que estão dentro do contêiner.
+3. Antes de subir, siga os cuidados de [Atualizar](./updates.mdx) para essa instalação: `ACCOUNT_VERIFICATION` na lista `environment` do `app`, `ATTACHMENTS_ENABLED: "false"` na mesma lista se não há bucket e, sem volume no `app` e sem bucket, as exportações e importações que estão dentro do contêiner.
 4. Rode `docker compose pull && docker compose up -d --wait`.
 
 Mais em [Atualizar](./updates.mdx).

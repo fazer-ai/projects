@@ -91,6 +91,7 @@ jobs:
             -e JWT_SECRET=ci-smoke-jwt-secret-not-a-real-secret \
             -e ENCRYPTION_KEY=ci-smoke-encryption-key-not-a-real-key \
             -e ACCOUNT_VERIFICATION=admin \
+            -e ATTACHMENTS_ENABLED=false \
             -e DATABASE_URL=postgres://postgres:postgres@localhost:5432/projects_db \
             "$SMOKE:smoke"
 

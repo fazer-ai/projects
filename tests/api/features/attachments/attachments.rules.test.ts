@@ -12,6 +12,7 @@ import {
   sanitizeFileName,
   TEXT_PREVIEW_MAX_BYTES,
 } from "@/api/features/attachments/attachments.rules";
+import { attachmentsSettingsFromEnv } from "@/api/features/attachments/attachments.settings";
 import { parseAttachmentsConfig } from "@/config";
 
 // NOTE: fazer-ai/projects#210, the pure pieces: which files may preview inline, how a name reaches a
@@ -302,15 +303,18 @@ describe("parseAttachmentsConfig", () => {
     secretAccessKey: "secret",
   };
 
-  test("no variable is the feature off", () => {
-    expect(parseAttachmentsConfig({})).toBeNull();
+  test("outside production, no variable is the feature off", () => {
+    expect(parseAttachmentsConfig({}, false)).toBeNull();
     expect(
-      parseAttachmentsConfig({ endpoint: " ", bucket: "", region: "auto" }),
+      parseAttachmentsConfig(
+        { endpoint: " ", bucket: "", region: "auto" },
+        false,
+      ),
     ).toBeNull();
   });
 
   test("the four together turn it on with the defaults: 100 MB, 5 MB inline, a URL alive for five minutes, region auto", () => {
-    expect(parseAttachmentsConfig(full)).toEqual({
+    expect(parseAttachmentsConfig(full, false)).toEqual({
       ...full,
       region: "auto",
       maxBytes: 100_000_000,
@@ -321,26 +325,66 @@ describe("parseAttachmentsConfig", () => {
 
   test("some but not all of the four refuse to boot, naming the missing ones", () => {
     expect(() =>
-      parseAttachmentsConfig({ ...full, secretAccessKey: "" }),
+      parseAttachmentsConfig({ ...full, secretAccessKey: "" }, false),
     ).toThrow(/ATTACHMENTS_S3_SECRET_ACCESS_KEY/);
   });
 
   test("an endpoint that is not an http(s) URL, or a limit that is not a positive number, refuses to boot", () => {
     expect(() =>
-      parseAttachmentsConfig({ ...full, endpoint: "r2.example" }),
+      parseAttachmentsConfig({ ...full, endpoint: "r2.example" }, false),
     ).toThrow(/ATTACHMENTS_S3_ENDPOINT/);
-    expect(() => parseAttachmentsConfig({ ...full, maxBytes: "0" })).toThrow(
-      /ATTACHMENTS_MAX_BYTES/,
-    );
     expect(() =>
-      parseAttachmentsConfig({ ...full, urlTtlSeconds: "abc" }),
+      parseAttachmentsConfig({ ...full, maxBytes: "0" }, false),
+    ).toThrow(/ATTACHMENTS_MAX_BYTES/);
+    expect(() =>
+      parseAttachmentsConfig({ ...full, urlTtlSeconds: "abc" }, false),
     ).toThrow(/ATTACHMENTS_URL_TTL_SECONDS/);
     expect(() =>
-      parseAttachmentsConfig({
-        ...full,
-        maxBytes: "1000",
-        inlineMaxBytes: "2000",
-      }),
+      parseAttachmentsConfig(
+        {
+          ...full,
+          maxBytes: "1000",
+          inlineMaxBytes: "2000",
+        },
+        false,
+      ),
     ).toThrow(/ATTACHMENTS_INLINE_MAX_BYTES/);
+  });
+
+  // NOTE: fazer-ai/projects#1027.
+  test("production without the bucket refuses to boot, naming the four and the way to run without them", () => {
+    for (const env of [{}, { endpoint: " ", enabled: "" }]) {
+      expect(() => parseAttachmentsConfig(env, true)).toThrow(
+        "Attachments need a bucket in production, and ATTACHMENTS_S3_ENDPOINT, ATTACHMENTS_S3_BUCKET, ATTACHMENTS_S3_ACCESS_KEY_ID, ATTACHMENTS_S3_SECRET_ACCESS_KEY are empty. Set all four, or ATTACHMENTS_ENABLED=false",
+      );
+    }
+    expect(parseAttachmentsConfig({ enabled: " false " }, true)).toBeNull();
+    expect(parseAttachmentsConfig(full, true)?.bucket).toBe(full.bucket);
+  });
+
+  test("ATTACHMENTS_ENABLED that contradicts the bucket, or is neither true nor false, refuses to boot anywhere", () => {
+    for (const production of [true, false]) {
+      expect(() =>
+        parseAttachmentsConfig({ enabled: "false", bucket: "b" }, production),
+      ).toThrow("but ATTACHMENTS_S3_BUCKET is set");
+      expect(() =>
+        parseAttachmentsConfig({ ...full, enabled: "false" }, production),
+      ).toThrow("ATTACHMENTS_S3_SECRET_ACCESS_KEY are set");
+      expect(() =>
+        parseAttachmentsConfig({ enabled: "true" }, production),
+      ).toThrow("Attachments need a bucket");
+      for (const enabled of ["flase", "0", "TRUE"])
+        expect(() =>
+          parseAttachmentsConfig({ ...full, enabled }, production),
+        ).toThrow("ATTACHMENTS_ENABLED must be");
+      expect(
+        parseAttachmentsConfig({ ...full, enabled: "true" }, production)
+          ?.bucket,
+      ).toBe(full.bucket);
+    }
+  });
+
+  test("a CLI reads its settings with no bucket in production as attachments off", () => {
+    expect(attachmentsSettingsFromEnv({ NODE_ENV: "production" })).toBeNull();
   });
 });

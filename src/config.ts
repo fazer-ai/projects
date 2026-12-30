@@ -78,6 +78,7 @@ const {
   JOBS_CONCURRENCY,
   JOBS_CLAIM_TTL_MS,
   PWA_SERVICE_WORKER,
+  ATTACHMENTS_ENABLED,
   ATTACHMENTS_S3_ENDPOINT,
   EXPORTS_DIR,
   IMPORT_MAX_TASKS,
@@ -726,16 +727,20 @@ const config = {
   }),
   // NOTE: Mutable on purpose, like `jobs.enabled`: the integration suite turns the feature off (null) and
   // shortens the URL lifetime to watch a link die.
-  attachments: parseAttachmentsConfig({
-    endpoint: ATTACHMENTS_S3_ENDPOINT,
-    bucket: ATTACHMENTS_S3_BUCKET,
-    accessKeyId: ATTACHMENTS_S3_ACCESS_KEY_ID,
-    secretAccessKey: ATTACHMENTS_S3_SECRET_ACCESS_KEY,
-    region: ATTACHMENTS_S3_REGION,
-    maxBytes: ATTACHMENTS_MAX_BYTES,
-    inlineMaxBytes: ATTACHMENTS_INLINE_MAX_BYTES,
-    urlTtlSeconds: ATTACHMENTS_URL_TTL_SECONDS,
-  }) as AttachmentsConfig | null,
+  attachments: parseAttachmentsConfig(
+    {
+      enabled: ATTACHMENTS_ENABLED,
+      endpoint: ATTACHMENTS_S3_ENDPOINT,
+      bucket: ATTACHMENTS_S3_BUCKET,
+      accessKeyId: ATTACHMENTS_S3_ACCESS_KEY_ID,
+      secretAccessKey: ATTACHMENTS_S3_SECRET_ACCESS_KEY,
+      region: ATTACHMENTS_S3_REGION,
+      maxBytes: ATTACHMENTS_MAX_BYTES,
+      inlineMaxBytes: ATTACHMENTS_INLINE_MAX_BYTES,
+      urlTtlSeconds: ATTACHMENTS_URL_TTL_SECONDS,
+    },
+    NODE_ENV === "production",
+  ) as AttachmentsConfig | null,
   // NOTE: fazer-ai/projects#1235 (docs/forge-files.md). The forges whose file links open inside a
   // task, read with each viewer's own connected account. Mutable on purpose, like `attachments`: the
   // integration suite points it at fake forges.

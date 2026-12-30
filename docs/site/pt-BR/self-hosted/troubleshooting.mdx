@@ -99,6 +99,25 @@ docker compose logs app | sed 's/token=[A-Za-z0-9_-]*/token=REDACTED/g'
 
 </details>
 
+## O app não sobe e pede um bucket para os anexos
+
+```text
+Attachments need a bucket in production
+```
+
+<details>
+<summary>Como resolver</summary>
+
+Para rodar sem anexos, defina `ATTACHMENTS_ENABLED=false` no `.env`. Para usar anexos, defina `ATTACHMENTS_ENABLED=true` e as quatro variáveis do bucket (veja [Configuração](./configuration.mdx)). Na pasta `~/projects`, aplique a mudança.
+
+```bash
+docker compose up -d
+```
+
+Numa instalação feita antes do script, o `app` não lê o `.env`. Escreva as mesmas variáveis na lista `environment` do `app`, no arquivo do Compose, com o valor entre aspas (`ATTACHMENTS_ENABLED: "false"`).
+
+</details>
+
 ## O app não sobe e pede ACCOUNT_VERIFICATION
 
 ```text
