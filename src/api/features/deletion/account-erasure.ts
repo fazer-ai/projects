@@ -688,11 +688,14 @@ async function redactImportPlans(
 // which have no mention list. Creating a task or a project waits for its organization's row, so only
 // the organizations about to change are locked (the ones the person signed too, which MOVED updates), in
 // id order as `lockOrganization` does, and each is read again under its lock (fazer-ai/projects#1485).
+// The ones with an invite to the person's address are locked with them, in the same order: an admin who
+// sends one again reads it under that lock and then writes it (fazer-ai/projects#1489).
 async function redactInstructions(
   tx: TransactionClient,
   ids: bigint[],
   textHandles: Set<string>,
   tombstoneHandle: string,
+  email: string | null,
 ): Promise<void> {
   const redacted = (text: string | null) =>
     text === null ? null : replaceMentions(text, textHandles, tombstoneHandle);
@@ -711,11 +714,19 @@ async function redactInstructions(
         (by !== null && ids.includes(by)) || redacted(text) !== text,
     )
     .map(({ id }) => id);
+  const inviting = email
+    ? await tx.organizationInvite.findMany({
+        where: { email, acceptedAt: null },
+        select: { orgId: true },
+        distinct: ["orgId"],
+      })
+    : [];
+  const holding = [...changing, ...inviting.map(({ orgId }) => orgId)];
   const locked = await tx.$queryRaw<
     { id: bigint; text: string | null; at: Date | null }[]
   >`
     SELECT id, agent_instructions AS text, agent_instructions_updated_at AS at
-    FROM organizations WHERE id = ANY(${changing}::bigint[])
+    FROM organizations WHERE id = ANY(${holding}::bigint[])
     ORDER BY id FOR NO KEY UPDATE`;
   for (const { id, text, at } of locked) {
     const next = redacted(text);
@@ -784,16 +795,6 @@ export async function eraseAccount(
     where: { userId: personId },
   });
   await tx.idempotencyKey.deleteMany({ where: { principalUserId: everyone } });
-  // NOTE: Codex r1 on #962. The invites the person accepted, and any still open to their address,
-  // carry the address in plain text. The ones they sent to someone else stay.
-  await tx.organizationInvite.deleteMany({
-    where: {
-      OR: [
-        { acceptedById: personId },
-        ...(person.email ? [{ email: person.email }] : []),
-      ],
-    },
-  });
   // NOTE: Codex r1 on #962. The identity history (`user.updated` keeps the old name and handle,
   // `agent.created` the agent's) is the person's own: it goes, with what was dispatched from it.
   // NOTE: fazer-ai/projects#961. The handles they had before a rename are read from that history
@@ -1108,9 +1109,19 @@ export async function eraseAccount(
         data: { note: next },
       });
   }
-  // NOTE: before MOVED, which takes the invites they sent: whoever sends one again or revokes it holds
-  // the organization first and then the invite.
-  await redactInstructions(tx, ids, textHandles, tombstoneHandle);
+  // NOTE: before any invite is taken, here and in MOVED: whoever sends one again or revokes it holds the
+  // organization first and then the invite.
+  await redactInstructions(tx, ids, textHandles, tombstoneHandle, person.email);
+  // NOTE: Codex r1 on #962. The invites the person accepted, and any still open to their address,
+  // carry the address in plain text. The ones they sent to someone else stay.
+  await tx.organizationInvite.deleteMany({
+    where: {
+      OR: [
+        { acceptedById: personId },
+        ...(person.email ? [{ email: person.email }] : []),
+      ],
+    },
+  });
   for (const [table, column] of MOVED)
     await tx.$executeRawUnsafe(
       `UPDATE "${table}" SET "${column}" = $1::bigint WHERE "${column}" = ANY($2::bigint[])`,

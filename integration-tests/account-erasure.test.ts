@@ -1800,30 +1800,35 @@ describeIntegration("account erasure at the due date", () => {
   });
 
   test.each([
-    ["mention", "Fale com @ana."],
-    ["are signed by", "Uma vez por semana."],
+    ["they sent", "mention", "Fale com @ana."],
+    ["they sent", "are signed by", "Uma vez por semana."],
+    ["to their address", "mention", "Fale com @ana."],
+    ["to their address", "are signed by", "Uma vez por semana."],
+    ["to their address", "do not name", null],
   ])(
-    "an admin revoking an invite of theirs meanwhile does not deadlock with the erasure, where the instructions %s them",
-    async (_, agentInstructions) => {
+    "an admin revoking an invite %s meanwhile does not deadlock with the erasure, where the instructions %s them",
+    async (whose, _, agentInstructions) => {
       const { user: ana } = await signUp("ana@example.com", "time-a");
-      const { orgId } = await signUp("bia@example.com", "time-b");
+      const { user: bia, orgId } = await signUp("bia@example.com", "time-b");
       await prisma.organization.update({
         where: { id: orgId },
         data: {
           agentInstructions,
-          agentInstructionsUpdatedById: agentInstructions.includes("@")
-            ? null
-            : ana.id,
+          agentInstructionsUpdatedById:
+            agentInstructions === "Uma vez por semana." ? ana.id : null,
         },
       });
       // NOTE: ana already left the organization, so nothing else of the erasure locks it.
       const invite = await prisma.organizationInvite.create({
         data: {
           orgId,
-          email: "caio@example.com",
+          email:
+            whose === "to their address"
+              ? "ana@example.com"
+              : "caio@example.com",
           role: "member",
           tokenHash: "a".repeat(64),
-          invitedById: ana.id,
+          invitedById: whose === "they sent" ? ana.id : bia.id,
           expiresAt: new Date(Date.now() + DAY),
         },
       });
@@ -1845,6 +1850,9 @@ describeIntegration("account erasure at the due date", () => {
         { timeout: 30_000 },
       );
       expect((await erasing)?.kind).toBe("executed");
+      expect(
+        await prisma.organizationInvite.count({ where: { id: invite.id } }),
+      ).toBe(whose === "they sent" ? 1 : 0);
     },
   );
   // NOTE: fazer-ai/projects#1583. An e-mail about an organization's deletion is a job keyed by the owner.
