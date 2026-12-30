@@ -64,6 +64,7 @@ import {
   readSubscriber,
   type SubscribedEntity,
 } from "@/api/features/tasks/subscriptions/subscriptions.store";
+import { REFUSAL_CODES } from "@/api/features/tasks/tasks/refusal-codes";
 import { mergedBetween } from "@/api/features/tasks/tasks/tasks.merge";
 import {
   actorOf,
@@ -406,6 +407,7 @@ const COMMENT_REACT = defineTool({
       throw new McpToolError(
         "invalid_arguments",
         translate("errors.commentReactionEmoji", "A reaction is one emoji"),
+        REFUSAL_CODES.text.commentReactionEmoji,
       );
     }
     const id = requireToolId(args.commentId, commentNotFound);

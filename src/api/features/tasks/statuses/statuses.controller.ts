@@ -9,10 +9,10 @@ import {
   projectWorkflowId,
   replaceStatuses,
   type StatusInput,
+  StatusRuleError,
 } from "@/api/features/tasks/statuses/statuses.service";
 import {
   Id,
-  parseRef,
   ruleRefused,
   taskWrite,
 } from "@/api/features/tasks/tasks/tasks.http";
@@ -30,6 +30,7 @@ import {
   successResponses,
 } from "@/api/lib/openapi";
 import { listSchema } from "@/api/lib/response-schemas";
+import { parseId } from "@/shared/ids";
 import { STATUS_NAME_MAX_LENGTH } from "@/shared/text-limits";
 
 function notFound() {
@@ -68,6 +69,13 @@ export type StatusBody =
   | { statuses: (typeof StatusList)["static"] }
   | { data: (typeof StatusList)["static"] };
 
+// NOTE: past the bigint range it is a status of no workflow, as any other id nothing has.
+function statusRef(raw: string): bigint {
+  const id = parseId(raw);
+  if (id === null) throw new StatusRuleError("unknown_status");
+  return id;
+}
+
 // NOTE: The list travels bare or wrapped: `{ data }` is what GET answers, so a client can send back
 // what it read, and `{ statuses }` is the natural spelling of the rest.
 export function statusEntriesOf(body: StatusBody): StatusInput[] {
@@ -77,8 +85,7 @@ export function statusEntriesOf(body: StatusBody): StatusInput[] {
       ? body.statuses
       : body.data;
   return list.map((entry) => ({
-    id:
-      entry.id === undefined ? undefined : parseRef(entry.id, "unknown_status"),
+    id: entry.id === undefined ? undefined : statusRef(entry.id),
     name: entry.name,
     category: entry.category,
     color: entry.color,

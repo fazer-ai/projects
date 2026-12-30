@@ -387,7 +387,11 @@ export async function callTool(
     return successResult(answer, outcome.replayed);
   } catch (error) {
     if (error instanceof McpToolError) {
-      return errorResult(error.code, error.message);
+      return errorResult(
+        error.code,
+        error.message,
+        error.reason === undefined ? undefined : { reason: error.reason },
+      );
     }
     for (const refusal of refusals) {
       const refused = refusal(error);

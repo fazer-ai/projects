@@ -38,6 +38,8 @@ export class McpToolError extends Error {
   constructor(
     readonly code: McpErrorCode,
     message: string,
+    // NOTE: fazer-ai/projects#1653. The rule by name, as a domain's refusal carries it (docs/api.md).
+    readonly reason?: string,
   ) {
     super(message);
     this.name = "McpToolError";

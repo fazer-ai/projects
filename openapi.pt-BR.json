@@ -8455,7 +8455,7 @@
     },
     {
       "name": "Tasks",
-      "description": "Tarefas com PATCH parcial e operações para concluir, reabrir, mover e reordenar. Inclui vínculos entre tarefas, inscrições, status e etiquetas globais. Um 422 recusado por uma regra destas rotas, ou das de comentários, revisões, fluxos, anexos ou recorrência, traz o nome da regra em `code`: `agent_needs_project`, `foreign_inbox`, `project_merged`, `unknown_status`, `status_outside_workflow`, `unknown_assignee`, `not_a_member`, `unknown_label`, `title_blank`, `invalid_date`, `invalid_timezone`, `all_day_mismatch`, `reorder_duplicate`, `reorder_projects`, `reopen_not_undoable`, `merge_self`, `labels_conflict`, `assignees_conflict`, `link_self`, `link_cycle`, `label_title_blank`, `comment_blank`, `comment_reaction_emoji`, `review_self`, `review_unknown_approver`, `review_not_a_member`, `review_approver_cannot_see`, `review_task_closed`, `review_comment_blank`, `review_on_approve_invalid`, `reminder_shape`, `reminder_in_past`, `reminder_offset`, `reminder_not_a_member`, `reminder_recipient`, `reminder_limit`, `status_duplicate_id`, `status_duplicate_external_id`, `status_no_default`, `status_multiple_defaults`, `status_default_closed`, `status_no_done`, `status_name_blank`, `status_unknown`, `status_in_use`, `status_category_in_use`, `workflow_name_blank`, `workflow_in_use`, `workflow_default`, `attachment_invalid_type`, `attachment_invalid_sha256`, `attachment_invalid_base64`, `attachment_empty`, `attachment_not_uploaded`, `attachment_mismatch`, `attachment_no_preview`, `attachment_not_text`, `recurrence_spec_or_rrule`, `recurrence_no_date`, `recurrence_never_occurs`, `recurrence_mode_conflict`, `recurrence_invalid_dtstart`, `recurrence_timezone_conflict`, `recurrence_spec_empty`, `recurrence_spec_unknown`, `recurrence_spec_month_day`, `recurrence_spec_weekday`, `recurrence_spec_interval`, `recurrence_spec_rrule`, `recurrence_spec_from_completion`."
+      "description": "Tarefas com PATCH parcial e operações para concluir, reabrir, mover e reordenar. Inclui vínculos entre tarefas, inscrições, status e etiquetas globais. Um 422 recusado por uma regra destas rotas, ou das de projetos, visões salvas, comentários, revisões, fluxos, anexos ou recorrência, traz o nome da regra em `code`: `agent_needs_project`, `foreign_inbox`, `project_merged`, `unknown_status`, `status_outside_workflow`, `unknown_assignee`, `not_a_member`, `unknown_label`, `title_blank`, `invalid_date`, `invalid_timezone`, `all_day_mismatch`, `reorder_duplicate`, `reorder_projects`, `reopen_not_undoable`, `merge_self`, `labels_conflict`, `assignees_conflict`, `link_self`, `link_cycle`, `label_title_blank`, `comment_blank`, `comment_reaction_emoji`, `review_self`, `review_unknown_approver`, `review_not_a_member`, `review_approver_cannot_see`, `review_task_closed`, `review_comment_blank`, `review_on_approve_invalid`, `reminder_shape`, `reminder_in_past`, `reminder_offset`, `reminder_not_a_member`, `reminder_recipient`, `reminder_limit`, `status_duplicate_id`, `status_duplicate_external_id`, `status_no_default`, `status_multiple_defaults`, `status_default_closed`, `status_no_done`, `status_name_blank`, `status_unknown`, `status_in_use`, `status_category_in_use`, `workflow_name_blank`, `workflow_in_use`, `workflow_default`, `attachment_invalid_type`, `attachment_invalid_sha256`, `attachment_invalid_base64`, `attachment_empty`, `attachment_not_uploaded`, `attachment_mismatch`, `attachment_no_preview`, `attachment_not_text`, `recurrence_spec_or_rrule`, `recurrence_no_date`, `recurrence_never_occurs`, `recurrence_mode_conflict`, `recurrence_invalid_dtstart`, `recurrence_timezone_conflict`, `recurrence_spec_empty`, `recurrence_spec_unknown`, `recurrence_spec_month_day`, `recurrence_spec_weekday`, `recurrence_spec_interval`, `recurrence_spec_rrule`, `recurrence_spec_from_completion`, `project_cycle`, `project_tree_too_deep`, `project_inbox_locked`, `project_into_inbox`, `project_merge_self`, `project_already_merged`, `project_has_children`, `project_not_empty`, `project_before_not_sibling`, `project_unknown_member`, `project_not_a_member`, `project_title_blank`, `project_access_at_root`, `project_access_public_below_private`, `project_access_conflict`, `project_icon_emoji`, `project_icon_image_alone`, `project_members_conflict`, `photo_type`, `photo_pixels`, `view_name_blank`, `view_slug_invalid`, `view_unknown_label`, `view_unknown_status`, `view_incomplete`."
     },
     {
       "name": "Comments",
@@ -28233,17 +28233,21 @@
             }
           },
           "422": {
-            "description": "Não foi possível processar a requisição. A sintaxe é válida, mas o conteúdo foi rejeitado.",
+            "description": "Não processável: uma regra recusou a requisição (`code` diz qual) ou a requisição não passou no schema.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Não foi possível processar a requisição. A sintaxe é válida, mas o conteúdo foi rejeitado.",
+                  "description": "Não processável: uma regra recusou a requisição (`code` diz qual) ou a requisição não passou no schema.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "A regra que recusou a requisição, igual em todos os idiomas. Fica de fora quando a requisição não passa no schema ou repete uma Idempotency-Key com outro corpo. A tag Tasks lista os valores.",
                       "type": "string"
                     }
                   }
@@ -28392,17 +28396,21 @@
             }
           },
           "422": {
-            "description": "Não foi possível processar a requisição. A sintaxe é válida, mas o conteúdo foi rejeitado.",
+            "description": "Não processável: uma regra recusou a requisição (`code` diz qual) ou a requisição não passou no schema.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Não foi possível processar a requisição. A sintaxe é válida, mas o conteúdo foi rejeitado.",
+                  "description": "Não processável: uma regra recusou a requisição (`code` diz qual) ou a requisição não passou no schema.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "A regra que recusou a requisição, igual em todos os idiomas. Fica de fora quando a requisição não passa no schema ou repete uma Idempotency-Key com outro corpo. A tag Tasks lista os valores.",
                       "type": "string"
                     }
                   }
@@ -28928,17 +28936,21 @@
             }
           },
           "422": {
-            "description": "Não foi possível processar a requisição. A sintaxe é válida, mas o conteúdo foi rejeitado.",
+            "description": "Não processável: uma regra recusou a requisição (`code` diz qual) ou a requisição não passou no schema.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Não foi possível processar a requisição. A sintaxe é válida, mas o conteúdo foi rejeitado.",
+                  "description": "Não processável: uma regra recusou a requisição (`code` diz qual) ou a requisição não passou no schema.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "A regra que recusou a requisição, igual em todos os idiomas. Fica de fora quando a requisição não passa no schema ou repete uma Idempotency-Key com outro corpo. A tag Tasks lista os valores.",
                       "type": "string"
                     }
                   }
@@ -29167,17 +29179,21 @@
             }
           },
           "422": {
-            "description": "Não foi possível processar a requisição. A sintaxe é válida, mas o conteúdo foi rejeitado.",
+            "description": "Não processável: uma regra recusou a requisição (`code` diz qual) ou a requisição não passou no schema.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Não foi possível processar a requisição. A sintaxe é válida, mas o conteúdo foi rejeitado.",
+                  "description": "Não processável: uma regra recusou a requisição (`code` diz qual) ou a requisição não passou no schema.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "A regra que recusou a requisição, igual em todos os idiomas. Fica de fora quando a requisição não passa no schema ou repete uma Idempotency-Key com outro corpo. A tag Tasks lista os valores.",
                       "type": "string"
                     }
                   }
@@ -30025,17 +30041,21 @@
             }
           },
           "422": {
-            "description": "Não foi possível processar a requisição. A sintaxe é válida, mas o conteúdo foi rejeitado.",
+            "description": "Não processável: uma regra recusou a requisição (`code` diz qual) ou a requisição não passou no schema.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Não foi possível processar a requisição. A sintaxe é válida, mas o conteúdo foi rejeitado.",
+                  "description": "Não processável: uma regra recusou a requisição (`code` diz qual) ou a requisição não passou no schema.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "A regra que recusou a requisição, igual em todos os idiomas. Fica de fora quando a requisição não passa no schema ou repete uma Idempotency-Key com outro corpo. A tag Tasks lista os valores.",
                       "type": "string"
                     }
                   }
@@ -30278,6 +30298,10 @@
                   "properties": {
                     "error": {
                       "type": "string"
+                    },
+                    "code": {
+                      "description": "A regra que recusou a requisição, igual em todos os idiomas. Fica de fora quando a requisição não passa no schema ou repete uma Idempotency-Key com outro corpo. A tag Tasks lista os valores.",
+                      "type": "string"
                     }
                   }
                 }
@@ -30442,17 +30466,21 @@
             }
           },
           "422": {
-            "description": "Não foi possível processar a requisição. A sintaxe é válida, mas o conteúdo foi rejeitado.",
+            "description": "Não processável: uma regra recusou a requisição (`code` diz qual) ou a requisição não passou no schema.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Não foi possível processar a requisição. A sintaxe é válida, mas o conteúdo foi rejeitado.",
+                  "description": "Não processável: uma regra recusou a requisição (`code` diz qual) ou a requisição não passou no schema.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "A regra que recusou a requisição, igual em todos os idiomas. Fica de fora quando a requisição não passa no schema ou repete uma Idempotency-Key com outro corpo. A tag Tasks lista os valores.",
                       "type": "string"
                     }
                   }
@@ -30618,17 +30646,21 @@
             }
           },
           "422": {
-            "description": "Não foi possível processar a requisição. A sintaxe é válida, mas o conteúdo foi rejeitado.",
+            "description": "Não processável: uma regra recusou a requisição (`code` diz qual) ou a requisição não passou no schema.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Não foi possível processar a requisição. A sintaxe é válida, mas o conteúdo foi rejeitado.",
+                  "description": "Não processável: uma regra recusou a requisição (`code` diz qual) ou a requisição não passou no schema.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "A regra que recusou a requisição, igual em todos os idiomas. Fica de fora quando a requisição não passa no schema ou repete uma Idempotency-Key com outro corpo. A tag Tasks lista os valores.",
                       "type": "string"
                     }
                   }
@@ -30807,17 +30839,21 @@
             }
           },
           "422": {
-            "description": "Não foi possível processar a requisição. A sintaxe é válida, mas o conteúdo foi rejeitado.",
+            "description": "Não processável: uma regra recusou a requisição (`code` diz qual) ou a requisição não passou no schema.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Não foi possível processar a requisição. A sintaxe é válida, mas o conteúdo foi rejeitado.",
+                  "description": "Não processável: uma regra recusou a requisição (`code` diz qual) ou a requisição não passou no schema.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "A regra que recusou a requisição, igual em todos os idiomas. Fica de fora quando a requisição não passa no schema ou repete uma Idempotency-Key com outro corpo. A tag Tasks lista os valores.",
                       "type": "string"
                     }
                   }

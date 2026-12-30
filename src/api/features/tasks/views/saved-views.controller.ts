@@ -1,5 +1,6 @@
 import { type Context, Elysia, t } from "elysia";
 import { viewerOf } from "@/api/features/tasks/projects/projects.service";
+import { REFUSAL_CODES } from "@/api/features/tasks/tasks/refusal-codes";
 import { IdParam } from "@/api/features/tasks/tasks/tasks.http";
 import { SavedViewSchema } from "@/api/features/tasks/views/saved-views.schemas";
 import {
@@ -83,7 +84,7 @@ function viewPathId(raw: string): bigint {
 // NOTE: Also how the MCP tools read these errors (`mcp.tools.ts`), so both transports say the same.
 export function savedViewRefusal(
   error: unknown,
-): { status: number; body: { error: string } } | null {
+): { status: number; body: { error: string; code?: string } } | null {
   const search = searchRefusal(error);
   if (search) return search;
   if (error instanceof SavedViewNotFoundError) {
@@ -141,6 +142,7 @@ export function savedViewRefusal(
           "This imported view is incomplete. These conditions have no match here: {{missing}}. Choose a label or status of this organization for each one before reading its tasks",
           { missing },
         ),
+        code: REFUSAL_CODES.viewState.incomplete,
       },
     };
   }
@@ -160,6 +162,7 @@ export function savedViewRefusal(
                 "Status {{id}} does not exist in this organization",
                 { id: error.operandId },
               ),
+        code: REFUSAL_CODES.viewOperand[error.field],
       },
     };
   }
@@ -174,6 +177,7 @@ export function savedViewRefusal(
                 "errors.savedViewSlugInvalid",
                 "The slug must be lowercase letters and digits joined by hyphens; give one when the name has none",
               ),
+        code: REFUSAL_CODES.view[error.rule],
       },
     };
   }

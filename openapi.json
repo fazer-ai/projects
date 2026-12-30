@@ -8455,7 +8455,7 @@
     },
     {
       "name": "Tasks",
-      "description": "Tasks with a partial PATCH, complete and reopen, move and reorder; links between tasks and subscriptions; the global statuses and labels. A 422 that a rule of these routes refuses, or one of comments, reviews, workflows, attachments or recurrence, names the rule in `code`: `agent_needs_project`, `foreign_inbox`, `project_merged`, `unknown_status`, `status_outside_workflow`, `unknown_assignee`, `not_a_member`, `unknown_label`, `title_blank`, `invalid_date`, `invalid_timezone`, `all_day_mismatch`, `reorder_duplicate`, `reorder_projects`, `reopen_not_undoable`, `merge_self`, `labels_conflict`, `assignees_conflict`, `link_self`, `link_cycle`, `label_title_blank`, `comment_blank`, `comment_reaction_emoji`, `review_self`, `review_unknown_approver`, `review_not_a_member`, `review_approver_cannot_see`, `review_task_closed`, `review_comment_blank`, `review_on_approve_invalid`, `reminder_shape`, `reminder_in_past`, `reminder_offset`, `reminder_not_a_member`, `reminder_recipient`, `reminder_limit`, `status_duplicate_id`, `status_duplicate_external_id`, `status_no_default`, `status_multiple_defaults`, `status_default_closed`, `status_no_done`, `status_name_blank`, `status_unknown`, `status_in_use`, `status_category_in_use`, `workflow_name_blank`, `workflow_in_use`, `workflow_default`, `attachment_invalid_type`, `attachment_invalid_sha256`, `attachment_invalid_base64`, `attachment_empty`, `attachment_not_uploaded`, `attachment_mismatch`, `attachment_no_preview`, `attachment_not_text`, `recurrence_spec_or_rrule`, `recurrence_no_date`, `recurrence_never_occurs`, `recurrence_mode_conflict`, `recurrence_invalid_dtstart`, `recurrence_timezone_conflict`, `recurrence_spec_empty`, `recurrence_spec_unknown`, `recurrence_spec_month_day`, `recurrence_spec_weekday`, `recurrence_spec_interval`, `recurrence_spec_rrule`, `recurrence_spec_from_completion`."
+      "description": "Tasks with a partial PATCH, complete and reopen, move and reorder; links between tasks and subscriptions; the global statuses and labels. A 422 that a rule of these routes refuses, or one of projects, saved views, comments, reviews, workflows, attachments or recurrence, names the rule in `code`: `agent_needs_project`, `foreign_inbox`, `project_merged`, `unknown_status`, `status_outside_workflow`, `unknown_assignee`, `not_a_member`, `unknown_label`, `title_blank`, `invalid_date`, `invalid_timezone`, `all_day_mismatch`, `reorder_duplicate`, `reorder_projects`, `reopen_not_undoable`, `merge_self`, `labels_conflict`, `assignees_conflict`, `link_self`, `link_cycle`, `label_title_blank`, `comment_blank`, `comment_reaction_emoji`, `review_self`, `review_unknown_approver`, `review_not_a_member`, `review_approver_cannot_see`, `review_task_closed`, `review_comment_blank`, `review_on_approve_invalid`, `reminder_shape`, `reminder_in_past`, `reminder_offset`, `reminder_not_a_member`, `reminder_recipient`, `reminder_limit`, `status_duplicate_id`, `status_duplicate_external_id`, `status_no_default`, `status_multiple_defaults`, `status_default_closed`, `status_no_done`, `status_name_blank`, `status_unknown`, `status_in_use`, `status_category_in_use`, `workflow_name_blank`, `workflow_in_use`, `workflow_default`, `attachment_invalid_type`, `attachment_invalid_sha256`, `attachment_invalid_base64`, `attachment_empty`, `attachment_not_uploaded`, `attachment_mismatch`, `attachment_no_preview`, `attachment_not_text`, `recurrence_spec_or_rrule`, `recurrence_no_date`, `recurrence_never_occurs`, `recurrence_mode_conflict`, `recurrence_invalid_dtstart`, `recurrence_timezone_conflict`, `recurrence_spec_empty`, `recurrence_spec_unknown`, `recurrence_spec_month_day`, `recurrence_spec_weekday`, `recurrence_spec_interval`, `recurrence_spec_rrule`, `recurrence_spec_from_completion`, `project_cycle`, `project_tree_too_deep`, `project_inbox_locked`, `project_into_inbox`, `project_merge_self`, `project_already_merged`, `project_has_children`, `project_not_empty`, `project_before_not_sibling`, `project_unknown_member`, `project_not_a_member`, `project_title_blank`, `project_access_at_root`, `project_access_public_below_private`, `project_access_conflict`, `project_icon_emoji`, `project_icon_image_alone`, `project_members_conflict`, `photo_type`, `photo_pixels`, `view_name_blank`, `view_slug_invalid`, `view_unknown_label`, `view_unknown_status`, `view_incomplete`."
     },
     {
       "name": "Comments",
@@ -28233,17 +28233,21 @@
             }
           },
           "422": {
-            "description": "Unprocessable: syntactically valid but semantically rejected.",
+            "description": "Unprocessable: a rule refused the request (`code` names it), or the request failed its schema.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Unprocessable: syntactically valid but semantically rejected.",
+                  "description": "Unprocessable: a rule refused the request (`code` names it), or the request failed its schema.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "The rule that refused the request, the same in every language. Left out when the request fails its schema or repeats an Idempotency-Key with another body. The Tasks tag lists the values.",
                       "type": "string"
                     }
                   }
@@ -28392,17 +28396,21 @@
             }
           },
           "422": {
-            "description": "Unprocessable: syntactically valid but semantically rejected.",
+            "description": "Unprocessable: a rule refused the request (`code` names it), or the request failed its schema.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Unprocessable: syntactically valid but semantically rejected.",
+                  "description": "Unprocessable: a rule refused the request (`code` names it), or the request failed its schema.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "The rule that refused the request, the same in every language. Left out when the request fails its schema or repeats an Idempotency-Key with another body. The Tasks tag lists the values.",
                       "type": "string"
                     }
                   }
@@ -28928,17 +28936,21 @@
             }
           },
           "422": {
-            "description": "Unprocessable: syntactically valid but semantically rejected.",
+            "description": "Unprocessable: a rule refused the request (`code` names it), or the request failed its schema.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Unprocessable: syntactically valid but semantically rejected.",
+                  "description": "Unprocessable: a rule refused the request (`code` names it), or the request failed its schema.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "The rule that refused the request, the same in every language. Left out when the request fails its schema or repeats an Idempotency-Key with another body. The Tasks tag lists the values.",
                       "type": "string"
                     }
                   }
@@ -29167,17 +29179,21 @@
             }
           },
           "422": {
-            "description": "Unprocessable: syntactically valid but semantically rejected.",
+            "description": "Unprocessable: a rule refused the request (`code` names it), or the request failed its schema.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Unprocessable: syntactically valid but semantically rejected.",
+                  "description": "Unprocessable: a rule refused the request (`code` names it), or the request failed its schema.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "The rule that refused the request, the same in every language. Left out when the request fails its schema or repeats an Idempotency-Key with another body. The Tasks tag lists the values.",
                       "type": "string"
                     }
                   }
@@ -30025,17 +30041,21 @@
             }
           },
           "422": {
-            "description": "Unprocessable: syntactically valid but semantically rejected.",
+            "description": "Unprocessable: a rule refused the request (`code` names it), or the request failed its schema.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Unprocessable: syntactically valid but semantically rejected.",
+                  "description": "Unprocessable: a rule refused the request (`code` names it), or the request failed its schema.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "The rule that refused the request, the same in every language. Left out when the request fails its schema or repeats an Idempotency-Key with another body. The Tasks tag lists the values.",
                       "type": "string"
                     }
                   }
@@ -30278,6 +30298,10 @@
                   "properties": {
                     "error": {
                       "type": "string"
+                    },
+                    "code": {
+                      "description": "The rule that refused the request, the same in every language. Left out when the request fails its schema or repeats an Idempotency-Key with another body. The Tasks tag lists the values.",
+                      "type": "string"
                     }
                   }
                 }
@@ -30442,17 +30466,21 @@
             }
           },
           "422": {
-            "description": "Unprocessable: syntactically valid but semantically rejected.",
+            "description": "Unprocessable: a rule refused the request (`code` names it), or the request failed its schema.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Unprocessable: syntactically valid but semantically rejected.",
+                  "description": "Unprocessable: a rule refused the request (`code` names it), or the request failed its schema.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "The rule that refused the request, the same in every language. Left out when the request fails its schema or repeats an Idempotency-Key with another body. The Tasks tag lists the values.",
                       "type": "string"
                     }
                   }
@@ -30618,17 +30646,21 @@
             }
           },
           "422": {
-            "description": "Unprocessable: syntactically valid but semantically rejected.",
+            "description": "Unprocessable: a rule refused the request (`code` names it), or the request failed its schema.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Unprocessable: syntactically valid but semantically rejected.",
+                  "description": "Unprocessable: a rule refused the request (`code` names it), or the request failed its schema.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "The rule that refused the request, the same in every language. Left out when the request fails its schema or repeats an Idempotency-Key with another body. The Tasks tag lists the values.",
                       "type": "string"
                     }
                   }
@@ -30807,17 +30839,21 @@
             }
           },
           "422": {
-            "description": "Unprocessable: syntactically valid but semantically rejected.",
+            "description": "Unprocessable: a rule refused the request (`code` names it), or the request failed its schema.",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Unprocessable: syntactically valid but semantically rejected.",
+                  "description": "Unprocessable: a rule refused the request (`code` names it), or the request failed its schema.",
                   "type": "object",
                   "required": [
                     "error"
                   ],
                   "properties": {
                     "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "description": "The rule that refused the request, the same in every language. Left out when the request fails its schema or repeats an Idempotency-Key with another body. The Tasks tag lists the values.",
                       "type": "string"
                     }
                   }

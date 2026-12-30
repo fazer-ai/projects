@@ -52,6 +52,8 @@ import {
   updateProject,
   viewerOf,
 } from "@/api/features/tasks/projects/projects.service";
+import { REFUSAL_CODES } from "@/api/features/tasks/tasks/refusal-codes";
+import { ruleRefused } from "@/api/features/tasks/tasks/tasks.http";
 import { withActorCredential } from "@/api/lib/actor-key";
 import { presentCommitted } from "@/api/lib/after-commit";
 import { authPlugin, type Principal } from "@/api/lib/auth";
@@ -107,7 +109,7 @@ const ICON_ID = t.String({
 // for a project the caller does see but may not change that way; 422 for a rule of the tree.
 export function projectError(
   error: unknown,
-): { status: number; error: string } | null {
+): { status: number; error: string; extra?: { code: string } } | null {
   if (error instanceof ProjectNotFoundError) {
     if (error.which === "parent") {
       return {
@@ -151,16 +153,23 @@ export function projectError(
         "errors.projectMembersConflict",
         "memberIds cannot be combined with addMemberIds or removeMemberIds, and a user cannot be both added and removed",
       ),
+      extra: { code: REFUSAL_CODES.projectSet.membersConflict },
     };
   }
   if (error instanceof ProjectRuleError) {
-    return { status: 422, error: ruleMessage(error.rule) };
+    return {
+      status: 422,
+      error: ruleMessage(error.rule),
+      extra: { code: REFUSAL_CODES.project[error.rule] },
+    };
   }
   // NOTE: fazer-ai/projects#441. An uploaded icon is checked as a profile photo is.
   if (error instanceof PhotoRuleError) {
+    const code = REFUSAL_CODES.projectIcon[error.rule];
     return {
-      status: error.rule === "photo_too_large" ? 413 : 422,
+      status: code === null ? 413 : 422,
       error: photoRuleMessage(error.rule),
+      ...(code !== null && { extra: { code } }),
     };
   }
   return null;
@@ -369,7 +378,7 @@ async function write<T, P = undefined>(
     const refusal = projectError(error);
     if (!refusal) throw error;
     ctx.set.status = refusal.status;
-    return { error: refusal.error };
+    return { error: refusal.error, ...refusal.extra };
   }
 }
 
@@ -534,7 +543,10 @@ export const projectsController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: {
+        ...errors(401, 403, 404, 409, 503),
+        ...ruleRefused(),
+      },
     },
   )
   .get(
@@ -556,7 +568,7 @@ export const projectsController = new Elysia({
         const refusal = projectError(error);
         if (!refusal) throw error;
         set.status = refusal.status;
-        return { error: refusal.error };
+        return { error: refusal.error, ...refusal.extra };
       }
       if (!project) {
         const { status, error } = notFound();
@@ -583,7 +595,7 @@ export const projectsController = new Elysia({
           ),
         }),
       },
-      response: errors(401, 403, 404, 422, 503),
+      response: { ...errors(401, 403, 404, 503), ...ruleRefused() },
     },
   )
   .get(
@@ -749,7 +761,10 @@ export const projectsController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: {
+        ...errors(401, 403, 404, 409, 503),
+        ...ruleRefused(),
+      },
     },
   )
   .post(
@@ -831,7 +846,10 @@ export const projectsController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: {
+        ...errors(401, 403, 404, 409, 503),
+        ...ruleRefused(),
+      },
     },
   )
   .post(
@@ -883,14 +901,11 @@ export const projectsController = new Elysia({
       },
       response: {
         ...errors(401, 403, 404, 409, 503),
-        422: t.Object(
-          { error: t.String() },
-          {
-            description: docText(
-              "openapi.projects.mergeAProjectIntoAnother.response422",
-              "Unprocessable: syntactically valid but semantically rejected. The source and target must be distinct, neither can be a personal or already merged project, and the target cannot be a descendant of the source.",
-            ),
-          },
+        ...ruleRefused(
+          docText(
+            "openapi.projects.mergeAProjectIntoAnother.response422",
+            "Unprocessable: syntactically valid but semantically rejected. The source and target must be distinct, neither can be a personal or already merged project, and the target cannot be a descendant of the source.",
+          ),
         ),
       },
     },
@@ -938,7 +953,10 @@ export const projectsController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: {
+        ...errors(401, 403, 404, 409, 503),
+        ...ruleRefused(),
+      },
     },
   )
   .post(
@@ -984,7 +1002,10 @@ export const projectsController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: {
+        ...errors(401, 403, 404, 409, 503),
+        ...ruleRefused(),
+      },
     },
   )
   .delete(
@@ -1057,7 +1078,10 @@ export const projectsController = new Elysia({
         }),
         ...idempotencyKeyHeader(),
       },
-      response: errors(401, 403, 404, 409, 422, 503),
+      response: {
+        ...errors(401, 403, 404, 409, 503),
+        ...ruleRefused(),
+      },
     },
   )
   .put(
@@ -1084,7 +1108,7 @@ export const projectsController = new Elysia({
         const refusal = projectError(error);
         if (!refusal) throw error;
         set.status = refusal.status;
-        return { error: refusal.error };
+        return { error: refusal.error, ...refusal.extra };
       }
     },
     {
@@ -1124,7 +1148,10 @@ export const projectsController = new Elysia({
           ),
         }),
       },
-      response: errors(401, 403, 404, 413, 422, 503),
+      response: {
+        ...errors(401, 403, 404, 413, 503),
+        ...ruleRefused(),
+      },
     },
   )
   .get(

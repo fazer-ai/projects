@@ -4,6 +4,7 @@ import {
   MCP_TOOL_MAX_LIST,
   McpToolError,
 } from "@/api/features/mcp/tools/define";
+import { REFUSAL_CODES } from "@/api/features/tasks/tasks/refusal-codes";
 import { idOfNumber, idsOfNumbers, NO_SUCH_ID } from "@/api/lib/entity-numbers";
 import { translate } from "@/api/lib/i18n";
 import prisma from "@/api/lib/prisma";
@@ -143,6 +144,7 @@ export async function idsOfHandles(
         "errors.taskUnknownAssignee",
         "Every assignee must be an existing, active user",
       )}: ${missing.join(", ")}`,
+      REFUSAL_CODES.task.unknown_assignee,
     );
   }
   return handles.map((handle) => found.get(bareHandle(handle)) as bigint);
@@ -185,6 +187,7 @@ export async function idsOfLabelTitles(
         "errors.taskUnknownLabel",
         "Every label must be an existing label",
       )}: ${missing.map((title) => `"${title}"`).join(", ")}`,
+      REFUSAL_CODES.task.unknown_label,
     );
   }
   return titles.map((title) => byTitle.get(titleKey(title)) as bigint);

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { describeIntegration } from "@/tests/utils/integration-db";
+import { postTaskComment } from "./helpers/collaboration";
 import { toolError } from "./helpers/mcp";
 import {
   createHuman,
@@ -11,6 +12,7 @@ import {
 import {
   createProject,
   createTask,
+  okJson,
   resetTaskFixtures,
   snapshotSeedStatuses,
 } from "./helpers/tasks";
@@ -92,6 +94,51 @@ describeIntegration("the code of a refusal", () => {
         { statuses: [{ name: "Só", category: "TODO", isDefault: true }] },
         "status_no_done",
       ],
+      // NOTE: past the bigint range, as any id nothing has (fazer-ai/projects#1653).
+      ...["999999", "99999999999999999999"].map(
+        (id): [string, string, unknown, string] => [
+          "PUT",
+          "/api/v1/statuses",
+          {
+            statuses: [
+              { id, name: "A fazer", category: "TODO", isDefault: true },
+              { name: "Feito", category: "DONE" },
+            ],
+          },
+          "status_unknown",
+        ],
+      ),
+      ["POST", "/api/v1/projects", { title: " " }, "project_title_blank"],
+      [
+        "PATCH",
+        `/api/v1/projects/${project.id}`,
+        { memberIds: [], addMemberIds: ["1"] },
+        "project_members_conflict",
+      ],
+      [
+        "POST",
+        `/api/v1/projects/${project.id}/move`,
+        { parentId: project.id },
+        "project_cycle",
+      ],
+      [
+        "POST",
+        `/api/v1/projects/${project.id}/merge`,
+        { intoId: project.id },
+        "project_merge_self",
+      ],
+      [
+        "POST",
+        "/api/v1/saved-views",
+        { name: " ", filter: { and: [] } },
+        "view_name_blank",
+      ],
+      [
+        "POST",
+        "/api/v1/saved-views",
+        { name: "!!!", filter: { and: [] } },
+        "view_slug_invalid",
+      ],
     ];
     const answers = [];
     for (const [method, path, body] of calls) {
@@ -131,5 +178,69 @@ describeIntegration("the code of a refusal", () => {
         labelIds: ["999999"],
       }),
     ).toMatchObject({ code: "unprocessable", reason: "unknown_label" });
+  });
+
+  test("a name nobody has is named in `reason` as an id is, with the name in the sentence", async () => {
+    const { headers, token, task, project } = await setup();
+    const calls: [string, Record<string, unknown>, string, string, string][] = [
+      [
+        "task_update",
+        { taskId: task.id, labels: ["typo"] },
+        "unprocessable",
+        "unknown_label",
+        "typo",
+      ],
+      [
+        "task_create",
+        { title: "x", projectId: project.id, assigneeHandles: ["ghost"] },
+        "unprocessable",
+        "unknown_assignee",
+        "ghost",
+      ],
+      [
+        "task_review_request",
+        { taskId: task.id, approverHandle: "ghost" },
+        "unprocessable",
+        "review_unknown_approver",
+        "",
+      ],
+      [
+        "project_create",
+        { title: " " },
+        "unprocessable",
+        "project_title_blank",
+        "",
+      ],
+      [
+        "saved_view_create",
+        { name: "!!!", filter: { and: [] } },
+        "unprocessable",
+        "view_slug_invalid",
+        "",
+      ],
+    ];
+    for (const [tool, args, code, reason, named] of calls) {
+      const refused: { code: string; message: string; reason?: string } =
+        await toolError(token, tool, args);
+      expect([tool, refused.code, refused.reason]).toEqual([
+        tool,
+        code,
+        reason,
+      ]);
+      expect(refused.message).toContain(named);
+    }
+    const comment = await okJson<{ id: string }>(
+      await postTaskComment(headers, task.id, { body: "oi" }),
+      201,
+    );
+    expect(
+      await toolError(token, "comment_react", {
+        commentId: comment.id,
+        emoji: "ok",
+      }),
+    ).toMatchObject({
+      code: "invalid_arguments",
+      reason: "comment_reaction_emoji",
+    });
   });
 });

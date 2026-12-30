@@ -145,7 +145,7 @@ TTL is 24 h. `purgeExpiredIdempotencyKeys(now)` deletes only rows already past t
 
 ## Refusal codes
 
-fazer-ai/projects#727. `error` is a sentence for a person, in their language, so a client never branches on it. A 422 that a rule of the task family refuses also answers `code`, the rule's name, which is the same in every language and never changes once released:
+fazer-ai/projects#727. `error` is a sentence for a person, in their language, so a client never branches on it. A 422 that a rule of the task family, a project or a saved view refuses also answers `code`, the rule's name, which is the same in every language and never changes once released:
 
 ```json
 { "error": "Every label must be an existing label", "code": "unknown_label" }
@@ -162,9 +162,11 @@ fazer-ai/projects#727. `error` is a sentence for a person, in their language, so
 | Workflows | `workflow_name_blank`, `workflow_in_use`, `workflow_default` |
 | Attachments | `attachment_invalid_type`, `attachment_invalid_sha256`, `attachment_invalid_base64`, `attachment_empty`, `attachment_not_uploaded`, `attachment_mismatch`, `attachment_no_preview`, `attachment_not_text` |
 | Recurrence | `recurrence_spec_or_rrule`, `recurrence_no_date`, `recurrence_never_occurs`, `recurrence_mode_conflict`, `recurrence_invalid_dtstart`, `recurrence_timezone_conflict`, `recurrence_spec_empty`, `recurrence_spec_unknown`, `recurrence_spec_month_day`, `recurrence_spec_weekday`, `recurrence_spec_interval`, `recurrence_spec_rrule`, `recurrence_spec_from_completion` |
+| Projects | `project_cycle`, `project_tree_too_deep`, `project_inbox_locked`, `project_into_inbox`, `project_merge_self`, `project_already_merged`, `project_has_children`, `project_not_empty`, `project_before_not_sibling`, `project_unknown_member`, `project_not_a_member`, `project_title_blank`, `project_access_at_root`, `project_access_public_below_private`, `project_access_conflict`, `project_icon_emoji`, `project_icon_image_alone`, `project_members_conflict`, `photo_type`, `photo_pixels` |
+| Saved views | `view_name_blank`, `view_slug_invalid`, `view_unknown_label`, `view_unknown_status`, `view_incomplete` |
 
 - **No `code` on a 422** means the request failed its schema, or repeated an `Idempotency-Key` with another body.
-- **MCP answers the same name in `reason`**, beside its own small set of codes ([`mcp.md`](mcp.md)): `{ code: "unprocessable", message, reason: "unknown_label" }`.
+- **MCP answers the same name in `reason`**, beside its own small set of codes ([`mcp.md`](mcp.md)): `{ code: "unprocessable", message, reason: "unknown_label" }`. A label title or a handle nobody has answers it as an unknown id does (fazer-ai/projects#1653).
 - **Other statuses** keep their status as the answer to branch on. A 409 names its `code` only where the route's schema says so, and one without it can be an `Idempotency-Key` still running, which the offline queue sends again.
 - The table lives in `src/api/features/tasks/tasks/refusal-codes.ts`, keyed by each rule's type, so a new rule does not compile without a code. The OpenAPI spec lists the codes once, in the Tasks tag. `tests/api/features/tasks/refusal-codes.test.ts` fails when this section and the code disagree, or when two rules share a name.
 

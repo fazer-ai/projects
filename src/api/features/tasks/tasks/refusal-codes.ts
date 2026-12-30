@@ -1,16 +1,22 @@
 import type { AttachmentRule } from "@/api/features/attachments/attachments.model";
+import type { PhotoRule } from "@/api/features/core/principals/photos.service";
 import type { LinkRule } from "@/api/features/tasks/links/links.rules";
+import type { ProjectRule } from "@/api/features/tasks/projects/projects.service";
 import type { RecurrenceRuleName } from "@/api/features/tasks/recurrence/recurrence.rules";
 import type { ReminderRule } from "@/api/features/tasks/reminders/reminders.service";
 import type { ReviewRule } from "@/api/features/tasks/reviews/reviews.rules";
 import type { StatusRule } from "@/api/features/tasks/statuses/statuses.service";
 import type { IdSetConflictError } from "@/api/features/tasks/tasks/tasks.rules";
 import type { TaskRule } from "@/api/features/tasks/tasks/tasks.service";
+import type {
+  SavedViewOperandError,
+  SavedViewRuleError,
+} from "@/api/features/tasks/views/saved-views.service";
 import type { WorkflowRule } from "@/api/features/tasks/workflows/workflows.service";
 import type { RecurrenceSpecErrorCode } from "@/shared/recurrence/shorthand";
 
-// NOTE: fazer-ai/projects#727 (docs/api.md, "Refusal codes"). The `code` a 422 of the task family
-// answers beside its sentence, and MCP in `reason`: a contract, so a value here never changes once
+// NOTE: fazer-ai/projects#727 (docs/api.md, "Refusal codes"). The `code` a 422 of the task family,
+// a project or a saved view answers beside its sentence, and MCP in `reason`: a contract, so a value here never changes once
 // released. Each table is keyed by its rule's type, so a new rule does not compile without a code. The
 // rule names repeat between families (`empty`, `name_blank`), and one route can answer two of them,
 // which is why the codes carry their family and `tests/api/features/tasks/refusal-codes.test.ts` fails
@@ -124,6 +130,49 @@ const RECURRENCE_SPEC: Record<RecurrenceSpecErrorCode, string> = {
   from_completion: "recurrence_spec_from_completion",
 };
 
+// NOTE: fazer-ai/projects#1653. A task's `project_merged` is about the project it was sent to, so the rule
+// of the project itself has a name of its own.
+const PROJECT: Record<ProjectRule, string> = {
+  cycle: "project_cycle",
+  tree_too_deep: "project_tree_too_deep",
+  inbox_locked: "project_inbox_locked",
+  into_inbox: "project_into_inbox",
+  merge_self: "project_merge_self",
+  merged: "project_already_merged",
+  has_children: "project_has_children",
+  not_empty: "project_not_empty",
+  before_not_sibling: "project_before_not_sibling",
+  unknown_member: "project_unknown_member",
+  not_a_member: "project_not_a_member",
+  title_blank: "project_title_blank",
+  access_at_root: "project_access_at_root",
+  access_public_below_private: "project_access_public_below_private",
+  access_conflict: "project_access_conflict",
+  icon_emoji: "project_icon_emoji",
+  icon_image_alone: "project_icon_image_alone",
+};
+
+const PROJECT_SET = { membersConflict: "project_members_conflict" } as const;
+
+// NOTE: a photo too large is a 413, which says enough.
+const PROJECT_ICON: Record<PhotoRule, string | null> = {
+  photo_type: "photo_type",
+  photo_too_large: null,
+  photo_pixels: "photo_pixels",
+};
+
+const VIEW: Record<SavedViewRuleError["rule"], string> = {
+  name_blank: "view_name_blank",
+  slug_invalid: "view_slug_invalid",
+};
+
+const VIEW_OPERAND: Record<SavedViewOperandError["field"], string> = {
+  label: "view_unknown_label",
+  status: "view_unknown_status",
+};
+
+const VIEW_STATE = { incomplete: "view_incomplete" } as const;
+
 export const REFUSAL_CODES = {
   task: TASK,
   idSet: ID_SET,
@@ -136,9 +185,15 @@ export const REFUSAL_CODES = {
   attachment: ATTACHMENT,
   recurrence: RECURRENCE,
   recurrenceSpec: RECURRENCE_SPEC,
+  project: PROJECT,
+  projectSet: PROJECT_SET,
+  projectIcon: PROJECT_ICON,
+  view: VIEW,
+  viewOperand: VIEW_OPERAND,
+  viewState: VIEW_STATE,
 };
 
-export const TASK_REFUSAL_CODES: readonly string[] = Object.values(
+export const ANSWERED_CODES: readonly string[] = Object.values(
   REFUSAL_CODES,
 ).flatMap((codes) =>
   Object.values(codes).filter((code): code is string => code !== null),

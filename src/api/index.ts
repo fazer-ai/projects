@@ -56,7 +56,7 @@ import {
   projectSubscriptionsController,
   subscriptionsController,
 } from "@/api/features/tasks/subscriptions/subscriptions.controller";
-import { TASK_REFUSAL_CODES } from "@/api/features/tasks/tasks/refusal-codes";
+import { ANSWERED_CODES } from "@/api/features/tasks/tasks/refusal-codes";
 import { tasksController } from "@/api/features/tasks/tasks/tasks.controller";
 import { personViewsController } from "@/api/features/tasks/views/person-views.controller";
 import { savedViewsController } from "@/api/features/tasks/views/saved-views.controller";
@@ -221,11 +221,9 @@ const api = new Elysia()
             name: "Tasks",
             description: docText(
               "openapi.api.tasksWithAPartialPatch",
-              "Tasks with a partial PATCH, complete and reopen, move and reorder; links between tasks and subscriptions; the global statuses and labels. A 422 that a rule of these routes refuses, or one of comments, reviews, workflows, attachments or recurrence, names the rule in `code`: {{codes}}.",
+              "Tasks with a partial PATCH, complete and reopen, move and reorder; links between tasks and subscriptions; the global statuses and labels. A 422 that a rule of these routes refuses, or one of projects, saved views, comments, reviews, workflows, attachments or recurrence, names the rule in `code`: {{codes}}.",
               {
-                codes: TASK_REFUSAL_CODES.map((code) => `\`${code}\``).join(
-                  ", ",
-                ),
+                codes: ANSWERED_CODES.map((code) => `\`${code}\``).join(", "),
               },
             ),
           },

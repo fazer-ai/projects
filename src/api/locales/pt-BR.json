@@ -759,7 +759,7 @@
       "signingMcpClientsInWith": "Login de clientes MCP com OAuth 2.1 (cada autorização atua como um dos agentes da pessoa) e gerenciamento dos clientes conectados.",
       "taskFilesInAPrivate": "Arquivos de tarefas em um bucket privado, com upload pré-assinado direto para o bucket e download de curta duração pelo app. Os arquivos só ficam visíveis para quem pode ver a tarefa.",
       "taskSearchWithTheFilter": "Busca de tarefas com a DSL de filtros, visões Minhas tarefas, Hoje e Próximos, seus contadores e visões salvas.",
-      "tasksWithAPartialPatch": "Tarefas com PATCH parcial e operações para concluir, reabrir, mover e reordenar. Inclui vínculos entre tarefas, inscrições, status e etiquetas globais. Um 422 recusado por uma regra destas rotas, ou das de comentários, revisões, fluxos, anexos ou recorrência, traz o nome da regra em `code`: {{codes}}.",
+      "tasksWithAPartialPatch": "Tarefas com PATCH parcial e operações para concluir, reabrir, mover e reordenar. Inclui vínculos entre tarefas, inscrições, status e etiquetas globais. Um 422 recusado por uma regra destas rotas, ou das de projetos, visões salvas, comentários, revisões, fluxos, anexos ou recorrência, traz o nome da regra em `code`: {{codes}}.",
       "theAuditTrailAsA": "Trilha de auditoria em forma de feed. Mostra o que mudou desde um cursor para agentes que consultam periodicamente.",
       "theCurrentOrganizationItsName": "Organização atual, com nome, endereço, membros e seus papéis, e as organizações das quais a pessoa com sessão iniciada faz parte.",
       "theExportOfThe": "As exportações da organização e do Pessoal de cada pessoa são geradas por um job em segundo plano como arquivos ZIP. Elas ficam disponíveis para download pelo app por sete dias.",

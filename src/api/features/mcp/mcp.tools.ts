@@ -97,6 +97,12 @@ export const MCP_REFUSALS: readonly McpRefusal[] = [
   },
   (error) => {
     const refusal = savedViewRefusal(error);
-    return refusal && { status: refusal.status, error: refusal.body.error };
+    if (!refusal) return null;
+    const { error: message, code } = refusal.body;
+    return {
+      status: refusal.status,
+      error: message,
+      ...(code !== undefined && { extra: { code } }),
+    };
   },
 ];
