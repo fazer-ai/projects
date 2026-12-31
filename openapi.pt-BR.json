@@ -4505,6 +4505,596 @@
           }
         }
       },
+      "Notification": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "actor",
+          "entityType",
+          "entityId",
+          "path",
+          "task",
+          "project",
+          "excerpt",
+          "commentDeleted",
+          "dueAt",
+          "review",
+          "exportRequest",
+          "mergedFrom",
+          "bugReport",
+          "bugReportUpdate",
+          "storage",
+          "readAt",
+          "archivedAt",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "const": "comment",
+                "type": "string"
+              },
+              {
+                "const": "reminder",
+                "type": "string"
+              },
+              {
+                "const": "merged",
+                "type": "string"
+              },
+              {
+                "const": "mention",
+                "type": "string"
+              },
+              {
+                "const": "assignment",
+                "type": "string"
+              },
+              {
+                "const": "agent_created",
+                "type": "string"
+              },
+              {
+                "const": "review",
+                "type": "string"
+              },
+              {
+                "const": "export_request",
+                "type": "string"
+              },
+              {
+                "const": "bug_report",
+                "type": "string"
+              },
+              {
+                "const": "bug_report_update",
+                "type": "string"
+              },
+              {
+                "const": "storage_threshold",
+                "type": "string"
+              }
+            ]
+          },
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrincipalBadge"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "entityType": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "const": "TASK",
+                    "type": "string"
+                  },
+                  {
+                    "const": "PROJECT",
+                    "type": "string"
+                  },
+                  {
+                    "const": "PAGE",
+                    "type": "string"
+                  },
+                  {
+                    "const": "USER",
+                    "type": "string"
+                  },
+                  {
+                    "const": "LABEL",
+                    "type": "string"
+                  },
+                  {
+                    "const": "STATUS",
+                    "type": "string"
+                  },
+                  {
+                    "const": "WORKFLOW",
+                    "type": "string"
+                  },
+                  {
+                    "const": "JOB",
+                    "type": "string"
+                  },
+                  {
+                    "const": "SAVED_VIEW",
+                    "type": "string"
+                  },
+                  {
+                    "const": "LINK",
+                    "type": "string"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "entityId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "id",
+                  "title"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "projectId": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "project": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "id",
+                  "title"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "excerpt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "commentDeleted": {
+            "type": "boolean"
+          },
+          "dueAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "review": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "event",
+                  "id",
+                  "approver",
+                  "requestedBy",
+                  "nudge",
+                  "nudgeAvailableAt"
+                ],
+                "properties": {
+                  "event": {
+                    "anyOf": [
+                      {
+                        "const": "reminder",
+                        "type": "string"
+                      },
+                      {
+                        "const": "canceled",
+                        "type": "string"
+                      },
+                      {
+                        "const": "requested",
+                        "type": "string"
+                      },
+                      {
+                        "const": "approved",
+                        "type": "string"
+                      },
+                      {
+                        "const": "returned",
+                        "type": "string"
+                      },
+                      {
+                        "const": "changes_requested",
+                        "type": "string"
+                      },
+                      {
+                        "const": "no_longer_needed",
+                        "type": "string"
+                      },
+                      {
+                        "const": "access_lost",
+                        "type": "string"
+                      },
+                      {
+                        "const": "stalled",
+                        "type": "string"
+                      },
+                      {
+                        "const": "nudged",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "id": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "approver": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/PersonRef"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "requestedBy": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/PersonRef"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "nudge": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "const": "available",
+                            "type": "string"
+                          },
+                          {
+                            "const": "told_today",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "nudgeAvailableAt": {
+                    "anyOf": [
+                      {
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "exportRequest": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "reason",
+                  "deletionDueAt",
+                  "organization"
+                ],
+                "properties": {
+                  "reason": {
+                    "anyOf": [
+                      {
+                        "const": "manual",
+                        "type": "string"
+                      },
+                      {
+                        "const": "deletion",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "deletionDueAt": {
+                    "anyOf": [
+                      {
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "organization": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mergedFrom": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "id"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "bugReport": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "id",
+                  "excerpt"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "excerpt": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "bugReportUpdate": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "id",
+                  "status",
+                  "version",
+                  "reply",
+                  "excerpt"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "const": "new",
+                            "type": "string"
+                          },
+                          {
+                            "const": "triaged",
+                            "type": "string"
+                          },
+                          {
+                            "const": "accepted",
+                            "type": "string"
+                          },
+                          {
+                            "const": "duplicate",
+                            "type": "string"
+                          },
+                          {
+                            "const": "not_a_bug",
+                            "type": "string"
+                          },
+                          {
+                            "const": "awaiting_release",
+                            "type": "string"
+                          },
+                          {
+                            "const": "resolved",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "version": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "reply": {
+                    "type": "boolean"
+                  },
+                  "excerpt": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "storage": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "threshold",
+                  "usedBytes",
+                  "allowedBytes"
+                ],
+                "properties": {
+                  "threshold": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "usedBytes": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "allowedBytes": {
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "readAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "archivedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        }
+      },
       "Export": {
         "type": "object",
         "required": [
@@ -38456,6 +39046,24 @@
             "description": "`true` põe as notificações não lidas antes das lidas, cada grupo da mais recente para a mais antiga."
           },
           {
+            "name": "grouped",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "format": "boolean",
+                  "default": false,
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "`true` lista uma linha por tarefa: as notificações não lidas dela juntas, e as que foram lidas juntas como uma só. As contagens, o `limit` e o `nextCursor` passam a contar linhas, e `ids` devolve as linhas inteiras que os contêm. Não combina com `unreadFirst` nem com `through`."
+          },
+          {
             "name": "ids",
             "in": "query",
             "required": false,
@@ -38534,7 +39142,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Retorna `{ data, total, unread, kindUnread, limit, offset, nextCursor }`. `total` conta todos os resultados do filtro antes da paginação, `unread` conta todas as notificações não lidas na caixa de entrada, e `kindUnread` conta as notificações não lidas dos tipos solicitados ou de todos os tipos se nenhum for informado. `nextCursor` é nulo no fim da lista ou com `unreadFirst=true`. O campo `path` de cada notificação abre o destino no app, e `task`, `project`, `excerpt` e `dueAt` refletem os valores do momento da criação. `actor` identifica quem gerou a notificação e inclui `owner` se for um agente. Uma notificação `export_request` abre `/settings/export-import?scope=personal` e inclui `exportRequest: { reason, deletionDueAt, organization }`, com o motivo `manual` ou `deletion`. Um `bug_report` (um operador da instância é avisado de um novo relato de problema) traz `bugReport: { id, excerpt }`. O `path` (`/admin/bug-reports?report=<id>`) e o `excerpt` (o começo do relato) vêm só para a sessão de um operador da instância, e são null para os demais. Um `bug_report_update` (novidade em um relato da própria pessoa) traz `bugReportUpdate: { id, status, version, reply, excerpt }`: o novo estado, se mudou, a versão que corrigiu, se veio uma resposta, e o começo dela ou do relato. As notificações de revisão incluem `review.event`, o ID e as pessoas envolvidas na solicitação quando registrados e o estado atual do lembrete para uma solicitação parada. Se `review.nudge` for `told_today`, aguarde até `review.nudgeAvailableAt` para enviar outro lembrete.",
+            "description": "Retorna `{ data, total, unread, kindUnread, limit, offset, nextCursor }`. `total` conta todos os resultados do filtro antes da paginação, `unread` conta todas as notificações não lidas na caixa de entrada, e `kindUnread` conta as notificações não lidas dos tipos solicitados ou de todos os tipos se nenhum for informado. `nextCursor` é nulo no fim da lista ou com `unreadFirst=true`. O campo `path` de cada notificação abre o destino no app, e `task`, `project`, `excerpt` e `dueAt` refletem os valores do momento da criação. `actor` identifica quem gerou a notificação e inclui `owner` se for um agente. Uma notificação `export_request` abre `/settings/export-import?scope=personal` e inclui `exportRequest: { reason, deletionDueAt, organization }`, com o motivo `manual` ou `deletion`. Um `bug_report` (um operador da instância é avisado de um novo relato de problema) traz `bugReport: { id, excerpt }`. O `path` (`/admin/bug-reports?report=<id>`) e o `excerpt` (o começo do relato) vêm só para a sessão de um operador da instância, e são null para os demais. Um `bug_report_update` (novidade em um relato da própria pessoa) traz `bugReportUpdate: { id, status, version, reply, excerpt }`: o novo estado, se mudou, a versão que corrigiu, se veio uma resposta, e o começo dela ou do relato. As notificações de revisão incluem `review.event`, o ID e as pessoas envolvidas na solicitação quando registrados e o estado atual do lembrete para uma solicitação parada. Se `review.nudge` for `told_today`, aguarde até `review.nudgeAvailableAt` para enviar outro lembrete. Com `grouped=true`, uma linha de várias notificações é a mais nova delas com um `group`: quantas são, os `ids`, quem agiu, o `path` do comentário mais antigo, as notificações a listar em `items` e quantos comentários ficaram de fora. Nas outras, `group` é null.",
             "content": {
               "application/json": {
                 "schema": {
@@ -38552,594 +39160,75 @@
                     "data": {
                       "type": "array",
                       "items": {
-                        "type": "object",
-                        "required": [
-                          "id",
-                          "kind",
-                          "actor",
-                          "entityType",
-                          "entityId",
-                          "path",
-                          "task",
-                          "project",
-                          "excerpt",
-                          "commentDeleted",
-                          "dueAt",
-                          "review",
-                          "exportRequest",
-                          "mergedFrom",
-                          "bugReport",
-                          "bugReportUpdate",
-                          "storage",
-                          "readAt",
-                          "archivedAt",
-                          "createdAt"
-                        ],
-                        "properties": {
-                          "id": {
-                            "type": "string"
+                        "allOf": [
+                          {
+                            "$ref": "#/components/schemas/Notification"
                           },
-                          "kind": {
-                            "anyOf": [
-                              {
-                                "const": "comment",
-                                "type": "string"
-                              },
-                              {
-                                "const": "reminder",
-                                "type": "string"
-                              },
-                              {
-                                "const": "merged",
-                                "type": "string"
-                              },
-                              {
-                                "const": "mention",
-                                "type": "string"
-                              },
-                              {
-                                "const": "assignment",
-                                "type": "string"
-                              },
-                              {
-                                "const": "agent_created",
-                                "type": "string"
-                              },
-                              {
-                                "const": "review",
-                                "type": "string"
-                              },
-                              {
-                                "const": "export_request",
-                                "type": "string"
-                              },
-                              {
-                                "const": "bug_report",
-                                "type": "string"
-                              },
-                              {
-                                "const": "bug_report_update",
-                                "type": "string"
-                              },
-                              {
-                                "const": "storage_threshold",
-                                "type": "string"
-                              }
-                            ]
-                          },
-                          "actor": {
-                            "anyOf": [
-                              {
-                                "$ref": "#/components/schemas/PrincipalBadge"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "entityType": {
-                            "anyOf": [
-                              {
+                          {
+                            "type": "object",
+                            "required": [
+                              "group"
+                            ],
+                            "properties": {
+                              "group": {
                                 "anyOf": [
                                   {
-                                    "const": "TASK",
-                                    "type": "string"
+                                    "type": "object",
+                                    "required": [
+                                      "count",
+                                      "ids",
+                                      "actors",
+                                      "path",
+                                      "items",
+                                      "moreComments"
+                                    ],
+                                    "properties": {
+                                      "count": {
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "ids": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "actors": {
+                                        "type": "array",
+                                        "items": {
+                                          "$ref": "#/components/schemas/PrincipalBadge"
+                                        }
+                                      },
+                                      "path": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "items": {
+                                        "type": "array",
+                                        "items": {
+                                          "$ref": "#/components/schemas/Notification"
+                                        }
+                                      },
+                                      "moreComments": {
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      }
+                                    }
                                   },
                                   {
-                                    "const": "PROJECT",
-                                    "type": "string"
-                                  },
-                                  {
-                                    "const": "PAGE",
-                                    "type": "string"
-                                  },
-                                  {
-                                    "const": "USER",
-                                    "type": "string"
-                                  },
-                                  {
-                                    "const": "LABEL",
-                                    "type": "string"
-                                  },
-                                  {
-                                    "const": "STATUS",
-                                    "type": "string"
-                                  },
-                                  {
-                                    "const": "WORKFLOW",
-                                    "type": "string"
-                                  },
-                                  {
-                                    "const": "JOB",
-                                    "type": "string"
-                                  },
-                                  {
-                                    "const": "SAVED_VIEW",
-                                    "type": "string"
-                                  },
-                                  {
-                                    "const": "LINK",
-                                    "type": "string"
+                                    "type": "null"
                                   }
                                 ]
-                              },
-                              {
-                                "type": "null"
                               }
-                            ]
-                          },
-                          "entityId": {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "path": {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "task": {
-                            "anyOf": [
-                              {
-                                "type": "object",
-                                "required": [
-                                  "id",
-                                  "title"
-                                ],
-                                "properties": {
-                                  "id": {
-                                    "type": "string"
-                                  },
-                                  "title": {
-                                    "type": "string"
-                                  },
-                                  "projectId": {
-                                    "type": "string"
-                                  }
-                                }
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "project": {
-                            "anyOf": [
-                              {
-                                "type": "object",
-                                "required": [
-                                  "id",
-                                  "title"
-                                ],
-                                "properties": {
-                                  "id": {
-                                    "type": "string"
-                                  },
-                                  "title": {
-                                    "type": "string"
-                                  }
-                                }
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "excerpt": {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "commentDeleted": {
-                            "type": "boolean"
-                          },
-                          "dueAt": {
-                            "anyOf": [
-                              {
-                                "format": "date-time",
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "review": {
-                            "anyOf": [
-                              {
-                                "type": "object",
-                                "required": [
-                                  "event",
-                                  "id",
-                                  "approver",
-                                  "requestedBy",
-                                  "nudge",
-                                  "nudgeAvailableAt"
-                                ],
-                                "properties": {
-                                  "event": {
-                                    "anyOf": [
-                                      {
-                                        "const": "reminder",
-                                        "type": "string"
-                                      },
-                                      {
-                                        "const": "canceled",
-                                        "type": "string"
-                                      },
-                                      {
-                                        "const": "requested",
-                                        "type": "string"
-                                      },
-                                      {
-                                        "const": "approved",
-                                        "type": "string"
-                                      },
-                                      {
-                                        "const": "returned",
-                                        "type": "string"
-                                      },
-                                      {
-                                        "const": "changes_requested",
-                                        "type": "string"
-                                      },
-                                      {
-                                        "const": "no_longer_needed",
-                                        "type": "string"
-                                      },
-                                      {
-                                        "const": "access_lost",
-                                        "type": "string"
-                                      },
-                                      {
-                                        "const": "stalled",
-                                        "type": "string"
-                                      },
-                                      {
-                                        "const": "nudged",
-                                        "type": "string"
-                                      }
-                                    ]
-                                  },
-                                  "id": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  },
-                                  "approver": {
-                                    "anyOf": [
-                                      {
-                                        "$ref": "#/components/schemas/PersonRef"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  },
-                                  "requestedBy": {
-                                    "anyOf": [
-                                      {
-                                        "$ref": "#/components/schemas/PersonRef"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  },
-                                  "nudge": {
-                                    "anyOf": [
-                                      {
-                                        "anyOf": [
-                                          {
-                                            "const": "available",
-                                            "type": "string"
-                                          },
-                                          {
-                                            "const": "told_today",
-                                            "type": "string"
-                                          }
-                                        ]
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  },
-                                  "nudgeAvailableAt": {
-                                    "anyOf": [
-                                      {
-                                        "format": "date-time",
-                                        "type": "string"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  }
-                                }
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "exportRequest": {
-                            "anyOf": [
-                              {
-                                "type": "object",
-                                "required": [
-                                  "reason",
-                                  "deletionDueAt",
-                                  "organization"
-                                ],
-                                "properties": {
-                                  "reason": {
-                                    "anyOf": [
-                                      {
-                                        "const": "manual",
-                                        "type": "string"
-                                      },
-                                      {
-                                        "const": "deletion",
-                                        "type": "string"
-                                      }
-                                    ]
-                                  },
-                                  "deletionDueAt": {
-                                    "anyOf": [
-                                      {
-                                        "format": "date-time",
-                                        "type": "string"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  },
-                                  "organization": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  }
-                                }
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "mergedFrom": {
-                            "anyOf": [
-                              {
-                                "type": "object",
-                                "required": [
-                                  "id"
-                                ],
-                                "properties": {
-                                  "id": {
-                                    "type": "string"
-                                  }
-                                }
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "bugReport": {
-                            "anyOf": [
-                              {
-                                "type": "object",
-                                "required": [
-                                  "id",
-                                  "excerpt"
-                                ],
-                                "properties": {
-                                  "id": {
-                                    "type": "string"
-                                  },
-                                  "excerpt": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  }
-                                }
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "bugReportUpdate": {
-                            "anyOf": [
-                              {
-                                "type": "object",
-                                "required": [
-                                  "id",
-                                  "status",
-                                  "version",
-                                  "reply",
-                                  "excerpt"
-                                ],
-                                "properties": {
-                                  "id": {
-                                    "type": "string"
-                                  },
-                                  "status": {
-                                    "anyOf": [
-                                      {
-                                        "anyOf": [
-                                          {
-                                            "const": "new",
-                                            "type": "string"
-                                          },
-                                          {
-                                            "const": "triaged",
-                                            "type": "string"
-                                          },
-                                          {
-                                            "const": "accepted",
-                                            "type": "string"
-                                          },
-                                          {
-                                            "const": "duplicate",
-                                            "type": "string"
-                                          },
-                                          {
-                                            "const": "not_a_bug",
-                                            "type": "string"
-                                          },
-                                          {
-                                            "const": "awaiting_release",
-                                            "type": "string"
-                                          },
-                                          {
-                                            "const": "resolved",
-                                            "type": "string"
-                                          }
-                                        ]
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  },
-                                  "version": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  },
-                                  "reply": {
-                                    "type": "boolean"
-                                  },
-                                  "excerpt": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  }
-                                }
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "storage": {
-                            "anyOf": [
-                              {
-                                "type": "object",
-                                "required": [
-                                  "threshold",
-                                  "usedBytes",
-                                  "allowedBytes"
-                                ],
-                                "properties": {
-                                  "threshold": {
-                                    "minimum": 0,
-                                    "type": "integer"
-                                  },
-                                  "usedBytes": {
-                                    "minimum": 0,
-                                    "type": "integer"
-                                  },
-                                  "allowedBytes": {
-                                    "minimum": 0,
-                                    "type": "integer"
-                                  }
-                                }
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "readAt": {
-                            "anyOf": [
-                              {
-                                "format": "date-time",
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "archivedAt": {
-                            "anyOf": [
-                              {
-                                "format": "date-time",
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "createdAt": {
-                            "format": "date-time",
-                            "type": "string"
+                            }
                           }
-                        }
+                        ]
                       }
                     },
                     "total": {
@@ -39202,19 +39291,24 @@
           "Notifications"
         ],
         "summary": "Contar minhas notificações não lidas",
-        "description": "Retorna `{ unread }`, a contagem exibida no sino do cabeçalho. A contagem inclui apenas notificações que não foram lidas nem arquivadas.",
+        "description": "Não lida é a que não foi lida nem arquivada. `unread` conta notificações, e `unreadGrouped`, o que o sino do cabeçalho mostra, conta como uma as não lidas da mesma tarefa.",
         "responses": {
           "200": {
-            "description": "A contagem de notificações não lidas.",
+            "description": "As contagens de não lidas.",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "required": [
-                    "unread"
+                    "unread",
+                    "unreadGrouped"
                   ],
                   "properties": {
                     "unread": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "unreadGrouped": {
                       "minimum": 0,
                       "type": "integer"
                     }
@@ -39256,7 +39350,7 @@
                 "properties": {
                   "ids": {
                     "minItems": 1,
-                    "maxItems": 200,
+                    "maxItems": 5000,
                     "type": "array",
                     "items": {
                       "pattern": "^[0-9]{1,40}$",
@@ -39298,7 +39392,7 @@
                 "properties": {
                   "ids": {
                     "minItems": 1,
-                    "maxItems": 200,
+                    "maxItems": 5000,
                     "type": "array",
                     "items": {
                       "pattern": "^[0-9]{1,40}$",
@@ -39340,7 +39434,7 @@
                 "properties": {
                   "ids": {
                     "minItems": 1,
-                    "maxItems": 200,
+                    "maxItems": 5000,
                     "type": "array",
                     "items": {
                       "pattern": "^[0-9]{1,40}$",
@@ -39439,7 +39533,7 @@
                 "properties": {
                   "ids": {
                     "minItems": 1,
-                    "maxItems": 200,
+                    "maxItems": 5000,
                     "type": "array",
                     "items": {
                       "pattern": "^[0-9]{1,40}$",
@@ -39459,7 +39553,7 @@
                 "properties": {
                   "ids": {
                     "minItems": 1,
-                    "maxItems": 200,
+                    "maxItems": 5000,
                     "type": "array",
                     "items": {
                       "pattern": "^[0-9]{1,40}$",
@@ -39479,7 +39573,7 @@
                 "properties": {
                   "ids": {
                     "minItems": 1,
-                    "maxItems": 200,
+                    "maxItems": 5000,
                     "type": "array",
                     "items": {
                       "pattern": "^[0-9]{1,40}$",
@@ -39553,7 +39647,7 @@
                 "properties": {
                   "ids": {
                     "minItems": 1,
-                    "maxItems": 200,
+                    "maxItems": 5000,
                     "type": "array",
                     "items": {
                       "pattern": "^[0-9]{1,40}$",
@@ -39573,7 +39667,7 @@
                 "properties": {
                   "ids": {
                     "minItems": 1,
-                    "maxItems": 200,
+                    "maxItems": 5000,
                     "type": "array",
                     "items": {
                       "pattern": "^[0-9]{1,40}$",
@@ -39593,7 +39687,7 @@
                 "properties": {
                   "ids": {
                     "minItems": 1,
-                    "maxItems": 200,
+                    "maxItems": 5000,
                     "type": "array",
                     "items": {
                       "pattern": "^[0-9]{1,40}$",

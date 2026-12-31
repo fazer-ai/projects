@@ -130,7 +130,10 @@ async function read(
     await pause(wait, gen.signal);
   }
   if (gen.signal.aborted) throw new DOMException("", "AbortError");
-  return fetchNotifications({ ...gen.query, ...extra }, gen.signal);
+  return fetchNotifications(
+    { ...gen.query, ...extra, grouped: true },
+    gen.signal,
+  );
 }
 
 export function useInboxList(query: InboxQuery): InboxList {

@@ -1593,6 +1593,8 @@ Only a workflow no project uses, and never the default one (`unprocessable`; `pr
 
 To read on, pass `nextCursor` as `before` (fazer-ai/projects#974): the page continues below that id, so a notification that arrives in between neither repeats nor skips one, as `offset` does. `through` (an id) lists from the newest down to that one, included. Neither combines with `unreadFirst` (`invalid_arguments`), whose answer has `nextCursor: null` and pages by `offset`.
 
+`grouped: true` lists one row per task, as the web Inbox does (fazer-ai/projects#1350, [`notifications.md`](notifications.md), "One row per task"): a row of several is its newest notification with `group`, whose `ids` go to `notifications_read`, `notifications_unread` or `notifications_archive`. The counts then count rows, and it combines with neither `unreadFirst` nor `through`.
+
 The key's person's web notifications (an agent reads its owner's, the same list the browser shows), exactly what `GET /notifications` answers. `kinds` filters by `mention`, `assignment`, `agent_created`, `comment`, `reminder` and `review`, and `kindUnread` is the unread count of those kinds (`unread` stays the whole one); `archived: true` lists only the archived ones; `unreadFirst: true` puts the unread ones before the read ones.
 
 ### `notifications_read`

@@ -4,6 +4,7 @@ import { useNotifications } from "@/client/contexts/NotificationsContext";
 import {
   markNotificationsRead,
   type Notification,
+  rowIds,
 } from "@/client/lib/notifications";
 import { useOpenTask, useTaskNavigation } from "@/client/lib/taskLinks";
 
@@ -15,7 +16,8 @@ import { useOpenTask, useTaskNavigation } from "@/client/lib/taskLinks";
 //
 // NOTE: fazer-ai/projects#340. The server's `path` carries the place inside the task or the project
 // (`#c-<id>`, `#descricao`, `#revisao`), and the panel or the page opens there; the client follows it
-// and decides nothing about it.
+// and decides nothing about it. A row of several (fazer-ai/projects#1350) carries its own in `group`, and
+// is read whole.
 export function useOpenNotification(): (notification: Notification) => void {
   const openTask = useOpenTask();
   const gate = useTaskNavigation();
@@ -26,15 +28,16 @@ export function useOpenNotification(): (notification: Notification) => void {
       const markRead = () => {
         // NOTE: fazer-ai/projects#1408. Sent for a row that looks read too: its dot, or another tab, may have
         // just marked it unread, and the list was not reread yet.
-        void markNotificationsRead({ ids: [notification.id] })
+        void markNotificationsRead({ ids: rowIds(notification) })
           .then(invalidate)
           .catch(() => undefined);
       };
+      const target = notification.group?.path ?? notification.path;
       if (notification.entityType === "TASK" && notification.task) {
-        const fragment = notification.path?.split("#")[1];
+        const fragment = target?.split("#")[1];
         openTask(notification.task.id, fragment || undefined, markRead);
-      } else if (notification.path) {
-        const path = notification.path;
+      } else if (target) {
+        const path = target;
         const go = () => {
           markRead();
           navigate(path);

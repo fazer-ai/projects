@@ -1336,6 +1336,24 @@
       "review": "Revisões",
       "storage_threshold": "Armazenamento"
     },
+    "group": {
+      "assigned": "atribuiu a você",
+      "moreComments_one": "e mais {{count}} comentário",
+      "moreComments_many": "e mais {{count}} comentários",
+      "moreComments_other": "e mais {{count}} comentários",
+      "news_one": "{{count}} novidade",
+      "news_many": "{{count}} novidades",
+      "news_other": "{{count}} novidades",
+      "newsOfMany_one": "{{count}} novidade de <first/>, <second/> e mais {{more}}",
+      "newsOfMany_many": "{{count}} novidades de <first/>, <second/> e mais {{more}}",
+      "newsOfMany_other": "{{count}} novidades de <first/>, <second/> e mais {{more}}",
+      "newsOfOne_one": "{{count}} novidade de <first/>",
+      "newsOfOne_many": "{{count}} novidades de <first/>",
+      "newsOfOne_other": "{{count}} novidades de <first/>",
+      "newsOfTwo_one": "{{count}} novidade de <first/> e <second/>",
+      "newsOfTwo_many": "{{count}} novidades de <first/> e <second/>",
+      "newsOfTwo_other": "{{count}} novidades de <first/> e <second/>"
+    },
     "kind": "Tipo",
     "kinds": {
       "agent_created": "criou uma tarefa para você",

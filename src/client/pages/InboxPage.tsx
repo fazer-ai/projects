@@ -30,6 +30,7 @@ import {
   archiveNotifications,
   markNotificationsRead,
   type Notification,
+  rowIds,
 } from "@/client/lib/notifications";
 import { useHearsOfStorage } from "@/client/lib/organizationStorage";
 import {
@@ -143,7 +144,7 @@ export function InboxPage() {
   );
   const archive = (notification: Notification) =>
     run(
-      () => archiveNotifications([notification.id]),
+      () => archiveNotifications(rowIds(notification)),
       t("inbox.archiveFailed", "Could not archive the notification"),
     );
 

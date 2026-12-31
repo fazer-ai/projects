@@ -86,6 +86,10 @@ export const NOTIFICATION_KINDS = [
   "export_request",
 ] as const;
 
+// NOTE: fazer-ai/projects#1350. How many notifications one write takes. A row of the grouped Inbox is read
+// or archived by one write, whose instant keeps it one row, so this is far above what a task gathers.
+export const NOTIFICATIONS_WRITE_MAX_IDS = 5000;
+
 export type NotificationKindName = (typeof NOTIFICATION_KINDS)[number];
 
 // NOTE: fazer-ai/projects#259: which event of a review request a `review` notification is about,
@@ -119,3 +123,10 @@ export const DEFAULT_PUSH_KINDS: readonly NotificationEventKind[] = [
   "reminder",
   "mention",
 ];
+
+// NOTE: fazer-ai/projects#1350. The tag of the OS notifications about one task, by push or raised by a tab:
+// a later one takes the place of the one still on screen. By the organization's slug, since a task's
+// number repeats across organizations.
+export function taskNotificationTag(slug: string | null, task: string): string {
+  return slug ? `task-${slug}-${task}` : `task-${task}`;
+}

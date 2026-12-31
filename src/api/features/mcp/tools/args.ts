@@ -37,13 +37,16 @@ export const IdArg = (description: string) =>
     { description },
   );
 
-export const IdListArg = (description: string) =>
+export const IdListArg = (
+  description: string,
+  maxItems: number = MCP_TOOL_MAX_LIST,
+) =>
   Type.Array(
     Type.Union([
       Type.String({ pattern: ID_TEXT }),
       Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }),
     ]),
-    { maxItems: MCP_TOOL_MAX_LIST, description },
+    { maxItems, description },
   );
 
 export const HandleListArg = (description: string) =>

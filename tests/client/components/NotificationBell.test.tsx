@@ -388,7 +388,9 @@ describe("NotificationBell", () => {
     const lists = api.calls.filter(
       (c) => c.method === "GET" && c.path === "/api/v1/notifications",
     );
-    expect(lists.map((c) => c.query.toString())).toEqual(["limit=8"]);
+    expect(lists.map((c) => c.query.toString())).toEqual([
+      "grouped=true&limit=8",
+    ]);
   });
 
   // NOTE: fazer-ai/projects#655, keeping what #228 fixed: an unread notification older than the

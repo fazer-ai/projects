@@ -231,7 +231,7 @@ describeIntegration("Web Push", () => {
     }
   });
 
-  test("a mention kept on push reaches every enabled browser of the person, in its own language, tagged with the web notification", async () => {
+  test("a mention kept on push reaches every enabled browser of the person, in its own language, tagged with the task", async () => {
     const { lucas, asGabriel, asAna, asLucas } = await people();
     await okJson(
       await subscribe(asLucas, ENDPOINT, { "accept-language": "pt-BR" }),
@@ -260,7 +260,9 @@ describeIntegration("Web Push", () => {
       title: "Revisar o contrato",
       body: "Ana mencionou você\n@lucas olha isso",
       url: `/org/t/${task.id}#c-${comment.id}`,
-      tag: web.id.toString(),
+      // NOTE: fazer-ai/projects#1350. A later one of this task takes its place on the device.
+      tag: `task-org-${task.id}`,
+      event: web.id.toString(),
       notificationId: web.id.toString(),
     });
     expect(en?.body).toBe("Ana mentioned you\n@lucas olha isso");
@@ -621,7 +623,7 @@ describeIntegration("Web Push", () => {
   });
 
   test("deleting a comment whose push already went out says so: pushed, never not_sent (Codex r4 on #758)", async () => {
-    const { asGabriel, asAna, asLucas } = await people();
+    const { lucas, asGabriel, asAna, asLucas } = await people();
     await okJson(await subscribe(asLucas));
     // NOTE: mentions by push only, so no web notification answers for Lucas.
     await okJson(
@@ -632,9 +634,16 @@ describeIntegration("Web Push", () => {
         asLucas,
       ),
     );
-    const { comment } = await mentionLucas(asGabriel, asAna);
+    const { task, comment } = await mentionLucas(asGabriel, asAna);
     await deliverAll();
     expect(sent).toHaveLength(1);
+    // NOTE: fazer-ai/projects#1350. Nowhere else to be read, so another of the task never replaces it.
+    const [row] = await pushRowsOf(lucas.id);
+    expect(sent[0]?.payload).toMatchObject({
+      url: `/org/t/${task.id}#c-${comment.id}`,
+      tag: row?.id.toString(),
+      notificationId: null,
+    });
     const del = await okJson<{
       notifications: Array<{
         handle: string;

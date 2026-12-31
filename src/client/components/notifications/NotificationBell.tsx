@@ -129,7 +129,7 @@ function BellPanel({
   // past eight unread. Reading one changes how it looks, never where it is; the unread ones older
   // than the eight are counted in the footer instead, which is what #228 needed.
   const list = useResource(
-    () => fetchNotifications({ limit: BELL_PANEL_LIMIT }),
+    () => fetchNotifications({ limit: BELL_PANEL_LIMIT, grouped: true }),
     [],
   );
   // NOTE: from the list's own answer, so the count and the rows are one reading of the Inbox.

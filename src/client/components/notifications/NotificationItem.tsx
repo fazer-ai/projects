@@ -1,8 +1,9 @@
 import { AlarmClock, Bug, HardDrive } from "lucide-react";
-import { useId } from "react";
-import { useTranslation } from "react-i18next";
+import { type ReactElement, useId } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { PersonAvatar } from "@/client/components/Avatar";
 import { EventTime } from "@/client/components/EventTime";
+import { NotificationGroupLines } from "@/client/components/notifications/NotificationGroupLines";
 import { useToggleNotificationRead } from "@/client/components/notifications/useToggleNotificationRead";
 import { PersonCard } from "@/client/components/people/PersonCard";
 import { useNudgeHold } from "@/client/components/reviews/useNudgeHold";
@@ -29,6 +30,8 @@ import { cn } from "@/client/lib/utils";
 // NOTE: on the Inbox page the actor's avatar and name open the person card
 // (fazer-ai/projects#248); they sit above the stretched button, as the time's tooltip does. The
 // bell's dropdown (`compact`) is a glance on the way to the page and keeps them as plain text.
+// NOTE: fazer-ai/projects#1350. A row of several notifications of one task says how many and by whom, and
+// lists under the task what each did (`NotificationGroupLines`).
 export function NotificationItem({
   notification,
   onOpen,
@@ -47,6 +50,24 @@ export function NotificationItem({
     ? actor.owner.name?.trim() || `@${actor.owner.handle}`
     : null;
   const verb = notificationVerb(notification, t);
+  const group = notification.group ?? null;
+  // NOTE: the two who acted last, by name, and how many others.
+  const named = (group?.actors ?? []).slice(0, 2).map((person) => {
+    const name = person.name?.trim() || `@${person.handle}`;
+    return compact ? (
+      <span key={person.id} className="font-semibold text-text-primary">
+        {name}
+      </span>
+    ) : (
+      <PersonCard
+        key={person.id}
+        person={person}
+        className="relative z-10 font-semibold text-text-primary"
+      >
+        {name}
+      </PersonCard>
+    );
+  });
   const target = notification.task
     ? `#${notification.task.id} ${notification.task.title}`
     : (notification.project?.title ??
@@ -61,7 +82,8 @@ export function NotificationItem({
   // NOTE: fazer-ai/projects#267. A read notification of a comment deleted since keeps its line and
   // says so in place of the excerpt.
   const deleted = notification.commentDeleted;
-  const excerpt = (Boolean(notification.excerpt) || deleted) && !compact;
+  const excerpt =
+    (group !== null || Boolean(notification.excerpt) || deleted) && !compact;
   const nudge = useNudgeReview();
   const toggleRead = useToggleNotificationRead();
   const toggleLabel = unread
@@ -74,7 +96,8 @@ export function NotificationItem({
   // server's, and never goes stale here: the Inbox is read again after any nudge, whatever came
   // back, and the hold is `useNudgeHold`, the task panel's rule too, held by the request's id.
   const { invalidate, expiry } = useNotifications();
-  const review = notification.review;
+  const waiting = group?.items.find((item) => item.review?.nudge);
+  const review = (waiting ?? notification).review;
   const told = useNudgeHold(
     review?.id,
     review?.nudge === "told_today",
@@ -83,7 +106,6 @@ export function NotificationItem({
   );
   const stalled =
     !compact &&
-    notification.kind === "review" &&
     review?.event === "stalled" &&
     review.id &&
     review.nudge &&
@@ -155,29 +177,39 @@ export function NotificationItem({
               "text-text-secondary": !unread,
             })}
           >
-            {actor &&
-              actorName &&
-              (compact ? (
-                <span className="font-semibold text-text-primary">
-                  {actorName}
-                </span>
-              ) : (
-                <PersonCard
-                  person={actor}
-                  className="relative z-10 font-semibold text-text-primary"
-                >
-                  {actorName}
-                </PersonCard>
-              ))}
-            {actorName && " "}
-            {ownerName && (
-              <span className="text-text-muted">
-                {t("inbox.agentOf", "(agent of {{owner}})", {
-                  owner: ownerName,
-                })}{" "}
-              </span>
+            {group ? (
+              <GroupHead
+                count={group.count}
+                named={named}
+                more={group.actors.length - named.length}
+              />
+            ) : (
+              <>
+                {actor &&
+                  actorName &&
+                  (compact ? (
+                    <span className="font-semibold text-text-primary">
+                      {actorName}
+                    </span>
+                  ) : (
+                    <PersonCard
+                      person={actor}
+                      className="relative z-10 font-semibold text-text-primary"
+                    >
+                      {actorName}
+                    </PersonCard>
+                  ))}
+                {actorName && " "}
+                {ownerName && (
+                  <span className="text-text-muted">
+                    {t("inbox.agentOf", "(agent of {{owner}})", {
+                      owner: ownerName,
+                    })}{" "}
+                  </span>
+                )}
+                {verb}
+              </>
             )}
-            {verb}
           </span>
           <EventTime
             at={notification.createdAt}
@@ -235,7 +267,10 @@ export function NotificationItem({
             )}
           </span>
         )}
-        {excerpt && (
+        {excerpt && group && (
+          <NotificationGroupLines group={group} id={excerptId} />
+        )}
+        {excerpt && !group && (
           <span
             id={excerptId}
             className={cn("line-clamp-2 text-xs break-words text-text-muted", {
@@ -291,5 +326,52 @@ export function NotificationItem({
         )}
       </span>
     </div>
+  );
+}
+
+function GroupHead({
+  count,
+  named,
+  more,
+}: {
+  count: number;
+  named: ReactElement[];
+  more: number;
+}) {
+  const [first, second] = named;
+  if (!first)
+    return (
+      <Trans
+        i18nKey="inbox.group.news"
+        count={count}
+        defaults="{{count}} updates"
+      />
+    );
+  if (!second)
+    return (
+      <Trans
+        i18nKey="inbox.group.newsOfOne"
+        count={count}
+        defaults="{{count}} updates from <first/>"
+        components={{ first }}
+      />
+    );
+  if (more === 0)
+    return (
+      <Trans
+        i18nKey="inbox.group.newsOfTwo"
+        count={count}
+        defaults="{{count}} updates from <first/> and <second/>"
+        components={{ first, second }}
+      />
+    );
+  return (
+    <Trans
+      i18nKey="inbox.group.newsOfMany"
+      count={count}
+      defaults="{{count}} updates from <first/>, <second/> and {{more}} more"
+      values={{ more }}
+      components={{ first, second }}
+    />
   );
 }

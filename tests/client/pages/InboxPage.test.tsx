@@ -206,7 +206,9 @@ describe("InboxPage", () => {
   test("the filters live in the address and reach the API", async () => {
     const api = setup("/inbox?show=unread&kind=mention");
     await screen.findByText("#101 Tarefa 1");
-    expect(reads(api)[0]).toBe("unread=true&kind=mention&limit=50");
+    expect(reads(api)[0]).toBe(
+      "unread=true&kind=mention&grouped=true&limit=50",
+    );
     fireEvent.click(screen.getByRole("radio", { name: /archived/i }));
     await waitFor(() =>
       expect(screen.getByTestId("where").textContent).toBe(
@@ -214,7 +216,9 @@ describe("InboxPage", () => {
       ),
     );
     await waitFor(() =>
-      expect(reads(api).at(-1)).toBe("kind=mention&archived=true&limit=50"),
+      expect(reads(api).at(-1)).toBe(
+        "kind=mention&archived=true&grouped=true&limit=50",
+      ),
     );
     fireEvent.change(screen.getByRole("combobox", { name: /kind/i }), {
       target: { value: "" },
@@ -232,7 +236,7 @@ describe("InboxPage", () => {
   test("a kind the person is not offered reads as all kinds", async () => {
     const api = setup("/inbox?kind=bug_report");
     await screen.findByText("#101 Tarefa 1");
-    expect(reads(api)[0]).toBe("limit=50");
+    expect(reads(api)[0]).toBe("grouped=true&limit=50");
     expect(
       (screen.getByRole("combobox", { name: /kind/i }) as HTMLSelectElement)
         .value,
@@ -408,7 +412,10 @@ describe("Inbox paged by cursor", () => {
       screen.getByText(`#${100 + total} Tarefa ${total}`).closest("li") ===
         firstRow,
     ).toBe(true);
-    expect(reads(api)).toEqual(["limit=50", "limit=50&before=4"]);
+    expect(reads(api)).toEqual([
+      "grouped=true&limit=50",
+      "grouped=true&limit=50&before=4",
+    ]);
     expect(screen.getAllByRole("listitem")).toHaveLength(total);
     expect(screen.queryByRole("button", { name: /load more/i })).toBeNull();
   });
@@ -432,7 +439,10 @@ describe("Inbox paged by cursor", () => {
     await screen.findByText(`#${100 + total + 1} Tarefa ${total + 1}`);
     // NOTE: the first page, the same read as the first load, then the page below it as Load more asks
     // for it, so the offline copy holds both under the requests the Inbox makes when it reopens.
-    expect(reads(api).slice(2)).toEqual(["limit=50", "limit=50&before=5"]);
+    expect(reads(api).slice(2)).toEqual([
+      "grouped=true&limit=50",
+      "grouped=true&limit=50&before=5",
+    ]);
     expect(screen.getAllByRole("listitem")).toHaveLength(total + 1);
   });
 
@@ -456,11 +466,11 @@ describe("Inbox paged by cursor", () => {
     });
     await screen.findByText("#101 Tarefa 1");
     expect(reads(api)).toEqual([
-      "limit=50",
-      "limit=50&before=54",
-      "limit=50",
-      "limit=50&before=54",
-      "limit=50&before=4",
+      "grouped=true&limit=50",
+      "grouped=true&limit=50&before=54",
+      "grouped=true&limit=50",
+      "grouped=true&limit=50&before=54",
+      "grouped=true&limit=50&before=4",
     ]);
     expect(screen.getAllByRole("listitem")).toHaveLength(total);
   });
@@ -480,10 +490,10 @@ describe("Inbox paged by cursor", () => {
     });
     await screen.findByText(`#${100 + total + 1} Tarefa ${total + 1}`);
     expect(reads(api)).toEqual([
-      "limit=50",
-      "limit=50&before=4",
-      "limit=50",
-      "limit=50&before=5",
+      "grouped=true&limit=50",
+      "grouped=true&limit=50&before=4",
+      "grouped=true&limit=50",
+      "grouped=true&limit=50&before=5",
     ]);
     expect(screen.getByText("#101 Tarefa 1")).toBeInTheDocument();
     expect(screen.getAllByRole("listitem")).toHaveLength(total + 1);
@@ -501,7 +511,7 @@ describe("Inbox paged by cursor", () => {
       await liveRefetch?.();
     });
     await screen.findByText("#103 Tarefa 3");
-    expect(reads(api).slice(2)).toEqual(["limit=50"]);
+    expect(reads(api).slice(2)).toEqual(["grouped=true&limit=50"]);
     expect(screen.getAllByRole("listitem")).toHaveLength(3);
     expect(screen.queryByRole("button", { name: /load more/i })).toBeNull();
     // NOTE: the list started over with no mark, so the next arrival rereads the first page whole.
@@ -510,7 +520,7 @@ describe("Inbox paged by cursor", () => {
       await liveRefetch?.();
     });
     await screen.findByText(`#${100 + total + 1} Tarefa ${total + 1}`);
-    expect(reads(api).slice(3)).toEqual(["limit=50"]);
+    expect(reads(api).slice(3)).toEqual(["grouped=true&limit=50"]);
     expect(screen.getAllByRole("listitem")).toHaveLength(4);
   });
 
@@ -524,7 +534,10 @@ describe("Inbox paged by cursor", () => {
       await liveRefetch?.();
     });
     await screen.findByText(`#${100 + total + 2} Tarefa ${total + 2}`);
-    expect(reads(api)).toEqual(["limit=50", "limit=50"]);
+    expect(reads(api)).toEqual([
+      "grouped=true&limit=50",
+      "grouped=true&limit=50",
+    ]);
     expect(screen.getAllByRole("listitem")).toHaveLength(INBOX_PAGE_SIZE);
   });
 
@@ -602,7 +615,7 @@ describe("Inbox paged by cursor", () => {
     });
     // NOTE: the new filter's first page does not wait for the old filter's read still out.
     await waitFor(() =>
-      expect(reads(api).at(-1)).toBe("kind=comment&limit=50"),
+      expect(reads(api).at(-1)).toBe("kind=comment&grouped=true&limit=50"),
     );
     await waitFor(() =>
       expect(screen.getAllByRole("listitem")).toHaveLength(INBOX_PAGE_SIZE),
@@ -630,10 +643,10 @@ describe("Inbox paged by cursor", () => {
     });
     await screen.findByText(`#${100 + total + 1} Tarefa ${total + 1}`);
     expect(reads(api).slice(3)).toEqual([
-      "limit=50",
-      "limit=50&before=105",
-      "limit=50&before=55",
-      "limit=50&before=5",
+      "grouped=true&limit=50",
+      "grouped=true&limit=50&before=105",
+      "grouped=true&limit=50&before=55",
+      "grouped=true&limit=50&before=5",
     ]);
     // NOTE: the last page read goes below the tail; the rows under it stay for Load more.
     expect(screen.getAllByRole("listitem")).toHaveLength(total - 2);
@@ -650,7 +663,10 @@ describe("Inbox paged by cursor", () => {
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: /load more/i })).toBeNull(),
     );
-    expect(reads(api)).toEqual(["limit=50", "limit=50&before=4"]);
+    expect(reads(api)).toEqual([
+      "grouped=true&limit=50",
+      "grouped=true&limit=50&before=4",
+    ]);
     expect(screen.getAllByRole("listitem")).toHaveLength(INBOX_PAGE_SIZE);
   });
 
@@ -669,9 +685,9 @@ describe("Inbox paged by cursor", () => {
     }
     // NOTE: each reread reads down to the row Load more left at the bottom (104) and stops there.
     expect(reads(api).slice(-3)).toEqual([
-      "limit=50",
-      "limit=50&before=156",
-      "limit=50&before=106",
+      "grouped=true&limit=50",
+      "grouped=true&limit=50&before=156",
+      "grouped=true&limit=50&before=106",
     ]);
     // NOTE: and shows the rows down to it, never the ones under it, which wait for Load more.
     expect(screen.getAllByRole("listitem")).toHaveLength(
@@ -684,7 +700,7 @@ describe("Inbox paged by cursor", () => {
     // them, the request that page continues with, the one the offline copy holds.
     fireEvent.click(screen.getByRole("button", { name: /load more/i }));
     await screen.findByText("#106 Tarefa 6");
-    expect(reads(api).at(-1)).toBe("limit=50&before=56");
+    expect(reads(api).at(-1)).toBe("grouped=true&limit=50&before=56");
     expect(screen.getAllByRole("listitem")).toHaveLength(4 * INBOX_PAGE_SIZE);
   });
   test("a tab left open through many arrivals catches up with one page more than it showed", async () => {
@@ -726,7 +742,7 @@ describe("Inbox paged by cursor", () => {
     await screen.findByText(/could not load more notifications/i);
     expect(screen.getByText("#155 Tarefa 55")).toBeInTheDocument();
     expect(screen.queryByText("#154 Tarefa 54")).toBeNull();
-    expect(reads(api).at(-1)).toBe("limit=50&before=55");
+    expect(reads(api).at(-1)).toBe("grouped=true&limit=50&before=55");
   });
   test("arrivals one at a time never raise what the reread reads", async () => {
     const total = 2 * INBOX_PAGE_SIZE + 3;
@@ -769,10 +785,10 @@ describe("Inbox paged by cursor", () => {
       await waitFor(() => expect(fakeCallsInFlight()).toBe(0));
     });
     expect(reads(api)).toEqual([
-      "limit=50",
-      "limit=50&before=54",
-      "limit=50",
-      "limit=50&before=54",
+      "grouped=true&limit=50",
+      "grouped=true&limit=50&before=54",
+      "grouped=true&limit=50",
+      "grouped=true&limit=50&before=54",
     ]);
     expect(screen.queryByRole("button", { name: /load more/i })).toBeNull();
   });
@@ -888,11 +904,93 @@ describe("Inbox paged by cursor", () => {
     const reread = liveRefetch?.();
     // NOTE: the read asks again and again whether the hold is over, and sends nothing while it holds.
     await waitFor(() => expect(holdChecks).toBeGreaterThan(3));
-    expect(reads(api)).toEqual(["limit=50"]);
+    expect(reads(api)).toEqual(["grouped=true&limit=50"]);
     holding = false;
     await act(async () => {
       await reread;
     });
-    expect(reads(api)).toEqual(["limit=50", "limit=50"]);
+    expect(reads(api)).toEqual([
+      "grouped=true&limit=50",
+      "grouped=true&limit=50",
+    ]);
+  });
+});
+
+// NOTE: fazer-ai/projects#1350. A row of several notifications of one task is opened, marked and archived
+// whole, and opens where the server says the row leads.
+describe("a row of several notifications", () => {
+  async function openGrouped(ids: string[]) {
+    const row = {
+      ...notification(1),
+      id: ids[0],
+      group: {
+        count: ids.length,
+        ids,
+        actors: [notification(1).actor],
+        path: "/t/101#c-7",
+        items: [notification(1)],
+        moreComments: 0,
+      },
+    };
+    const api = installFakeApi({
+      "GET /api/v1/notifications": () => ({
+        data: [row],
+        total: 1,
+        unread: 1,
+        kindUnread: 1,
+        limit: 50,
+        offset: 0,
+        nextCursor: null,
+      }),
+      "POST /api/v1/notifications/read": () => ({ updated: 1, unread: 0 }),
+      "POST /api/v1/notifications/archive": () => ({ updated: 1, unread: 0 }),
+    });
+    restore = api.restore;
+    function Hash() {
+      return <output data-testid="hash">{useLocation().hash}</output>;
+    }
+    render(
+      <ToastProvider>
+        <TooltipPrimitive.Provider>
+          <MemoryRouter initialEntries={["/inbox"]}>
+            <InboxPage />
+            <Hash />
+            <Where />
+          </MemoryRouter>
+        </TooltipPrimitive.Provider>
+      </ToastProvider>,
+    );
+    const button = await screen.findByRole("button", { name: "#101 Tarefa 1" });
+    const sent = (what: string) =>
+      api.calls
+        .filter((call) => call.path === `/api/v1/notifications/${what}`)
+        .map((call) => (call.body as { ids: string[] }).ids);
+    return { button, sent };
+  }
+
+  test("a click opens the row's place and marks every one of it read", async () => {
+    const { button, sent } = await openGrouped(["9", "8", "7"]);
+    fireEvent.click(button);
+    await waitFor(() => expect(sent("read")).toEqual([["9", "8", "7"]]));
+    expect(screen.getByTestId("where").textContent).toBe("/t/101");
+    expect(screen.getByTestId("hash").textContent).toBe("#c-7");
+  });
+
+  test("the dot and Archive take all of it", async () => {
+    const { sent } = await openGrouped(["9", "8"]);
+    fireEvent.click(screen.getByRole("button", { name: /^mark read$/i }));
+    await waitFor(() => expect(sent("read")).toEqual([["9", "8"]]));
+    fireEvent.click(screen.getByRole("button", { name: /^archive$/i }));
+    await waitFor(() => expect(sent("archive")).toEqual([["9", "8"]]));
+  });
+
+  test("a row of hundreds goes in one write, so it stays one row", async () => {
+    const ids = Array.from({ length: 450 }, (_, i) => String(1000 - i));
+    const { button, sent } = await openGrouped(ids);
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(sent("read").map((batch) => batch.length)).toEqual([450]),
+    );
+    expect(sent("read").flat()).toEqual(ids);
   });
 });

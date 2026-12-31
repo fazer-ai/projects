@@ -189,3 +189,137 @@ describe("a notification of a new bug report", () => {
     expect(getByRole("button", { name: /Bug report #12/ })).toBeInTheDocument();
   });
 });
+
+// NOTE: fazer-ai/projects#1350. A row of several notifications of one task.
+describe("a row of several notifications of one task", () => {
+  afterEach(() => cleanup());
+
+  const person = (id: string, name: string, kind = "HUMAN") => ({
+    id,
+    handle: name.toLowerCase().replaceAll(" ", "-"),
+    name,
+    kind,
+    avatarUrl: null,
+    owner: null,
+  });
+  const ana = person("1", "Ana Souza");
+  const bruno = person("2", "Bruno Lima");
+  const line = (
+    id: string,
+    kind: string,
+    actor: unknown,
+    excerpt?: string,
+  ) => ({
+    id,
+    kind,
+    actor,
+    entityType: "TASK",
+    entityId: "42",
+    path: "/t/42",
+    task: { id: "42", title: "Banner" },
+    project: null,
+    excerpt: excerpt ?? null,
+    commentDeleted: false,
+    review: null,
+    readAt: null,
+    archivedAt: null,
+    createdAt: "2026-12-30T12:00:00.000Z",
+  });
+  const draw = (
+    actors: unknown[],
+    items: ReturnType<typeof line>[],
+    options: { moreComments?: number; count?: number; compact?: boolean } = {},
+  ) =>
+    render(
+      <MemoryRouter>
+        <ToastProvider>
+          <TooltipPrimitive.Provider>
+            <NotificationItem
+              notification={
+                {
+                  ...items[0],
+                  group: {
+                    count: options.count ?? items.length,
+                    ids: items.map((each) => each.id),
+                    actors,
+                    path: "/t/42#c-1",
+                    items,
+                    moreComments: options.moreComments ?? 0,
+                  },
+                } as unknown as Notification
+              }
+              onOpen={() => {}}
+              compact={options.compact}
+            />
+          </TooltipPrimitive.Provider>
+        </ToastProvider>
+      </MemoryRouter>,
+    ).container;
+  const lines = (container: HTMLElement) =>
+    [...container.querySelectorAll("[data-notification-line]")].map(
+      (each) => each.textContent,
+    );
+
+  test("says how many and by whom, and lists what each did", () => {
+    const container = draw(
+      [ana, bruno],
+      [
+        line("9", "mention", ana, "qual prefere?"),
+        line("8", "comment", bruno, "a escura"),
+        line("7", "assignment", ana),
+      ],
+      { count: 5, moreComments: 2 },
+    );
+    expect(container.textContent).toContain(
+      "5 updates from Ana Souza and Bruno Lima",
+    );
+    expect(lines(container)).toEqual([
+      "Ana mentioned you: qual prefere?",
+      "Bruno commented: a escura",
+      "Ana assigned you",
+    ]);
+    expect(container.textContent).toContain("and 2 more comments");
+  });
+
+  test("names two people and counts the others, one alone, or nobody", () => {
+    const two = [line("2", "comment", ana), line("1", "comment", ana)];
+    expect(
+      draw([ana, bruno, person("3", "Caio Reis")], two).textContent,
+    ).toContain("2 updates from Ana Souza, Bruno Lima and 1 more");
+    cleanup();
+    expect(draw([ana], two).textContent).toContain("2 updates from Ana Souza");
+    cleanup();
+    expect(
+      draw([], [line("2", "reminder", null), line("1", "reminder", null)])
+        .textContent,
+    ).toContain("2 updates");
+  });
+
+  test("an agent, and two people of one first name, are named in full", () => {
+    const bot = person("4", "Agente de Nicolli", "AGENT");
+    const other = person("5", "Ana Prado");
+    const container = draw(
+      [bot, ana, other],
+      [
+        line("3", "comment", bot, "a"),
+        line("2", "comment", ana, "b"),
+        line("1", "comment", other, "c"),
+      ],
+    );
+    expect(lines(container)).toEqual([
+      "Agente de Nicolli commented: a",
+      "Ana Souza commented: b",
+      "Ana Prado commented: c",
+    ]);
+  });
+
+  test("the bell's panel keeps the line short", () => {
+    const container = draw(
+      [ana],
+      [line("2", "comment", ana, "a"), line("1", "comment", ana, "b")],
+      { compact: true },
+    );
+    expect(container.textContent).toContain("2 updates from Ana Souza");
+    expect(lines(container)).toEqual([]);
+  });
+});

@@ -281,13 +281,13 @@ describe("BrowserNotifier", () => {
     await arrive(item("11", "reminder"), item("12", "comment"));
     await waitFor(() => expect(shown).toHaveLength(1));
     expect(shown[0]?.title).toBe("Tarefa 11");
-    expect(shown[0]?.options.tag).toBe("11");
+    expect(shown[0]?.options.tag).toBe("task-511");
     await arrive(item("13", "mention"));
     await waitFor(() => expect(shown).toHaveLength(2));
     expect(shown[1]?.title).toBe("Tarefa 13");
     expect(shown[1]?.options.body).toBe("Bruno mentioned you");
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-    expect(shown.map((s) => s.options.tag)).toEqual(["11", "13"]);
+    expect(shown.map((s) => s.options.tag)).toEqual(["task-511", "task-513"]);
   });
 
   // NOTE: fazer-ai/projects#705. A browser that receives Web Push shows the push; the tab raising its
@@ -340,7 +340,7 @@ describe("BrowserNotifier", () => {
       await arrive(item("12", "assignment"));
       await waitFor(() => expect(shown).toHaveLength(1));
       await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-      expect(shown.map((s) => s.options.tag)).toEqual(["12"]);
+      expect(shown.map((s) => s.options.tag)).toEqual(["task-512"]);
     });
   });
 
@@ -355,7 +355,7 @@ describe("BrowserNotifier", () => {
       control.push = { enabled: false, subscribed: false, disabled: false };
       await arrive(item("12", "mention"));
       await waitFor(() => expect(shown).toHaveLength(2));
-      expect(shown.map((s) => s.options.tag)).toEqual(["11", "12"]);
+      expect(shown.map((s) => s.options.tag)).toEqual(["task-511", "task-512"]);
     });
   });
 
@@ -370,7 +370,7 @@ describe("BrowserNotifier", () => {
     visibility = "hidden";
     await arrive(item("12", "mention"));
     await waitFor(() => expect(shown).toHaveLength(1));
-    expect(shown[0]?.options.tag).toBe("12");
+    expect(shown[0]?.options.tag).toBe("task-512");
   });
 
   test("without the browser's permission, none", async () => {
@@ -420,7 +420,7 @@ describe("BrowserNotifier", () => {
     );
     await arrive(item("20", "reminder"), ...burst);
     await waitFor(() =>
-      expect(shown.map((s) => s.options.tag)).toEqual(["20"]),
+      expect(shown.map((s) => s.options.tag)).toEqual(["task-520"]),
     );
   });
 
@@ -477,7 +477,7 @@ describe("BrowserNotifier", () => {
     await waitFor(() => expect(shown).toHaveLength(1));
     await arrive(item("11", "mention"));
     await waitFor(() =>
-      expect(shown.map((s) => s.options.tag)).toEqual(["12", "11"]),
+      expect(shown.map((s) => s.options.tag)).toEqual(["task-512", "task-511"]),
     );
   });
 
@@ -552,7 +552,7 @@ describe("BrowserNotifier", () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
     await arrive(item("12", "mention"));
     await waitFor(() =>
-      expect(shown.map((s) => s.options.tag)).toEqual(["12"]),
+      expect(shown.map((s) => s.options.tag)).toEqual(["task-512"]),
     );
   });
 
@@ -578,7 +578,7 @@ describe("BrowserNotifier", () => {
     await started(sockets);
     await arrive(item("50", "mention"));
     await waitFor(() =>
-      expect(shown.map((s) => s.options.tag)).toEqual(["50"]),
+      expect(shown.map((s) => s.options.tag)).toEqual(["task-550"]),
     );
   });
 
@@ -599,7 +599,7 @@ describe("BrowserNotifier", () => {
       release();
       await new Promise((resolve) => setTimeout(resolve, 60));
     });
-    expect(shown.map((s) => s.options.tag)).toEqual(["11"]);
+    expect(shown.map((s) => s.options.tag)).toEqual(["task-511"]);
   });
 
   // NOTE: Codex r4 on fazer-ai/projects#189.
@@ -642,7 +642,7 @@ describe("BrowserNotifier", () => {
     };
     await arrive(item("50", "mention"));
     await waitFor(() =>
-      expect(shown.map((s) => s.options.tag)).toEqual(["50"]),
+      expect(shown.map((s) => s.options.tag)).toEqual(["task-550"]),
     );
   });
 

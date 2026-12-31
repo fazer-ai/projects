@@ -27,6 +27,7 @@ import prisma from "@/api/lib/prisma";
 import type { TransactionClient } from "@/api/lib/tx";
 import config from "@/config";
 import { notificationFragment } from "@/shared/deepLinks";
+import { taskNotificationTag } from "@/shared/notifications";
 import {
   isOrganizationAdmin,
   organizationRoleOf,
@@ -393,9 +394,9 @@ async function claimForSending(
   });
 }
 
-// NOTE: the web notification of the same event for the same person, whose id is the push's `tag`
-// (so a push and the tab notification of fazer-ai/projects#186 collapse into one) and what a click
-// marks read. A person who keeps the event on push only has none.
+// NOTE: the web notification of the same event for the same person, which is what a click opens, and
+// the push's `tag` when it is not about a task (one about a task shares the task's tag, as the tab
+// notification of fazer-ai/projects#186 does, so the two collapse into one). A person who keeps the event on push only has none.
 async function webTwinId(row: DeliveryRow): Promise<bigint | null> {
   if (!row.dedupeKey.endsWith(":PUSH")) return null;
   const twin = await prisma.notification.findUnique({
@@ -451,12 +452,19 @@ export function pushPayloadOf(
     body: clip(text.body, BODY_MAX),
     url,
     // NOTE: fazer-ai/projects#1374. One report's updates replace each other on the device, as they do in
-    // the Inbox.
+    // the Inbox, and so do one task's notifications (fazer-ai/projects#1350). One kept on push only has
+    // no Inbox row to stay in, so nothing takes its place.
     tag:
       row.kind === "bug_report_update" && typeof payload.reportId === "string"
         ? `bug-report-update-${payload.reportId}`
-        : (webId ?? row.id).toString(),
-    ...(row.kind === "bug_report_update" ? { event: row.id.toString() } : {}),
+        : webId !== null && row.entityType === "TASK" && entity !== null
+          ? taskNotificationTag(slug, entity.toString())
+          : (webId ?? row.id).toString(),
+    ...(row.kind === "bug_report_update"
+      ? { event: row.id.toString() }
+      : row.entityType === "TASK"
+        ? { event: (webId ?? row.id).toString() }
+        : {}),
     notificationId: webId?.toString() ?? null,
   };
 }

@@ -51,6 +51,7 @@ import {
   hasEmail,
   NOTIFICATION_EVENT_KINDS,
   NOTIFICATION_KINDS,
+  NOTIFICATIONS_WRITE_MAX_IDS,
 } from "@/shared/notifications";
 
 // The Inbox (docs/notifications.md): a person's web notifications, newest first, with the unread
@@ -63,7 +64,7 @@ const now = () => new Date(clock.now().epochMilliseconds);
 
 const IdList = t.Array(t.String({ pattern: ID_PATTERN }), {
   minItems: 1,
-  maxItems: NOTIFICATIONS_MAX_LIMIT,
+  maxItems: NOTIFICATIONS_WRITE_MAX_IDS,
 });
 
 // NOTE: `unread`, then a comma-separated `kind` list, then `archived`. A kind the API does not know
@@ -242,9 +243,19 @@ export const notificationsController = new Elysia({
           ),
         };
       }
+      if (query.grouped && (query.unreadFirst || query.through !== undefined)) {
+        set.status = 422;
+        return {
+          error: translate(
+            "errors.notificationGroupedOrder",
+            "grouped lists the newest rows first, so it does not combine with unreadFirst or through",
+          ),
+        };
+      }
       return listNotifications(
         viewerOf(principal),
         {
+          grouped: query.grouped,
           unread: query.unread,
           ids,
           archived: query.archived,
@@ -270,6 +281,7 @@ export const notificationsController = new Elysia({
         kind: t.Optional(t.String({ maxLength: 200 })),
         archived: t.Optional(t.BooleanString()),
         unreadFirst: t.Optional(t.BooleanString()),
+        grouped: t.Optional(t.BooleanString()),
         ids: t.Optional(t.String({ maxLength: NOTIFICATIONS_MAX_LIMIT * 41 })),
         before: t.Optional(
           t.String({
@@ -323,6 +335,10 @@ export const notificationsController = new Elysia({
               "openapi.notifications.listMyNotifications.unreadFirst",
               "`true` puts the unread notifications before the read ones, each group newest first.",
             ),
+            grouped: docText(
+              "openapi.notifications.listMyNotifications.grouped",
+              "`true` lists one row per task: its unread notifications together, and the ones read together as one. Counts, `limit` and `nextCursor` then count rows, and `ids` returns the whole rows that hold them. It does not combine with `unreadFirst` or `through`.",
+            ),
             ids: docText(
               "openapi.notifications.listMyNotifications.ids",
               "A comma-separated list of at most {{max}} notification IDs, to read just those. A longer list answers 422.",
@@ -344,7 +360,7 @@ export const notificationsController = new Elysia({
           200: jsonResponse(
             docText(
               "openapi.notifications.aPageOfNotifications",
-              "Returns `{ data, total, unread, kindUnread, limit, offset, nextCursor }`. `total` counts all matches before pagination, `unread` counts all unread inbox notifications, and `kindUnread` counts unread notifications for the requested kinds or all kinds if none are specified. `nextCursor` is null at the end of the list or with `unreadFirst=true`. Each notification’s `path` opens its destination in the app, and `task`, `project`, `excerpt` and `dueAt` reflect the values at creation time. `actor` identifies who triggered the notification and includes `owner` for an agent. An `export_request` opens `/settings/export-import?scope=personal` and carries `exportRequest: { reason, deletionDueAt, organization }`, with reason `manual` or `deletion`. A `bug_report` (an instance operator is told of a new bug report) carries `bugReport: { id, excerpt }`. Its `path` (`/admin/bug-reports?report=<id>`) and `excerpt` (the start of the report) come only to an instance operator's session, and are null otherwise. A `bug_report_update` (news on a report of the caller's own) carries `bugReportUpdate: { id, status, version, reply, excerpt }`: the new status if it changed, the version that fixed it, whether a reply came, and the start of that reply or of the report. Review notifications carry `review.event`, the request ID and parties if recorded, and the current nudge state for a stalled request. If `review.nudge` is `told_today`, wait until `review.nudgeAvailableAt` to nudge again.",
+              "Returns `{ data, total, unread, kindUnread, limit, offset, nextCursor }`. `total` counts all matches before pagination, `unread` counts all unread inbox notifications, and `kindUnread` counts unread notifications for the requested kinds or all kinds if none are specified. `nextCursor` is null at the end of the list or with `unreadFirst=true`. Each notification’s `path` opens its destination in the app, and `task`, `project`, `excerpt` and `dueAt` reflect the values at creation time. `actor` identifies who triggered the notification and includes `owner` for an agent. An `export_request` opens `/settings/export-import?scope=personal` and carries `exportRequest: { reason, deletionDueAt, organization }`, with reason `manual` or `deletion`. A `bug_report` (an instance operator is told of a new bug report) carries `bugReport: { id, excerpt }`. Its `path` (`/admin/bug-reports?report=<id>`) and `excerpt` (the start of the report) come only to an instance operator's session, and are null otherwise. A `bug_report_update` (news on a report of the caller's own) carries `bugReportUpdate: { id, status, version, reply, excerpt }`: the new status if it changed, the version that fixed it, whether a reply came, and the start of that reply or of the report. Review notifications carry `review.event`, the request ID and parties if recorded, and the current nudge state for a stalled request. If `review.nudge` is `told_today`, wait until `review.nudgeAvailableAt` to nudge again. With `grouped=true`, a row of several notifications is its newest one with a `group`: how many it holds, their `ids`, who acted, the `path` of its oldest comment, the notifications to list as `items` and how many comments were left out. `group` is null otherwise.",
             ),
             NotificationsPageSchema,
           ),
@@ -357,7 +373,7 @@ export const notificationsController = new Elysia({
     "/notifications/counts",
     async ({ requirePrincipal }) => {
       const principal = await requirePrincipal();
-      return { unread: await countUnread(viewerOf(principal)) };
+      return countUnread(viewerOf(principal));
     },
     {
       requireScope: "read",
@@ -369,16 +385,16 @@ export const notificationsController = new Elysia({
           ),
           docText(
             "openapi.notifications.countMyUnreadNotifications.description",
-            "`{ unread }`: what the header bell shows. Unread means not read and not archived.",
+            "Unread means not read and not archived. `unread` counts notifications, and `unreadGrouped`, what the header bell shows, counts the unread ones of a task as one.",
           ),
         ),
         ...successResponses({
           200: jsonResponse(
             docText(
               "openapi.notifications.theUnreadCount",
-              "The unread count.",
+              "The unread counts.",
             ),
-            t.Object({ unread: count }),
+            t.Object({ unread: count, unreadGrouped: count }),
           ),
         }),
       },

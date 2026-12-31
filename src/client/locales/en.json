@@ -1309,6 +1309,19 @@
       "review": "Reviews",
       "storage_threshold": "Storage"
     },
+    "group": {
+      "assigned": "assigned you",
+      "moreComments_one": "and {{count}} more comment",
+      "moreComments_other": "and {{count}} more comments",
+      "news_one": "{{count}} update",
+      "news_other": "{{count}} updates",
+      "newsOfMany_one": "{{count}} update from <first/>, <second/> and {{more}} more",
+      "newsOfMany_other": "{{count}} updates from <first/>, <second/> and {{more}} more",
+      "newsOfOne_one": "{{count}} update from <first/>",
+      "newsOfOne_other": "{{count}} updates from <first/>",
+      "newsOfTwo_one": "{{count}} update from <first/> and <second/>",
+      "newsOfTwo_other": "{{count}} updates from <first/> and <second/>"
+    },
     "kind": "Kind",
     "kinds": {
       "agent_created": "created a task for you",

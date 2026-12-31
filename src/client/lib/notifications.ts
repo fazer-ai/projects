@@ -5,7 +5,10 @@ import { reviewVerb } from "@/client/lib/reviews";
 import { idempotencyHeaders, unwrap } from "@/client/lib/tasks";
 import { formatDate } from "@/client/lib/utils";
 import { formatDecimalBytes } from "@/shared/bytes";
-import type { NotificationKindName } from "@/shared/notifications";
+import {
+  NOTIFICATIONS_WRITE_MAX_IDS,
+  type NotificationKindName,
+} from "@/shared/notifications";
 import { storageDidNotFit } from "@/shared/storage-thresholds";
 
 // The client's side of the notification API (fazer-ai/projects#88): the Inbox, its unread count,
@@ -17,6 +20,7 @@ export type NotificationsPage = Ok<
   Awaited<ReturnType<typeof api.api.v1.notifications.get>>["data"]
 >;
 export type Notification = NotificationsPage["data"][number];
+export type NotificationGroup = NonNullable<Notification["group"]>;
 export type NotificationPreferences = Ok<
   Awaited<
     ReturnType<(typeof api.api.v1.me)["notification-preferences"]["get"]>
@@ -191,6 +195,8 @@ export interface NotificationQuery {
   archived?: boolean;
   ids?: readonly string[];
   unreadFirst?: boolean;
+  // NOTE: fazer-ai/projects#1350. One row per task, with the notifications it holds in `group`.
+  grouped?: boolean;
   limit?: number;
   offset?: number;
   // NOTE: fazer-ai/projects#974. Read below this id (the next page), or from the newest down to it.
@@ -209,6 +215,7 @@ export async function fetchNotifications(
         ...(query.kind ? { kind: query.kind } : {}),
         ...(query.archived ? { archived: "true" } : {}),
         ...(query.ids ? { ids: query.ids.join(",") } : {}),
+        ...(query.grouped ? { grouped: "true" } : {}),
         ...(query.unreadFirst ? { unreadFirst: "true" } : {}),
         ...(query.limit ? { limit: query.limit } : {}),
         ...(query.offset ? { offset: query.offset } : {}),
@@ -221,30 +228,83 @@ export async function fetchNotifications(
 }
 
 export async function fetchUnreadCount(): Promise<number> {
-  return unwrap(await api.api.v1.notifications.counts.get()).unread;
+  const counts = unwrap(await api.api.v1.notifications.counts.get());
+  // NOTE: a replica from before fazer-ai/projects#1350 (a rolling update) answers `unread` alone.
+  return (counts.unreadGrouped as number | undefined) ?? counts.unread;
+}
+
+// NOTE: every notification a row stands for: what opening it, its dot and Archive act on.
+export function rowIds(row: Pick<Notification, "id" | "group">): string[] {
+  return row.group?.ids ?? [row.id];
+}
+
+// NOTE: fazer-ai/projects#1350. The Inbox row a notification is in, for what opens one from outside the list
+// (a push, an OS notification): the notification alone when the row cannot be read.
+export async function withGroup(item: Notification): Promise<Notification> {
+  try {
+    const { data } = await fetchNotifications({
+      ids: [item.id],
+      grouped: true,
+      limit: 1,
+    });
+    return data.find((row) => rowIds(row).includes(item.id)) ?? item;
+  } catch {
+    return item;
+  }
+}
+
+// NOTE: one write per row, or it comes back as several, each with its own instant.
+async function inBatches(
+  ids: string[],
+  write: (ids: string[]) => Promise<{ updated: number; unread: number }>,
+): Promise<{ updated: number; unread: number }> {
+  let result = await write(ids.slice(0, NOTIFICATIONS_WRITE_MAX_IDS));
+  for (
+    let at = NOTIFICATIONS_WRITE_MAX_IDS;
+    at < ids.length;
+    at += NOTIFICATIONS_WRITE_MAX_IDS
+  ) {
+    const next = await write(ids.slice(at, at + NOTIFICATIONS_WRITE_MAX_IDS));
+    result = { updated: result.updated + next.updated, unread: next.unread };
+  }
+  return result;
 }
 
 export async function markNotificationsRead(
   target: { ids: string[] } | { all: true; kinds?: NotificationKindName[] },
 ): Promise<{ updated: number; unread: number }> {
-  return unwrap(
-    await api.api.v1.notifications.read.post(target, idempotencyHeaders()),
-  );
+  const write = async (body: typeof target) =>
+    unwrap(
+      await api.api.v1.notifications.read.post(body, idempotencyHeaders()),
+    );
+  return "ids" in target
+    ? inBatches(target.ids, (ids) => write({ ids }))
+    : write(target);
 }
 
 export async function markNotificationsUnread(
   ids: string[],
 ): Promise<{ updated: number; unread: number }> {
-  return unwrap(
-    await api.api.v1.notifications.unread.post({ ids }, idempotencyHeaders()),
+  return inBatches(ids, async (batch) =>
+    unwrap(
+      await api.api.v1.notifications.unread.post(
+        { ids: batch },
+        idempotencyHeaders(),
+      ),
+    ),
   );
 }
 
 export async function archiveNotifications(
   ids: string[],
 ): Promise<{ updated: number; unread: number }> {
-  return unwrap(
-    await api.api.v1.notifications.archive.post({ ids }, idempotencyHeaders()),
+  return inBatches(ids, async (batch) =>
+    unwrap(
+      await api.api.v1.notifications.archive.post(
+        { ids: batch },
+        idempotencyHeaders(),
+      ),
+    ),
   );
 }
 

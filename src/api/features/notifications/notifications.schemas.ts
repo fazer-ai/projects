@@ -57,7 +57,8 @@ export const PushTestSchema = t.Object({
   ),
 });
 
-export const NotificationsPageSchema = offsetPageSchema(
+const NotificationSchema = component(
+  "Notification",
   t.Object({
     id: t.String(),
     kind: literalUnion([
@@ -136,5 +137,22 @@ export const NotificationsPageSchema = offsetPageSchema(
     archivedAt: nullableDateTime,
     createdAt: dateTime,
   }),
+);
+
+// NOTE: fazer-ai/projects#1350. What a row of several notifications of one task says besides its newest.
+const NotificationGroupSchema = t.Object({
+  count,
+  ids: t.Array(t.String()),
+  actors: t.Array(PrincipalBadgeSchema),
+  path: nullableString,
+  items: t.Array(NotificationSchema),
+  moreComments: count,
+});
+
+export const NotificationsPageSchema = offsetPageSchema(
+  t.Intersect([
+    NotificationSchema,
+    t.Object({ group: t.Nullable(NotificationGroupSchema) }),
+  ]),
   { unread: count, kindUnread: count, nextCursor: nullableString },
 );

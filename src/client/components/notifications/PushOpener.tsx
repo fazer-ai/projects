@@ -5,6 +5,7 @@ import { useNotifications } from "@/client/contexts/NotificationsContext";
 import {
   fetchNotifications,
   markNotificationsRead,
+  rowIds,
 } from "@/client/lib/notifications";
 import { routerPathOf } from "@/client/lib/pageOrganization";
 import { dropForeignBrowserPushSubscription } from "@/client/lib/push";
@@ -54,8 +55,18 @@ export function PushOpener() {
       { replace: true, state: location.state },
     );
     if (!/^[0-9]{1,40}$/.test(id)) return;
-    void markNotificationsRead({ ids: [id] })
-      .then(invalidate)
+    // NOTE: fazer-ai/projects#1350. A row of several opens where the row leads, as from the Inbox; the
+    // address already is the place of one alone.
+    void fetchNotifications({ ids: [id], grouped: true, limit: 1 })
+      .then(({ data }) => data.find((each) => rowIds(each).includes(id)))
+      .catch(() => undefined)
+      .then((row) => {
+        if (row?.group) {
+          latest.current.open(row);
+          return;
+        }
+        return markNotificationsRead({ ids: [id] }).then(invalidate);
+      })
       .catch(() => undefined);
   }, [userId, location, invalidate]);
 
@@ -110,9 +121,9 @@ export function PushOpener() {
         fallback();
         return;
       }
-      fetchNotifications({ ids: [id], limit: 1 })
+      fetchNotifications({ ids: [id], grouped: true, limit: 1 })
         .then(({ data: found }) => {
-          const item = found.find((each) => each.id === id);
+          const item = found.find((each) => rowIds(each).includes(id));
           if (item) latest.current.open(item);
           else fallback();
         })

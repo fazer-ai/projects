@@ -13,8 +13,11 @@ import {
   fetchPreferences,
   type Notification,
   notificationVerb,
+  withGroup,
 } from "@/client/lib/notifications";
+import { pageOrganizationSlug } from "@/client/lib/pageOrganization";
 import { pushCarriesThisBrowser } from "@/client/lib/push";
+import { taskNotificationTag } from "@/shared/notifications";
 import { useOpenNotification } from "./useOpenNotification";
 
 export const CHECK_PAGE_SIZE = 50;
@@ -82,7 +85,15 @@ export function BrowserNotifier() {
     const body = actor ? `${actor} ${what}` : what;
     let os: globalThis.Notification;
     try {
-      os = new window.Notification(title, { body, tag: item.id });
+      // NOTE: fazer-ai/projects#1350. A task's notifications replace each other, as its pushes do, and
+      // `renotify` (not in TypeScript's NotificationOptions) alerts for the new one.
+      const options = item.task
+        ? {
+            tag: taskNotificationTag(pageOrganizationSlug(), item.task.id),
+            renotify: true,
+          }
+        : { tag: item.id };
+      os = new window.Notification(title, { body, ...options });
     } catch {
       // NOTE: a browser that lists the API but only delivers through a service worker (Chrome on
       // Android throws here): Settings shows it unsupported from now on.
@@ -93,7 +104,7 @@ export function BrowserNotifier() {
     // view the task opens over (Codex r4 on #189).
     os.onclick = () => {
       window.focus();
-      latest.current.open(item);
+      void withGroup(item).then((row) => latest.current.open(row));
       os.close();
     };
   }, []);

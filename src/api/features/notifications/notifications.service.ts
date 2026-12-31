@@ -745,6 +745,8 @@ export interface NotificationFilter {
   // reread of what a list holds. Neither moves `total`, which is always the whole list's.
   before?: bigint;
   through?: bigint;
+  // NOTE: fazer-ai/projects#1350. One row per task: see "Grouped by task" below.
+  grouped?: boolean;
   limit: number;
   offset: number;
 }
@@ -877,15 +879,273 @@ function kindsWhere(
   return kinds && kinds.length > 0 ? { kind: { in: [...kinds] } } : {};
 }
 
-export async function countUnread(viewer: ProjectViewer): Promise<number> {
+// NOTE: fazer-ai/projects#1350. `unreadGrouped` is what the bell shows: the unread ones of a task are one.
+export async function countUnread(
+  viewer: ProjectViewer,
+): Promise<{ unread: number; unreadGrouped: number }> {
   return prisma.$transaction(
-    async (tx) =>
-      tx.notification.count({
-        where: unreadWhere(await inboxWhere(tx, viewer)),
-      }),
+    async (tx) => {
+      const where = unreadWhere(await inboxWhere(tx, viewer));
+      return {
+        unread: await tx.notification.count({ where }),
+        unreadGrouped: await countGroups(tx, where),
+      };
+    },
     { isolationLevel: "RepeatableRead" },
   );
 }
+
+// ---------------------------------------------------------------------------------------------
+// Grouped by task (fazer-ai/projects#1350)
+// ---------------------------------------------------------------------------------------------
+
+// NOTE: Grouped on read, never stored: the unread notifications of a task are one row, and the ones
+// read together stay one, since a write stamps them all with one `readAt` (and one `archivedAt`). What
+// arrives later is unread, so it is another row and a row already read never changes.
+const GROUP_BY = ["entityId", "readAt", "archivedAt"] as const;
+
+const ofTask = {
+  entityType: "TASK",
+  entityId: { not: null },
+} as const satisfies Prisma.NotificationWhereInput;
+
+const notOfTask: Prisma.NotificationWhereInput = {
+  OR: [
+    { entityType: null },
+    { entityType: { not: "TASK" } },
+    { entityId: null },
+  ],
+};
+
+interface GroupKey {
+  entityId: bigint | null;
+  readAt: Date | null;
+  archivedAt: Date | null;
+}
+
+function groupKeyOf(row: GroupKey): string {
+  return [row.entityId, row.readAt?.getTime(), row.archivedAt?.getTime()].join(
+    "|",
+  );
+}
+
+function sameGroup(row: GroupKey): Prisma.NotificationWhereInput {
+  return {
+    entityType: "TASK",
+    entityId: row.entityId,
+    readAt: row.readAt,
+    archivedAt: row.archivedAt,
+  };
+}
+
+async function countGroups(
+  tx: TransactionClient,
+  where: Prisma.NotificationWhereInput,
+): Promise<number> {
+  const tasks = await tx.notification.groupBy({
+    by: [...GROUP_BY],
+    where: { AND: [where, ofTask] },
+  });
+  const others = await tx.notification.count({
+    where: { AND: [where, notOfTask] },
+  });
+  return tasks.length + others;
+}
+
+// NOTE: `ids` name rows whole: the groups that hold any of them, not a group cut down to them.
+async function groupsHolding(
+  tx: TransactionClient,
+  inbox: Prisma.NotificationWhereInput,
+  ids: bigint[],
+): Promise<Prisma.NotificationWhereInput> {
+  const rows = await tx.notification.findMany({
+    where: { AND: [inbox, { id: { in: ids } }, ofTask] },
+    select: { entityId: true, readAt: true, archivedAt: true },
+  });
+  const keys = new Map(rows.map((row) => [groupKeyOf(row), row]));
+  return { OR: [{ id: { in: ids } }, ...[...keys.values()].map(sameGroup)] };
+}
+
+interface Group {
+  // NOTE: the newest first.
+  ids: bigint[];
+  // NOTE: the newest notification of each person in the row, whose badge is read from it.
+  actorRows: bigint[];
+  shown: bigint[];
+  oldestComment: bigint | null;
+  moreComments: number;
+}
+
+interface GroupedPage {
+  // NOTE: the newest notification of each row of the page, then `groups` by its id, only for the rows
+  // that hold more than one, and `extra`, the other notifications those rows need.
+  rows: NotificationRow[];
+  groups: Map<bigint, Group>;
+  extra: NotificationRow[];
+  more: boolean;
+}
+
+// NOTE: how many lines of a group are listed before plain comments are only counted. Everything that is
+// not a plain comment is always listed.
+const GROUP_LINES = 3;
+
+async function groupedPageOf(
+  tx: TransactionClient,
+  where: Prisma.NotificationWhereInput,
+  filter: NotificationFilter,
+): Promise<GroupedPage> {
+  const take = filter.offset + filter.limit + 1;
+  const { before } = filter;
+  const tasks = await tx.notification.groupBy({
+    by: [...GROUP_BY],
+    where: { AND: [where, ofTask] },
+    // NOTE: the cursor is on the row's place, its newest id, never on the notifications inside it: a
+    // row that starts above the cursor would otherwise come back cut in half.
+    ...(before !== undefined
+      ? { having: { id: { _max: { lt: before } } } }
+      : {}),
+    _max: { id: true },
+    _count: true,
+    orderBy: { _max: { id: "desc" } },
+    take,
+  });
+  const others = await tx.notification.findMany({
+    where: {
+      AND: [
+        where,
+        notOfTask,
+        ...(before !== undefined ? [{ id: { lt: before } }] : []),
+      ],
+    },
+    orderBy: { id: "desc" },
+    take,
+    select: { id: true },
+  });
+  const places = [
+    ...tasks.flatMap((task) =>
+      task._max.id === null
+        ? []
+        : [{ id: task._max.id, task: task._count > 1 ? task : null }],
+    ),
+    ...others.map((row) => ({ id: row.id, task: null })),
+  ].sort((a, b) => (a.id < b.id ? 1 : -1));
+  const window = places.slice(filter.offset, take);
+  const more = window.length > filter.limit;
+  const page = window.slice(0, filter.limit);
+
+  const several = page.flatMap(({ task }) => (task ? [task] : []));
+  const members =
+    several.length === 0
+      ? []
+      : await tx.notification.findMany({
+          where: { AND: [where, { OR: several.map(sameGroup) }] },
+          orderBy: { id: "desc" },
+          select: {
+            id: true,
+            kind: true,
+            actorId: true,
+            entityId: true,
+            readAt: true,
+            archivedAt: true,
+          },
+        });
+  // NOTE: a notification already read outlives its comment, which is no longer a place to open.
+  const deleted = new Set(
+    members.length === 0
+      ? []
+      : (
+          await tx.notification.findMany({
+            where: {
+              AND: [
+                where,
+                { OR: several.map(sameGroup) },
+                { payload: { path: ["commentDeleted"], equals: true } },
+              ],
+            },
+            select: { id: true },
+          })
+        ).map((row) => row.id),
+  );
+  const byKey = Map.groupBy(members, groupKeyOf);
+  const groups = new Map<bigint, Group>();
+  const needed = new Set(page.map(({ id }) => id));
+  for (const { id, task } of page) {
+    const rows = task ? byKey.get(groupKeyOf(task)) : undefined;
+    if (!rows) continue;
+    const comments = rows.filter((row) => row.kind === "comment");
+    const listed = new Set(
+      comments
+        .slice(0, Math.max(0, GROUP_LINES - (rows.length - comments.length)))
+        .map((row) => row.id),
+    );
+    const byActor = new Map<bigint, bigint>();
+    for (const row of rows) {
+      if (row.actorId !== null && !byActor.has(row.actorId)) {
+        byActor.set(row.actorId, row.id);
+      }
+    }
+    const group: Group = {
+      ids: rows.map((row) => row.id),
+      actorRows: [...byActor.values()],
+      shown: rows
+        .filter((row) => row.kind !== "comment" || listed.has(row.id))
+        .map((row) => row.id),
+      oldestComment:
+        (comments.findLast((row) => !deleted.has(row.id)) ?? comments.at(-1))
+          ?.id ?? null,
+      moreComments: comments.length - listed.size,
+    };
+    groups.set(id, group);
+    for (const each of [...group.shown, ...group.actorRows]) needed.add(each);
+    if (group.oldestComment !== null) needed.add(group.oldestComment);
+  }
+  const loaded = new Map(
+    (
+      await tx.notification.findMany({
+        where: { id: { in: [...needed] } },
+        select: NOTIFICATION_SELECT,
+      })
+    ).map((row) => [row.id, row]),
+  );
+  const rows = page.flatMap(({ id }) => loaded.get(id) ?? []);
+  const heads = new Set(rows.map((row) => row.id));
+  return {
+    rows,
+    groups,
+    extra: [...loaded.values()].filter((row) => !heads.has(row.id)),
+    more,
+  };
+}
+
+// NOTE: what a row of several says on the wire. `path` is where a click leads: the oldest comment of
+// the row that still exists, so the person reads on from there, or where its newest notification leads.
+function groupView(
+  group: Group | undefined,
+  viewOf: (id: bigint) => NotificationView | undefined,
+) {
+  if (!group) return null;
+  const items = group.shown.flatMap((id) => viewOf(id) ?? []);
+  const comments = [
+    ...group.shown.filter((id) => viewOf(id)?.kind !== "comment"),
+    ...(group.oldestComment === null ? [] : [group.oldestComment]),
+  ]
+    .sort((a, b) => (a < b ? -1 : 1))
+    .flatMap((id) => viewOf(id) ?? [])
+    .filter((view) => view.path?.includes("#c-"));
+  const newest = group.ids[0];
+  return {
+    count: group.ids.length,
+    ids: group.ids.map(String),
+    actors: group.actorRows.flatMap((id) => viewOf(id)?.actor ?? []),
+    path:
+      (comments.find((view) => !view.commentDeleted) ?? comments[0])?.path ??
+      (newest === undefined ? null : (viewOf(newest)?.path ?? null)),
+    items,
+    moreComments: group.moreComments,
+  };
+}
+
+export type NotificationGroup = NonNullable<ReturnType<typeof groupView>>;
 
 // NOTE: The page `where` selects, newest first, or with `unreadFirst` the unread ones before the read
 // ones, each newest first: two reads, the second only for what the unread ones leave of the page.
@@ -934,7 +1194,7 @@ export async function listNotifications(
   // start of the report, and only while reports are on.
   options: { readsBugReports?: boolean } = {},
 ): Promise<{
-  data: NotificationView[];
+  data: (NotificationView & { group: NotificationGroup | null })[];
   total: number;
   unread: number;
   kindUnread: number;
@@ -942,63 +1202,97 @@ export async function listNotifications(
   offset: number;
   nextCursor: string | null;
 }> {
-  const [total, rows, unread, kindUnread, nudges, more, sources] =
-    await prisma.$transaction(
-      async (tx) => {
-        const inbox = await inboxWhere(tx, viewer);
-        const where: Prisma.NotificationWhereInput = {
+  const [
+    total,
+    rows,
+    unread,
+    kindUnread,
+    nudges,
+    more,
+    sources,
+    groups,
+    extra,
+  ] = await prisma.$transaction(
+    async (tx) => {
+      const inbox = await inboxWhere(tx, viewer);
+      const where: Prisma.NotificationWhereInput = {
+        AND: [
+          inbox,
+          {
+            archivedAt: filter.archived ? { not: null } : null,
+            ...(filter.unread ? { readAt: null } : {}),
+            ...(filter.ids && !filter.grouped
+              ? { id: { in: filter.ids } }
+              : {}),
+            ...kindsWhere(filter.kinds),
+          },
+          ...(filter.ids && filter.grouped
+            ? [await groupsHolding(tx, inbox, filter.ids)]
+            : []),
+        ],
+      };
+      if (filter.grouped) {
+        const page = await groupedPageOf(tx, where, filter);
+        const all = [...page.rows, ...page.extra];
+        return [
+          await countGroups(tx, where),
+          page.rows,
+          await countGroups(tx, unreadWhere(inbox)),
+          await countGroups(
+            tx,
+            unreadWhere({ AND: [inbox, kindsWhere(filter.kinds)] }),
+          ),
+          await nudgeStates(tx, all, new Date()),
+          page.more,
+          await seenMergeSources(tx, viewer, all),
+          page.groups,
+          page.extra,
+        ] as const;
+      }
+      const read = await pageOf(
+        tx,
+        {
           AND: [
-            inbox,
+            where,
             {
-              archivedAt: filter.archived ? { not: null } : null,
-              ...(filter.unread ? { readAt: null } : {}),
-              ...(filter.ids ? { id: { in: filter.ids } } : {}),
-              ...kindsWhere(filter.kinds),
+              ...(filter.before !== undefined || filter.through !== undefined
+                ? {
+                    id: {
+                      ...(filter.before !== undefined
+                        ? { lt: filter.before }
+                        : {}),
+                      ...(filter.through !== undefined
+                        ? { gte: filter.through }
+                        : {}),
+                    },
+                  }
+                : {}),
             },
           ],
-        };
-        const read = await pageOf(
-          tx,
-          {
-            AND: [
-              where,
-              {
-                ...(filter.before !== undefined || filter.through !== undefined
-                  ? {
-                      id: {
-                        ...(filter.before !== undefined
-                          ? { lt: filter.before }
-                          : {}),
-                        ...(filter.through !== undefined
-                          ? { gte: filter.through }
-                          : {}),
-                      },
-                    }
-                  : {}),
-              },
-            ],
-          },
-          // NOTE: one row past a full newest-first page says, in this same snapshot, whether the list
-          // goes on below it, so the last page of an exact multiple of the limit says it is the last
-          // (Codex r4 and r10 on #980).
-          filter.unreadFirst ? filter : { ...filter, limit: filter.limit + 1 },
-        );
-        const more = !filter.unreadFirst && read.length > filter.limit;
-        const page = more ? read.slice(0, filter.limit) : read;
-        return [
-          await tx.notification.count({ where }),
-          page,
-          await tx.notification.count({ where: unreadWhere(inbox) }),
-          await tx.notification.count({
-            where: unreadWhere({ AND: [inbox, kindsWhere(filter.kinds)] }),
-          }),
-          await nudgeStates(tx, page, new Date()),
-          more,
-          await seenMergeSources(tx, viewer, page),
-        ] as const;
-      },
-      { isolationLevel: "RepeatableRead" },
-    );
+        },
+        // NOTE: one row past a full newest-first page says, in this same snapshot, whether the list
+        // goes on below it, so the last page of an exact multiple of the limit says it is the last
+        // (Codex r4 and r10 on #980).
+        filter.unreadFirst ? filter : { ...filter, limit: filter.limit + 1 },
+      );
+      const more = !filter.unreadFirst && read.length > filter.limit;
+      const page = more ? read.slice(0, filter.limit) : read;
+      return [
+        await tx.notification.count({ where }),
+        page,
+        await tx.notification.count({ where: unreadWhere(inbox) }),
+        await tx.notification.count({
+          where: unreadWhere({ AND: [inbox, kindsWhere(filter.kinds)] }),
+        }),
+        await nudgeStates(tx, page, new Date()),
+        more,
+        await seenMergeSources(tx, viewer, page),
+        new Map<bigint, Group>(),
+        [] as NotificationRow[],
+      ] as const;
+    },
+    { isolationLevel: "RepeatableRead" },
+  );
   const readable =
     options.readsBugReports === true && config.bugReports.enabled;
   const reports: BugReportReading = {
@@ -1015,10 +1309,24 @@ export async function listNotifications(
     }
   }
   const updates = await updateExcerpts(viewer, rows);
-  return {
-    data: rows.map((row) =>
+  const views = new Map(
+    [...rows, ...extra].map((row) => [
+      row.id,
       serializeNotification(row, nudges, reports, sources, updates),
-    ),
+    ]),
+  );
+  return {
+    data: rows.flatMap((row) => {
+      const view = views.get(row.id);
+      return view
+        ? [
+            {
+              ...view,
+              group: groupView(groups.get(row.id), (id) => views.get(id)),
+            },
+          ]
+        : [];
+    }),
     total,
     unread,
     kindUnread,

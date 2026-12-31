@@ -6,6 +6,7 @@ import {
   markNotificationsRead,
   markNotificationsUnread,
   type Notification,
+  rowIds,
 } from "@/client/lib/notifications";
 
 // NOTE: fazer-ai/projects#1408. What the dot of a notification does, in the bell and in the Inbox: the
@@ -23,11 +24,12 @@ export function useToggleNotificationRead(): (
       const { id } = notification;
       if (pending.current.has(id)) return;
       pending.current.add(id);
+      const ids = rowIds(notification);
       const unread = notification.readAt === null;
       try {
         await (unread
-          ? markNotificationsRead({ ids: [id] })
-          : markNotificationsUnread([id]));
+          ? markNotificationsRead({ ids })
+          : markNotificationsUnread(ids));
         await invalidate();
       } catch {
         showToast(
