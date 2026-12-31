@@ -6,6 +6,7 @@ import {
   publishedBodyProblems,
   withPublishedBody,
 } from "@/tests/utils/published-bodies";
+import { publishedSpec } from "@/tests/utils/published-spec";
 
 // NOTE: fazer-ai/projects#1109 (docs/openapi.md, "Success bodies"). A 2xx published without `content`
 // reads as "no body" to a generated client, so each one names its JSON schema or is on a list below.
@@ -166,7 +167,7 @@ function sortSuccesses(spec: Document) {
   return found;
 }
 
-const committed = (await Bun.file("openapi.json").json()) as Document;
+const committed = await publishedSpec<Document>();
 
 describe("the success bodies of openapi.json", () => {
   test("every 2xx publishes its JSON body, but the routes listed here", () => {

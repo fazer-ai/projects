@@ -1,4 +1,5 @@
 import Ajv2020, { type ValidateFunction } from "ajv/dist/2020";
+import { publishedSpec } from "@/tests/utils/published-spec";
 
 // NOTE: fazer-ai/projects#1109 (docs/openapi.md, "Success bodies"). Holds the committed `openapi.json`
 // to what the app answers: the integration helpers pass every 2xx through here, so a field a route
@@ -9,12 +10,10 @@ type Operation = {
   responses: Record<string, { content?: Record<string, { schema?: Json }> }>;
 };
 
-const spec = (await Bun.file(
-  new URL("../../openapi.json", import.meta.url),
-).json()) as {
+const spec = await publishedSpec<{
   paths: Record<string, Record<string, Operation>>;
   components: { schemas: Record<string, Json> };
-};
+}>();
 
 const isRecord = (value: unknown): value is Json =>
   value !== null && typeof value === "object" && !Array.isArray(value);

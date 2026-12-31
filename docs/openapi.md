@@ -102,6 +102,16 @@ That default is deliberate, because the two failure modes are not symmetric: a s
 
 **Two statuses are properties of the surface, not of a route.** The rate limiter fronts every `/api` path, and a transient database failure (a lost connection, a terminated backend, a pool or statement timeout) is a 503 wherever it surfaces, so a 429 can come back from anything and a 503 from anything that reaches the database. `isTransientDatabaseError` in `src/api/lib/errors.ts` is the one reading of "transient", shared by `handleApiError` (503) and the MCP call (`unavailable`), and it follows the shapes Prisma 7 and pg actually raise (fazer-ai/projects#38); `getAuthUser()` still wraps its own lookup in `ServiceUnavailableError`, which the recognizer includes. The 429 is injected for every operation; the 503 is annotated per route, which is exactly what a new route forgets, so `tests/api/openapi-tags.test.ts` derives the set that needs it from the security requirement instead of a hardcoded list. The public `POST /auth/google` reads the database without reading the session, so it annotates its 503 by hand.
 
+### The size of the two files
+
+Most of the document is the same few answers (a 401, a 404, a 503) on hundreds of routes. Published once per route, they put `openapi.pt-BR.json` a few kilobytes from 3 MiB, the size past which the check that runs on every push no longer reads a file and refuses it (fazer-ai/projects#1651).
+
+So a response that more than one operation gives is written once, under `components.responses`, and each operation points at it with `$ref` (`scripts/lib/openapi-share.ts`). It runs last, on the rendered documents, so the checks on the texts still name the route a text is on. The name is the first words of the English description and a hash of the whole response: both files carry the same names, and a new route does not rename the others. Two responses equal in English with different translations stop the generator.
+
+**The limit of each file is 2.5 MB**, held by `tests/scripts/openapi-share.test.ts`. A route adds about 5 KB. Past the limit, look first for something repeated that could be written once, such as a list of values copied into every route, before raising it.
+
+A test that reads what a route answers uses `publishedSpec()` (`tests/utils/published-spec.ts`), which puts the shared responses back in their place.
+
 ## The spec in two languages
 
 The sections above cover the wiring of `/api/docs`, the route annotations and the normalization of the committed spec. This one covers how the spec is published in English and in Portuguese (fazer-ai/projects#670, ported from the template's fullstack#629, with one addition, placeholders, described below).

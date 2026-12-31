@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { setupPrismaMock } from "@/tests/utils/prisma-mock";
+import { publishedSpec } from "@/tests/utils/published-spec";
 
 await setupPrismaMock();
 
@@ -30,7 +31,8 @@ describe("noDate is described as no due date and no start in the window", () => 
   // NOTE: the groups are part of the response, so since fazer-ai/projects#1096 the 200 of each route
   // describes them, not the route description.
   test("the REST responses of /views/mine and /views/counts", async () => {
-    const doc = await Bun.file(`${ROOT}openapi.json`).json();
+    // biome-ignore lint/suspicious/noExplicitAny: the spec as it is
+    const doc = await publishedSpec<any>();
     const found = ["mine", "counts"].flatMap((view) =>
       check(
         `GET /v1/views/${view}`,

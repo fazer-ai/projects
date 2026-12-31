@@ -7,6 +7,7 @@ import {
   sentenceCount,
   wordCount,
 } from "@/../scripts/lib/openapi-description-rules";
+import { publishedSpec } from "@/tests/utils/published-spec";
 
 // NOTE: fazer-ai/projects#1096. A route description holds what the route does in one to three
 // sentences, and no text of the spec names the repo's issues or files. A bug here either lets the
@@ -256,9 +257,10 @@ describe("the committed spec", () => {
 // NOTE: what left the route descriptions has to land in the published parameter, field or response,
 // in both languages. These are the places the plugin alone would have dropped.
 describe("the committed spec carries the detail at its own place", () => {
-  for (const file of ["openapi.json", "openapi.pt-BR.json"]) {
+  for (const file of ["openapi.json", "openapi.pt-BR.json"] as const) {
     test(`${file}`, async () => {
-      const paths = (await Bun.file(file).json()).paths;
+      // biome-ignore lint/suspicious/noExplicitAny: the spec as it is
+      const { paths } = await publishedSpec<any>(file);
       const param = (path: string, method: string, name: string) =>
         (paths[path][method].parameters ?? []).find(
           (p: { name: string }) => p.name === name,

@@ -90,6 +90,14 @@ const ruleProblems = [
     ? checkDescriptionRules(ptBR as OpenApiDoc, "pt-BR")
     : []),
 ];
+// NOTE: after the checks above, which name a text by the route it is on (fazer-ai/projects#1651).
+if (enComplete) {
+  const { shareResponses } = await import("./lib/openapi-share");
+  shareResponses(
+    en as OpenApiDoc,
+    problems.length === 0 ? (ptBR as OpenApiDoc) : undefined,
+  );
+}
 const outputs: [string, string][] = [];
 if (enComplete) {
   outputs.push([OUTPUT_PATH, `${JSON.stringify(en, null, 2)}\n`]);

@@ -29,6 +29,7 @@ import {
 } from "@/api/features/tasks/views/saved-views.service";
 import { WorkflowRuleError } from "@/api/features/tasks/workflows/workflows.service";
 import { RecurrenceSpecError } from "@/shared/recurrence/shorthand";
+import { publishedSpec } from "@/tests/utils/published-spec";
 
 type Codes = Record<string, string | null>;
 
@@ -119,12 +120,12 @@ describe("the refusal codes (fazer-ai/projects#727, #1653)", () => {
   // NOTE: deleting a view is refused by no rule.
   // The published 422 of a read is the schema's alone, and so is the one of undoing a merge.
   test("every write of the family that a rule refuses declares the code", async () => {
-    const spec = (await Bun.file("openapi.json").json()) as {
+    const spec = await publishedSpec<{
       paths: Record<
         string,
         Record<string, { responses?: Record<string, unknown> }>
       >;
-    };
+    }>();
     const refusing = Object.entries(spec.paths)
       .filter(([path]) =>
         /^\/v1\/(tasks|comments|labels|statuses|workflows|attachments|recurrence|projects|saved-views)(\/|$)/.test(
