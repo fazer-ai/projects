@@ -1,26 +1,43 @@
 import { afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
+import pg from "pg";
 import { createGoogleUser } from "@/api/features/auth/auth.service";
+import {
+  claimBatch,
+  retryJob,
+  runJob,
+} from "@/api/features/core/jobs/jobs.service";
+import { projectIconKey } from "@/api/features/core/principals/photos.service";
+import { ACCOUNT_DELETION_KIND } from "@/api/features/deletion/account-deletion.service";
+import { ensureInbox } from "@/api/features/tasks/projects/projects.service";
 import { backgroundSettled } from "@/api/lib/background";
+import { instanceTransaction } from "@/api/lib/cross-org";
 import { clearMailOutbox, MailDeliveryError, mailOutbox } from "@/api/lib/mail";
 import config from "@/config";
 import { lockOrganization } from "@/shared/organizations";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import { waitForLockWaiters } from "./helpers/collaboration";
+import { callTool } from "./helpers/mcp";
 import { dropOtherOrganizations } from "./helpers/organizations";
-import { json, sessionCookieFor, withCookie } from "./helpers/principals";
+import {
+  defaultAgentOf,
+  json,
+  sessionCookieFor,
+  withCookie,
+} from "./helpers/principals";
 import {
   okJson,
   resetTaskFixtures,
   snapshotSeedStatuses,
 } from "./helpers/tasks";
 
-// NOTE: fazer-ai/projects#1654 (docs/deletion.md, section 8). The warning whose send was lost, and the
-// two writes that put a person in an organization while their account is erased.
+// NOTE: fazer-ai/projects#1654 and fazer-ai/projects#1675 (docs/deletion.md, section 8). The warning whose
+// send was lost, the writes that cross the erasure (the two that put a person in an organization, an
+// operator's suspension), and the execution that fails.
 
 const { registerAppJobs } = await import("@/api/jobs");
 const { runTickOnce } = await import("@/api/features/core/jobs/jobs.runtime");
-const { executeAccountDeletion } = await import(
+const { ACCOUNT_DELETION_OBJECTS_KIND, executeAccountDeletion } = await import(
   "@/api/features/deletion/account-deletion.jobs"
 );
 
@@ -80,12 +97,27 @@ async function run(at: number) {
   throw new Error("the queue did not settle");
 }
 
+const refuseExecution = async (code: string) => {
+  await prisma.$executeRawUnsafe(`
+    CREATE OR REPLACE FUNCTION test_1675_refuse() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'refused by the test' USING ERRCODE = '${code}'; END $$`);
+  await prisma.$executeRawUnsafe(`
+    CREATE OR REPLACE TRIGGER test_1675_refuse BEFORE UPDATE OF executed_at ON deletion_requests
+    FOR EACH ROW EXECUTE FUNCTION test_1675_refuse()`);
+};
+const acceptExecution = () =>
+  prisma.$executeRawUnsafe(
+    "DROP FUNCTION IF EXISTS test_1675_refuse() CASCADE",
+  );
+
 describeIntegration("around the erasure of an account", () => {
   beforeAll(async () => {
     await snapshotSeedStatuses();
     registerAppJobs();
   });
   beforeEach(async () => {
+    // NOTE: a run stopped halfway leaves its trigger in the database.
+    await acceptExecution();
     config.organizationsMode = "multi";
     await backgroundSettled();
     await prisma.$executeRaw`TRUNCATE TABLE "deletion_requests" RESTART IDENTITY`;
@@ -243,4 +275,262 @@ describeIntegration("around the erasure of an account", () => {
       expect(members.map((m) => m.userId)).toEqual([bia.id]);
     },
   );
+
+  // NOTE: the row held, and the waiters counted, from connections of their own: both sides here run on the
+  // system client, whose pool has no room for the test's queries too.
+  async function holding<T>(
+    orgId: bigint,
+    work: (waiters: (count: number) => Promise<void>) => Promise<T>,
+  ) {
+    const [holder, watcher] = [0, 1].map(
+      () =>
+        new pg.Client({ connectionString: process.env.MIGRATION_DATABASE_URL }),
+    ) as [pg.Client, pg.Client];
+    await Promise.all([holder.connect(), watcher.connect()]);
+    const waiters = async (count: number) => {
+      for (let i = 0; i < 1000; i++) {
+        const { rows } = await watcher.query(`
+          SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'`);
+        if (rows[0].n >= count) return;
+        await Bun.sleep(10);
+      }
+      throw new Error(`fewer than ${count} backends blocked on a lock`);
+    };
+    try {
+      await holder.query("BEGIN");
+      await holder.query(
+        "SELECT id FROM organizations WHERE id = $1 FOR NO KEY UPDATE",
+        [orgId.toString()],
+      );
+      return await work(waiters);
+    } finally {
+      await Promise.all([holder.end(), watcher.end()]);
+    }
+  }
+
+  async function twoOperators() {
+    const { user: bia, orgId: target } = await signUp("bia", "time-b");
+    const { user: ana, orgId: own } = await signUp("ana", "time-a");
+    await prisma.user.updateMany({
+      where: { id: { in: [ana.id, bia.id] } },
+      data: { role: "ADMIN" },
+    });
+    const headers = await headersFor(ana, "time-a");
+    const id = await schedule(headers);
+    await dueNow(id);
+    return { ana, own, target, headers, id };
+  }
+
+  test.each([
+    ["suspending", "the erasure"],
+    ["suspending", "the operator"],
+    ["reactivating", "the erasure"],
+    ["reactivating", "the operator"],
+  ])(
+    "%s beside the operator's erasure, %s first, never records their id",
+    async (what, first) => {
+      const { ana, own, target, headers, id } = await twoOperators();
+      const suspending = what === "suspending";
+      const before = suspending ? null : new Date("2026-12-01T00:00:00.000Z");
+      await prisma.organization.update({
+        where: { id: target },
+        data: { suspendedAt: before },
+      });
+      const erase = () => executeAccountDeletion(id, new Date());
+      const act = () =>
+        json(
+          `/api/admin/organizations/${target}/suspension`,
+          suspending ? "POST" : "DELETE",
+          suspending ? { reason: "abuso" } : undefined,
+          headers,
+        );
+      const { erased, acted } = await holding(
+        first === "the erasure" ? own : target,
+        async (waiters) => {
+          let erased: ReturnType<typeof erase>;
+          let acted: ReturnType<typeof act>;
+          if (first === "the erasure") {
+            erased = erase();
+            await waiters(1);
+            acted = act();
+          } else {
+            acted = act();
+            await waiters(1);
+            erased = erase();
+          }
+          erased.catch(() => undefined);
+          await waiters(2);
+          return { erased, acted };
+        },
+      );
+      const wins = first === "the operator";
+      expect((await acted).status).toBe(wins ? 200 : 401);
+      expect((await erased).kind).toBe("executed");
+      const { suspendedAt } = await prisma.organization.findUniqueOrThrow({
+        where: { id: target },
+      });
+      if (wins) expect(suspendedAt !== null).toBe(suspending);
+      else expect(suspendedAt).toEqual(before);
+      const records = await prisma.operatorAudit.findMany({
+        where: { orgId: target },
+      });
+      expect(records).toHaveLength(wins ? 1 : 0);
+      expect(records.map((r) => r.operatorId)).not.toContain(ana.id);
+    },
+  );
+
+  test("the operator's MCP tool is refused beside their erasure and records nothing", async () => {
+    const { ana, own, target, headers, id } = await twoOperators();
+    const agent = await defaultAgentOf(ana.id);
+    const { token } = await okJson<{ token: string }>(
+      await json(
+        `/api/v1/agents/${agent.id}/api-keys`,
+        "POST",
+        {
+          name: "operador",
+          scopes: ["read", "write", "admin"],
+          expiresAt: new Date(Date.now() + DAY).toISOString(),
+          instanceOperator: true,
+        },
+        headers,
+      ),
+      201,
+    );
+    const { erased, acted } = await holding(own, async (waiters) => {
+      const erased = executeAccountDeletion(id, new Date());
+      erased.catch(() => undefined);
+      await waiters(1);
+      const acted = callTool(token, "operator_organization_suspend", {
+        organizationId: target.toString(),
+        reason: "abuso",
+        confirm: true,
+      });
+      await waiters(2);
+      return { erased, acted };
+    });
+    expect((await erased).kind).toBe("executed");
+    const answer = await acted;
+    expect(answer.isError).toBe(true);
+    expect(answer.structuredContent).toMatchObject({ code: "forbidden" });
+    expect(await prisma.operatorAudit.count({ where: { orgId: target } })).toBe(
+      0,
+    );
+  });
+
+  test("an execution the database always refuses ends DEAD with its error, and a retry erases the account", async () => {
+    const { user: ana } = await signUp("ana", "time-a");
+    const id = await schedule(await headersFor(ana, "time-a"));
+    await dueNow(id);
+    const job = () =>
+      prisma.job.findFirstOrThrow({ where: { kind: ACCOUNT_DELETION_KIND } });
+    // NOTE: this job only: the others of the app are due at these dates too.
+    const execute = async (at: number) => {
+      const now = new Date(at);
+      for (const claimed of await claimBatch(1, {
+        now,
+        kinds: [ACCOUNT_DELETION_KIND],
+      }))
+        await runJob(claimed, { now });
+    };
+    const start = Date.now() + 40 * DAY;
+    try {
+      await refuseExecution("40P01");
+      for (let i = 0; i < 2; i++) await execute(start + i * 60 * MINUTE);
+      expect(await job()).toMatchObject({ status: "PENDING", attempts: 0 });
+
+      await refuseExecution("42501");
+      for (let i = 0; i < 5; i++) await execute(start + DAY + i * 60 * MINUTE);
+      const dead = await job();
+      expect(dead).toMatchObject({ status: "DEAD", attempts: 5 });
+      expect(dead.lastError).toContain("refused by the test");
+      expect(await prisma.user.count({ where: { id: ana.id } })).toBe(1);
+
+      await acceptExecution();
+      await retryJob(
+        dead.id,
+        { id: null, via: "WEB", orgId: 1n },
+        { now: new Date(start + 2 * DAY) },
+      );
+      await execute(start + 2 * DAY);
+      expect((await job()).status).toBe("DONE");
+      expect(await prisma.user.count({ where: { id: ana.id } })).toBe(0);
+    } finally {
+      await acceptExecution();
+    }
+  }, 90_000);
+
+  test("an execution longer than a claim keeps its job", async () => {
+    const { user: ana, orgId } = await signUp("ana", "time-a");
+    const id = await schedule(await headersFor(ana, "time-a"));
+    await dueNow(id);
+    const ttl = config.jobs.claimTtlMs;
+    config.jobs.claimTtlMs = 900;
+    try {
+      const [claimed] = await claimBatch(1, {
+        now: new Date(Date.now() + 40 * DAY),
+        kinds: [ACCOUNT_DELETION_KIND],
+      });
+      if (!claimed) throw new Error("not claimed");
+      await prisma.job.update({
+        where: { id: claimed.id },
+        data: { claimedAt: new Date() },
+      });
+      const { running, claims } = await holding(orgId, async (waiters) => {
+        const running = runJob(claimed);
+        await waiters(1);
+        const claims = new Set<number | undefined>();
+        for (let i = 0; i < 100 && claims.size < 3; i++) {
+          const job = await prisma.job.findUniqueOrThrow({
+            where: { id: claimed.id },
+          });
+          expect(job.status).toBe("CLAIMED");
+          claims.add(job.claimedAt?.getTime());
+          await Bun.sleep(20);
+        }
+        return { running, claims };
+      });
+      expect(claims.size).toBe(3);
+      expect(await running).toBe("done");
+      expect(await prisma.user.count({ where: { id: ana.id } })).toBe(0);
+    } finally {
+      config.jobs.claimTtlMs = ttl;
+    }
+  });
+
+  test("the icon's files of the Pessoal go on the request with its rows", async () => {
+    const { user: ana, orgId } = await signUp("ana", "time-a");
+    const personal = await instanceTransaction((tx) =>
+      ensureInbox(ana.id, orgId, tx),
+    );
+    if (!personal) throw new Error("no Pessoal");
+    const icon = await prisma.profilePhoto.create({
+      data: {
+        id: crypto.randomUUID(),
+        orgId,
+        projectId: personal.id,
+        storage: "BUCKET",
+        publishedAt: new Date(),
+      },
+    });
+    const id = await schedule(await headersFor(ana, "time-a"));
+    await dueNow(id);
+    expect((await executeAccountDeletion(id, new Date())).kind).toBe(
+      "executed",
+    );
+    const { objectKeys, objectsDeletedAt } =
+      await prisma.deletionRequest.findUniqueOrThrow({ where: { id } });
+    expect(objectKeys.toSorted()).toEqual(
+      [
+        projectIconKey(icon.id, "small"),
+        projectIconKey(icon.id, "large"),
+      ].sort(),
+    );
+    expect(objectsDeletedAt).toBeNull();
+    expect(
+      await prisma.job.count({
+        where: { kind: ACCOUNT_DELETION_OBJECTS_KIND },
+      }),
+    ).toBe(1);
+  });
 });

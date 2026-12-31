@@ -30,6 +30,7 @@ import { budgetRefusalBody } from "@/api/features/usage/budget-request";
 import { presentCommitted } from "@/api/lib/after-commit";
 import type { Principal } from "@/api/lib/auth";
 import {
+  AccountGoneError,
   isCrossOrganizationRefusal,
   isTransientDatabaseError,
   ProEditionError,
@@ -434,6 +435,13 @@ export async function callTool(
           "This organization is suspended. Contact support for help.",
         ),
         { reason: "organization_suspended" },
+      );
+    }
+    // NOTE: fazer-ai/projects#1675. The key's person erased after it was resolved, the 401 of the REST door.
+    if (error instanceof AccountGoneError) {
+      return errorResult(
+        "forbidden",
+        translate("errors.unauthorized", "Unauthorized"),
       );
     }
     // NOTE: the organization hidden by its purge after the key was resolved (Codex r31 on #982).

@@ -52,7 +52,6 @@ import config from "@/config";
 // NOTE: a request that cannot run yet (below) is looked at again a day later, for as long as it stays
 // open: the person can still cancel it, and nothing is erased meanwhile.
 export const ACCOUNT_DELETION_HELD_RETRY_MS = 24 * 60 * 60_000;
-export const ACCOUNT_DELETION_RETRY_MS = 5 * 60_000;
 // NOTE: Codex r1 on #962. The erasure is one transaction (all of it or none of it), and a Pessoal with
 // many tasks purges them one by one: the default five seconds would roll it back on every try.
 export const ACCOUNT_DELETION_TRANSACTION_MS = 5 * 60_000;
@@ -424,9 +423,26 @@ export async function executeAccountDeletion(
   return { kind: "executed", ids: result.erased.ids };
 }
 
-const runExecution: JobHandler = async (job, { now }) => {
+// NOTE: fazer-ai/projects#1675. The transaction may last as long as a claim. A run reaped at the end of it
+// would lose its error, and the next one, cut by the locks the first still holds, would clear the
+// attempts: an erasure that never fits would come back forever with nobody told. The renewals end at twice
+// the transaction's budget, so a run that hangs for good still goes to the reaper.
+const runExecution: JobHandler = async (job, { now, keepAlive }) => {
   const payload = payloadOf(job.payload);
   if (!payload) return { result: "fail", error: "bad payload" };
+  const renewUntil = performance.now() + 2 * ACCOUNT_DELETION_TRANSACTION_MS;
+  const renewal = setInterval(
+    () => {
+      if (performance.now() > renewUntil) return clearInterval(renewal);
+      keepAlive?.().catch((error) => {
+        logger.warn(
+          { err: error, jobId: job.id.toString() },
+          "account deletion: could not renew the claim",
+        );
+      });
+    },
+    Math.min(60_000, Math.floor(config.jobs.claimTtlMs / 3)),
+  );
   try {
     const outcome = await executeAccountDeletion(payload.requestId, now);
     if (outcome.kind === "early")
@@ -443,16 +459,10 @@ const runExecution: JobHandler = async (job, { now }) => {
     }
     return { result: "done" };
   } catch (error) {
-    // NOTE: nothing committed (one transaction), so it is tried again from the start; an error of the
-    // database never spends the job's attempts.
-    logger.warn(
-      { err: error, requestId: payload.requestId.toString() },
-      "account deletion: the execution failed, trying again later",
-    );
-    return {
-      result: "reschedule",
-      runAt: new Date(now.getTime() + ACCOUNT_DELETION_RETRY_MS),
-    };
+    // NOTE: fazer-ai/projects#1675. Nothing committed (one transaction), so any retry starts over.
+    return retryIfItPasses(error, job, now, "account deletion: the execution");
+  } finally {
+    clearInterval(renewal);
   }
 };
 

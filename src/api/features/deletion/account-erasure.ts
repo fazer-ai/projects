@@ -18,6 +18,9 @@ import { clearAccountFailures } from "@/api/features/auth/password-budget.servic
 import { releaseDuplicatesOfReporters } from "@/api/features/bug-reports/bug-reports.service";
 import { cancelJob } from "@/api/features/core/jobs/jobs.service";
 import {
+  objectKey,
+  PHOTO_SIZES,
+  type PhotoSize,
   type Replaced,
   retire,
 } from "@/api/features/core/principals/photos.service";
@@ -871,7 +874,6 @@ export async function eraseAccount(
     where: { kind: "PERSONAL", ownerId: everyone },
     select: { id: true, orgId: true },
   });
-  const icons: Replaced[] = [];
   const objectKeys = new Set<string>();
   let writableUntil: Date | null = null;
   for (const project of personal) {
@@ -934,7 +936,7 @@ export async function eraseAccount(
       WHERE org_id = ${project.orgId}
         AND ((entity_type = 'PROJECT' AND entity_id = ${project.id}) OR meta->>'projectId' = ${key})`;
     // NOTE: Codex r1 on #962. The project's own comment thread, and its uploaded icon, whose rows go
-    // with the project by cascade: their objects are deleted after the commit.
+    // with the project by cascade: its keys go on the request, like the files' (fazer-ai/projects#1675).
     await tx.comment.deleteMany({
       where: { entityType: "PROJECT", entityId: project.id },
     });
@@ -942,7 +944,9 @@ export async function eraseAccount(
       where: { projectId: project.id, storage: "BUCKET" },
       select: { id: true, projectId: true },
     });
-    for (const photo of photos) icons.push({ ...photo, storage: "BUCKET" });
+    for (const photo of photos)
+      for (const size of Object.keys(PHOTO_SIZES) as PhotoSize[])
+        objectKeys.add(objectKey(photo, size));
     await tx.projectMember.deleteMany({ where: { projectId: project.id } });
     await tx.project.delete({ where: { id: project.id } });
   }
@@ -1202,7 +1206,7 @@ export async function eraseAccount(
 
   // NOTE: last, the person's row and their agents' rows go, with what still cascades from them. A
   // bucket photo is retired first, so its objects are deleted after the commit.
-  const photos: Replaced[] = [...icons];
+  const photos: Replaced[] = [];
   for (const id of ids) {
     const user = await tx.user.findUniqueOrThrow({
       where: { id },

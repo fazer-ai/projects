@@ -2,6 +2,7 @@ import { Prisma } from "@/../generated/prisma/client";
 import { closeOrganizationSockets } from "@/api/features/realtime/realtime.service";
 import { instanceTransaction } from "@/api/lib/cross-org";
 import { translate } from "@/api/lib/i18n";
+import { lockPerson } from "@/api/lib/lock-person";
 import { offsetPage, readPageSize } from "@/api/lib/offset-page";
 import { DEFAULT_ORGANIZATION_ID } from "@/shared/organizations";
 import { ORGANIZATIONS_PAGE_SIZE } from "@/shared/page-limits";
@@ -226,6 +227,9 @@ export async function listOrganizations(
 
 type InstanceClient = Parameters<Parameters<typeof instanceTransaction>[0]>[0];
 
+// NOTE: fazer-ai/projects#1675. The two writes below take the operator's row before it (`lockPerson`):
+// `operator_audit` has no foreign key, so one that outlived the account's erasure would record its id.
+
 // NOTE: the organization's row, locked to the commit, so a suspension and a reactivation of one
 // organization run one after the other and each reads the state the other left.
 async function lockedOrganization(tx: InstanceClient, orgId: bigint) {
@@ -257,6 +261,7 @@ export async function suspendOrganizationIn(
   // end in a 503 instead of the 409 (Codex r21 on #895).
   if (orgId === DEFAULT_ORGANIZATION_ID)
     throw new OrganizationSuspensionError("default_organization");
+  await lockPerson(tx, operatorId);
   const row = await lockedOrganization(tx, orgId);
   if (row.suspended) throw new OrganizationSuspensionError("already_suspended");
   const now = new Date();
@@ -300,6 +305,7 @@ export async function reactivateOrganizationIn(
   operatorId: bigint,
   actor: SuspensionActor,
 ) {
+  await lockPerson(tx, operatorId);
   const row = await lockedOrganization(tx, orgId);
   if (!row.suspended) throw new OrganizationSuspensionError("not_suspended");
   const now = new Date();
