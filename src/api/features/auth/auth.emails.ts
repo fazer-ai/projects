@@ -20,6 +20,7 @@ export function passwordResetCodeEmail(params: {
     minutes: params.minutes,
   };
   return renderEmail({
+    kind: "security",
     subject: translate(
       "email.passwordReset.subject",
       "{{code}} is your password reset code",
@@ -74,6 +75,7 @@ export function passwordChangedEmail(params: {
 }): RenderedEmail {
   const values = { appName: config.appName, email: params.email };
   return renderEmail({
+    kind: "security",
     subject: translate(
       "email.passwordChanged.subject",
       "Your {{appName}} password has changed",
@@ -134,6 +136,7 @@ export function signupCodeEmail(params: {
     minutes: params.minutes,
   };
   return renderEmail({
+    kind: "code",
     subject: translate(
       "email.signupCode.subject",
       "{{code}} is your {{appName}} sign-up code",
@@ -196,6 +199,7 @@ export function signInCodeEmail(params: {
     minutes: params.minutes,
   };
   return renderEmail({
+    kind: "code",
     subject: translate(
       "email.signInCode.subject",
       "{{code}} is your {{appName}} sign-in code",
@@ -254,6 +258,7 @@ export function signupAccountExistsEmail(params: {
 }): RenderedEmail {
   const values = { appName: config.appName, email: params.email };
   return renderEmail({
+    kind: "account",
     subject: translate(
       "email.signupExists.subject",
       "You already have a {{appName}} account",

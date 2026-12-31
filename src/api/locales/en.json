@@ -87,6 +87,19 @@
       "subject": "You can now download the {{organization}} export",
       "subjectPersonal": "You can now download your Pessoal from {{organization}}"
     },
+    "kind": {
+      "account": "Account",
+      "code": "Access code",
+      "security": "Security alert"
+    },
+    "label": {
+      "bugReport": "Problem report",
+      "export": "Export",
+      "invite": "Invitation",
+      "organization": "Organization",
+      "project": "Project",
+      "task": "Task"
+    },
     "notification": {
       "footer": "You received this email because you turned on email for: {{kinds}}.",
       "kinds": {

@@ -32,11 +32,19 @@ Transactional mail lives in `src/api/lib/mail/`, ported from bunfire (fazer-ai/p
 
 ## Templates
 
-Every message renders through `renderEmail()` in `src/api/lib/mail/layout.ts`, from a list of blocks (`heading`, `paragraph`, `button`, `note`, `code`). Three things are deliberate:
+Every message renders through `renderEmail()` in `src/api/lib/mail/layout.ts`, from a list of blocks (`heading`, `paragraph`, `button`, `link`, `note`, `code`) and the `kind` of the message. Four things are deliberate:
 
 - **The HTML and the text part come from the same blocks.** A text part written by hand next to the HTML drifts (a changed link, a dropped sentence), and the text part is what spam filters, plain-text clients and the console transport show.
 - **Every string is escaped, translated copy included.** The API i18n instance runs with `escapeValue: false`, so a value interpolated into a catalog string arrives raw.
 - **Button URLs must be absolute http(s)**; anything else throws. They come from our own code, so a relative path or a `javascript:` URL is a bug the test suite should catch, not a dead button in someone's mailbox. The renderer adds the copy-this-link fallback under every button. The button fills the column up to 360px, centered: `width="100%"`, `max-width` and auto side margins for most clients, and `align="center"` for Outlook. Outlook for Windows ignores max-width and makes only a link's text clickable, so it gets its own button inside an MSO conditional, a VML rounded rectangle 360px wide with the same colors and radius, whose whole shape is the link. The HTML button sits in the `!mso` branch, so each client renders exactly one (#1168).
+- **The colour and the label say what kind of message it is.** `kind` is `account` (indigo, the default), `code` (teal, a one-time code to sign up or in) or `security` (orange: a password reset or change). It paints the dot field under the logo, the dot before the uppercase label above the title and the first dots of the row above the footer. A message that is neither passes a `label` of its own from `src/api/lib/mail/labels.ts` (task, project, organization, invitation, export, problem report) and stays indigo. The text part opens with the label.
+
+### The look
+
+A letter, not a card, ported from the template: white page, one left-aligned column up to 512px, the logo, a field of dots, the label, a 28px title, 16px body, a graphite button, a row of dots in place of a divider, and the footer.
+
+- **The dot field is only table cells with `bgcolor`**, so it survives blocked images. In classic Outlook the dots turn into small squares. It is 18 columns, 258px, because the Gmail app with a non-Google account ignores `<style>` and nothing can shrink it there. It weighs about 20 KB, which counts against the 102 KB where Gmail cuts a message.
+- **A word longer than the column breaks** (a task title with no spaces), so a phone never scrolls sideways.
 
 **The palette is a copy of the app's tokens**, because mail clients do not resolve CSS custom properties. `EMAIL_THEME` is keyed by token name and `tests/api/lib/mail/layout.test.ts` holds each value to `public/index.css`, so a retheme that forgets the mail fails there. Light is the base (most clients ignore dark-mode CSS, and the ones that invert do it from a light design); dark applies through `prefers-color-scheme` where supported, including the logo swap (`logo-light.png` on light, `logo.png` on dark). Images load from `CDN_URL` (or `PUBLIC_URL`), so in development, where that is `localhost`, a real client shows no logo; Mailpit does.
 

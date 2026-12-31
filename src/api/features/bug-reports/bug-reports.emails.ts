@@ -1,4 +1,5 @@
 import { translate } from "@/api/lib/i18n";
+import { bugReportLabel } from "@/api/lib/mail/labels";
 import { type RenderedEmail, renderEmail } from "@/api/lib/mail/layout";
 import config from "@/config";
 
@@ -25,6 +26,7 @@ export function bugReportResolvedEmail(params: {
   const values = { appName: config.appName, version: params.version ?? "" };
   const versioned = params.version !== null;
   return renderEmail({
+    label: bugReportLabel(),
     subject: versioned
       ? translate(
           "email.bugReportResolved.subject",
@@ -115,6 +117,7 @@ export function bugReportNotABugEmail(params: {
 }): RenderedEmail {
   const values = { appName: config.appName };
   return renderEmail({
+    label: bugReportLabel(),
     subject: translate(
       "email.bugReportNotABug.subject",
       "About the problem you reported in {{appName}}",
@@ -178,6 +181,7 @@ export function bugReportDuplicateEmail(params: {
     original: params.originalId,
   };
   return renderEmail({
+    label: bugReportLabel(),
     subject: translate(
       "email.bugReportDuplicate.subject",
       "The problem you reported in {{appName}} was already reported",
@@ -239,6 +243,7 @@ export function bugReportReplyEmail(params: {
 }): RenderedEmail {
   const values = { appName: config.appName, id: params.id };
   return renderEmail({
+    label: bugReportLabel(),
     subject: translate(
       "email.bugReportReply.subject",
       "Reply to the problem you reported in {{appName}}",
@@ -304,6 +309,7 @@ export function bugReportNewEmail(params: {
     reporter: params.reporter,
   };
   return renderEmail({
+    label: bugReportLabel(),
     subject: translate(
       "email.bugReportNew.subject",
       "New problem report #{{id}} in {{appName}}",
@@ -347,6 +353,7 @@ export function bugReportDestinationTestEmail(params: {
 }): RenderedEmail {
   const values = { appName: config.appName, name: params.name };
   return renderEmail({
+    label: bugReportLabel(),
     subject: translate(
       "email.bugReportDestinationTest.subject",
       "Test of the destination {{name}} in {{appName}}",

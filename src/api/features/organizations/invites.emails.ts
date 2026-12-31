@@ -1,4 +1,5 @@
 import { translate } from "@/api/lib/i18n";
+import { inviteLabel } from "@/api/lib/mail/labels";
 import { type RenderedEmail, renderEmail } from "@/api/lib/mail/layout";
 import config from "@/config";
 
@@ -20,6 +21,7 @@ export function organizationInviteEmail(params: {
     days: params.days,
   };
   return renderEmail({
+    label: inviteLabel(),
     subject: translate(
       "email.organizationInvite.subject",
       "{{invitedBy}} invited you to {{organization}} on {{appName}}",

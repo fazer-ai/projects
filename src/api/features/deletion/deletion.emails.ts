@@ -1,4 +1,5 @@
 import { translate } from "@/api/lib/i18n";
+import { organizationLabel } from "@/api/lib/mail/labels";
 import { type RenderedEmail, renderEmail } from "@/api/lib/mail/layout";
 import config from "@/config";
 
@@ -31,6 +32,7 @@ export function organizationDeletionScheduledEmail(
 ): RenderedEmail {
   const values = { ...valuesOf(params), requestedBy: params.requestedBy };
   return renderEmail({
+    label: organizationLabel(),
     subject: translate(
       "email.organizationDeletionScheduled.subject",
       "{{organization}} will be deleted on {{date}}",
@@ -101,6 +103,7 @@ export function organizationDeletionCanceledEmail(
 ): RenderedEmail {
   const values = { ...valuesOf(params), canceledBy: params.canceledBy };
   return renderEmail({
+    label: organizationLabel(),
     subject: translate(
       "email.organizationDeletionCanceled.subject",
       "The deletion of {{organization}} was cancelled",
@@ -152,6 +155,7 @@ export function organizationDeletionWarningEmail(
   // tells the truth.
   const values = valuesOf(params);
   return renderEmail({
+    label: organizationLabel(),
     subject: translate(
       "email.organizationDeletionWarning.subject",
       "{{organization}} will be deleted on {{date}}",

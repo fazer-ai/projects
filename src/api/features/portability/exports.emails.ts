@@ -1,4 +1,5 @@
 import { requestLocale, translate } from "@/api/lib/i18n";
+import { exportLabel } from "@/api/lib/mail/labels";
 import { type RenderedEmail, renderEmail } from "@/api/lib/mail/layout";
 import config from "@/config";
 import { formatBytes } from "@/shared/bytes";
@@ -22,6 +23,7 @@ export function exportReadyEmail(params: {
   };
   const personal = params.scope === "personal";
   return renderEmail({
+    label: exportLabel(),
     subject: personal
       ? translate(
           "email.exportReady.subjectPersonal",
@@ -106,6 +108,7 @@ export function personalExportRequestEmail(params: {
   };
   const deletion = params.deletionDate !== null;
   return renderEmail({
+    label: exportLabel(),
     subject: deletion
       ? translate(
           "email.personalExportRequest.subjectDeletion",

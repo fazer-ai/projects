@@ -87,6 +87,19 @@
       "subject": "Já dá para baixar a exportação de {{organization}}",
       "subjectPersonal": "Seu Pessoal de {{organization}} está pronto para baixar"
     },
+    "kind": {
+      "account": "Conta",
+      "code": "Código de acesso",
+      "security": "Alerta de segurança"
+    },
+    "label": {
+      "bugReport": "Relato de problema",
+      "export": "Exportação",
+      "invite": "Convite",
+      "organization": "Organização",
+      "project": "Projeto",
+      "task": "Tarefa"
+    },
     "notification": {
       "footer": "Você recebeu este e-mail porque ligou o e-mail para: {{kinds}}.",
       "kinds": {

@@ -4,6 +4,11 @@ import {
 } from "@/api/features/notifications/push/push.text";
 import { translate } from "@/api/lib/i18n";
 import {
+  organizationLabel,
+  projectLabel,
+  taskLabel,
+} from "@/api/lib/mail/labels";
+import {
   type EmailBlock,
   type RenderedEmail,
   renderEmail,
@@ -116,6 +121,7 @@ function storageEmail(
 ): RenderedEmail {
   const { title, usage, consequence } = storageText(entry.payload);
   return renderEmail({
+    label: organizationLabel(),
     subject: `${clip(params.organization, SUBJECT_TITLE_MAX)}: ${title}`,
     preheader: usage,
     blocks: [
@@ -198,6 +204,7 @@ export function notificationEmail(params: {
   });
   const [first] = shown;
   return renderEmail({
+    label: params.isTask ? taskLabel() : projectLabel(),
     subject: subjectOf(entries, clip(title, SUBJECT_TITLE_MAX)),
     preheader: first
       ? [eventLine(first), excerptOf(first)].filter(Boolean).join(": ")
