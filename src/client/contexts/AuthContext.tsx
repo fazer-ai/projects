@@ -1276,6 +1276,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const logout = async () => {
+    return signOut();
+  };
+
+  const signOut = async () => {
     // NOTE: whatever the server says, or with no server at all, and without waiting for it: before
     // the redirect, so the next person on this device never reads this one's data, and an offline
     // launch does not reopen the account from the copy (Codex r1 and r31 on #437).
@@ -1318,6 +1322,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     );
   }
 
+  // NOTE: the routes, or what takes their place: a function, so a derived edition without the cover keeps a
+  // valid body (review r3 on #1661).
+  const routesOrCover = (routes: ReactNode) => {
+    return routes;
+  };
   return (
     <AuthContext.Provider
       value={{
@@ -1359,7 +1368,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }}
     >
       <SessionOrganizationContext.Provider value={organization}>
-        {children}
+        {routesOrCover(children)}
       </SessionOrganizationContext.Provider>
     </AuthContext.Provider>
   );
