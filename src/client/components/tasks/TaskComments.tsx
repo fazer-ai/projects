@@ -34,6 +34,7 @@ import {
   useReactionToggle,
 } from "@/client/components/tasks/CommentReactions";
 import { NoAccessNotice } from "@/client/components/tasks/NoAccessNotice";
+import { ReadFailed } from "@/client/components/tasks/ReadFailed";
 import {
   StrandedCommentDrafts,
   type StrandedDraft,
@@ -1732,13 +1733,11 @@ function CommentThread({
   );
 
   const loadError = comments.error && (
-    <p role="alert" className="text-sm text-error">
-      {errorMessage(
-        t,
-        comments.error,
-        t("task.comments.loadFailed", "Could not load the comments."),
-      )}
-    </p>
+    <ReadFailed
+      error={comments.error}
+      fallback={t("task.comments.loadFailed", "Could not load the comments.")}
+      onRetry={() => void comments.reload()}
+    />
   );
 
   return (

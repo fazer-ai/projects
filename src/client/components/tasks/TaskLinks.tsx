@@ -27,6 +27,7 @@ import {
   type PickerOption,
   PickerPopover,
 } from "@/client/components/tasks/PickerPopover";
+import { ReadFailed } from "@/client/components/tasks/ReadFailed";
 import { useTasksLive } from "@/client/contexts/TasksLiveContext";
 import { useProjectTitle } from "@/client/hooks/useProjectTitle";
 import { useResource } from "@/client/hooks/useResource";
@@ -934,22 +935,11 @@ export function TaskLinks({
         // `undefined`) fell into the `links.data && ...length > 0` check's `false` side and
         // rendered "No links yet.", indistinguishable from a task that genuinely has none, with no
         // way to retry (round 8 review).
-        <div role="alert" className="flex flex-col gap-2 text-sm text-error">
-          <p>
-            {errorMessage(
-              t,
-              links.error,
-              t("task.links.loadFailed", "Could not load the links."),
-            )}
-          </p>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => void links.reload()}
-          >
-            {t("common.retry", "Retry")}
-          </Button>
-        </div>
+        <ReadFailed
+          error={links.error}
+          fallback={t("task.links.loadFailed", "Could not load the links.")}
+          onRetry={() => void links.reload()}
+        />
       ) : null}
       {rows.length > 0 || queued.length > 0 ? (
         <ul className="flex flex-col gap-1">

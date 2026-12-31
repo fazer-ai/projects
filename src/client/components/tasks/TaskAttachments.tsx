@@ -24,6 +24,7 @@ import {
   AttachmentViewerContext,
   type ViewerItem,
 } from "@/client/components/tasks/attachmentViewerContext";
+import { ReadFailed } from "@/client/components/tasks/ReadFailed";
 import { useAttachmentLimits } from "@/client/contexts/AttachmentLimitsContext";
 import { useAfterHold, useTasksLive } from "@/client/contexts/TasksLiveContext";
 import { type Resource, useResource } from "@/client/hooks/useResource";
@@ -341,26 +342,14 @@ export function TaskAttachments({
     return (
       <section aria-labelledby={headingId} className="flex flex-col gap-2">
         {heading}
-        <div role="alert" className="flex flex-col gap-2 text-sm text-error">
-          <p>
-            {errorMessage(
-              t,
-              limits.error,
-              t(
-                "task.attachments.loadFailed",
-                "Could not load the attachments.",
-              ),
-            )}
-          </p>
-          <Button
-            size="sm"
-            variant="secondary"
-            className="self-start"
-            onClick={() => void limits.reload()}
-          >
-            {t("common.retry", "Retry")}
-          </Button>
-        </div>
+        <ReadFailed
+          error={limits.error}
+          fallback={t(
+            "task.attachments.loadFailed",
+            "Could not load the attachments.",
+          )}
+          onRetry={() => void limits.reload()}
+        />
       </section>
     );
   }
@@ -509,25 +498,14 @@ export function TaskAttachments({
           <Skeleton className="h-4 w-2/3" />
         </div>
       ) : files.error && !files.data ? (
-        <div role="alert" className="flex flex-col gap-2 text-sm text-error">
-          <p>
-            {errorMessage(
-              t,
-              files.error,
-              t(
-                "task.attachments.loadFailed",
-                "Could not load the attachments.",
-              ),
-            )}
-          </p>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => void files.reload()}
-          >
-            {t("common.retry", "Retry")}
-          </Button>
-        </div>
+        <ReadFailed
+          error={files.error}
+          fallback={t(
+            "task.attachments.loadFailed",
+            "Could not load the attachments.",
+          )}
+          onRetry={() => void files.reload()}
+        />
       ) : files.data && files.data.length > 0 ? (
         <ul
           aria-label={t("task.attachments.title", "Attachments")}

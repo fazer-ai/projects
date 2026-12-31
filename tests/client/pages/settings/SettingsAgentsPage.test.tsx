@@ -530,6 +530,46 @@ describe("SettingsAgentsPage: the person's own agents", () => {
     );
     expect(line.parentElement).toBe(section);
   });
+
+  // NOTE: fazer-ai/projects#1663. A key made now would be refused until the agent is active again.
+  for (const [label, keys] of [
+    ["with no key", []],
+    ["with a key", [KEY_ROW]],
+  ] as const) {
+    test(`a deactivated agent ${label} has New key off, and says why`, async () => {
+      mockAgentsGet.mockImplementation(async () => ({
+        data: {
+          data: [agentRow({ deactivatedAt: "2026-09-01T00:00:00.000Z" })],
+        },
+        error: null,
+      }));
+      mockAgentKeysGet.mockImplementation(async () => ({
+        data: { data: [...keys] },
+        error: null,
+      }));
+      renderPage();
+      const section = await screen.findByRole("listitem", {
+        name: "Agente de Ana",
+      });
+      if (keys.length > 0) await within(section).findByText("laptop");
+      const button = within(section).getByRole("button", { name: "New key" });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAccessibleDescription(
+        /^Reactivate this agent before creating a key/,
+      );
+    });
+  }
+
+  test("an active agent has New key on, with nothing about reactivating", async () => {
+    renderPage();
+    const section = await screen.findByRole("listitem", {
+      name: "Agente de Ana",
+    });
+    const button = within(section).getByRole("button", { name: "New key" });
+    expect(button).toBeEnabled();
+    expect(button).not.toHaveAttribute("aria-describedby");
+    expect(within(section).queryByText(/^Reactivate this agent/)).toBeNull();
+  });
 });
 
 // NOTE: ported from the old admin screen's CreateAgentModal tests: the modal moved here unchanged

@@ -11,6 +11,7 @@ import {
   type PickerOption,
   PickerPopover,
 } from "@/client/components/tasks/PickerPopover";
+import { ReadFailed } from "@/client/components/tasks/ReadFailed";
 import { useMe } from "@/client/contexts/MeContext";
 import { useAfterHold, useTasksLive } from "@/client/contexts/TasksLiveContext";
 import { useResource } from "@/client/hooks/useResource";
@@ -795,22 +796,14 @@ export function TaskReminders({
           {t("common.loading", "Loading...")}
         </span>
       ) : reminders.error && !reminders.data ? (
-        <div role="alert" className="flex flex-col gap-2 text-sm text-error">
-          <p>
-            {errorMessage(
-              t,
-              reminders.error,
-              t("task.reminders.loadFailed", "Could not load the reminders."),
-            )}
-          </p>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => void reminders.reload()}
-          >
-            {t("common.retry", "Retry")}
-          </Button>
-        </div>
+        <ReadFailed
+          error={reminders.error}
+          fallback={t(
+            "task.reminders.loadFailed",
+            "Could not load the reminders.",
+          )}
+          onRetry={() => void reminders.reload()}
+        />
       ) : (
         <>
           {list.length > 0 && (

@@ -2176,7 +2176,7 @@ describe("a panel tab whose read arrives unreadable (#124)", () => {
       name: "Activity",
       ui: <TaskActivityFeed taskId="3" taskTimezone={TZ} />,
       route: "GET /api/v1/tasks/:id/activity",
-      empty: /What changes on this task shows up here/,
+      empty: /No activity on this task yet/,
     },
   ];
   const answers: [string, () => unknown][] = [
@@ -2214,6 +2214,34 @@ describe("a panel tab whose read arrives unreadable (#124)", () => {
       expect(
         screen.queryByText(/No comments yet|No links yet|Nothing recorded/),
       ).toBeNull();
+    });
+
+    // NOTE: fazer-ai/projects#1663. Retry reads again, and only a read that arrives takes the error away.
+    test(`${tab.name}: a failed read offers Retry until one arrives`, async () => {
+      let failing = true;
+      const api = await show(tab.ui, {
+        [tab.route]: () =>
+          failing
+            ? { status: 500, body: { error: "boom" } }
+            : { data: [], total: 0, limit: 200, offset: 0, nextCursor: null },
+      });
+      const path = tab.route.split("/").at(-1) ?? "";
+      const reads = () =>
+        api.calls.filter((call) => call.path.endsWith(`/${path}`)).length;
+      const retry = async () =>
+        fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+      await screen.findByRole("alert");
+      expect(reads()).toBe(1);
+
+      await retry();
+      await waitFor(() => expect(reads()).toBe(2));
+      expect(await screen.findByRole("alert")).toHaveTextContent(SERVER);
+
+      failing = false;
+      await retry();
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+      expect(reads()).toBe(3);
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
     });
 
     test(`${tab.name}: a request nobody answered still says to check the connection`, async () => {

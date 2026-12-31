@@ -418,6 +418,7 @@ function AgentSection({
   const requestIdRef = useRef(0);
   const active = agent.deactivatedAt === null;
   const headingId = `agent-${agent.id}-name`;
+  const inactiveId = `agent-${agent.id}-inactive`;
 
   const load = useCallback(async () => {
     const requestId = ++requestIdRef.current;
@@ -504,12 +505,26 @@ function AgentSection({
               ? t("agents.deactivate", "Deactivate")
               : t("agents.reactivate", "Reactivate")}
           </Button>
-          <Button size="sm" onClick={onNewKey}>
+          <Button
+            size="sm"
+            disabled={!active}
+            aria-describedby={active ? undefined : inactiveId}
+            onClick={onNewKey}
+          >
             <KeyRound className="h-3 w-3" aria-hidden="true" />
             {t("apiKeys.new", "New key")}
           </Button>
         </div>
       </div>
+      {!active && (
+        // NOTE: the API refuses a deactivated agent's keys, with or without a new one.
+        <p id={inactiveId} className="text-sm text-text-muted">
+          {t(
+            "agents.inactiveKeys",
+            "Reactivate this agent before creating a key: a deactivated agent's keys are refused.",
+          )}
+        </p>
+      )}
       <DataBoundary
         loading={loading}
         error={loadError !== null}
@@ -522,17 +537,7 @@ function AgentSection({
         isEmpty={keys.length === 0}
         bare
         skeleton={<Skeleton className="h-16 w-full" />}
-        // NOTE: the API refuses a deactivated agent's keys, so the line says it needs reactivating.
-        empty={
-          active ? null : (
-            <p className="text-sm text-text-muted">
-              {t(
-                "agents.noKeysInactiveDescription",
-                "Reactivate this agent before creating a key: a deactivated agent's keys are refused.",
-              )}
-            </p>
-          )
-        }
+        empty={null}
       >
         <ApiKeysTable keys={keys} onRevoke={onRevoke} />
       </DataBoundary>

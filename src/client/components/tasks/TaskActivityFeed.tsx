@@ -4,13 +4,13 @@ import { useTranslation } from "react-i18next";
 import { PersonAvatar } from "@/client/components/Avatar";
 import { EventTime } from "@/client/components/EventTime";
 import { Skeleton } from "@/client/components/Skeleton";
+import { ReadFailed } from "@/client/components/tasks/ReadFailed";
 import { useMe } from "@/client/contexts/MeContext";
 import { useTasksLive } from "@/client/contexts/TasksLiveContext";
 import { useResource } from "@/client/hooks/useResource";
 import { describeRecurrence } from "@/client/lib/recurrenceText";
 import { calendarDateIn, shortDate, todayIn } from "@/client/lib/taskDates";
 import { fetchActivity, type TaskActivity } from "@/client/lib/tasks";
-import { errorMessage } from "@/client/lib/utils";
 import type { TaskFeedAction } from "@/shared/activity";
 
 const KNOWN_FIELDS = [
@@ -414,23 +414,18 @@ export function TaskActivityFeed({
   }
   if (activity.error && !activity.data) {
     return (
-      <p role="alert" className="text-sm text-error">
-        {errorMessage(
-          t,
-          activity.error,
-          t("task.activity.loadFailed", "Could not load the activity."),
-        )}
-      </p>
+      <ReadFailed
+        error={activity.error}
+        fallback={t("task.activity.loadFailed", "Could not load the activity.")}
+        onRetry={() => void activity.reload()}
+      />
     );
   }
   const rows = (activity.data?.data ?? []).filter((row) => !onlyAssignees(row));
   if (rows.length === 0) {
     return (
       <p className="text-sm text-text-muted">
-        {t(
-          "task.activity.emptyDescription",
-          "What changes on this task shows up here.",
-        )}
+        {t("task.activity.empty", "No activity on this task yet.")}
       </p>
     );
   }
