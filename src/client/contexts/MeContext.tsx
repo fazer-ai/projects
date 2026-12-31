@@ -89,9 +89,17 @@ export function MeProvider({ children }: { children: ReactNode }) {
   // on the next one.
   // An offline copy may hold a null from before the person chose a language elsewhere, so only an
   // answer of the server's counts.
+  // fazer-ai/projects#1665. A browser in another language than the saved one saves its own as it opens,
+  // since the emails go in the language last used. Only as it opens, and only a page being looked at: a
+  // tab left behind in the previous language does not undo a choice made elsewhere.
   const localeSavedFor = useRef<string | null>(null);
+  const openedFor = useRef<string | null>(null);
   useEffect(() => {
-    if (me?.locale !== null || isFromCopy(me)) return;
+    if (!me || isFromCopy(me) || document.visibilityState === "hidden") return;
+    const opening = openedFor.current !== me.user.id;
+    openedFor.current = me.user.id;
+    if (me.locale === i18n.language) return;
+    if (me.locale !== null && !opening) return;
     if (localeSavedFor.current === me.user.id) return;
     localeSavedFor.current = me.user.id;
     if (isValidLanguageCode(i18n.language)) void saveLocale(i18n.language);

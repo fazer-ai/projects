@@ -199,6 +199,12 @@
       "subject": "Pedido para exportar seu Pessoal de {{organization}}",
       "subjectDeletion": "Exporte seu Pessoal antes da exclusão de {{organization}} em {{date}}"
     },
+    "requestOrigin": {
+      "device": "Dispositivo",
+      "ip": "Endereço IP",
+      "title": "Sobre este pedido",
+      "when": "Quando"
+    },
     "signInCode": {
       "body": "Digite este código na tela de entrada para entrar no {{appName}} com {{email}}:",
       "expiry": "Este código expira em {{minutes}} minutos e só pode ser usado uma vez. Nunca o compartilhe com ninguém.",
@@ -219,12 +225,13 @@
     },
     "signupExists": {
       "action": "Ir para o login",
-      "body": "Alguém tentou se cadastrar com {{email}}, mas este endereço já tem uma conta. Entre com ela. Se esqueceu a senha, você pode redefini-la.",
-      "heading": "Você já tem uma conta",
-      "ignore": "Se não foi você, ignore este email. Nada mudou na sua conta.",
-      "preheader": "Entre com a sua conta, ou redefina a senha se a esqueceu.",
+      "body": "Alguém tentou criar uma conta no {{appName}} com {{email}}. Nenhuma conta foi criada, porque este endereço já tem uma.",
+      "heading": "Tentativa de cadastro com o seu email",
+      "notYou": "Se não foi você, não precisa fazer nada. Nada mudou na sua conta.",
+      "preheader": "Alguém tentou criar uma conta com este email. Se não foi você, não precisa fazer nada.",
       "reset": "Esqueceu a senha? Redefina em {{resetUrl}}",
-      "subject": "Você já tem uma conta no {{appName}}"
+      "subject": "Alguém tentou se cadastrar no {{appName}} com o seu email",
+      "you": "Se foi você, entre com a conta que você já tem."
     }
   },
   "errors": {

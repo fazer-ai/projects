@@ -48,6 +48,8 @@ Em produção, defina `ACCOUNT_VERIFICATION` como `admin` para aprovar contas se
 | `ACCOUNT_VERIFICATION` | nenhum, o `.env.example` traz `admin` | Obrigatória em produção. Com `admin`, uma conta criada com senha fica pendente até um administrador aprovar em **Admin**, na seção **Usuários**. Com `email`, a pessoa confirma o endereço com um código. O app exige e-mail transacional para subir nesse modo. |
 | `PASSWORD_LOGIN_ENABLED` | `true` | Permite entrar com senha. `false` deixa só Google e chaves de acesso, exige `GOOGLE_CLIENT_ID` e preserva as senhas guardadas. |
 | `EMAIL_CODE_LOGIN_ENABLED` | `false` | `true` oferece login por código enviado por e-mail, ao lado das opções de senha e Google. O app exige e-mail transacional para subir com essa opção. |
+| `DEFAULT_LOCALE` | `en` | O idioma (`en` ou `pt-BR`) de uma mensagem quando nem a conta de quem lê nem o pedido indicam um. |
+| `DEFAULT_TIME_ZONE` | `UTC` | O fuso dos horários nos e-mails de acesso, como `America/Sao_Paulo`. |
 
 ## E-mail
 

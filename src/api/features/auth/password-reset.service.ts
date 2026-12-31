@@ -9,7 +9,10 @@ import {
   hashPassword,
   updatePasswordHash,
 } from "@/api/features/auth/auth.service";
+import type { RequestOrigin } from "@/api/features/auth/request-origin";
+import { savedLocaleOf } from "@/api/features/notifications/preferences.service";
 import { signActionToken, verifyActionToken } from "@/api/lib/action-token";
+import { withAccountLocale } from "@/api/lib/i18n";
 import { sendMail } from "@/api/lib/mail";
 import { passwordFingerprint } from "@/api/lib/password-fingerprint";
 import prisma from "@/api/lib/prisma";
@@ -66,6 +69,7 @@ export type PasswordResetRequestOutcome =
 export async function requestPasswordReset(
   email: string,
   now = new Date(),
+  origin: RequestOrigin | null = null,
 ): Promise<PasswordResetRequestOutcome> {
   const user = await resettableUser(email);
   if (!user) return "no-account";
@@ -113,13 +117,17 @@ export async function requestPasswordReset(
   if (issued === "cooldown" || issued === "daily-cap") return issued;
 
   try {
+    const locale = await savedLocaleOf(user.id);
     await sendMail({
       to: user.email,
-      ...passwordResetCodeEmail({
-        email: user.email,
-        code,
-        minutes: PASSWORD_RESET_CODE_TTL_MINUTES,
-      }),
+      ...withAccountLocale(locale, () =>
+        passwordResetCodeEmail({
+          email: user.email,
+          code,
+          minutes: PASSWORD_RESET_CODE_TTL_MINUTES,
+          origin,
+        }),
+      ),
     });
     return "sent";
   } catch (error) {
@@ -306,12 +314,20 @@ export async function resetPassword(
   return { ok: true, user: { id: user.id, email: user.email } };
 }
 
-export async function sendPasswordChangedNotice(email: string): Promise<void> {
+export async function sendPasswordChangedNotice(
+  user: { id: bigint; email: string },
+  origin: RequestOrigin | null,
+): Promise<void> {
+  // NOTE: the language is not worth the notice: when it cannot be read, the request's is used.
+  const locale = await savedLocaleOf(user.id).catch(() => null);
   await sendMail({
-    to: email,
-    ...passwordChangedEmail({
-      email,
-      resetUrl: `${config.publicUrl.replace(/\/$/, "")}/forgot-password`,
-    }),
+    to: user.email,
+    ...withAccountLocale(locale, () =>
+      passwordChangedEmail({
+        email: user.email,
+        resetUrl: `${config.publicUrl.replace(/\/$/, "")}/forgot-password`,
+        origin,
+      }),
+    ),
   });
 }

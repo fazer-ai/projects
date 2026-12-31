@@ -32,7 +32,7 @@ Transactional mail lives in `src/api/lib/mail/`, ported from bunfire (fazer-ai/p
 
 ## Templates
 
-Every message renders through `renderEmail()` in `src/api/lib/mail/layout.ts`, from a list of blocks (`heading`, `paragraph`, `button`, `link`, `note`, `code`) and the `kind` of the message. Four things are deliberate:
+Every message renders through `renderEmail()` in `src/api/lib/mail/layout.ts`, from a list of blocks (`heading`, `paragraph`, `button`, `link`, `note`, `code`, `details`) and the `kind` of the message. Four things are deliberate:
 
 - **The HTML and the text part come from the same blocks.** A text part written by hand next to the HTML drifts (a changed link, a dropped sentence), and the text part is what spam filters, plain-text clients and the console transport show.
 - **Every string is escaped, translated copy included.** The API i18n instance runs with `escapeValue: false`, so a value interpolated into a catalog string arrives raw.
@@ -50,7 +50,21 @@ A letter, not a card, ported from the template: white page, one left-aligned col
 
 The product name in the default sender, the footer and the logo's alt text is `config.appName`: `BUN_PUBLIC_APP_NAME`, falling back to the `name` in `package.json`. The server reads it at runtime, so the Dockerfile declares the build arg in the release stage too, not only in the build stage that inlines it into the bundle. Production sets `MAIL_FROM` with its own display name.
 
-Copy lives in `src/api/locales/*.json` under `email.*`, with literal keys so `bun i18n:extract` finds them. A message is written in the locale `translate` answers in (`requestLocale()`): the request's `Accept-Language`, or the one a job sets with `inLocale`.
+Copy lives in `src/api/locales/*.json` under `email.*`, with literal keys so `bun i18n:extract` finds them. A message is written in the locale `translate` answers in (`requestLocale()`): the request's, or the one a job sets with `inLocale`. The access messages follow the rule below.
+
+### Language
+
+An access message to someone with an account goes in the language **they** last used the app in, whoever made the request (fazer-ai/projects#1665): a stranger's `Accept-Language` must not decide what the owner of the address reads. Without one, the request's language decides, and when the request names none the app speaks, `DEFAULT_LOCALE` (`en` when empty, or `pt-BR`). `DEFAULT_LOCALE` also applies to everything else the server translates for a request that names no supported language.
+
+The language is the saved one of `docs/notifications.md` (`savedLocaleOf`, `email_locale`). The app saves it when the person picks a language and as it opens in another language than the saved one, only in a page being looked at. The template keeps a `users.locale` column for this; here the preference already existed, so there is no second one.
+
+### What the mail says about the request
+
+The access messages (sign-up code, address that already has an account, sign-in code, reset code, password changed) carry a `details` block with when the request was made, from which browser and system, and from which IP address (`src/api/features/auth/request-origin.ts`). The time is in `DEFAULT_TIME_ZONE` (an IANA name, `UTC` when empty) and names the zone. The address is the one the rate limiters resolve. A part that is unknown has no line.
+
+**Nothing the request wrote reaches the mail as text.** Anyone can make the server write to any address, so a raw `User-Agent` in the message would be a way to send phishing from our domain. The browser and the system are names of our own list (`deviceFromUserAgent`), and the address is printed only when it parses as one.
+
+The message to an address that already has an account opens with what happened, that someone tried to sign up with it, and that there is nothing to do if it was not the reader. Only then come the ways in.
 
 ### Adding a message
 

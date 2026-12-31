@@ -193,6 +193,8 @@ process.env.FRAME_ANCESTORS = "";
 // CI, which sets none of it, stayed green (fazer-ai/projects#561). Pinned to the defaults here; a
 // test that exercises a rule sets it on `config` itself and restores it.
 process.env.SIGNUP_ENABLED = "false";
+process.env.DEFAULT_LOCALE = "";
+process.env.DEFAULT_TIME_ZONE = "";
 process.env.ALLOWED_SIGNUP_DOMAINS = "";
 process.env.ALLOWED_SIGNUP_EMAILS = "";
 process.env.ADMIN_SIGNUP_DOMAINS = "";

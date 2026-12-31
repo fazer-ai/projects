@@ -17,7 +17,7 @@ import { requestContext } from "@/api/lib/i18n";
 test("each message says its kind, in the reader's language and colour", () => {
   const email = "ana@example.com";
   const url = "https://projects.example/login";
-  const code = { email, code: "482913", minutes: 15 };
+  const code = { email, code: "482913", minutes: 15, origin: null };
   const notification = (
     isTask: boolean,
     kind: "comment" | "storage_threshold",
@@ -39,8 +39,13 @@ test("each message says its kind, in the reader's language and colour", () => {
     passwordResetCodeEmail(code),
     signupCodeEmail(code),
     signInCodeEmail(code),
-    passwordChangedEmail({ email, resetUrl: url }),
-    signupAccountExistsEmail({ email, loginUrl: url, resetUrl: url }),
+    passwordChangedEmail({ email, resetUrl: url, origin: null }),
+    signupAccountExistsEmail({
+      email,
+      loginUrl: url,
+      resetUrl: url,
+      origin: null,
+    }),
     notification(true, "comment"),
     notification(false, "comment"),
     notification(false, "storage_threshold"),

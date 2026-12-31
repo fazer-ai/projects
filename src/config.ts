@@ -20,6 +20,7 @@ import {
 } from "@/api/lib/origins";
 import { isPluginSlug, pluginSlugFromUrl } from "@/shared/agent-plugin";
 import { UPDATE_CHECK_DEFAULT_URL } from "@/shared/edition";
+import { isLocale, LOCALES, type Locale } from "@/shared/locales";
 import {
   type OrganizationsMode,
   parseOrganizationsMode,
@@ -73,6 +74,8 @@ const {
   PASSWORD_LOGIN_ENABLED,
   ACCOUNT_VERIFICATION,
   EMAIL_CODE_LOGIN_ENABLED,
+  DEFAULT_LOCALE,
+  DEFAULT_TIME_ZONE,
   JOBS_TICK_MS,
   JOBS_BATCH,
   JOBS_CONCURRENCY,
@@ -469,6 +472,28 @@ const googleClientId = (GOOGLE_CLIENT_ID ?? "").trim();
 
 // NOTE: the product name in transactional mail (the default sender's name, the footer, the logo's
 // alt text). The same variable the About page reads, falling back to package.json.
+// NOTE: fazer-ai/projects#1665 (docs/email.md, "Language"). What the server writes in when neither the reader's account nor
+// the request says a language, and the time zone of the times it writes.
+export const parseDefaultLocale = (raw: string | undefined): Locale => {
+  const value = (raw ?? "").trim() || "en";
+  if (isLocale(value)) return value;
+  throw new Error(
+    `DEFAULT_LOCALE must be one of ${LOCALES.join(", ")}, got "${value}".`,
+  );
+};
+
+export const parseDefaultTimeZone = (raw: string | undefined): string => {
+  const value = (raw ?? "").trim() || "UTC";
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: value });
+    return value;
+  } catch {
+    throw new Error(
+      `DEFAULT_TIME_ZONE must be an IANA time zone such as America/Sao_Paulo, got "${value}".`,
+    );
+  }
+};
+
 const appName = (BUN_PUBLIC_APP_NAME ?? "").trim() || packageInfo.name;
 
 const proxyHops = resolveProxyHops(
@@ -710,6 +735,8 @@ const config = {
   // NOTE: fazer-ai/projects#1032 (docs/auth.md). The sign-in by a code mailed to the address, off by
   // default. Mutable on purpose, like `passwordLoginEnabled`: the tests of both states flip it.
   emailCodeLoginEnabled: parseEmailCodeLoginEnabled(EMAIL_CODE_LOGIN_ENABLED),
+  defaultLocale: parseDefaultLocale(DEFAULT_LOCALE),
+  defaultTimeZone: parseDefaultTimeZone(DEFAULT_TIME_ZONE),
   // NOTE: When true (the default), the first-run /setup flow requires the token
   // printed in the server log. Disable only on trusted networks.
   setupTokenRequired: SETUP_TOKEN_REQUIRED !== "false",

@@ -70,6 +70,12 @@ export type EmailBlock =
   | { type: "note"; text: string }
   // NOTE: a value the reader copies by hand (a one-time code).
   | { type: "code"; text: string }
+  // NOTE: labelled facts, one per line (when a request was made, from where).
+  | {
+      type: "details";
+      title: string;
+      rows: { label: string; value: string }[];
+    }
   // NOTE: fazer-ai/projects#1597. A sentence that ends in a second action's link, under the message's
   // button: the export offered beside the cancel of a deletion.
   | { type: "link"; text: string; label: string; url: string };
@@ -294,12 +300,19 @@ function renderBlockHtml(block: EmailBlock): string {
       return `<p class="bf-muted" style="margin:0 0 12px;font-size:14px;line-height:22px;text-align:left;color:${light["text-muted"]};">${escapeHtml(block.text)}</p>`;
     case "code":
       return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 16px;"><tr><td class="bf-box" align="center" bgcolor="${light["bg-primary"]}" style="background:${light["bg-primary"]};border-radius:12px;padding:24px 16px;"><p class="bf-code" style="margin:0;font-family:${MONO_STACK};font-size:36px;line-height:44px;font-weight:700;letter-spacing:6px;color:${light["text-primary"]};">${escapeHtml(groupCode(block.text))}</p></td></tr></table>`;
+    case "details":
+      return `<p class="bf-text-secondary" style="margin:16px 0 4px;font-size:14px;line-height:22px;font-weight:600;text-align:left;color:${light["text-secondary"]};">${escapeHtml(block.title)}</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px;">${block.rows.map(({ label, value }) => `<tr><td class="bf-muted" valign="top" style="padding:0 16px 0 0;font-size:14px;line-height:22px;white-space:nowrap;color:${light["text-muted"]};">${escapeHtml(label)}</td><td class="bf-text-secondary" valign="top" style="font-size:14px;line-height:22px;word-break:break-word;color:${light["text-secondary"]};">${breakableAddress(escapeHtml(value))}</td></tr>`).join("")}</table>`;
     case "link":
       return `<p class="bf-text-secondary" style="margin:0 0 16px;font-size:16px;line-height:26px;text-align:left;color:${light["text-secondary"]};">${escapeHtml(block.text)} <a href="${escapeHtml(assertHttpUrl(block.url))}" target="_blank" rel="noopener" class="bf-link" style="color:${light.accent};text-decoration:underline;">${escapeHtml(block.label)}</a></p>`;
     case "button":
       return renderButton(block);
   }
 }
+
+// NOTE: a long IPv6 address breaks between its groups on a phone, never inside one.
+const breakableAddress = (html: string) =>
+  html.includes(" ") ? html : html.replaceAll(":", ":<wbr>");
 
 function renderBlockText(block: EmailBlock): string {
   switch (block.type) {
@@ -310,6 +323,11 @@ function renderBlockText(block: EmailBlock): string {
       return block.text;
     case "button":
       return `${block.label}:\n${assertHttpUrl(block.url)}`;
+    case "details":
+      return [
+        block.title,
+        ...block.rows.map(({ label, value }) => `${label}: ${value}`),
+      ].join("\n");
     case "link":
       return `${block.text}\n${block.label}: ${assertHttpUrl(block.url)}`;
   }

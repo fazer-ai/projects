@@ -15,6 +15,7 @@ import {
   inNewAccountOrganization,
   isLoginBlocked,
 } from "@/api/features/auth/auth.service";
+import type { RequestOrigin } from "@/api/features/auth/request-origin";
 import {
   isTwoFactorEnabled,
   startPendingLogin,
@@ -24,7 +25,9 @@ import {
   revokeBeforeProof,
 } from "@/api/features/auth/unproven-access";
 import { withDerivedHandle } from "@/api/features/core/principals/principals.service";
+import { savedLocaleOf } from "@/api/features/notifications/preferences.service";
 import type { AuthUser } from "@/api/lib/auth";
+import { withAccountLocale } from "@/api/lib/i18n";
 import { sendMail } from "@/api/lib/mail";
 import prisma from "@/api/lib/prisma";
 import config from "@/config";
@@ -219,6 +222,7 @@ async function spendCode(
 export async function requestSignupCode(
   rawEmail: string,
   now = new Date(),
+  origin: RequestOrigin | null = null,
 ): Promise<SignupCodeRequestOutcome> {
   const email = normalizeEmail(rawEmail);
   const existing = await getUserByEmail(email);
@@ -229,14 +233,18 @@ export async function requestSignupCode(
   // like a cooldown, and the answer is the same.
   if (existing?.kind === "AGENT") return "account-exists";
   if (existing) {
+    const locale = await savedLocaleOf(existing.id);
     await sendOrRetire(issued, () =>
       sendMail({
         to: email,
-        ...signupAccountExistsEmail({
-          email,
-          loginUrl: siteUrl("/login"),
-          resetUrl: siteUrl("/forgot-password"),
-        }),
+        ...withAccountLocale(locale, () =>
+          signupAccountExistsEmail({
+            email,
+            loginUrl: siteUrl("/login"),
+            resetUrl: siteUrl("/forgot-password"),
+            origin,
+          }),
+        ),
       }),
     );
     return "account-exists";
@@ -248,6 +256,7 @@ export async function requestSignupCode(
         email,
         code: issued.code,
         minutes: SIGNUP_CODE_TTL_MINUTES,
+        origin,
       }),
     }),
   );
@@ -425,6 +434,7 @@ export async function requestSignInCode(
   rawEmail: string,
   mayCreate: boolean,
   now = new Date(),
+  origin: RequestOrigin | null = null,
 ): Promise<SignInCodeRequestOutcome> {
   const email = normalizeEmail(rawEmail);
   const existing = await getUserByEmail(email);
@@ -438,14 +448,18 @@ export async function requestSignInCode(
 
   if (existing) {
     if (!maySignIn) return "nothing-sent";
+    const locale = await savedLocaleOf(existing.id);
     await sendOrRetire(issued, () =>
       sendMail({
         to: email,
-        ...signInCodeEmail({
-          email,
-          code: issued.code,
-          minutes: SIGNUP_CODE_TTL_MINUTES,
-        }),
+        ...withAccountLocale(locale, () =>
+          signInCodeEmail({
+            email,
+            code: issued.code,
+            minutes: SIGNUP_CODE_TTL_MINUTES,
+            origin,
+          }),
+        ),
       }),
     );
     return "sent";
@@ -458,6 +472,7 @@ export async function requestSignInCode(
         email,
         code: issued.code,
         minutes: SIGNUP_CODE_TTL_MINUTES,
+        origin,
       }),
     }),
   );

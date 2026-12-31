@@ -199,6 +199,12 @@
       "subject": "Request to export your Pessoal from {{organization}}",
       "subjectDeletion": "Export your Pessoal before {{organization}} is deleted on {{date}}"
     },
+    "requestOrigin": {
+      "device": "Device",
+      "ip": "IP address",
+      "title": "About this request",
+      "when": "When"
+    },
     "signInCode": {
       "body": "Enter this code on the sign-in screen to sign in to {{appName}} as {{email}}:",
       "expiry": "This code expires in {{minutes}} minutes and can only be used once. Never share it with anyone.",
@@ -219,12 +225,13 @@
     },
     "signupExists": {
       "action": "Go to login",
-      "body": "Someone tried to sign up with {{email}}, but this address already has an account. Log in instead. If you forgot your password, you can reset it.",
-      "heading": "You already have an account",
-      "ignore": "If this wasn't you, ignore this email. Nothing changed on your account.",
-      "preheader": "Log in instead, or reset your password if you forgot it.",
+      "body": "Someone tried to create an account on {{appName}} with {{email}}. No account was created, because this address already has one.",
+      "heading": "Sign-up attempt with your email",
+      "notYou": "If this wasn't you, you don't need to do anything. Nothing changed on your account.",
+      "preheader": "Someone tried to create an account with this email. If this wasn't you, you don't need to do anything.",
       "reset": "Forgot your password? Reset it at {{resetUrl}}",
-      "subject": "You already have a {{appName}} account"
+      "subject": "Someone tried to sign up on {{appName}} with your email",
+      "you": "If this was you, log in with the account you already have."
     }
   },
   "errors": {

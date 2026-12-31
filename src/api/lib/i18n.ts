@@ -2,9 +2,10 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createInstance } from "i18next";
 import en from "@/api/locales/en.json";
 import ptBR from "@/api/locales/pt-BR.json";
+import config from "@/config";
+import { isLocale, LOCALES, type Locale } from "@/shared/locales";
 
-export const LOCALES = ["en", "pt-BR"] as const;
-export type Locale = (typeof LOCALES)[number];
+export { LOCALES, type Locale };
 
 interface RequestContext {
   locale: Locale;
@@ -41,7 +42,7 @@ i18n.init({
 // a caller rendering HTML escapes what it interpolates itself).
 // NOTE: the locale `translate` answers in, for a value written into a message (a size, #318).
 export function requestLocale(): Locale {
-  return requestContext.getStore()?.locale ?? "en";
+  return requestContext.getStore()?.locale ?? config.defaultLocale;
 }
 
 export function translate(
@@ -62,11 +63,21 @@ export function inLocale<T>(locale: Locale, fn: () => T): T {
   return requestContext.run({ locale }, fn);
 }
 
+// NOTE: null when the header names no language the app speaks, a missing header or `*` included.
+function localeNamedBy(acceptLanguage: string | null): Locale | null {
+  if (acceptLanguage?.includes("pt")) return "pt-BR";
+  if (acceptLanguage && /(^|[\s,])en\b/i.test(acceptLanguage)) return "en";
+  return null;
+}
+
 export function getLocaleFromHeader(acceptLanguage: string | null): Locale {
-  if (acceptLanguage?.includes("pt")) {
-    return "pt-BR";
-  }
-  return "en";
+  return localeNamedBy(acceptLanguage) ?? config.defaultLocale;
+}
+
+// NOTE: fazer-ai/projects#1665. A mail to someone with an account, in the language they last used the app
+// in, whoever made the request. Without one yet, in the request's.
+export function withAccountLocale<T>(locale: string | null, fn: () => T): T {
+  return inLocale(isLocale(locale) ? locale : requestLocale(), fn);
 }
 
 export default i18n;

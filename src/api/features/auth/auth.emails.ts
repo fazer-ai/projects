@@ -1,3 +1,7 @@
+import {
+  type RequestOrigin,
+  requestOriginBlocks,
+} from "@/api/features/auth/request-origin";
 import { translate } from "@/api/lib/i18n";
 import { type RenderedEmail, renderEmail } from "@/api/lib/mail/layout";
 import config from "@/config";
@@ -12,6 +16,7 @@ export function passwordResetCodeEmail(params: {
   email: string;
   code: string;
   minutes: number;
+  origin: RequestOrigin | null;
 }): RenderedEmail {
   const values = {
     appName: config.appName,
@@ -53,6 +58,7 @@ export function passwordResetCodeEmail(params: {
           values,
         ),
       },
+      ...requestOriginBlocks(params.origin),
       {
         type: "note",
         text: translate(
@@ -72,6 +78,7 @@ export function passwordResetCodeEmail(params: {
 export function passwordChangedEmail(params: {
   email: string;
   resetUrl: string;
+  origin: RequestOrigin | null;
 }): RenderedEmail {
   const values = { appName: config.appName, email: params.email };
   return renderEmail({
@@ -101,6 +108,7 @@ export function passwordChangedEmail(params: {
           values,
         ),
       },
+      ...requestOriginBlocks(params.origin),
       {
         type: "paragraph",
         text: translate(
@@ -128,6 +136,7 @@ export function signupCodeEmail(params: {
   email: string;
   code: string;
   minutes: number;
+  origin: RequestOrigin | null;
 }): RenderedEmail {
   const values = {
     appName: config.appName,
@@ -169,6 +178,7 @@ export function signupCodeEmail(params: {
           values,
         ),
       },
+      ...requestOriginBlocks(params.origin),
       {
         type: "note",
         text: translate(
@@ -191,6 +201,7 @@ export function signInCodeEmail(params: {
   email: string;
   code: string;
   minutes: number;
+  origin: RequestOrigin | null;
 }): RenderedEmail {
   const values = {
     appName: config.appName,
@@ -232,6 +243,7 @@ export function signInCodeEmail(params: {
           values,
         ),
       },
+      ...requestOriginBlocks(params.origin),
       {
         type: "note",
         text: translate(
@@ -255,33 +267,49 @@ export function signupAccountExistsEmail(params: {
   email: string;
   loginUrl: string;
   resetUrl: string;
+  origin: RequestOrigin | null;
 }): RenderedEmail {
   const values = { appName: config.appName, email: params.email };
   return renderEmail({
     kind: "account",
     subject: translate(
       "email.signupExists.subject",
-      "You already have a {{appName}} account",
+      "Someone tried to sign up on {{appName}} with your email",
       values,
     ),
     preheader: translate(
       "email.signupExists.preheader",
-      "Log in instead, or reset your password if you forgot it.",
+      "Someone tried to create an account with this email. If this wasn't you, you don't need to do anything.",
     ),
     blocks: [
       {
         type: "heading",
         text: translate(
           "email.signupExists.heading",
-          "You already have an account",
+          "Sign-up attempt with your email",
         ),
       },
       {
         type: "paragraph",
         text: translate(
           "email.signupExists.body",
-          "Someone tried to sign up with {{email}}, but this address already has an account. Log in instead. If you forgot your password, you can reset it.",
+          "Someone tried to create an account on {{appName}} with {{email}}. No account was created, because this address already has one.",
           values,
+        ),
+      },
+      {
+        type: "paragraph",
+        text: translate(
+          "email.signupExists.notYou",
+          "If this wasn't you, you don't need to do anything. Nothing changed on your account.",
+        ),
+      },
+      ...requestOriginBlocks(params.origin),
+      {
+        type: "paragraph",
+        text: translate(
+          "email.signupExists.you",
+          "If this was you, log in with the account you already have.",
         ),
       },
       {
@@ -295,13 +323,6 @@ export function signupAccountExistsEmail(params: {
           "email.signupExists.reset",
           "Forgot your password? Reset it at {{resetUrl}}",
           { resetUrl: params.resetUrl },
-        ),
-      },
-      {
-        type: "note",
-        text: translate(
-          "email.signupExists.ignore",
-          "If this wasn't you, ignore this email. Nothing changed on your account.",
         ),
       },
     ],

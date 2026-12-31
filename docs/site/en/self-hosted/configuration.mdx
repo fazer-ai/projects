@@ -48,6 +48,8 @@ In production, set `ACCOUNT_VERIFICATION` to `admin` to approve accounts without
 | `ACCOUNT_VERIFICATION` | None, `.env.example` sets `admin` | Required in production. With `admin`, an account created with a password stays pending until an administrator approves it under **Admin**, in **Users**. With `email`, people verify their address with a code. The app requires transactional email to start in this mode. |
 | `PASSWORD_LOGIN_ENABLED` | `true` | Enables password sign-in. `false` leaves Google and passkeys as sign-in options, requires `GOOGLE_CLIENT_ID`, and preserves stored passwords. |
 | `EMAIL_CODE_LOGIN_ENABLED` | `false` | `true` adds sign-in by email code alongside password and Google sign-in. The app requires transactional email to start with this option enabled. |
+| `DEFAULT_LOCALE` | `en` | The language (`en` or `pt-BR`) of a message when neither the reader's account nor the request names one. |
+| `DEFAULT_TIME_ZONE` | `UTC` | The time zone of the times in the access emails, such as `America/Sao_Paulo`. |
 
 ## Email
 

@@ -41,6 +41,10 @@ import {
   verifyPasswordResetCode,
 } from "@/api/features/auth/password-reset.service";
 import {
+  type RequestOrigin,
+  requestOrigin,
+} from "@/api/features/auth/request-origin";
+import {
   SessionUserResponseSchema,
   sessionUser,
 } from "@/api/features/auth/session-user";
@@ -211,12 +215,15 @@ const setupToken401 = {
 
 // NOTE: fire-and-forget on purpose. The change already happened; a provider outage must not turn it
 // into an error for the person who made it.
-function notifyPasswordChanged(userId: bigint, email: string) {
+function notifyPasswordChanged(
+  user: { id: bigint; email: string },
+  origin: RequestOrigin,
+) {
   if (!config.mail.enabled) return;
   inBackground(() =>
-    sendPasswordChangedNotice(email).catch((error) => {
+    sendPasswordChangedNotice(user, origin).catch((error) => {
       logger.error(
-        { error, userId: userId.toString() },
+        { error, userId: user.id.toString() },
         "Failed to send the password-changed notice",
       );
     }),
@@ -759,8 +766,9 @@ const baseAuthController = () =>
         // NOTE: not awaited, and the answer is the same whatever happens: a new address gets a
         // code, one that already has an account gets a note saying so, the per-address cooldown or
         // daily cap sends nothing. Awaiting would make the response time say which.
+        const origin = requestOrigin(context.request, context.server);
         inBackground(() =>
-          requestSignupCode(body.email)
+          requestSignupCode(body.email, undefined, origin)
             .then((outcome) => {
               logger.info({ outcome }, "Signup code requested");
             })
@@ -956,8 +964,9 @@ const baseAuthController = () =>
           body.email,
           body.inviteToken,
         );
+        const origin = requestOrigin(context.request, context.server);
         inBackground(() =>
-          requestSignInCode(body.email, mayCreate)
+          requestSignInCode(body.email, mayCreate, undefined, origin)
             .then((outcome) => {
               logger.info({ outcome }, "Sign-in code requested");
             })
@@ -1104,8 +1113,9 @@ const baseAuthController = () =>
         // NOTE: not awaited, and the answer is the same whatever happens: no account, the
         // per-account cooldown or daily cap, a provider failure. Awaiting would make the response
         // time say which.
+        const origin = requestOrigin(context.request, context.server);
         inBackground(() =>
-          requestPasswordReset(body.email)
+          requestPasswordReset(body.email, undefined, origin)
             .then((outcome) => {
               logger.info({ outcome }, "Password reset requested");
             })
@@ -1203,7 +1213,7 @@ const baseAuthController = () =>
     )
     .post(
       "/password/reset",
-      async ({ body, set, status }) => {
+      async ({ body, request, server, set, status }) => {
         // NOTE: fazer-ai/projects#1032 (docs/auth.md). A 403 before anything is read while
         // PASSWORD_LOGIN_ENABLED=false, as every route that takes a password or only serves its sign-in.
         const passwordOff = passwordLoginRefusal();
@@ -1224,7 +1234,7 @@ const baseAuthController = () =>
         // of those sessions was authenticated at its upgrade and is trusted since, so it is closed
         // here too.
         closeUserSockets(outcome.user.id);
-        notifyPasswordChanged(outcome.user.id, outcome.user.email);
+        notifyPasswordChanged(outcome.user, requestOrigin(request, server));
         logger.info(
           { userId: outcome.user.id.toString() },
           "Password reset with an emailed code",

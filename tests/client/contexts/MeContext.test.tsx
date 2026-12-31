@@ -123,6 +123,58 @@ describe("MeProvider", () => {
     );
   });
 
+  // NOTE: fazer-ai/projects#1665.
+  test("a browser in another language saves its own as it opens, and not later nor unseen (bug: a tab left in the old language undoing a choice made elsewhere)", async () => {
+    setPageOrganizationSlugForTests("org");
+    const other = i18n.language === "en" ? "pt-BR" : "en";
+    let locale: string = i18n.language;
+    const api = installFakeApi({
+      "GET /api/v1/me": () => ({
+        user: { id: "1", kind: "HUMAN", timezone: "UTC" },
+        locale,
+      }),
+      "PATCH /api/v1/me/notification-preferences": () => ({}),
+    });
+    restore = api.restore;
+    const reread = () =>
+      act(async () => {
+        window.dispatchEvent(new Event("focus"));
+      });
+    const open = async () => {
+      const page = render(
+        <MeProvider>
+          <Probe />
+        </MeProvider>,
+      );
+      await act(async () => {});
+      return page;
+    };
+    const first = await open();
+    locale = other;
+    await reread();
+    expect(api.writes()).toEqual([]);
+    first.unmount();
+
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "hidden",
+    });
+    try {
+      (await open()).unmount();
+    } finally {
+      Reflect.deleteProperty(document, "visibilityState");
+    }
+    expect(api.writes()).toEqual([]);
+
+    await open();
+    await reread();
+    await waitFor(() =>
+      expect(api.writes().map((c) => c.body)).toEqual([
+        { locale: i18n.language },
+      ]),
+    );
+  });
+
   test("a page with no organization in its address never asks for the principal", async () => {
     // NOTE: fazer-ai/projects#803. `/api/v1/me` acts in an organization, and a page with no slug
     // (the consent screen, the sign-in, the screen of no organization) names none, which the server
