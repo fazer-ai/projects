@@ -1,4 +1,4 @@
-import { Bot, KeyRound, ShieldOff } from "lucide-react";
+import { Bot, ShieldOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@/client/components/Badge";
@@ -562,15 +562,11 @@ function OversightList() {
                 )}
               </p>
               {keys.length === 0 ? (
-                <EmptyState
-                  inline
-                  icon={KeyRound}
-                  title={
-                    liveOnly
-                      ? t("oversight.noLiveKeys", "No active keys")
-                      : t("agents.noKeysTitle", "No keys yet")
-                  }
-                />
+                <p className="text-sm text-text-muted">
+                  {liveOnly
+                    ? t("oversight.noLiveKeys", "No active keys")
+                    : t("agents.noKeysTitle", "No keys yet")}
+                </p>
               ) : (
                 <ul className="flex flex-col gap-2">
                   {keys.map((key) => {
@@ -748,19 +744,9 @@ function OversightList() {
                         colSpan={5}
                         className="px-2 py-3 align-top text-text-muted"
                       >
-                        {/* NOTE: fazer-ai/projects#1343. The narrow variant, in the row's own cell. */}
-                        <EmptyState
-                          inline
-                          icon={KeyRound}
-                          // NOTE: lifted by what the circle adds above the title's line, so the
-                          // title stays on the line of the row's other cells.
-                          className="-mt-[calc((--spacing(7)-1lh)/2)]"
-                          title={
-                            liveOnly
-                              ? t("oversight.noLiveKeys", "No active keys")
-                              : t("agents.noKeysTitle", "No keys yet")
-                          }
-                        />
+                        {liveOnly
+                          ? t("oversight.noLiveKeys", "No active keys")
+                          : t("agents.noKeysTitle", "No keys yet")}
                       </td>
                     </tr>
                   </tbody>

@@ -9,11 +9,9 @@ import {
   render,
   screen,
   waitFor,
-  within,
 } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router";
 import en from "@/client/locales/en.json";
-import { expectEmptyState } from "@/tests/utils/empty-state";
 import { createTestI18n, i18nWrapper } from "@/tests/utils/i18n";
 import { stubModule } from "@/tests/utils/stub-module";
 
@@ -214,6 +212,10 @@ beforeEach(() => {
 
 afterEach(() => cleanup());
 
+// NOTE: the only line the history draws with no export in it.
+const NO_EXPORT =
+  "A zip can be downloaded for 7 days. After that, the export leaves this list.";
+
 test("an owner has one export section with the choice, the organization's warning, and one history with each scope", async () => {
   listed = [
     item({ id: "1", scope: "organization" }),
@@ -247,21 +249,17 @@ test("an owner has one export section with the choice, the organization's warnin
   expect(mockPost.mock.calls[1]?.[0].scope).toBe("personal");
 });
 
-// NOTE: fazer-ai/projects#1343. No request yet is an empty state, which says what a request does.
-test("an owner who never asked the members for their Pessoal sees it as an empty state", async () => {
+// NOTE: fazer-ai/projects#1659. No request yet is one line, what a request does, and the button.
+test("an owner who never asked the members for their Pessoal sees what a request does, and the button", async () => {
   renderPage();
-  const state = expectEmptyState(
-    await screen.findByText("No request sent yet"),
-  );
   expect(
-    within(state).getByText(
+    await screen.findByText(
       "When you send one, each recipient gets an in-app notification and an email asking them to export their own Pessoal.",
     ),
   ).toBeTruthy();
-  // NOTE: the button is the state's own action, not a loose one under it, with an icon as every
-  // action has (fazer-ai/projects#1354).
+  // NOTE: with an icon, as every action has (fazer-ai/projects#1354).
   expect(
-    within(state)
+    screen
       .getByRole("button", { name: "Ask members to export their Pessoal" })
       .querySelector("svg[aria-hidden=true]"),
   ).toBeTruthy();
@@ -420,7 +418,7 @@ test("a request state answered 403 after a demotion clears the counts and reads 
   ).toBeTruthy();
   // NOTE: the history's first answer reads the status again; the refusal starts after it, or that read
   // would be the 403 and hide the block before the send (seen on CI under load).
-  expectEmptyState(await screen.findByText("No exports to show"));
+  await screen.findByText(NO_EXPORT);
   // NOTE: the send fails for another reason and the status read that follows is the 403 (Codex r27).
   requestForbidden = true;
   sendFails = true;
@@ -455,9 +453,7 @@ test("the role turned member while the send confirmation is open closes it, with
     name: "Ask members to export their Pessoal",
   });
   // NOTE: the history's first answer reads the status again; the reads counted start after it.
-  await screen.findByText(
-    listed.length > 0 ? "Cancel export" : "No exports to show",
-  );
+  await screen.findByText(listed.length > 0 ? "Cancel export" : NO_EXPORT);
   await act(async () => {
     fireEvent.click(ask);
   });
@@ -502,9 +498,7 @@ test("a status read answered 403 after the block left leaves a newer confirmatio
     name: "Ask members to export their Pessoal",
   });
   // NOTE: the history's first answer reads the status again; the reads counted start after it.
-  await screen.findByText(
-    listed.length > 0 ? "Cancel export" : "No exports to show",
-  );
+  await screen.findByText(listed.length > 0 ? "Cancel export" : NO_EXPORT);
   let letGo: () => void = () => {};
   requestGate = new Promise<void>((resolve) => {
     letGo = resolve;
@@ -572,9 +566,7 @@ test("a send answered 403 after the block left starts no read and leaves a newer
     name: "Ask members to export their Pessoal",
   });
   // NOTE: the history's first answer reads the status again; the reads counted start after it.
-  await screen.findByText(
-    listed.length > 0 ? "Cancel export" : "No exports to show",
-  );
+  await screen.findByText(listed.length > 0 ? "Cancel export" : NO_EXPORT);
   let letGo: () => void = () => {};
   sendGate = new Promise<void>((resolve) => {
     letGo = resolve;
@@ -644,7 +636,7 @@ test("a send answered 403 clears the counts and its confirmation by itself, even
     await screen.findByText("12 of 30 have already exported"),
   ).toBeTruthy();
   // NOTE: the history's first answer reads the status again; the count of reads starts after it.
-  expect(await screen.findByText("No exports to show")).toBeTruthy();
+  expect(await screen.findByText(NO_EXPORT)).toBeTruthy();
   const ask = screen.getByRole("button", {
     name: "Ask members to export their Pessoal",
   });
@@ -682,7 +674,7 @@ test("the request waits for the first read of the history, and an empty one stil
   await act(async () => {
     release();
   });
-  expect(await screen.findByText("No exports to show")).toBeTruthy();
+  expect(await screen.findByText(NO_EXPORT)).toBeTruthy();
   expect(request).not.toBeDisabled();
   expect(
     screen.getByText(

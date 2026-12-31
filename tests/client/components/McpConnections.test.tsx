@@ -84,7 +84,7 @@ describe("McpConnectionsCard", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Disconnect" }));
 
     await waitFor(() =>
-      expect(screen.getByText("No app connected yet")).toBeDefined(),
+      expect(screen.getByText(en.mcp.connections.emptyHint)).toBeDefined(),
     );
     expect(api.writes().map((c) => `${c.method} ${c.path}`)).toEqual([
       "DELETE /api/mcp/me/connections/6/c1",
@@ -96,7 +96,7 @@ describe("McpConnectionsCard", () => {
     restoreApi = api.restore;
     renderIn(<McpConnectionsCard />);
     expect(await screen.findByRole("button", { name: /retry/i })).toBeDefined();
-    expect(screen.queryByText("No app connected yet")).toBeNull();
+    expect(screen.queryByText(en.mcp.connections.emptyHint)).toBeNull();
   });
 
   // NOTE: fazer-ai/projects#1056. The empty list sends the person to the card above it by its name, which
@@ -107,9 +107,9 @@ describe("McpConnectionsCard", () => {
     });
     restoreApi = api.restore;
     renderIn(<McpConnectionsCard />);
-    await screen.findByText("No app connected yet");
-
-    expect(screen.getByText(en.mcp.connections.emptyHint)).toBeDefined();
+    const line = await screen.findByText(en.mcp.connections.emptyHint);
+    expect(line.className).toContain("text-text-muted");
+    expect(line.parentElement?.className).not.toContain("p-0");
     for (const catalog of [en, ptBR])
       expect(catalog.mcp.connections.emptyHint).toContain(
         `“${catalog.mcp.connect.title}”`,

@@ -74,9 +74,9 @@ export function SettingsSection({
         </p>
       )}
       <div className="overflow-hidden rounded-lg border border-border bg-bg-secondary">
-        <div className="divide-y divide-border">{children}</div>
+        <div className="peer divide-y divide-border">{children}</div>
         {footer && (
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border bg-bg-primary/40 px-4 py-3">
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border bg-bg-primary/40 peer-empty:border-t-0 px-4 py-3">
             {footer}
           </div>
         )}

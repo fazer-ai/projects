@@ -1,8 +1,7 @@
-import { BellOff, Send } from "lucide-react";
+import { Send } from "lucide-react";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/client/components/Button";
-import { EmptyState } from "@/client/components/EmptyState";
 import { Switch } from "@/client/components/Switch";
 import { useToast } from "@/client/components/Toast";
 import { describeBrowser } from "@/client/lib/bugReportContext";
@@ -185,21 +184,12 @@ function PushTestResults({ results }: { results: TestPushResult[] }) {
   const { t } = useTranslation();
   if (results.length === 0) {
     return (
-      // NOTE: fazer-ai/projects#1343. An empty state, still announced as the test's answer.
-      <div role="status">
-        <EmptyState
-          compact
-          icon={BellOff}
-          title={t(
-            "notificationSettings.pushTestNoneTitle",
-            "No browser of yours has push on",
-          )}
-          description={t(
-            "notificationSettings.pushTestNoneDescription",
-            "Turn it on in a browser and try again.",
-          )}
-        />
-      </div>
+      <p role="status" className="px-4 py-3.5 text-sm text-text-muted">
+        {t(
+          "notificationSettings.pushTestNone",
+          "No browser of yours has push on. Turn it on in a browser and try again.",
+        )}
+      </p>
     );
   }
   const answer = (result: TestPushResult) => {

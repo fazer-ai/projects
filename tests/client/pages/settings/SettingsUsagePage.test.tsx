@@ -9,7 +9,6 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { expectEmptyState } from "@/tests/utils/empty-state";
 import { reactI18nextMock } from "@/tests/utils/fake-t";
 import { stubModule } from "@/tests/utils/stub-module";
 import { installFakeApi, reply } from "../../utils/fakeApi";
@@ -101,14 +100,16 @@ describe("SettingsUsagePage", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("0 B, no limit")).toBeInTheDocument();
     expect(screen.getByText("no limit")).toBeInTheDocument();
-    expectEmptyState(screen.getByText("No API requests in the last 30 days"));
+    expect(
+      screen.getByText("No API requests in the last 30 days"),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("table")).toBeNull();
     // NOTE: fazer-ai/projects#1574. No empty strip where the chart would be.
     expect(screen.queryByRole("img")).toBeNull();
   });
 
-  // NOTE: fazer-ai/projects#1343. The owner's list of people, empty, is an empty state too.
-  test("an owner whose organization made no request reads both empty lists as empty states", async () => {
+  // NOTE: fazer-ai/projects#1659. The owner's list of people, empty, is one line too.
+  test("an owner whose organization made no request reads one line for each empty list", async () => {
     serve({
       plan: null,
       seats: { occupied: 1, reserved: 0, allowed: null },
@@ -120,7 +121,6 @@ describe("SettingsUsagePage", () => {
       "No API requests in the last 30 days",
     );
     expect(titles).toHaveLength(2);
-    for (const title of titles) expectEmptyState(title);
   });
 
   test("an owner or admin sees each person's requests, with the refused ones marked", async () => {

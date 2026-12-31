@@ -11,7 +11,6 @@ import {
   within,
 } from "@testing-library/react";
 import { MemoryRouter, useLocation, useNavigate } from "react-router";
-import { expectEmptyState } from "@/tests/utils/empty-state";
 import { i18nWrapper } from "@/tests/utils/i18n";
 import { stubModule } from "@/tests/utils/stub-module";
 
@@ -1244,7 +1243,7 @@ test("a conversation still loading is not announced as empty", async () => {
   fireEvent.click(await screen.findByText(/Slow thread$/));
   expect(await screen.findByText("Report #7")).toBeTruthy();
   expect(screen.getByText("Loading the conversation...")).toBeTruthy();
-  expect(screen.queryByText(/No replies yet/)).toBeNull();
+  expect(screen.queryByText(/^When the team answers/)).toBeNull();
 });
 
 test("a detail that answers after the report was closed acknowledges nothing", async () => {
@@ -1762,11 +1761,11 @@ test("Resolved saves at once, with no confirmation and no version, and the bar b
   active = true;
   patchAnswer = savedAs("resolved");
   renderInbox("/admin/bug-reports?report=42");
-  // NOTE: fazer-ai/projects#1343. An empty state, saying who the operator's reply reaches.
-  const state = expectEmptyState(await screen.findByText("No replies yet"));
-  expect(state.textContent).toContain(
-    "What you write below reaches the reporter.",
+  // NOTE: fazer-ai/projects#1659. With no reply the reply field says it all: no line above it.
+  await waitFor(() =>
+    expect(screen.queryByText("Loading the conversation...")).toBeNull(),
   );
+  expect(screen.queryByText(/^When the team answers/)).toBeNull();
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Resolved" }));
   });

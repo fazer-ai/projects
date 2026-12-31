@@ -15,11 +15,11 @@ import {
   ConfirmDialog,
   type ConfirmPayload,
 } from "@/client/components/ConfirmDialog";
-import { EmptyState } from "@/client/components/EmptyState";
 import { useModalController } from "@/client/components/Modal";
 import { PersonCard } from "@/client/components/people/PersonCard";
 import { Skeleton } from "@/client/components/Skeleton";
 import { useToast } from "@/client/components/Toast";
+import { Tooltip } from "@/client/components/Tooltip";
 import {
   AttachmentViewerContext,
   type ViewerItem,
@@ -379,6 +379,12 @@ export function TaskAttachments({
     );
   }
 
+  const hint = t(
+    "task.attachments.hint",
+    "Up to {{limit}} per file. Drop files here, paste them or pick them.",
+    { limit: limitText },
+  );
+
   return (
     <section
       aria-labelledby={headingId}
@@ -395,20 +401,22 @@ export function TaskAttachments({
       onDrop={onDrop}
       onPaste={onPaste}
       className={cn(
-        "-m-2 flex flex-col gap-2 rounded-lg border border-transparent p-2 outline-none focus-visible:border-accent",
+        "-m-2 flex flex-col gap-2 rounded-lg border border-transparent p-[calc(--spacing(2)-1px)] outline-none focus-visible:border-accent",
         { "border-dashed border-accent bg-bg-hover": dragging },
       )}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         {heading}
-        <Button
-          size="sm"
-          variant="secondary"
-          onClick={() => inputRef.current?.click()}
-        >
-          <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-          {t("task.attachments.pick", "Attach files")}
-        </Button>
+        <Tooltip content={hint}>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => inputRef.current?.click()}
+          >
+            <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+            {t("task.attachments.pick", "Attach files")}
+          </Button>
+        </Tooltip>
         <input
           ref={inputRef}
           type="file"
@@ -422,12 +430,8 @@ export function TaskAttachments({
           }}
         />
       </div>
-      <p id={hintId} className="text-xs text-text-muted">
-        {t(
-          "task.attachments.hint",
-          "Up to {{limit}} per file. Drop files here, paste them or pick them.",
-          { limit: limitText },
-        )}
+      <p id={hintId} className="sr-only">
+        {hint}
       </p>
 
       {inFlight.length > 0 && (
@@ -539,15 +543,7 @@ export function TaskAttachments({
             />
           ))}
         </ul>
-      ) : (
-        inFlight.length === 0 && (
-          <EmptyState
-            compact
-            icon={Paperclip}
-            title={t("task.attachments.empty", "No files yet")}
-          />
-        )
-      )}
+      ) : null}
       <ConfirmDialog modal={confirmRemove} />
     </section>
   );

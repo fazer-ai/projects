@@ -31,7 +31,6 @@ import {
 } from "@/client/contexts/TasksLiveContext";
 import i18n from "@/client/lib/i18n";
 import { LIVE_PACE } from "@/client/lib/livePacer";
-import { expectEmptyState } from "@/tests/utils/empty-state";
 import { installFakeApi, reply } from "../utils/fakeApi";
 import { holdMidday } from "../utils/middayClock";
 import { raiseWaitCeiling } from "../utils/waitCeiling";
@@ -167,13 +166,21 @@ describe("TaskAttachments", () => {
     ).toBe(false);
   });
 
-  // NOTE: fazer-ai/projects#1343.
-  test("a task with no file says so in an empty state", async () => {
+  // NOTE: fazer-ai/projects#1659.
+  test("a task with no file is its title and its button, with nothing under them", async () => {
     await mount({
       "GET /api/v1/attachments/limits": () => LIMITS,
       "GET /api/v1/tasks/:id/attachments": () => ({ data: [] }),
     });
-    expectEmptyState(await screen.findByText("No files yet"));
+    const pick = await screen.findByRole("button", { name: "Attach files" });
+    const section = pick.closest("section") as HTMLElement;
+    await waitFor(() =>
+      expect(within(section).queryByRole("status")).toBeNull(),
+    );
+    expect(section.querySelector("ul")).toBeNull();
+    // NOTE: the limit is still said to a screen reader, and shows on the button's tooltip.
+    for (const text of section.querySelectorAll("p"))
+      expect(text.className).toBe("sr-only");
   });
 
   test("the limit is stated up front; every file opens in the app, and every row keeps its own Download", async () => {

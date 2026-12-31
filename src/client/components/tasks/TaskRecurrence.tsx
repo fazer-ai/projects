@@ -268,11 +268,6 @@ export function TaskRecurrence({
           )}
         </div>
       )}
-      {!editing && !rule && (
-        <p className="text-sm text-text-muted">
-          {t("task.recurrence.none", "Does not repeat.")}
-        </p>
-      )}
 
       {editing && (
         <form

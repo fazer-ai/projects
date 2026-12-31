@@ -7,10 +7,10 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import type { ConfirmPayload } from "@/client/components";
 import en from "@/client/locales/en.json";
-import { expectEmptyState } from "@/tests/utils/empty-state";
 import { createTestI18n, i18nWrapper } from "@/tests/utils/i18n";
 import { stubModule } from "@/tests/utils/stub-module";
 
@@ -131,7 +131,8 @@ test("with no mail on the instance the link is shown once, and a delivered invit
     link: LINK,
   };
   renderSection();
-  expectEmptyState(await screen.findByText("No open invites"));
+  await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+  expect(screen.queryByRole("button", { name: "Revoke" })).toBeNull();
   await sendTo("nova@example.com", "admin");
   expect(mockPost).toHaveBeenCalledWith({
     email: "nova@example.com",
@@ -175,7 +176,9 @@ test("sending again replaces the row, and revoking removes it", async () => {
     );
   });
   expect(mockDelete).toHaveBeenCalledTimes(1);
-  expect(await screen.findByText("No open invites")).toBeTruthy();
+  await waitFor(() =>
+    expect(screen.queryByText("nova@example.com")).toBeNull(),
+  );
 });
 
 test("a revoke that never got an answer says so and keeps the dialog for a retry", async () => {

@@ -57,6 +57,17 @@ describe("PagedListBoundary", () => {
     expect(screen.getByRole("button", { name: /retry/i })).toBeTruthy();
   });
 
+  // NOTE: fazer-ai/projects#1659. A line in a list that already sits in a card has no box of its own.
+  test("a bare empty slot is drawn as it is, without a card around it", () => {
+    const { container } = render(
+      <PagedListBoundary list={list({})} bare empty={<p>Nada aqui</p>}>
+        <p>linhas</p>
+      </PagedListBoundary>,
+      { wrapper: i18nWrapper() },
+    );
+    expect(screen.getByText("Nada aqui").parentElement).toBe(container);
+  });
+
   test("a failed change of page keeps the rows, and the bar says so", () => {
     const failed = list({
       items: [{ id: "1" }],

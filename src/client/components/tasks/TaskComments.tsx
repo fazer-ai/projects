@@ -1,4 +1,3 @@
-import { MessageSquare } from "lucide-react";
 import {
   type ReactNode,
   useCallback,
@@ -17,7 +16,6 @@ import {
   type ConfirmPayload,
 } from "@/client/components/ConfirmDialog";
 import { useConfirmDiscard } from "@/client/components/DiscardDialog";
-import { EmptyState } from "@/client/components/EmptyState";
 import { EventTime } from "@/client/components/EventTime";
 import { MarkdownEditor } from "@/client/components/MarkdownEditor";
 import { MarkdownView } from "@/client/components/MarkdownView";
@@ -1844,17 +1842,7 @@ function CommentThread({
             );
           })}
         </ul>
-      ) : (
-        <EmptyState
-          compact
-          icon={MessageSquare}
-          title={t("task.comments.empty", "No comments yet")}
-          description={t(
-            "task.comments.emptyDescription",
-            "Write the first one in the field below.",
-          )}
-        />
-      )}
+      ) : null}
 
       <div className="flex flex-col gap-2">
         <MarkdownEditor

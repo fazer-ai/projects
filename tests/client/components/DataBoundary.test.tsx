@@ -153,4 +153,14 @@ describe("DataBoundary", () => {
     expect(screen.getByText("no users yet")).toBeInTheDocument();
     expect(screen.queryByText("Nothing here yet")).not.toBeInTheDocument();
   });
+
+  // NOTE: fazer-ai/projects#1659.
+  test("a null empty slot draws nothing, not even its card", () => {
+    const { container } = render(
+      <DataBoundary loading={false} error={false} isEmpty empty={null}>
+        <p>rows</p>
+      </DataBoundary>,
+    );
+    expect(container.childElementCount).toBe(0);
+  });
 });

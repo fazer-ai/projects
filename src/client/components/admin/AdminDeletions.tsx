@@ -1,4 +1,4 @@
-import { Building2, Trash2, UserRound } from "lucide-react";
+import { Building2, UserRound } from "lucide-react";
 import { type FormEvent, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { announceAccountDeletionChanged } from "@/client/components/AccountDeletionBanner";
@@ -9,7 +9,6 @@ import {
   ConfirmDialog,
   type ConfirmPayload,
 } from "@/client/components/ConfirmDialog";
-import { EmptyState } from "@/client/components/EmptyState";
 import { FormField } from "@/client/components/FormField";
 import { Input } from "@/client/components/Input";
 import {
@@ -656,6 +655,7 @@ export function AdminDeletions() {
           />
           <PagedListBoundary
             list={list}
+            bare
             skeleton={
               <div className="flex flex-col gap-2">
                 {ROW_SKELETON_KEYS.map((key) => (
@@ -664,10 +664,9 @@ export function AdminDeletions() {
               </div>
             }
             empty={
-              <EmptyState
-                icon={Trash2}
-                title={t("admin.deletions.empty", "No deletion scheduled")}
-              />
+              <p className="text-sm text-text-muted">
+                {t("admin.deletions.empty", "No deletion scheduled")}
+              </p>
             }
           >
             <ul className="flex flex-col divide-y divide-border">

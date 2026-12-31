@@ -8,11 +8,10 @@ import {
   type useModalController,
   useToast,
 } from "@/client/components";
-import { EmptyState } from "@/client/components/EmptyState";
 import { useAuth } from "@/client/contexts/AuthContext";
 import { api } from "@/client/lib/api";
 import { idempotencyHeaders, newKey } from "@/client/lib/tasks";
-import { apiErrorMessage, cn, formatDateTime } from "@/client/lib/utils";
+import { apiErrorMessage, formatDateTime } from "@/client/lib/utils";
 
 // NOTE: fazer-ai/projects#979 (docs/portability.md 3.7). Under the organization's choice of the export,
 // for an owner or admin: the button that asks every active person, themselves included, to export their own Pessoal,
@@ -193,14 +192,8 @@ export function PersonalExportRequest({
     confirm.open(payload);
   };
 
-  // NOTE: fazer-ai/projects#1343. With no request yet the button is the empty state's action; after one
-  // it goes under what the last request says.
   const request = (
-    <div
-      className={cn("flex flex-wrap items-center gap-3", {
-        "justify-center": !last,
-      })}
-    >
+    <div className="flex flex-wrap items-center gap-3">
       <Button
         variant="secondary"
         onClick={send}
@@ -278,19 +271,15 @@ export function PersonalExportRequest({
           </span>
         </div>
       ) : (
-        <EmptyState
-          compact
-          icon={Send}
-          title={t("exports.membersRequest.noneTitle", "No request sent yet")}
-          description={t(
+        <p className="text-sm text-text-secondary">
+          {t(
             "exports.membersRequest.noneDescription",
             "When you send one, each recipient gets an in-app notification and an email asking them to export their own Pessoal.",
           )}
-          action={request}
-        />
+        </p>
       )}
       {failure}
-      {last && request}
+      {request}
     </div>
   );
 }

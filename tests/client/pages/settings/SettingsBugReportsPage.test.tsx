@@ -11,7 +11,6 @@ import {
   within,
 } from "@testing-library/react";
 import { MemoryRouter, useLocation, useNavigate } from "react-router";
-import { expectEmptyState } from "@/tests/utils/empty-state";
 import { i18nWrapper } from "@/tests/utils/i18n";
 import { stubModule } from "@/tests/utils/stub-module";
 import { withUnreadableFiles } from "@/tests/utils/unreadable-files";
@@ -988,17 +987,17 @@ test("a conversation still loading is not announced as empty, and an empty one i
   });
   fireEvent.click(screen.getByText("Slow thread"));
   expect(await screen.findByText("Loading the conversation...")).toBeTruthy();
-  expect(screen.queryByText(/No replies yet/)).toBeNull();
+  expect(screen.queryByText(/^When the team answers/)).toBeNull();
   await act(async () => {
     answerDetail({
       data: { report: report("6", "Slow thread"), messages: [] },
     });
   });
-  // NOTE: fazer-ai/projects#1343. An empty state, saying where the team's answer will show up.
-  const state = expectEmptyState(await screen.findByText("No replies yet"));
-  expect(state.textContent).toContain(
-    "When the team answers, it shows up here and you are told.",
-  );
+  expect(
+    await screen.findByText(
+      "When the team answers, it shows up here and you are told.",
+    ),
+  ).toBeTruthy();
   expect(screen.queryByText("Loading the conversation...")).toBeNull();
 });
 
@@ -1435,7 +1434,7 @@ test("a conversation read that never completes (offline) offers a retry instead 
     await screen.findByText("Could not load the conversation."),
   ).toBeTruthy();
   fireEvent.click(screen.getAllByText("Retry")[0] as HTMLElement);
-  expect(await screen.findByText(/No replies yet/)).toBeTruthy();
+  expect(await screen.findByText(/^When the team answers/)).toBeTruthy();
 });
 
 // NOTE: #534. The row behind the modal follows the report the detail loaded: a status that moved

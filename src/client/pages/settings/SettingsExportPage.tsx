@@ -20,7 +20,6 @@ import {
   useModalController,
   useToast,
 } from "@/client/components";
-import { EmptyState } from "@/client/components/EmptyState";
 import {
   FillerDash,
   PagedListBar,
@@ -527,16 +526,9 @@ function ExportSection({
           </Button>
         </div>
       ) : items.length === 0 ? (
-        <>
-          <EmptyState
-            compact
-            icon={Download}
-            title={t("exports.empty", "No exports to show")}
-          />
-          {/* NOTE: also here, so someone following the ready e-mail of an export that expired learns why
-              it is gone (Codex r28 on #971). */}
-          <RetentionNotice />
-        </>
+        // NOTE: also here, so someone following the ready e-mail of an export that expired learns why it
+        // is gone (Codex r28 on #971).
+        <RetentionNotice />
       ) : (
         <>
           {/* NOTE: the bar at the top of the list, always in this place (docs/pagination.md). */}
@@ -675,7 +667,7 @@ function ExportSection({
 function RetentionNotice() {
   const { t } = useTranslation();
   return (
-    <p className="px-4 py-3.5 text-center text-xs text-text-muted">
+    <p className="px-4 py-3.5 text-xs text-text-muted">
       {t(
         "exports.expiredLeave",
         "A zip can be downloaded for 7 days. After that, the export leaves this list.",

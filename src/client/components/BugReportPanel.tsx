@@ -2,7 +2,6 @@ import {
   AlertTriangle,
   Bug,
   Camera,
-  CircleCheck,
   ImagePlus,
   Maximize2,
   Minus,
@@ -32,7 +31,6 @@ import {
   fixedContextValue,
   requestText,
 } from "@/client/components/bugReportContextText";
-import { EmptyState } from "@/client/components/EmptyState";
 import { FormField } from "@/client/components/FormField";
 import { Modal, useModalController } from "@/client/components/Modal";
 import { useConfirmLeave } from "@/client/components/NavGuard";
@@ -821,15 +819,12 @@ export function BugReportPanel() {
             {draft.snapshot &&
               draft.snapshot.errors.length === 0 &&
               draft.snapshot.requests.length === 0 && (
-                // NOTE: fazer-ai/projects#1343. A line of the report form, so the narrow variant.
-                <EmptyState
-                  inline
-                  icon={CircleCheck}
-                  title={t(
+                <p className="text-sm text-text-muted">
+                  {t(
                     "bugReports.panel.noRecentErrors",
                     "No errors or failed requests on this page so far",
                   )}
-                />
+                </p>
               )}
           </section>
 

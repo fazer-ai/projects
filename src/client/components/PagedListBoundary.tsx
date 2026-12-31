@@ -24,6 +24,7 @@ export function PagedListBoundary<T, M>({
   list,
   skeleton,
   empty,
+  bare,
   errorLabel,
   measureKey,
   children,
@@ -31,6 +32,8 @@ export function PagedListBoundary<T, M>({
   list: PagedList<T, M>;
   skeleton?: ReactNode;
   empty?: ReactNode;
+  // NOTE: the list already sits in a card: see `DataBoundary`.
+  bare?: boolean;
   errorLabel?: string;
   // NOTE: what changes the rows' height with the same page (a filter that shows more of each row):
   // the full page measured before it no longer holds (Codex r10 on #996).
@@ -50,6 +53,7 @@ export function PagedListBoundary<T, M>({
       isEmpty={list.items.length === 0}
       skeleton={skeleton}
       empty={empty}
+      bare={bare}
     >
       <PagedRows list={list} measureKey={measureKey}>
         {children}

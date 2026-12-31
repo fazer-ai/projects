@@ -416,7 +416,12 @@ async function open(first: Task, linksRefused = false): Promise<Server> {
 
 async function linksTab() {
   fireEvent.click(screen.getByRole("tab", { name: /Links|Vínculos/ }));
-  await screen.findByText(/No links yet|Nenhum vínculo ainda/);
+  // NOTE: fazer-ai/projects#1659. An empty list draws nothing, so the end of its read is the sign.
+  await waitFor(() =>
+    expect(
+      within(screen.getByRole("tabpanel")).queryByRole("status"),
+    ).toBeNull(),
+  );
 }
 
 function linkRows(): string[] {
@@ -1275,7 +1280,6 @@ describe("a linked task created with no connection", () => {
     expect(
       screen.getByRole("tab", { name: /(Links|Vínculos).*1/ }),
     ).toBeVisible();
-    expect(screen.queryByText(/No links yet|Nenhum vínculo ainda/)).toBeNull();
 
     server.setOffline(false);
     await act(async () => {
@@ -1363,7 +1367,6 @@ describe("a linked task created with no connection", () => {
     expect(linkRows()).toEqual([
       expect.stringMatching(/^BLOCKED_BY .*#101 Assinar o contrato$/),
     ]);
-    expect(screen.queryByText(/No links yet|Nenhum vínculo ainda/)).toBeNull();
 
     server.failLinks(null);
     fireEvent.click(retry);
@@ -1688,7 +1691,6 @@ describe("a linked task created with no connection", () => {
     const server = await open(makeTask({ projectId: "10" }), true);
     fireEvent.click(screen.getByRole("tab", { name: /Links|Vínculos/ }));
     await screen.findAllByRole("button", { name: /Retry|Tentar de novo/ });
-    expect(screen.queryByText(/No links yet|Nenhum vínculo ainda/)).toBeNull();
 
     server.setOffline(true);
     await act(async () => {
@@ -1978,24 +1980,16 @@ describe("the link picker with nothing typed", () => {
   });
 });
 
-// NOTE: fazer-ai/projects#1354.
+// NOTE: fazer-ai/projects#1659.
 describe("the empty Links section", () => {
-  test("the empty section points at Add link only where it works", async () => {
+  test("is what creates a link, with nothing under it", async () => {
     await open(makeTask());
     await linksTab();
+    const panel = screen.getByRole("tabpanel");
     expect(
-      screen.getByText(
-        /pick another task or create one|escolher outra tarefa ou criar/,
-      ),
+      within(panel).getByRole("button", { name: /Add link|Adicionar vínculo/ }),
     ).toBeVisible();
-    cleanup();
-    restore?.();
-    await open(makeTask({ id: "offline-k1" }));
-    await linksTab();
-    expect(
-      screen.queryByText(
-        /pick another task or create one|escolher outra tarefa ou criar/,
-      ),
-    ).toBeNull();
+    expect(within(panel).queryByRole("list")).toBeNull();
+    expect(panel.querySelector("p")).toBeNull();
   });
 });

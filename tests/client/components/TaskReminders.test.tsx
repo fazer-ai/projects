@@ -23,7 +23,6 @@ import { MeContext } from "@/client/contexts/MeContext";
 import { TasksLiveProvider } from "@/client/contexts/TasksLiveContext";
 import i18n from "@/client/lib/i18n";
 import type { Reminder, Task } from "@/client/lib/tasks";
-import { expectEmptyState } from "@/tests/utils/empty-state";
 import { type FakeCall, installFakeApi, reply } from "../utils/fakeApi";
 import { fakeSockets } from "../utils/fakeSockets";
 import { makeTask } from "../utils/taskFixture";
@@ -190,11 +189,29 @@ describe("TaskReminders", () => {
     ).toHaveLength(1);
   });
 
-  // NOTE: fazer-ai/projects#1343.
-  test("a task with no reminder says so in an empty state", async () => {
+  // NOTE: fazer-ai/projects#1659.
+  test("while the reminders load, a placeholder stands where the button comes", async () => {
     serve([]);
     mount(TASK);
-    expectEmptyState(await screen.findByText("No reminders"));
+    const section = screen
+      .getByRole("heading", { name: "Reminders" })
+      .closest("section") as HTMLElement;
+    expect(within(section).getByRole("status")).toHaveTextContent("Loading...");
+    const mark = section.querySelector(".animate-pulse");
+    expect(mark?.parentElement).toContainElement(
+      screen.getByRole("heading", { name: "Reminders" }),
+    );
+    expect(within(section).queryByRole("button")).toBeNull();
+    await within(section).findByRole("button", { name: "Add reminder" });
+    expect(section.querySelector(".animate-pulse")).toBeNull();
+  });
+
+  test("a task with no reminder is its title and its button, with nothing under them", async () => {
+    serve([]);
+    mount(TASK);
+    const add = await screen.findByRole("button", { name: "Add reminder" });
+    await waitFor(() => expect(add).toBeEnabled());
+    expect(add.closest("section")?.textContent).toBe("RemindersAdd reminder");
   });
 
   test("adds a relative reminder from a preset, for the viewer, and the date the task lacks is off", async () => {

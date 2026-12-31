@@ -321,7 +321,7 @@ describe("ProjectComments: a comment posted before the thread was opened again",
     fireEvent.click(screen.getByRole("button", { name: /^Comment$/ }));
     rerender(tree(false));
     rerender(tree(true));
-    await screen.findByText(/No comments yet/);
+    await waitFor(() => expect(screen.queryByText("Loading...")).toBeNull());
     await act(async () => answer());
     expect(await screen.findByText("No projeto")).toBeInTheDocument();
     await act(async () => release());
@@ -2149,19 +2149,15 @@ describe("TaskComments: task list boxes", () => {
   });
 });
 
-// NOTE: fazer-ai/projects#1337. An empty thread is a section with a title and a line of help, not a
-// loose line between the tabs and the editor.
+// NOTE: fazer-ai/projects#1659. The field to write in is right there, so nothing above it says that
+// there is no comment.
 describe("TaskComments: a thread with no comment", () => {
-  test("shows a compact empty state with its title and the line that points to the editor", async () => {
+  test("is only the field", async () => {
     show([]);
-    const title = await screen.findByText("No comments yet");
-    const state = title.closest("div")?.parentElement;
-    if (!state) throw new Error("the empty state has no block");
-    expect(
-      within(state).getByText("Write the first one in the field below."),
-    ).toBeInTheDocument();
-    expect(state.querySelector("svg")).not.toBeNull();
-    // NOTE: the compact one: the page-level padding is too tall between the tabs and the editor.
-    expect(state.className.split(" ")).toContain("py-8");
+    const field = await screen.findByRole("textbox", { name: /New comment/ });
+    await waitFor(() => expect(screen.queryByText("Loading...")).toBeNull());
+    expect(field).toBeVisible();
+    expect(document.querySelector("ul")).toBeNull();
+    expect(screen.queryByText(/no comment|first one/i)).toBeNull();
   });
 });

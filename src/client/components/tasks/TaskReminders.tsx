@@ -3,7 +3,6 @@ import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/client/components/Button";
 import type { ConfirmPayload } from "@/client/components/ConfirmDialog";
-import { EmptyState } from "@/client/components/EmptyState";
 import type { ModalController } from "@/client/components/Modal";
 import { useUnsavedChanges } from "@/client/components/Modal";
 import { Skeleton } from "@/client/components/Skeleton";
@@ -784,13 +783,17 @@ export function TaskReminders({
             {t("task.reminders.add", "Add reminder")}
           </Button>
         )}
+        {/* NOTE: fazer-ai/projects#1659. The placeholder stands where the button comes: most tasks
+            have no reminder, and a line under the title would come and go, moving what is below. */}
+        {reminders.loading && !reminders.data && (
+          <Skeleton className="h-7 w-32" />
+        )}
       </div>
 
       {reminders.loading && !reminders.data ? (
-        <div role="status" className="flex flex-col gap-2">
-          <span className="sr-only">{t("common.loading", "Loading...")}</span>
-          <Skeleton className="h-4 w-2/3" />
-        </div>
+        <span role="status" className="sr-only">
+          {t("common.loading", "Loading...")}
+        </span>
       ) : reminders.error && !reminders.data ? (
         <div role="alert" className="flex flex-col gap-2 text-sm text-error">
           <p>
@@ -810,7 +813,7 @@ export function TaskReminders({
         </div>
       ) : (
         <>
-          {list.length > 0 ? (
+          {list.length > 0 && (
             <ul className="flex flex-col gap-1">
               {list.map((reminder) => {
                 if (editing === reminder.id)
@@ -874,14 +877,6 @@ export function TaskReminders({
                 );
               })}
             </ul>
-          ) : (
-            editing !== "new" && (
-              <EmptyState
-                compact
-                icon={Bell}
-                title={t("task.reminders.empty", "No reminders")}
-              />
-            )
           )}
           {full && editing === null && (
             <p className="text-xs text-text-muted">

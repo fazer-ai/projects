@@ -21,7 +21,6 @@ import {
   useModalController,
   useToast,
 } from "@/client/components";
-import { EmptyState } from "@/client/components/EmptyState";
 import { Modal } from "@/client/components/Modal";
 import { useAuth } from "@/client/contexts/AuthContext";
 import { useOptionalProjectTree } from "@/client/contexts/ProjectTreeContext";
@@ -483,12 +482,6 @@ export function ImportSection({ filesOff = false }: { filesOff?: boolean }) {
                 <Skeleton key={key} className="h-16 w-full" />
               ))}
             </div>
-          ) : runs === null ? null : runs.length === 0 ? (
-            <EmptyState
-              compact
-              icon={Upload}
-              title={t("imports.empty", "No imports yet")}
-            />
           ) : (
             (runs ?? []).map((run, index) => (
               <RunRow

@@ -28,7 +28,6 @@ import { MeContext } from "@/client/contexts/MeContext";
 import { TasksLiveProvider } from "@/client/contexts/TasksLiveContext";
 import { advanceNowForTests } from "@/client/hooks/useNow";
 import type { AgentSession } from "@/client/lib/agentSessions";
-import { expectEmptyState } from "@/tests/utils/empty-state";
 import { installFakeApi, reply } from "../utils/fakeApi";
 import { fakeSockets } from "../utils/fakeSockets";
 
@@ -508,14 +507,16 @@ describe("TaskAgentSessions", () => {
     serve([], {}, false);
     mount();
     expect(await screen.findByText("Agent sessions")).toBeInTheDocument();
-    // NOTE: fazer-ai/projects#1343. An empty state whose action is the guide.
-    const state = expectEmptyState(screen.getByText("No agent sessions yet"));
-    const guide = within(state).getByRole("link", {
+    // NOTE: fazer-ai/projects#1659. The title and the guide on one line, and nothing else.
+    const guide = screen.getByRole("link", {
       name: "How to set up session recording",
     });
     // NOTE: fazer-ai/projects#1034. The plugin records sessions; Settings → Agents installs it.
     expect(guide.getAttribute("href")).toBe("/settings/agents");
     expect(guide.getAttribute("target")).toBeNull();
+    expect(guide.parentElement?.textContent).toBe(
+      "Agent sessionsHow to set up session recording",
+    );
   });
 
   test("the setup hint leaves once a session lands on another task", async () => {

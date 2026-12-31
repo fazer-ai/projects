@@ -27,7 +27,8 @@ interface DataBoundaryProps {
   // Layout-matching placeholder for the loading branch. The default is a generic
   // row list; pass a bespoke one for a distinctive layout (a dashboard, a table).
   skeleton?: ReactNode;
-  // Rich empty slot, usually an <EmptyState>. Falls back to a muted line.
+  // Rich empty slot, usually an <EmptyState>. `null` draws nothing, for a section whose title and
+  // button already say it (fazer-ai/projects#1659).
   empty?: ReactNode;
   // NOTE: the boundary already sits inside a bordered surface (a <Card>, a settings section, a
   // modal's section): the error and empty branches render without their own card, or the page shows
@@ -119,6 +120,7 @@ export function DataBoundary({
   }
 
   if (isEmpty) {
+    if (empty === null) return null;
     const body = empty ?? (
       <EmptyState
         compact

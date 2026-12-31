@@ -22,7 +22,6 @@ import {
   useToast,
 } from "@/client/components";
 import { buttonClasses } from "@/client/components/Button";
-import { EmptyState } from "@/client/components/EmptyState";
 import { isFramed } from "@/client/hooks/useFramedSignIn";
 import { api } from "@/client/lib/api";
 import { appHref } from "@/client/lib/pageOrganization";
@@ -590,23 +589,16 @@ export function SecurityPasskeysSection({
           )}
           onRetry={() => void load()}
           isEmpty={passkeys.length === 0}
+          bare
           empty={
-            <EmptyState
-              compact
-              icon={KeyRound}
-              title={t("settings.passkeysEmpty", "No passkeys yet")}
-              description={
-                supported
-                  ? t(
-                      "settings.passkeysEmptyHint",
-                      "Add one to sign in without typing a password.",
-                    )
-                  : t(
-                      "settings.passkeysUnsupported",
-                      "This browser does not support passkeys.",
-                    )
-              }
-            />
+            supported ? null : (
+              <p className="px-4 py-3.5 text-sm text-text-muted">
+                {t(
+                  "settings.passkeysUnsupported",
+                  "This browser does not support passkeys.",
+                )}
+              </p>
+            )
           }
         >
           {passkeys.map((p) => {

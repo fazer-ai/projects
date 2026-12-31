@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import { CheckCircle2, Link2, ListTree, Plus, X } from "lucide-react";
+import { CheckCircle2, ListTree, Plus, X } from "lucide-react";
 import {
   type ComponentPropsWithRef,
   type MouseEvent,
@@ -13,7 +13,6 @@ import {
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate } from "react-router";
 import { Button } from "@/client/components/Button";
-import { EmptyState } from "@/client/components/EmptyState";
 import { Input } from "@/client/components/Input";
 import { useRequestClose, useUnsavedChanges } from "@/client/components/Modal";
 import { QueuedMark } from "@/client/components/offline/QueuedWrites";
@@ -1031,23 +1030,7 @@ export function TaskLinks({
             </li>
           ))}
         </ul>
-      ) : links.loading ||
-        (links.error && (!links.data || rereadFailed)) ? null : (
-        <EmptyState
-          compact
-          icon={Link2}
-          title={t("task.links.empty", "No links yet")}
-          // NOTE: a task still waiting for the server says so above, where nothing can be linked yet.
-          description={
-            parentPending
-              ? undefined
-              : t(
-                  "task.links.emptyDescription",
-                  "Use Add link above to pick another task or create one.",
-                )
-          }
-        />
-      )}
+      ) : null}
     </div>
   );
 }

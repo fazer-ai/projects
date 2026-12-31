@@ -1,4 +1,4 @@
-import { Plug, ShieldAlert } from "lucide-react";
+import { ShieldAlert } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@/client/components/Badge";
@@ -9,7 +9,6 @@ import {
   type ConfirmPayload,
 } from "@/client/components/ConfirmDialog";
 import { DataBoundary } from "@/client/components/DataBoundary";
-import { EmptyState } from "@/client/components/EmptyState";
 import { useModalController } from "@/client/components/Modal";
 import { Skeleton } from "@/client/components/Skeleton";
 import { TimeCell } from "@/client/components/TimeCell";
@@ -130,6 +129,7 @@ export function McpConnectionsCard({ version = 0 }: { version?: number }) {
         errorStatus={loadError?.status ?? null}
         onRetry={() => void load()}
         isEmpty={connections.length === 0}
+        bare
         skeleton={
           <div className="flex flex-col gap-2">
             {ROW_SKELETON_KEYS.map((key) => (
@@ -138,14 +138,12 @@ export function McpConnectionsCard({ version = 0 }: { version?: number }) {
           </div>
         }
         empty={
-          <EmptyState
-            icon={Plug}
-            title={t("mcp.connections.empty", "No app connected yet")}
-            description={t(
+          <p className="text-sm text-text-muted">
+            {t(
               "mcp.connections.emptyHint",
               "To connect one, use “Connect an agent”, above. Only apps that sign in through the browser show up here.",
             )}
-          />
+          </p>
         }
       >
         <ul className="flex flex-col divide-y divide-border">

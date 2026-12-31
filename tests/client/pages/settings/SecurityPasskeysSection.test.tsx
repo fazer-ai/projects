@@ -11,7 +11,6 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { expectEmptyState } from "@/tests/utils/empty-state";
 import { i18nWrapper } from "@/tests/utils/i18n";
 import { until } from "@/tests/utils/poll";
 import { stubModule } from "@/tests/utils/stub-module";
@@ -204,7 +203,11 @@ test("lists each passkey by its name, or by provider and date when it has none, 
 test("a passkey made outside this section shows up in the list", async () => {
   stored = [];
   renderSection();
-  expectEmptyState(await screen.findByText("No passkeys yet"));
+  await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+  // NOTE: fazer-ai/projects#1659. A list with none draws nothing but why none can be added here.
+  expect(
+    await screen.findByText("This browser does not support passkeys."),
+  ).toBeTruthy();
   stored = [
     {
       id: "new",
@@ -363,6 +366,11 @@ test("without WebAuthn the add control is not offered", async () => {
     ).toBeDefined(),
   );
   expect(screen.queryByRole("button", { name: "Add passkey" })).toBeNull();
+  // NOTE: fazer-ai/projects#1659. One line in the section's card, not a box inside it.
+  expect(
+    screen.getByText("This browser does not support passkeys.").parentElement
+      ?.className,
+  ).not.toContain("p-0");
 });
 
 test("a rename is saved and shown, and an empty name goes back to the provider", async () => {

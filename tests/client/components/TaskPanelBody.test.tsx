@@ -4033,7 +4033,9 @@ describe("what opening a panel reads (fazer-ai/projects#297)", () => {
     fireEvent.click(screen.getByRole("tab", { name: /Links|Vínculos/ }));
     fireEvent.click(screen.getByRole("tab", { name: /Comments|Comentários/ }));
     // NOTE: the thread mounted again has read its list (empty: the post has not answered yet).
-    await screen.findByText(/No comments yet|Nenhum comentário/);
+    await waitFor(() =>
+      expect(screen.queryByText(/^(Loading...|Carregando...)$/)).toBeNull(),
+    );
     await waitFor(() => expect(fakeCallsInFlight()).toBe(1));
     await act(async () => answer.resolve());
     await waitFor(() =>

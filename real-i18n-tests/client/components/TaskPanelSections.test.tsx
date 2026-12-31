@@ -34,7 +34,6 @@ import type { Me, Task } from "@/client/lib/tasks";
 import { deferred, installFakeApi } from "@/tests/client/utils/fakeApi";
 import { holdMidday } from "@/tests/client/utils/middayClock";
 import { makeTask } from "@/tests/client/utils/taskFixture";
-import { comesAfter, expectEmptyState } from "@/tests/utils/empty-state";
 
 holdMidday();
 
@@ -1856,15 +1855,16 @@ describe("TaskLinks", () => {
       "Something went wrong on the server. Try again in a few moments.",
     );
     expect(screen.getByRole("alert")).not.toHaveTextContent("Erro ao buscar");
-    expect(screen.queryByText(/No links yet|Nenhum vínculo/)).toBeNull();
 
     fail = false;
     fireEvent.click(
       screen.getByRole("button", { name: /^(Retry|Tentar de novo)$/ }),
     );
+    // NOTE: fazer-ai/projects#1659. With no link the tab is only its button, so the alert leaving is the answer.
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     expect(
-      await screen.findByText(/No links yet|Nenhum vínculo/),
-    ).toBeInTheDocument();
+      screen.getByRole("button", { name: /^(Add link|Adicionar vínculo)$/ }),
+    ).toBeEnabled();
   });
 
   test("a double click on remove sends only one DELETE", async () => {
@@ -2164,19 +2164,19 @@ describe("a panel tab whose read arrives unreadable (#124)", () => {
       name: "Comments",
       ui: <TaskComments taskId="3" />,
       route: "GET /api/v1/tasks/:id/comments",
-      empty: /No comments yet/,
+      empty: null,
     },
     {
       name: "Links",
       ui: <TaskLinks taskId="3" />,
       route: "GET /api/v1/tasks/:id/links",
-      empty: /No links yet/,
+      empty: null,
     },
     {
       name: "Activity",
       ui: <TaskActivityFeed taskId="3" taskTimezone={TZ} />,
       route: "GET /api/v1/tasks/:id/activity",
-      empty: /Nothing recorded yet/,
+      empty: /What changes on this task shows up here/,
     },
   ];
   const answers: [string, () => unknown][] = [
@@ -2195,25 +2195,25 @@ describe("a panel tab whose read arrives unreadable (#124)", () => {
         const alert = await screen.findByRole("alert");
         expect(alert).toHaveTextContent(SERVER);
         expect(alert).not.toHaveTextContent(CONNECTION);
-        expect(screen.queryByText(tab.empty)).toBeNull();
+        if (tab.empty) expect(screen.queryByText(tab.empty)).toBeNull();
       });
     }
 
-    // NOTE: fazer-ai/projects#1343. A list that is really empty says so in an empty state.
-    test(`${tab.name}: a list that is really empty is an empty state`, async () => {
-      await show(tab.ui, {
+    // NOTE: fazer-ai/projects#1659. A list that is really empty is no failure, and has no notice with an icon.
+    test(`${tab.name}: a list that is really empty raises no alert and no notice`, async () => {
+      const api = await show(tab.ui, {
         [tab.route]: () => ({ data: [], nextCursor: null }),
       });
-      const state = expectEmptyState(await screen.findByText(tab.empty));
-      if (tab.name === "Links")
-        expect(
-          comesAfter(
-            state,
-            screen.getByRole("button", {
-              name: /^(Add link|Adicionar vínculo)$/,
-            }),
-          ),
-        ).toBe(true);
+      if (tab.empty)
+        expect((await screen.findByText(tab.empty)).tagName).toBe("P");
+      await waitFor(() =>
+        expect(screen.queryByText(/^(Loading|Carregando)\.\.\.$/)).toBeNull(),
+      );
+      expect(api.calls.length).toBeGreaterThan(0);
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(
+        screen.queryByText(/No comments yet|No links yet|Nothing recorded/),
+      ).toBeNull();
     });
 
     test(`${tab.name}: a request nobody answered still says to check the connection`, async () => {
