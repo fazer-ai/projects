@@ -2,12 +2,12 @@
 
 // NOTE: Web Push in the service worker (fazer-ai/projects#705, docs/notifications.md, "Web Push").
 // The server writes the payload (`PushPayload` in src/api/features/notifications/push/push.service.ts)
-// and this only shows it: the title, the body, the `tag` (the web notification's id, or the report's for news of a bug report, so a second
-// delivery of the same event, or the tab notification of fazer-ai/projects#186, takes the place of
-// the first) and, on a click, the app: an open tab of this origin is focused and told which
-// notification to open, which marks it read; a tab that does not acknowledge within `ackMs` (on the
-// login page, still booting, signed out) is sent to the address instead, and with no tab a new window
-// opens there.
+// and this only shows it: the title, the body, the `tag` (the task's own for a notification about a
+// task, the report's for news of a bug report, the notification's id for the rest, so what comes later
+// on the same subject takes the place of the one on screen) and, on a click, the app: an open tab of
+// this origin is focused and told which notification to open, which marks it read; a tab that does not
+// acknowledge within `ackMs` (on the login page, still booting, signed out) is sent to the address
+// instead, and with no tab a new window opens there.
 //
 // The function is self-contained on purpose: no import and nothing from the module around it, because
 // the passthrough worker (src/api/lib/service-worker.ts) embeds its source, so push keeps working in

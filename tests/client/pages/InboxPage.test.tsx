@@ -45,6 +45,7 @@ await stubModule("@/client/contexts/TasksLiveContext", {
 });
 
 const { ToastProvider } = await import("@/client/components/Toast");
+const { OFFLINE_CACHED_HEADER } = await import("@/client/lib/offlineCache");
 const { INBOX_PAGE_SIZE, InboxPage } = await import("@/client/pages/InboxPage");
 
 // NOTE: The Inbox page of fazer-ai/projects#88: newest first as the server sends it, filters by
@@ -312,6 +313,7 @@ describe("Inbox paged by cursor", () => {
     let held = 0;
     let failing = options.failing ?? false;
     let kindUnread = 0;
+    let fromCopy = false;
     const api = installFakeApi({
       "GET /api/v1/notifications": async (call) => {
         if (hold && holds(call.query)) {
@@ -342,7 +344,7 @@ describe("Inbox paged by cursor", () => {
         // NOTE: as the service: a page of at most `limit`, with a cursor only when a row lies below.
         const data = matching.slice(0, limit);
         const last = data.at(-1);
-        return {
+        const page = {
           data,
           total: rows.length,
           unread: 0,
@@ -351,6 +353,13 @@ describe("Inbox paged by cursor", () => {
           offset: 0,
           nextCursor: last && matching.length > limit ? last.id : null,
         };
+        if (!fromCopy) return page;
+        return new Response(JSON.stringify(page), {
+          headers: {
+            "content-type": "application/json",
+            [OFFLINE_CACHED_HEADER]: "2026-12-31T10:00:00.000Z",
+          },
+        });
       },
       "POST /api/v1/notifications/read": () => ({ updated: 1, unread: 0 }),
     });
@@ -377,8 +386,34 @@ describe("Inbox paged by cursor", () => {
       remove: (ids: number[]) => {
         rows = rows.filter((row) => !ids.includes(Number(row.id)));
       },
+      // NOTE: one task's row, named by its newest notification, in place of the rows of `drop`.
+      groupAs: (drop: number[], ids: number[]) => {
+        const newest = Math.max(...ids);
+        const row = {
+          ...notification(newest),
+          task: { id: "900", title: "Agrupada" },
+          group:
+            ids.length > 1
+              ? {
+                  count: ids.length,
+                  ids: ids.map(String),
+                  actors: [notification(newest).actor],
+                  path: "/t/900",
+                  items: [notification(newest)],
+                  moreComments: 0,
+                }
+              : null,
+        };
+        rows = [
+          ...rows.filter((r) => !drop.includes(Number(r.id))),
+          row as unknown as ReturnType<typeof notification>,
+        ].sort((a, b) => Number(b.id) - Number(a.id));
+      },
       setKindUnread: (n: number) => {
         kindUnread = n;
+      },
+      answerFromCopy: () => {
+        fromCopy = true;
       },
       fail: (on: boolean) => {
         failing = on;
@@ -703,6 +738,111 @@ describe("Inbox paged by cursor", () => {
     expect(reads(api).at(-1)).toBe("grouped=true&limit=50&before=56");
     expect(screen.getAllByRole("listitem")).toHaveLength(4 * INBOX_PAGE_SIZE);
   });
+  // NOTE: fazer-ai/projects#1673. A task's row is named by its newest notification: retracted, the row comes
+  // back under a lower id, here one page below the last row on screen (11).
+  async function withGroupLast() {
+    const tools = cursorSetup(2 * INBOX_PAGE_SIZE + 10);
+    tools.groupAs([11, 1], [11, 1]);
+    // NOTE: the first page was read before the group took its place at the bottom, which is below it.
+    await screen.findByText("#210 Tarefa 110");
+    fireEvent.click(screen.getByRole("button", { name: /load more/i }));
+    await screen.findByText("#900 Agrupada");
+    expect(screen.getAllByRole("listitem")).toHaveLength(2 * INBOX_PAGE_SIZE);
+    return tools;
+  }
+
+  test("the last row stays when its newest notification is retracted and it moves below", async () => {
+    const { api, groupAs, remove } = await withGroupLast();
+    groupAs([11], [1]);
+    await act(async () => {
+      await liveRefetch?.();
+    });
+    expect(screen.getAllByText("#900 Agrupada")).toHaveLength(1);
+    expect(screen.getByText("#102 Tarefa 2")).toBeInTheDocument();
+    expect(reads(api).slice(-3)).toEqual([
+      "grouped=true&limit=50",
+      "grouped=true&limit=50&before=61",
+      "grouped=true&limit=50&before=10",
+    ]);
+    // NOTE: and it stays on the rereads that follow, whose mark is now the row's own.
+    await act(async () => {
+      await liveRefetch?.();
+    });
+    expect(screen.getAllByText("#900 Agrupada")).toHaveLength(1);
+    // NOTE: the rows above it, on screen since it moved, do not leave with it.
+    remove([1]);
+    await act(async () => {
+      await liveRefetch?.();
+    });
+    expect(screen.queryByText("#900 Agrupada")).toBeNull();
+    expect(screen.getByText("#102 Tarefa 2")).toBeInTheDocument();
+  });
+
+  test("Load more before the reread brings that row once, under its new id", async () => {
+    const { groupAs } = await withGroupLast();
+    groupAs([11], [1]);
+    fireEvent.click(screen.getByRole("button", { name: /load more/i }));
+    await screen.findByText("#102 Tarefa 2");
+    expect(screen.getAllByText("#900 Agrupada")).toHaveLength(1);
+    expect(screen.getAllByRole("listitem").at(-1)).toHaveTextContent(
+      "Agrupada",
+    );
+  });
+
+  test("a page of the offline copy that still has that row where it was adds nothing", async () => {
+    const { groupAs, answerFromCopy } = await withGroupLast();
+    groupAs([], [1]);
+    answerFromCopy();
+    fireEvent.click(screen.getByRole("button", { name: /load more/i }));
+    await screen.findByText("#102 Tarefa 2");
+    expect(screen.getAllByText("#900 Agrupada")).toHaveLength(1);
+    expect(screen.getAllByRole("listitem").at(-1)).toHaveTextContent(
+      "Tarefa 2",
+    );
+  });
+
+  test("the last row gone for good leaves the list where Load more left it", async () => {
+    const { remove } = await withGroupLast();
+    remove([11]);
+    await act(async () => {
+      await liveRefetch?.();
+    });
+    expect(screen.queryByText("#900 Agrupada")).toBeNull();
+    expect(screen.getAllByRole("listitem")).toHaveLength(
+      2 * INBOX_PAGE_SIZE - 1,
+    );
+    expect(screen.queryByText("#110 Tarefa 10")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: /load more/i }),
+    ).toBeInTheDocument();
+  });
+
+  test("every row on screen gone with the last one starts the list over with one page", async () => {
+    const { api, groupAs, remove } = cursorSetup(5 * INBOX_PAGE_SIZE);
+    groupAs([151, 1], [151, 1]);
+    await screen.findByText("#350 Tarefa 250");
+    fireEvent.click(screen.getByRole("button", { name: /load more/i }));
+    await screen.findByText("#900 Agrupada");
+    remove(Array.from({ length: 2 * INBOX_PAGE_SIZE }, (_, i) => 151 + i));
+    await act(async () => {
+      await liveRefetch?.();
+    });
+    expect(screen.queryByText("#900 Agrupada")).toBeNull();
+    const shown = screen.getAllByRole("listitem").map((row) => row.textContent);
+    expect(shown).toHaveLength(INBOX_PAGE_SIZE);
+    await act(async () => {
+      await liveRefetch?.();
+    });
+    expect(
+      screen.getAllByRole("listitem").map((row) => row.textContent),
+    ).toEqual(shown);
+    fireEvent.click(screen.getByRole("button", { name: /load more/i }));
+    await waitFor(() =>
+      expect(screen.getAllByRole("listitem")).toHaveLength(2 * INBOX_PAGE_SIZE),
+    );
+    expect(reads(api).at(-1)).toContain("before=");
+  });
+
   test("a tab left open through many arrivals catches up with one page more than it showed", async () => {
     const total = 2 * INBOX_PAGE_SIZE + 3;
     const { api, add } = cursorSetup(total);

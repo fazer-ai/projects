@@ -5,6 +5,7 @@ import {
   fetchNotifications,
   type Notification,
   type NotificationsPage,
+  rowIds,
 } from "@/client/lib/notifications";
 import { isFromCopy } from "@/client/lib/tasks";
 import type { NotificationKindName } from "@/shared/notifications";
@@ -103,6 +104,28 @@ function moreBelow(page: NotificationsPage, shown: number): boolean {
   return cursor === undefined ? shown < page.total : cursor !== null;
 }
 
+// NOTE: fazer-ai/projects#1673. A task's row is named by its newest notification, so it comes back under a
+// lower id when that one is retracted: the same row is any that shares a notification with it.
+function sharesOneOf(ids: ReadonlySet<string>) {
+  return (row: Notification) => rowIds(row).some((id) => ids.has(id));
+}
+
+// NOTE: the rows with a page read below them. Where the page brings one of them under another id, the
+// newer answer stays: the page's, unless it came from the offline copy.
+function withPageBelow(
+  rows: Notification[],
+  page: NotificationsPage,
+): Notification[] {
+  const shown = new Set(rows.map((row) => row.id));
+  const added = page.data.filter((row) => !shown.has(row.id));
+  if (isFromCopy(page)) {
+    const held = sharesOneOf(new Set(rows.flatMap(rowIds)));
+    return [...rows, ...added.filter((row) => !held(row))];
+  }
+  const moved = sharesOneOf(new Set(added.flatMap(rowIds)));
+  return [...rows.filter((row) => !moved(row)), ...added];
+}
+
 function pause(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(done, ms);
@@ -179,6 +202,13 @@ export function useInboxList(query: InboxQuery): InboxList {
       if (!current(g)) return;
       const before = stateRef.current;
       const tail = before.boundary ?? undefined;
+      const lastRow = before.rows.at(-1);
+      const lastIds = lastRow ? rowIds(lastRow) : [];
+      const isLastRow = sharesOneOf(new Set(lastIds));
+      const lastFloor = lastIds.reduce<bigint | null>((low, id) => {
+        const value = BigInt(id);
+        return low === null || value < low ? value : low;
+      }, null);
       // NOTE: the reread reads at most one page more than the person asked for: a tab left open
       // through a thousand arrivals catches up with about the pages it showed, and the rest stays
       // below for Load more, never a run of requests set by how long it sat (Codex r8 and r9 on
@@ -217,41 +247,55 @@ export function useInboxList(query: InboxQuery): InboxList {
           });
           return;
         }
-        const data = [...first.data];
-        const seen = new Set(data.map((row) => row.id));
+        let data = [...first.data];
         let last = first;
         counts = isFromCopy(first) ? null : first;
         let cursor = first.nextCursor;
         // NOTE: below the first page, page by page as Load more reads them, until a page reaches the
         // tail: every page shown is then kept offline under the request Load more makes for it, and
-        // whether more remains is the last page's own answer, one snapshot (Codex r3 on #980).
+        // whether more remains is the last page's own answer, one snapshot (Codex r3 on #980). It goes
+        // past the tail only while the last row on screen, a group, may be below it under another id.
+        const lastRowBelow = (from: string) =>
+          lastFloor !== null &&
+          BigInt(from) > lastFloor &&
+          !data.some(isLastRow);
         let pagesRead = 1;
         while (
           tail !== undefined &&
           cursor &&
-          BigInt(cursor) > BigInt(tail) &&
+          (BigInt(cursor) > BigInt(tail) || lastRowBelow(cursor)) &&
           pagesRead < pages
         ) {
           pagesRead += 1;
           last = await read(g, { limit: INBOX_PAGE_SIZE, before: cursor });
           if (!isFromCopy(last)) counts = last;
-          for (const row of last.data) {
-            if (seen.has(row.id)) continue;
-            seen.add(row.id);
-            data.push(row);
-          }
+          data = withPageBelow(data, last);
           cursor = last.nextCursor;
         }
         if (!current(g)) return;
         // NOTE: the page that crosses the tail is cut there, so a row below it never shows up only to
         // leave on the next arrival; what was cut is still there for Load more (Codex r6 on #980).
+        // NOTE: the last row on screen, come back under a lower id, takes the tail down with it.
+        const lastRowNow = data.find(isLastRow)?.id;
+        const edge =
+          tail !== undefined &&
+          lastRowNow !== undefined &&
+          BigInt(lastRowNow) < BigInt(tail)
+            ? lastRowNow
+            : tail;
         const kept =
-          tail === undefined
+          edge === undefined
             ? data
-            : data.filter((row) => BigInt(row.id) >= BigInt(tail));
+            : data.filter((row) => BigInt(row.id) >= BigInt(edge));
+        // NOTE: a list that starts over does so from its first page: the pages read on for the last row
+        // would leave the screen on the next arrival, which reads only that one.
+        if (kept.length === 0) {
+          data = [...first.data];
+          last = first;
+        }
         // NOTE: the page budget ran out above the mark: what was read is the list, its last row the
         // new mark. With nothing left at or above the mark (another tab took every row loaded), the
-        // list starts over from what was read, with no mark (Codex r7 on #980).
+        // list starts over from its first page, with no mark (Codex r7 on #980).
         const capped =
           tail !== undefined &&
           cursor !== null &&
@@ -274,7 +318,7 @@ export function useInboxList(query: InboxQuery): InboxList {
           boundary: capped
             ? (rows.at(-1)?.id ?? null)
             : kept.length > 0
-              ? (tail ?? null)
+              ? (edge ?? null)
               : null,
           // NOTE: a list that starts over has asked for one page (Codex r10 on #980).
           pagesAsked:
@@ -361,13 +405,7 @@ export function useInboxList(query: InboxQuery): InboxList {
         const next = await read(g, { limit: INBOX_PAGE_SIZE, before: last.id });
         if (!current(g)) return;
         const now = stateRef.current;
-        const seen = new Set(now.rows.map((row) => row.id));
-        const rows = [...now.rows];
-        for (const row of next.data) {
-          if (seen.has(row.id)) continue;
-          seen.add(row.id);
-          rows.push(row);
-        }
+        const rows = withPageBelow(now.rows, next);
         setState({
           ...now,
           rows,
