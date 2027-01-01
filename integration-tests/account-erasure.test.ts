@@ -1111,6 +1111,116 @@ describeIntegration("account erasure at the due date", () => {
     );
   });
 
+  // NOTE: fazer-ai/projects#1679.
+  test("a mention split by markup is rewritten wherever it was kept, and an excerpt by its comment's own list", async () => {
+    const { user: ana } = await signUp("ana@example.com", "time-a");
+    const { user: bia, orgId } = await signUp("bia@example.com", "time-b");
+    await prisma.organizationMember.create({
+      data: { orgId, userId: ana.id, role: "member" },
+    });
+    const asBia = await headersFor(bia, "time-b");
+    const asAna = await headersFor(ana, "time-a");
+    const project = await okJson<{ id: string }>(
+      await json("/api/v1/projects", "POST", { title: "Time B" }, asBia),
+      201,
+    );
+    const task = await okJson<{ id: string }>(
+      await json(
+        "/api/v1/tasks",
+        "POST",
+        { title: "Antes", projectId: project.id },
+        asBia,
+      ),
+      201,
+    );
+    const comment = async (body: string) =>
+      okJson<{ id: string }>(
+        await json(
+          `/api/v1/tasks/${task.id}/comments`,
+          "POST",
+          { body },
+          asBia,
+        ),
+        201,
+      );
+    await comment("@ana viu?");
+    await okJson(
+      await json("/api/v1/me", "PATCH", { handle: "ana_souza" }, asAna),
+    );
+    // NOTE: the old handle is somebody else's now, and a comment names that person by it.
+    const { user: caio } = await signUp("caio@example.com", "time-c");
+    await prisma.user.update({
+      where: { id: caio.id },
+      data: { handle: "ana" },
+    });
+    await prisma.organizationMember.create({
+      data: { orgId, userId: caio.id, role: "member" },
+    });
+    await comment("@ana assume");
+    await comment("@ana\\_souza e @ana_**souza**");
+    await okJson(
+      await json(
+        `/api/v1/tasks/${task.id}`,
+        "PATCH",
+        { description: "Com @ana\\_souza." },
+        asBia,
+      ),
+    );
+    await prisma.organization.update({
+      where: { id: orgId },
+      data: { agentInstructions: "Fale com @ana\\_souza e @ana\\_maria." },
+    });
+    const { deletion } = await okJson<{ deletion: { id: string } }>(
+      await json(
+        "/api/v1/me/deletion",
+        "POST",
+        { confirm: "ana_souza" },
+        asAna,
+      ),
+      201,
+    );
+    await makeDue(BigInt(deletion.id));
+    expect(
+      (await executeAccountDeletion(BigInt(deletion.id), new Date())).kind,
+    ).toBe("executed");
+    const row = await prisma.task.findFirstOrThrow({
+      where: { orgId, number: BigInt(task.id) },
+      select: { description: true, mentionUserIds: true },
+    });
+    const { handle } = await prisma.user.findUniqueOrThrow({
+      where: { id: row.mentionUserIds[0] as bigint },
+      select: { handle: true },
+    });
+    expect(row.description).toBe(`Com @${handle}.`);
+    const bodies = [
+      `@${handle} viu?`,
+      "@ana assume",
+      `@${handle} e @e**${handle.slice(1)}**`,
+    ];
+    const comments = await prisma.comment.findMany({
+      where: { orgId },
+      orderBy: { id: "asc" },
+      select: { body: true },
+    });
+    expect(comments.map((c) => c.body)).toEqual(bodies);
+    const history = await prisma.activity.findMany({
+      where: { orgId, entityType: "TASK" },
+      orderBy: { id: "asc" },
+      select: { action: true, before: true, after: true, meta: true },
+    });
+    expect(
+      history
+        .filter((a) => a.action === "comment.created")
+        .map((a) => (a.meta as { excerpt: string }).excerpt),
+    ).toEqual(bodies);
+    expect(JSON.stringify(history)).not.toContain("souza");
+    const org = await prisma.organization.findUniqueOrThrow({
+      where: { id: orgId },
+      select: { agentInstructions: true },
+    });
+    expect(org.agentInstructions).toBe(`Fale com @${handle} e @ana\\_maria.`);
+  });
+
   // NOTE: fazer-ai/projects#1317. A merge's undo manifest, in `task_merges`, names the people it added:
   // the erased account leaves it, and the counts the merge's history keeps stay counts.
   test("a merge's undo manifest in another organization keeps no id of the erased account (bug: task_merges outside the payloads)", async () => {

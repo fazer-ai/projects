@@ -170,14 +170,17 @@ async function redactRows(
   redaction: Redaction,
   seen: Set<string>,
 ): Promise<void> {
-  const rows = await tx.$queryRawUnsafe<{ id: bigint; value: unknown }[]>(
-    `SELECT id, "${column}" AS value FROM "${table}" WHERE "${column}"::text ~* $1${table === "jobs" ? REQUEST_JOBS : ""}`,
+  const rows = await tx.$queryRawUnsafe<
+    { id: bigint; value: unknown; whole: boolean }[]
+  >(
+    `SELECT id, "${column}" AS value, ${table === "activities" ? "action = 'comment.created'" : "false"} AS whole FROM "${table}" WHERE "${column}"::text ~* $1${table === "jobs" ? REQUEST_JOBS : ""}`,
     pattern,
   );
   for (const row of rows) {
     if (seen.has(row.id.toString())) continue;
     seen.add(row.id.toString());
-    const redacted = redactPayload(row.value, redaction);
+    const reading = { ...redaction, excerptListIsWhole: row.whole };
+    const redacted = redactPayload(row.value, reading);
     if (JSON.stringify(redacted) === JSON.stringify(row.value)) continue;
     const written = await tx.$executeRawUnsafe(
       `UPDATE "${table}" SET "${column}" = $1::jsonb WHERE id = $2 AND "${column}" = $3::jsonb`,
@@ -193,7 +196,7 @@ async function redactRows(
       if (fresh)
         await tx.$executeRawUnsafe(
           `UPDATE "${table}" SET "${column}" = $1::jsonb WHERE id = $2`,
-          JSON.stringify(redactPayload(fresh.value, redaction)),
+          JSON.stringify(redactPayload(fresh.value, reading)),
           row.id,
         );
     }
@@ -292,6 +295,9 @@ export type Redaction = {
   email: string | null;
   tombstoneId: string;
   tombstoneHandle: string;
+  // NOTE: fazer-ai/projects#1679. Whether the `mentionedUserIds` beside an excerpt lists every mention
+  // of the text: a comment's creation does, an edit names only the ones it added.
+  excerptListIsWhole?: boolean;
 };
 
 function isPersonKey(key: string | null): boolean {
@@ -486,9 +492,10 @@ export function redactPayload(
     typeof object.field === "string" && USER_FILTER_FIELDS.has(object.field);
   // NOTE: Codex r1 on #964. A snapshot that keeps its text with its mention list (`task.created`'s
   // description and `mentionUserIds`) says by that list whom the text named.
-  const listed = Array.isArray(object.mentionUserIds)
-    ? object.mentionUserIds.map(String)
-    : null;
+  const list =
+    object.mentionUserIds ??
+    (r.excerptListIsWhole ? object.mentionedUserIds : undefined);
+  const listed = Array.isArray(list) ? list.map(String) : null;
   const here = listed === null ? textHandles : handlesFor(r, listed);
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(object)) {
@@ -703,15 +710,13 @@ async function redactInstructions(
 ): Promise<void> {
   const redacted = (text: string | null) =>
     text === null ? null : replaceMentions(text, textHandles, tombstoneHandle);
-  // NOTE: the handle anywhere, a superset of what the parser reads as a mention: the parser decides.
   const candidates = await tx.$queryRaw<
     { id: bigint; text: string | null; by: bigint | null }[]
   >`
     SELECT id, agent_instructions AS text, agent_instructions_updated_by_id AS by
     FROM organizations
     WHERE agent_instructions_updated_by_id = ANY(${ids}::bigint[])
-      OR EXISTS (SELECT 1 FROM unnest(${[...textHandles]}::text[]) AS h
-        WHERE strpos(lower(agent_instructions), lower(h)) > 0)`;
+      OR agent_instructions ~* ${handlesPattern(textHandles)}`;
   const changing = candidates
     .filter(
       ({ text, by }) =>
@@ -758,6 +763,15 @@ export async function organizationsInviting(
 
 function escapeRegex(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// NOTE: Codex r1 and r2 on #964. A handle anywhere, a superset of what the parser reads as a mention
+// (`@[ana](url)`, `_@ana_`, `&#64;ana`): the parser decides. Markup may come between its characters
+// (`@a**na**`, `@ana\_b`, fazer-ai/projects#1679).
+const MARKUP_BETWEEN = String.raw`(?:[][*_~\\]|\]\([^)]*\))*`;
+
+function handlesPattern(handles: Iterable<string>): string {
+  return `(${[...handles].map((h) => Array.from(h, escapeRegex).join(MARKUP_BETWEEN)).join("|")})`;
 }
 
 export async function eraseAccount(
@@ -1174,9 +1188,7 @@ export async function eraseAccount(
   const texts = [...redaction.handles].map((h) => `"@?${escapeRegex(h)}"`);
   // NOTE: fazer-ai/projects#961. A text that mentions them, anywhere in a string.
   if (redaction.mentioned.size > 0)
-    // NOTE: Codex r1 and r2 on #964. The handle anywhere, a superset of what the parser reads as a
-    // mention (`@[ana](url)`, `_@ana_`, `&#64;ana`): the parser decides.
-    texts.push(`(${[...redaction.mentioned].map(escapeRegex).join("|")})`);
+    texts.push(handlesPattern(redaction.mentioned));
   if (redaction.email) texts.push(`"${escapeRegex(redaction.email)}"`);
   // NOTE: Codex r5 on #962. A payload may name only a row of theirs (`{ notificationId }`), so their
   // rows' ids select candidates too, a few hundred to a pattern.

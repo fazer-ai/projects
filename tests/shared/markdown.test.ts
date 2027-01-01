@@ -674,6 +674,32 @@ describe("replaceMentions", () => {
     expect(swap("_@ana_ e @ana")).toBe("_@excluida-9_ e @excluida-9");
   });
 
+  // NOTE: fazer-ai/projects#1679.
+  test.each([
+    ["@a**na**, veja", "@e**xcluida-9**, veja"],
+    ["@**an**a", "@**e**xcluida-9"],
+    ["@a[na](https://fazer.ai/ana)", "@e[xcluida-9](https://fazer.ai/ana)"],
+    ["@*a*~~n~~**a**", "@*e*~~x~~**cluida-9**"],
+    ["@ana\\-bot e @ana", "@excluida-9 e @excluida-9"],
+    ["@**ana**\\-bot", "@**e**xcluida-9"],
+  ])("rewrites %s, split by markup, to %s", (text, expected) => {
+    const theirMentions = extractMentionHandles(text);
+    expect(theirMentions.every((h) => theirs.has(h))).toBe(true);
+    expect(theirMentions).not.toEqual([]);
+    expect(swap(text)).toBe(expected);
+    expect(extractMentionHandles(expected)).toEqual(["excluida-9"]);
+  });
+
+  test("a longer handle split by markup, or in code, stays", () => {
+    for (const text of [
+      "@ana\\_maria",
+      "@ana**maria**",
+      "@a**na**.maria",
+      "`@a**na**` e a**na**@example.com",
+    ])
+      expect(swap(text)).toBe(text);
+  });
+
   test("returns the same text when nothing is theirs", () => {
     const text = "sem menção, só @bia";
     expect(swap(text)).toBe(text);

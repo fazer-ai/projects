@@ -110,14 +110,21 @@ export type NamedPerson = {
 
 const REASON_MENTION = /(?<![\p{L}\p{N}_.@-])@([A-Za-z0-9][A-Za-z0-9._-]*)/gu;
 
-// NOTE: a dot and a hyphen are part of a handle, and at its end they may be punctuation: both readings.
+// NOTE: a dot and a hyphen are part of a handle, and at its end they may be punctuation: every reading,
+// the longest first.
 function handlesRead(written: string): string[] {
-  const handle = written.toLowerCase();
-  return [...new Set([handle, handle.replace(/[._-]+$/, "")])];
+  const read = [written.toLowerCase()];
+  for (let last = read[0] as string; /[._-]$/.test(last); ) {
+    last = last.slice(0, -1);
+    read.push(last);
+  }
+  return read;
 }
 
 // NOTE: fazer-ai/projects#1630. Erasing `@ana` keeps `@ana.maria`, who is someone else. Only a mention
-// of an account that exists is kept: in doubt, whatever names the person goes.
+// of an account that exists is kept: in doubt, whatever names the person goes. The longest reading
+// counts first, so erasing `@ana_` does not take it for someone else's `@ana`
+// (fazer-ai/projects#1679).
 export function reasonWithout(
   reason: string | null,
   person: NamedPerson,
@@ -144,11 +151,14 @@ export function reasonWithout(
         ),
       text,
     );
+  const theirs = new Set(person.handles.map((h) => h.toLowerCase()));
   let out = "";
   let from = 0;
   for (const found of reason.matchAll(REASON_MENTION)) {
-    const other = handlesRead(found[1] ?? "").find((h) => person.others.has(h));
-    if (other === undefined) continue;
+    const other = handlesRead(found[1] ?? "").find(
+      (h) => theirs.has(h) || person.others.has(h),
+    );
+    if (other === undefined || theirs.has(other)) continue;
     const end = found.index + 1 + other.length;
     out +=
       without(reason.slice(from, found.index)) + reason.slice(found.index, end);

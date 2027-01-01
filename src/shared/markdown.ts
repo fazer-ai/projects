@@ -744,8 +744,9 @@ const WORD_CHAR = /[\p{L}\p{N}]/u;
 // exactly what `extractMentionHandles` reads as one (the same walk over the same tree): never in code
 // or an address, the whole handle (`@ana.maria` is not `@ana`), a trailing period left out, and
 // `@[ana](url)` or `&#64;ana` is a mention of `ana`. Only the handle's characters are replaced, where
-// they are written, so the `@` and any markup around them stay. A handle whose characters are not one
-// run of the source (split by markup), or whose run is not a whole word there, is left alone.
+// they are written, so the `@` and any markup around them stay. A handle split by markup (`@a**na**`) has
+// the replacement split at the same places, so none of the markup is left empty, and the backslashes
+// that escape it (`@ana\_b`) go. One that is not a whole word in the source is left alone.
 export function replaceMentions(
   markdown: string,
   handles: ReadonlySet<string>,
@@ -759,7 +760,7 @@ export function replaceMentions(
     return markdown;
   const blocks: Spanned[] = [];
   collectPhrasingSpans(parseMarkdownTree(markdown), markdown, blocks);
-  const edits: Array<[number, number]> = [];
+  const edits: Array<[number, number, string]> = [];
   for (const block of blocks) {
     // NOTE: `at` is per code point; a match index is per UTF-16 unit. One pass builds the map
     // (Codex r2 on #964: no rescan per mention).
@@ -779,12 +780,23 @@ export function replaceMentions(
       );
       if (first === undefined) continue;
       const offsets = block.at.slice(first, first + written.length);
-      const from = offsets[0] as number;
-      const contiguous =
+      const mapped =
         offsets.length === written.length &&
-        offsets.every((o, i) => o >= 0 && o === from + i);
-      if (!contiguous) continue;
-      const to = from + written.length;
+        offsets.every(
+          (o, i) =>
+            o > (offsets[i - 1] ?? -1) &&
+            markdown[o]?.toLowerCase() === written[i]?.toLowerCase(),
+        );
+      if (!mapped) continue;
+      const runs: Array<[number, number]> = [];
+      for (const o of offsets) {
+        const run = runs.at(-1);
+        const start = run && markdown[o - 1] === "\\" ? o - 1 : o;
+        if (run?.[1] === start) run[1] = o + 1;
+        else runs.push([start, o + 1]);
+      }
+      const from = offsets[0] as number;
+      const to = (offsets.at(-1) as number) + 1;
       // NOTE: Codex r2 on #964. The run is a whole word in the source too, so an edit never lands
       // inside another handle.
       const before = markdown[from - 1] ?? "";
@@ -793,17 +805,20 @@ export function replaceMentions(
       if (WORD_CHAR.test(before)) continue;
       if (WORD_CHAR.test(after) || (after === "." && WORD_CHAR.test(afterNext)))
         continue;
-      if (markdown.slice(from, to).toLowerCase() !== written.toLowerCase())
-        continue;
-      edits.push([from, to]);
+      // NOTE: one character to each run but the last: emphasis that opened between two letters still does.
+      runs.forEach(([start, end], i) => {
+        const text =
+          i < runs.length - 1 ? replacement.charAt(i) : replacement.slice(i);
+        edits.push([start, end, text]);
+      });
     }
   }
   if (edits.length === 0) return markdown;
   edits.sort((a, b) => a[0] - b[0]);
   const parts: string[] = [];
   let last = 0;
-  for (const [from, to] of edits) {
-    parts.push(markdown.slice(last, from), replacement);
+  for (const [from, to, text] of edits) {
+    parts.push(markdown.slice(last, from), text);
     last = to;
   }
   parts.push(markdown.slice(last));

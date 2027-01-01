@@ -46,6 +46,25 @@ describe("reasonWithout", () => {
     );
   });
 
+  // NOTE: fazer-ai/projects#1679.
+  test("a handle that ends in _ or - is not taken for someone else's shorter one, nor theirs for it", () => {
+    const named = (handle: string, other: string) => ({
+      emails: [],
+      handles: [handle],
+      names: [],
+      others: new Set([other]),
+    });
+    expect(reasonWithout("de @ana_, @Ana- e @ana.", named("ana_", "ana"))).toBe(
+      "de conta excluída, @Ana- e @ana.",
+    );
+    expect(reasonWithout("de @ana-.", named("ana-", "ana"))).toBe(
+      "de conta excluída.",
+    );
+    expect(reasonWithout("de @ana_ e @ana", named("ana", "ana_"))).toBe(
+      "de @ana_ e conta excluída",
+    );
+  });
+
   test("a name joined to a mention, and an e-mail's domain, still go", () => {
     const gone = "conta excluída";
     expect(
