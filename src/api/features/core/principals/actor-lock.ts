@@ -8,6 +8,7 @@ import type { TransactionClient } from "@/api/lib/tx";
 // KEY SHARE the foreign key would take (Codex r2 on #593), and an owner writing its agent, a photo
 // included, takes nothing early, since its lock on the agent already comes first and the KEY SHARE
 // on the owner after (Codex r3 on #593). A write on one's own row has nothing to order.
+// A reactivation takes both by id instead (fazer-ai/projects#1690), at a strength that lets KEY SHARE through.
 export async function holdActorFirst(
   tx: TransactionClient,
   subjectId: bigint,

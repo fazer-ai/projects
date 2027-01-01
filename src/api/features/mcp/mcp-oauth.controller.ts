@@ -8,6 +8,7 @@ import {
   OAuthTokenSchema,
 } from "@/api/features/mcp/oauth/oauth.schemas";
 import { authPlugin, type Scope } from "@/api/lib/auth";
+import { SessionEndedError } from "@/api/lib/errors";
 import { translate } from "@/api/lib/i18n";
 import { holdIssuingSession } from "@/api/lib/issuing-session";
 import {
@@ -327,12 +328,13 @@ export const mcpOAuthController = new Elysia({
       // screen and comes back here, rather than a JSON 401 while the client waits for a callback
       // that never arrives. The client checks stay after this gate, so an anonymous caller cannot
       // probe which clients exist.
-      if (!user) {
+      const signIn = () => {
         const here = new URL(request.url);
         return redirectTo(
           `/login?redirect=${encodeURIComponent(here.pathname + here.search)}`,
         );
-      }
+      };
+      if (!user) return signIn();
 
       const client = await prisma.mcpOAuthClient.findUnique({
         where: { clientId: query.client_id },
@@ -412,54 +414,61 @@ export const mcpOAuthController = new Elysia({
         // outside it, a disconnect landing in between would delete the approval and this would
         // still mint a code on the strength of it. `undefined` is a client deleted since the
         // lookup above; `null` an approval gone or narrowed since, which falls back to consent.
-        const code = await prisma.$transaction(async (tx) => {
-          await holdIssuingSession(tx, {
-            ownerId: user.id,
-            agentId: remembered.agentId,
-            sessionPwd: session.pwd,
-          });
-          if (!(await lockGrant(tx, remembered.agentId, client.clientId))) {
-            return undefined;
-          }
-          // NOTE: fazer-ai/projects#887. Under the organization's row too (Codex r6 on #895).
-          await refuseSuspendedOrganizationLocked(tx, orgId);
-          const live = await liveAgent(remembered.agentId, orgId, tx);
-          if (!live) return null;
-          const current = await tx.mcpOAuthClient.findUnique({
-            where: { clientId: client.clientId },
-            select: { firstParty: true },
-          });
-          const still = (
-            await approvalsOfPerson(
-              user.id,
-              client.clientId,
+        const code = await prisma
+          .$transaction(async (tx) => {
+            await holdIssuingSession(tx, {
+              ownerId: user.id,
+              agentId: remembered.agentId,
+              sessionPwd: session.pwd,
+            });
+            if (!(await lockGrant(tx, remembered.agentId, client.clientId))) {
+              return undefined;
+            }
+            // NOTE: fazer-ai/projects#887. Under the organization's row too (Codex r6 on #895).
+            await refuseSuspendedOrganizationLocked(tx, orgId);
+            const live = await liveAgent(remembered.agentId, orgId, tx);
+            if (!live) return null;
+            const current = await tx.mcpOAuthClient.findUnique({
+              where: { clientId: client.clientId },
+              select: { firstParty: true },
+            });
+            const still = (
+              await approvalsOfPerson(
+                user.id,
+                client.clientId,
+                orgId,
+                tx,
+                resource,
+              )
+            ).find((a) => a.agentId === remembered.agentId);
+            const granted =
+              current?.firstParty === true && still !== undefined
+                ? coveredByApproval(still.scopes, scopes, implicit)
+                : null;
+            if (!granted) return null;
+            return createAuthorizationCode(tx, {
+              clientId: client.clientId,
+              agentId: remembered.agentId,
               orgId,
-              tx,
-              resource,
-            )
-          ).find((a) => a.agentId === remembered.agentId);
-          const granted =
-            current?.firstParty === true && still !== undefined
-              ? coveredByApproval(still.scopes, scopes, implicit)
-              : null;
-          if (!granted) return null;
-          return createAuthorizationCode(tx, {
-            clientId: client.clientId,
-            agentId: remembered.agentId,
-            orgId,
-            redirectUri: query.redirect_uri,
-            scopes: granted,
-            instanceOperator:
-              resource === "MCP" &&
-              effectiveOperator(
-                still?.instanceOperator === true,
-                granted,
-                live,
-              ),
-            codeChallenge,
-            resource: query.resource ?? null,
+              redirectUri: query.redirect_uri,
+              scopes: granted,
+              instanceOperator:
+                resource === "MCP" &&
+                effectiveOperator(
+                  still?.instanceOperator === true,
+                  granted,
+                  live,
+                ),
+              codeChallenge,
+              resource: query.resource ?? null,
+            });
+          })
+          .catch((error: unknown) => {
+            // NOTE: fazer-ai/projects#1690. The session ended since it was read: the visitor with none, above.
+            if (error instanceof SessionEndedError) return "ended" as const;
+            throw error;
           });
-        });
+        if (code === "ended") return signIn();
         if (code === undefined) {
           set.status = 400;
           return { error: "invalid_client" };

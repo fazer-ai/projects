@@ -26,6 +26,7 @@ import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import { withNativeResponse } from "@/tests/utils/native-response";
 import { until } from "@/tests/utils/poll";
 import { withPublishedBody } from "@/tests/utils/published-bodies";
+import { whileWriting } from "./helpers/while-writing";
 
 // NOTE: fazer-ai/projects#1028, behind EMAIL_CODE_LOGIN_ENABLED since #1032 (off by default). The sign-in
 // by a code mailed to the address, next to the password and Google. What only the full app proves: the
@@ -645,6 +646,73 @@ describeIntegration("sign-in by a code from the email", () => {
     const newer = await mailedCode("ana@example.com");
     expect(await signIn(newer)).toMatchObject({ ok: true, kind: "existing" });
     expect(await signIn(older)).toEqual({ ok: false, reason: "invalid-code" });
+  });
+
+  // NOTE: fazer-ai/projects#1690. Another proof of the address commits while the code is being used: what the
+  // browser gets is signed under the password the account has by then, not the one read before.
+  for (const secondStep of [false, true])
+    test(`a code used while another proof replaces the unproven password ${secondStep ? "asks for a second step that works" : "opens a session that works"}`, async () => {
+      const { secret, nextStep } = await anaWithSecondStep();
+      await prisma.user.updateMany({
+        where: { email: "ana@example.com" },
+        data: {
+          passwordUnproven: true,
+          ...(secondStep ? {} : { totpEnabledAt: null, totpSecret: null }),
+        },
+      });
+      await call(null, "POST", "/auth/code", { email: "ana@example.com" });
+      const code = await mailedCode("ana@example.com");
+      const { answer, waited } = await whileWriting(
+        `UPDATE "users" SET "password_hash" = $2, "password_unproven" = false WHERE "email" = $1`,
+        ["ana@example.com", await hashPassword("outra-senha-123")],
+        () =>
+          call(null, "POST", "/auth/code/verify", {
+            email: "ana@example.com",
+            code,
+          }),
+      );
+      expect(waited).toBe(true);
+      expect(answer.status).toBe(200);
+      const signedIn = secondStep
+        ? await call(null, "POST", "/auth/login/2fa", {
+            token: answer.json.twoFactorToken,
+            code: totpAt(secret, nextStep),
+          })
+        : answer;
+      expect(signedIn.status).toBe(200);
+      expect(await me(signedIn.session)).toMatchObject({
+        user: { email: "ana@example.com" },
+      });
+    });
+
+  // NOTE: fazer-ai/projects#1690. The other proof holds the address, drops the password and spends the codes
+  // while this one waits: the code was good when it came, so it still signs the person in, only once.
+  test("a code on an unproven account that waits for another proof of the address still signs in, once", async () => {
+    await anaWithSecondStep();
+    await prisma.user.updateMany({
+      where: { email: "ana@example.com" },
+      data: { passwordUnproven: true },
+    });
+    await call(null, "POST", "/auth/code", { email: "ana@example.com" });
+    const code = await mailedCode("ana@example.com");
+    const verify = () =>
+      call(null, "POST", "/auth/code/verify", {
+        email: "ana@example.com",
+        code,
+      });
+    const { answer, waited } = await whileWriting(
+      "SELECT pg_advisory_xact_lock(727275, hashtext($1))",
+      ["ana@example.com"],
+      verify,
+      `UPDATE "users" SET "password_hash" = NULL, "password_unproven" = false, "totp_enabled_at" = NULL, "totp_secret" = NULL WHERE "email" = 'ana@example.com';
+       UPDATE "signup_codes" SET "consumed_at" = now() WHERE "email" = 'ana@example.com' AND "consumed_at" IS NULL`,
+    );
+    expect(waited).toBe(true);
+    expect(answer.status).toBe(200);
+    expect(await me(answer.session)).toMatchObject({
+      user: { email: "ana@example.com" },
+    });
+    expect((await verify()).status).toBe(400);
   });
 
   test("a code that verifies a pending account spends the other codes", async () => {

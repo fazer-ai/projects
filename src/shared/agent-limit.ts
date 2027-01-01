@@ -32,12 +32,13 @@ type AgentLimitClient = Pick<Prisma.TransactionClient, "$queryRaw" | "user">;
 // once give one agent and one refusal, never one too many. The default agent counts, it is a live
 // agent like any other. An agent belongs to its person, not to an organization, so the count is
 // across the instance (`users` is global). Call it inside the transaction that makes the agent live.
+// The lock lets a foreign key to the person through: an activity of theirs has nothing to wait for.
 export async function holdAgentRoom(
   tx: AgentLimitClient,
   ownerId: bigint,
   limit: number,
 ): Promise<void> {
-  await tx.$queryRaw`SELECT id FROM users WHERE id = ${ownerId} FOR UPDATE`;
+  await tx.$queryRaw`SELECT id FROM users WHERE id = ${ownerId} FOR NO KEY UPDATE`;
   const live = await tx.user.count({
     where: { kind: "AGENT", ownerId, deactivatedAt: null },
   });

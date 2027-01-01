@@ -1232,7 +1232,16 @@ describeIntegration("MCP OAuth against a real database", () => {
         },
         { timeout: 10_000 },
       );
-      expect((await asked)?.status).toBe(401);
+      const answer = await asked;
+      if (trusted) {
+        // NOTE: fazer-ai/projects#1690. The browser the client opened: the sign-in, and then back here.
+        expect(answer?.status).toBe(302);
+        const to = new URL(answer?.headers.get("location") ?? "", ISSUER);
+        expect(to.pathname).toBe("/login");
+        const back = new URL(to.searchParams.get("redirect") ?? "", ISSUER);
+        expect(back.pathname).toBe("/api/mcp/oauth/authorize");
+        expect(back.searchParams.get("client_id")).toBe(clientId);
+      } else expect(answer?.status).toBe(401);
       expect(await prisma.mcpOAuthAuthorizationCode.count()).toBe(before);
     });
 

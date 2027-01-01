@@ -508,7 +508,6 @@ export async function completeCodeSignIn(
     if (existing.kind !== "HUMAN" || isLoginBlocked(existing)) {
       return { ok: false, reason: "invalid-code" };
     }
-    // NOTE: the hash came with the lookup (Codex r1 on #1036): no second read after the code is spent.
     const {
       passwordHash,
       emailVerifiedAt,
@@ -539,45 +538,55 @@ export async function completeCodeSignIn(
       if (!activated) return { ok: false, reason: "invalid-code" };
       return { ok: true, kind: "created", user: activated };
     }
-    const startSecondStep = (tx?: Prisma.TransactionClient) =>
-      startPendingLogin({ id: user.id, passwordHash }, now, "email", tx);
+    // NOTE: fazer-ai/projects#1690. Signed under the password the account has in this transaction, never the
+    // one the lookup above read.
+    const signInNow = async (tx: Prisma.TransactionClient) => {
+      const { passwordHash: hash } = await tx.user.findUniqueOrThrow({
+        where: { id: user.id },
+        select: { passwordHash: true },
+      });
+      const twoFactorToken = (await isTwoFactorEnabled(user.id, tx))
+        ? await startPendingLogin(
+            { id: user.id, passwordHash: hash },
+            now,
+            "email",
+            tx,
+          )
+        : null;
+      return { hash, twoFactorToken };
+    };
     // NOTE: fazer-ai/projects#1030. With two-step verification on, the pending login is created in the
     // transaction that spends the code: if it fails, the code still works.
-    const spent = await prisma.$transaction(async (tx) => {
-      if (!(await spendCode(tx, match.id, now))) return null;
-      const secondStep =
-        !passwordUnproven && (await isTwoFactorEnabled(user.id, tx));
-      return { twoFactorToken: secondStep ? await startSecondStep(tx) : null };
-    });
-    if (!spent) return { ok: false, reason: "invalid-code" };
-    if (spent.twoFactorToken !== null) {
+    // NOTE: fazer-ai/projects#1053. The same proof drops a password an invite's link set with no code, and
+    // the passkeys and second step added under it, before looking for a second step.
+    // NOTE: fazer-ai/projects#1690. That drop waits for any other proof of the address, which spends the
+    // codes still out. This one is spent and committed before the wait: it was good when it came, and holding
+    // its row while waiting would deadlock with the other proof.
+    let started: Awaited<ReturnType<typeof signInNow>> | null;
+    if (passwordUnproven) {
+      if (!(await spendCode(prisma, match.id, now)))
+        return { ok: false, reason: "invalid-code" };
+      await revokeBeforeProof(user.id);
+      const proven = await prisma.$transaction(async (tx) => ({
+        dropped: await dropUnprovenCredentials(tx, user.id),
+        ...(await signInNow(tx)),
+      }));
+      if (proven.dropped) await cutUnprovenAccess(user.id);
+      started = proven;
+    } else {
+      started = await prisma.$transaction(async (tx) =>
+        (await spendCode(tx, match.id, now)) ? signInNow(tx) : null,
+      );
+    }
+    if (!started) return { ok: false, reason: "invalid-code" };
+    if (started.twoFactorToken !== null) {
       return {
         ok: true,
         kind: "second-step",
-        twoFactorToken: spent.twoFactorToken,
+        twoFactorToken: started.twoFactorToken,
       };
     }
-    // NOTE: fazer-ai/projects#1053. The same proof drops a password an invite's link set with no code, and
-    // the passkeys and second step added under it, before the route looks for a second step.
-    if (passwordUnproven) {
-      await revokeBeforeProof(user.id);
-      const dropped = await prisma.$transaction((tx) =>
-        dropUnprovenCredentials(tx, user.id),
-      );
-      if (dropped) {
-        await cutUnprovenAccess(user.id);
-        return { ok: true, kind: "existing", user, passwordHash: null };
-      }
-      // NOTE: another proof landed first, and the person may have turned the second step on since.
-      if (await isTwoFactorEnabled(user.id)) {
-        return {
-          ok: true,
-          kind: "second-step",
-          twoFactorToken: await startSecondStep(),
-        };
-      }
-    }
-    return { ok: true, kind: "existing", user, passwordHash };
+    return { ok: true, kind: "existing", user, passwordHash: started.hash };
   };
 
   const signedIn = await signInExisting();

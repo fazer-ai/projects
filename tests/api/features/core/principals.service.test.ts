@@ -58,7 +58,7 @@ describe("updateAgent", () => {
     resetPrismaMocks();
   });
 
-  test("reads the preimage with FOR UPDATE inside the transaction, never through an unlocked lookup", async () => {
+  test("reads the preimage under the row's lock inside the transaction, never through an unlocked lookup", async () => {
     mockQueryRaw.mockResolvedValue([agent] as never);
     mockUpdate.mockResolvedValue({ ...mockUser, ...agent, name: "Renamed" });
 
@@ -71,7 +71,7 @@ describe("updateAgent", () => {
 
     expect(updated?.name).toBe("Renamed");
     // NOTE: a `findFirst` here would be the unlocked read that let two concurrent patches record
-    // the same `before`. The locked read is the only one, and it is `FOR UPDATE`.
+    // the same `before`. The locked read is the only one, and it is `FOR NO KEY UPDATE`.
     expect(mockFindFirst).not.toHaveBeenCalled();
     expect(mockQueryRaw).toHaveBeenCalledTimes(1);
     const [strings, ...values] = mockQueryRaw.mock.calls[0] as [
@@ -82,7 +82,7 @@ describe("updateAgent", () => {
     // NOTE: the owner is part of the locked WHERE (fazer-ai/projects#80): someone else's agent is
     // never locked, read or written.
     expect(sql).toMatch(
-      /FROM users WHERE id = \? AND kind = 'AGENT' AND owner_id = \? FOR UPDATE/,
+      /FROM users WHERE id = \? AND kind = 'AGENT' AND owner_id = \? FOR NO KEY UPDATE/,
     );
     expect(values).toEqual([9n, 1n]);
 

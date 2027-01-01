@@ -1,7 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
+import pg from "pg";
 import { createAgent } from "@/api/features/core/principals/principals.service";
 import config from "@/config";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
+import { until } from "@/tests/utils/poll";
 import {
   createHuman,
   json,
@@ -126,5 +128,39 @@ describeIntegration("agents per person", () => {
     const refused = await racing;
     expect(refused.status).toBe(409);
     expect(await liveAgents(ana.id)).toBe(3);
+  });
+
+  // NOTE: fazer-ai/projects#1690. Issuing a key holds the owner and the agent by id (`holdIssuingSession`),
+  // here in two steps, so the reactivation lands in between: taking the agent first, it deadlocks.
+  test("a reactivation that crosses a key being issued waits for it, and both go through", async () => {
+    const ana = await person("ana");
+    const { id } = (await (await create(ana.headers, "ana-b")).json()) as {
+      id: string;
+    };
+    expect((await setActive(ana.headers, id, false)).status).toBe(200);
+    const issuer = new pg.Client({
+      connectionString: process.env.MIGRATION_DATABASE_URL,
+    });
+    await issuer.connect();
+    try {
+      const hold = (user: string) =>
+        issuer.query("SELECT 1 FROM users WHERE id = $1 FOR SHARE", [user]);
+      await issuer.query("BEGIN");
+      await hold(ana.id.toString());
+      const { rows } = await issuer.query("SELECT pg_backend_pid() AS pid");
+      const back = setActive(ana.headers, id, true);
+      await until("the reactivation to wait", async () => {
+        const [row] = await prisma.$queryRawUnsafe<{ n: bigint }[]>(
+          `SELECT count(*) AS n FROM pg_stat_activity WHERE ${Number(rows[0].pid)} = ANY(pg_blocking_pids(pid))`,
+        );
+        return (row?.n ?? 0n) > 0n;
+      });
+      await hold(id);
+      await issuer.query("COMMIT");
+      expect((await back).status).toBe(200);
+    } finally {
+      await issuer.end();
+    }
+    expect(await liveAgents(ana.id)).toBe(2);
   });
 });

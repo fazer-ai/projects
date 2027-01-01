@@ -7,7 +7,6 @@ import {
   test,
 } from "bun:test";
 import { Elysia } from "elysia";
-import pg from "pg";
 import {
   GoogleRegistrationDisabledError,
   upsertGoogleUser,
@@ -35,6 +34,7 @@ import {
   sessionCookieFor,
   withCookie,
 } from "./helpers/principals";
+import { whileWriting } from "./helpers/while-writing";
 
 // NOTE: fazer-ai/projects#1685. What a sign-up and a proof of address read before their transaction and
 // has changed by the time it runs: the invite revoked, the code spent by a refused activation, a key
@@ -56,44 +56,6 @@ const minter = new Elysia().use(authPlugin).post("/mint", (context) => {
     hash,
   );
 });
-
-// NOTE: a write another request has not committed yet: `race` starts the request under test, waits until it
-// is stopped by the write (or answered, which is the defect), and commits.
-async function whileWriting<T>(
-  sql: string,
-  values: unknown[],
-  start: () => Promise<T>,
-): Promise<{ answer: T; waited: boolean }> {
-  const writer = new pg.Client({
-    connectionString: process.env.MIGRATION_DATABASE_URL,
-  });
-  await writer.connect();
-  try {
-    await writer.query("BEGIN");
-    const { rowCount } = await writer.query(sql, values);
-    expect(rowCount).toBe(1);
-    const { rows } = await writer.query("SELECT pg_backend_pid() AS pid");
-    let done = false;
-    const running = start().finally(() => {
-      done = true;
-    });
-    running.catch(() => {});
-    let waited = false;
-    await until("the request to wait or answer", async () => {
-      const { rows: blocked } = await prisma
-        .$queryRawUnsafe<{ n: bigint }[]>(
-          `SELECT count(*) AS n FROM pg_stat_activity WHERE ${Number(rows[0].pid)} = ANY(pg_blocking_pids(pid))`,
-        )
-        .then((result) => ({ rows: result }));
-      waited = (blocked[0]?.n ?? 0n) > 0n;
-      return waited || done || undefined;
-    });
-    await writer.query("COMMIT");
-    return { answer: await running, waited };
-  } finally {
-    await writer.end();
-  }
-}
 
 describeIntegration(
   "a sign-up through an invite that changes meanwhile",

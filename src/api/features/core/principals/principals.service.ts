@@ -728,8 +728,14 @@ export async function updateAgent(
     // concurrent patches both see the same `before`: A→B and B→C would be recorded as A→B and
     // A→C, and the second audit row would describe a change that never happened. An unlocked read
     // inside the transaction keeps the race (READ COMMITTED shows the pre-update row until the
-    // other writer commits); `FOR UPDATE` is what makes the second reader wait for the first
+    // other writer commits); the lock is what makes the second reader wait for the first
     // writer, so its `before` is the first writer's `after`.
+    // NOTE: fazer-ai/projects#1690. A reactivation counts the owner's agents under the owner's row, so it takes
+    // both at once and by id, the order of `holdIssuingSession` and of a member's removal.
+    if (patch.deactivated === false)
+      await tx.$queryRaw`
+        SELECT id FROM users WHERE id = ${ownerId} OR (id = ${id} AND owner_id = ${ownerId})
+        ORDER BY id FOR NO KEY UPDATE`;
     const existing = await lockAgentForUpdate(tx, id, ownerId);
     if (!existing) return null;
     // NOTE: Only what actually differs from the locked preimage goes into the write. A patch that
@@ -907,7 +913,7 @@ async function lockAgentForUpdate(
            deactivated_at AS "deactivatedAt", created_at AS "createdAt"
     FROM users
     WHERE id = ${id} AND kind = 'AGENT' AND owner_id = ${ownerId}
-    FOR UPDATE
+    FOR NO KEY UPDATE
   `;
   return rows[0] ?? null;
 }
