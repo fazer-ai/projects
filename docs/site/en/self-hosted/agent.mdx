@@ -251,16 +251,22 @@ An installation made before the script (no `PROJECTS_IMAGE` in `.env`) refuses t
 
 See [Update](./updates.mdx).
 
-**Going back.** The script has no command for it.
+**Going back.** Use the same `update`, with the previous version. When the new version does not start, its error ends with the full command.
 
 Get the person's agreement before any step. Say which version you are going back to, that the app is down during the change, and that the database keeps the newer version's migrations.
 
-With the person's agreement:
+With the person's agreement, run the command the error showed. To go back later, build it from the `in use before this update` line of the newer update:
 
-1. In the `.env` of `~/projects`, set `PROJECTS_VERSION` to the previous tag the `updated from` line showed. If the update changed the image, set `PROJECTS_IMAGE` to the image in parentheses.
-2. Run `docker compose up -d --wait` in that folder.
+```bash
+ssh <host> '~/fazer-ai-projects-pro/deploy/projects.sh update --version <PREVIOUS>'   # Pro
+ssh <host> '~/projects.sh update --version <PREVIOUS>'                                # Free
+```
 
-The database keeps the newer version's migrations, and restoring the pre-update dump is a last resort ([Troubleshooting](./troubleshooting.mdx)).
+If either version uses the person's own image, add `--image` with the image in parentheses on that line. For a tag with a suffix, pass its base in `--version` and the full tag in `--tag`.
+
+**Check:** The command ends with `updated from`. Do not edit the tag in `.env` by hand: the older version would run with the newer Compose files, and an update to a later release would refuse them as edited.
+
+Restoring the pre-update dump is a last resort ([Troubleshooting](./troubleshooting.mdx)).
 
 ## When a check fails
 

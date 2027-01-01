@@ -41,7 +41,7 @@ Se o script parar, veja [Solução de problemas](./troubleshooting.mdx).
 <details>
 <summary>Numa instalação que já roda</summary>
 
-Rode o update com a tag da base, o nome da sua imagem e a tag do build. A linha `updated from` do fim mostra a imagem anterior, para voltar à mão se precisar.
+Rode o update com a tag da base, o nome da sua imagem e a tag do build. Para voltar, veja [Solução de problemas](./troubleshooting.mdx#voltar-para-a-versão-anterior).
 
 ```bash
 ~/fazer-ai-projects-pro/deploy/projects.sh update --version vX.Y.Z --image registry.example.com/minha-empresa/projects --tag vX.Y.Z-minha.1
@@ -66,6 +66,12 @@ Para instalar em outro servidor, envie a imagem a um registry privado seu. Se fi
 
 ```bash
 docker login registry.example.com && docker push "$IMAGEM"
+```
+
+Esse login vale só para a máquina do build. No servidor, entre também, com o mesmo usuário que roda o script, antes da instalação ou do update:
+
+```bash
+docker login registry.example.com
 ```
 
 </details>

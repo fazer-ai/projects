@@ -212,15 +212,25 @@ Continue atualizando essa instalação como antes. O passo a passo está em [Atu
 
 ## Voltar para a versão anterior
 
-O script não tem comando para voltar. Para voltar à versão anterior:
+Se a versão nova não subir, o erro do update termina com o comando que volta, pronto para copiar.
 
-1. Em `~/projects`, troque no `.env` o `PROJECTS_VERSION` pela tag anterior, indicada na linha `updated from` do update.
-2. Se o update trocou a imagem, reponha também o `PROJECTS_IMAGE` com a imagem anterior, indicada entre parênteses na mesma linha.
-3. Suba os serviços com o comando abaixo.
+Para voltar depois, rode o update com a versão anterior. O update mais novo mostrou qual era na linha `in use before this update`.
+
+No Pro:
 
 ```bash
-docker compose up -d --wait
+~/fazer-ai-projects-pro/deploy/projects.sh update --version vX.Y.Z
 ```
+
+No Free:
+
+```bash
+~/projects.sh update --version vX.Y.Z
+```
+
+O script faz o backup do banco, repõe os arquivos do Compose e a tag daquela versão e sobe os serviços. Deu certo se a última linha tem `updated from`.
+
+Se uma das duas versões usa uma imagem sua, acrescente `--image` com a imagem que aparece entre parênteses nessa linha. Para uma tag como `vX.Y.Z-minha.1`, ponha `vX.Y.Z` no `--version` e a tag inteira no `--tag`.
 
 <details>
 <summary>O que voltar não desfaz</summary>

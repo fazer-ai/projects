@@ -251,16 +251,22 @@ Uma instalação feita antes do script (sem `PROJECTS_IMAGE` no `.env`) recusa o
 
 Mais em [Atualizar](./updates.mdx).
 
-**Voltar versão:** o script não tem comando para isso.
+**Voltar versão:** use o mesmo `update`, com a versão anterior. Quando a versão nova não sobe, o erro termina com o comando inteiro.
 
 Peça o acordo da pessoa antes de qualquer passo. Diga para qual versão vai voltar, que o app fica fora do ar durante a troca e que o banco mantém as migrações da versão nova.
 
-Com o acordo da pessoa:
+Com o acordo da pessoa, rode o comando que o erro mostrou. Para voltar depois, monte-o com a linha `in use before this update` do update mais novo:
 
-1. No `.env` de `~/projects`, troque o `PROJECTS_VERSION` pela tag anterior que a linha `updated from` mostrou. Se o update trocou a imagem, troque o `PROJECTS_IMAGE` pela imagem entre parênteses.
-2. Rode `docker compose up -d --wait` nessa pasta.
+```bash
+ssh <host> '~/fazer-ai-projects-pro/deploy/projects.sh update --version <ANTERIOR>'   # Pro
+ssh <host> '~/projects.sh update --version <ANTERIOR>'                                # Free
+```
 
-O banco mantém as migrações da versão nova, e restaurar o dump anterior é o último recurso ([Solução de problemas](./troubleshooting.mdx)).
+Se uma das duas versões usa uma imagem da própria pessoa, acrescente `--image` com a imagem entre parênteses nessa linha. Para uma tag com sufixo, passe a base no `--version` e a tag inteira no `--tag`.
+
+**Checagem:** o comando termina com `updated from`. Não troque a tag à mão no `.env`: a versão antiga rodaria com os arquivos do Compose da nova, e um update para uma versão mais nova os recusaria como editados.
+
+Restaurar o dump anterior é o último recurso ([Solução de problemas](./troubleshooting.mdx)).
 
 ## Quando uma checagem falha
 

@@ -15,6 +15,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -64,6 +65,7 @@ case "$1" in
           *Status*) echo "$status $n" ;;
           *) echo "$n" ;;
         esac ;;
+      *Health*) cat "$F/app-state" 2>/dev/null || echo "running healthy" ;;
       *Labels*) cat "$F/label" ;;
       *Mounts*) cat "$F/mount" ;;
       *Config.Image*) cat "$F/app-image" ;;
@@ -103,7 +105,9 @@ case "$*" in
   "ps -a -q caddy") echo caddyid ;;
   "logs --tail"*) echo "caddy: bad Caddyfile, setup?token=tok-SECRET" ;;
   "ps -q app") cat "$F/running-app" 2>/dev/null || true ;;
-  "exec -T app wget"*) echo '{"status":"ok","db":{"ok":true}}' ;;
+  "exec -T app wget"*)
+    if test -e "$F/health"; then grep . "$F/health"; exit $?; fi
+    echo '{"status":"ok","db":{"ok":true}}' ;;
   "up "*) test ! -e "$F/up-fails" || exit 1
     if test -e "$F/hold-up"; then rm "$F/hold-up"; exec bash "$F/hold"; fi
     if test -e "$F/caddy-fails" && grep -q '^COMPOSE_FILE=.*caddy' .env; then exit 1; fi
@@ -1263,8 +1267,9 @@ describe("projects.sh update", () => {
       { env: { PROJECTS_VERSION: "v1.25.0" } },
     );
     expect(r.code).toBe(1);
-    expect(r.err).toContain("run `unset PROJECTS_VERSION`");
-    expect(r.err).not.toContain("v1.25.0");
+    const [cause] = r.err.split("To go back to");
+    expect(cause).toContain("run `unset PROJECTS_VERSION`");
+    expect(cause).not.toContain("v1.25.0");
   });
 
   test("an exported DOMAIN equal to .env's is accepted, and another one is refused", () => {
@@ -1503,6 +1508,169 @@ describe("projects.sh update", () => {
     );
     expect(before).toBeGreaterThan(-1);
     expect(before).toBeLessThan(r.out.indexOf("applying v1.26.0-mine.1"));
+  });
+
+  // NOTE: fazer-ai/projects#1702. The command is run as printed, by a shell, as a person pastes it.
+  describe("an update whose app does not start shows the command that goes back", () => {
+    const shown = (err: string) => err.match(/^ {2}(bash .*)$/m)?.[1];
+    const paste = (command: string | undefined) => {
+      const file = join(root, "pasted.sh");
+      writeFileSync(file, `${command}\n`);
+      return run([], { script: file });
+    };
+    // NOTE: a release with its own compose.yaml and its own copy of the script, so what comes back is seen
+    // and the update runs on a temporary copy, whose path must not be the one shown.
+    const nextRelease = () => {
+      for (const f of ["compose.yaml", "projects.sh"]) {
+        const file = join(src, "deploy", f);
+        writeFileSync(file, `${readFileSync(file, "utf8")}# v1.27.0\n`);
+      }
+      sh(["git", "commit", "-qam", "r3"], src);
+      sh(["git", "tag", "v1.27.0"], src);
+      sh(["git", "checkout", "-q", "v1.26.0"], src);
+    };
+    const composeOf = (tag: string) =>
+      sh(["git", "show", `${tag}:deploy/compose.yaml`], src);
+    const compose = () => readFileSync(join(dir(), "compose.yaml"), "utf8");
+    const next = (extra: string[] = []) =>
+      run(["update", "--version", "v1.27.0", "--dir", dir(), ...extra]);
+
+    test("which puts back the files, the tag and the image, after a backup, and the next update is not refused", () => {
+      nextRelease();
+      const before = env(dir());
+      writeFileSync(join(fake, "up-fails"), "");
+      const failed = next([
+        "--image",
+        "registry.example.com/mine/projects",
+        "--tag",
+        "v1.27.0-mine.1",
+      ]);
+      expect(failed.code).toBe(1);
+      expect(failed.out).toContain("running deploy/projects.sh of v1.27.0");
+      expect(compose()).toBe(composeOf("v1.27.0"));
+      expect(failed.err).toContain(
+        "To go back to v1.25.0, which was in use before this update (the database keeps the migrations already applied):",
+      );
+      expect(shown(failed.err)).toBe(
+        `bash ${join(realpathSync(src), "deploy", "projects.sh")} update --version v1.25.0 --image harbor.fazer.ai/projects-pro/projects --dir ${dir()}`,
+      );
+      rmSync(join(fake, "up-fails"));
+      writeFileSync(join(fake, "calls"), "");
+      const back = paste(shown(failed.err));
+      expect(back.err).toBe("");
+      expect(back.code).toBe(0);
+      expect(back.calls.some((c) => c.includes("pg_dump"))).toBe(true);
+      expect(compose()).toBe(composeOf("v1.25.0"));
+      expect(env(dir())).toEqual(before);
+      const again = next();
+      expect(again.err).toBe("");
+      expect(again.code).toBe(0);
+      expect(env(dir()).PROJECTS_VERSION).toBe("v1.27.0");
+    });
+
+    test("with the tag and image of one's own build, and the options the update had", () => {
+      const own = ["--image", "registry.example.com/mine/projects"];
+      expect(
+        update([...own, "--tag", "v1.26.0-mine.1", "--no-backup"]).code,
+      ).toBe(0);
+      nextRelease();
+      writeFileSync(join(fake, "up-fails"), "");
+      const failed = next([
+        "--tag",
+        "v1.27.0-mine.1",
+        "--no-backup",
+        "--backup-dir",
+        join(root, "my dumps"),
+      ]);
+      const command = shown(failed.err);
+      expect(command).toContain(
+        "update --version v1.26.0 --tag v1.26.0-mine.1 --image registry.example.com/mine/projects --dir ",
+      );
+      expect(command).toEndWith(
+        `--backup-dir ${join(root, "my")}\\ dumps --no-backup`,
+      );
+      rmSync(join(fake, "up-fails"));
+      expect(paste(command).code).toBe(0);
+      expect(env(dir()).PROJECTS_VERSION).toBe("v1.26.0-mine.1");
+    });
+
+    test("also when the services start and the app does not answer as healthy", () => {
+      for (const answer of ["", '{"status":"error"}']) {
+        writeFileSync(join(fake, "health"), answer);
+        const failed = update(["--no-backup"]);
+        expect(failed.code).toBe(1);
+        expect(shown(failed.err)).toContain("update --version v1.25.0 --dir ");
+        rmSync(join(fake, "health"));
+        expect(paste(shown(failed.err)).code).toBe(0);
+        expect(env(dir()).PROJECTS_VERSION).toBe("v1.25.0");
+      }
+    });
+
+    test("never to a version that was not running as healthy, like the one of an update that failed before", () => {
+      nextRelease();
+      writeFileSync(join(fake, "up-fails"), "");
+      expect(shown(update(["--no-backup"]).err)).toContain("v1.25.0");
+      for (const [state, offered] of [
+        ["restarting unhealthy", false],
+        ["running starting", false],
+        ["running unhealthy", false],
+        ["created ", false],
+        ["exited unhealthy", true],
+        ["running ", true],
+      ] as const) {
+        writeFileSync(join(fake, "app-state"), `${state}\n`);
+        const { err } = next(["--no-backup"]);
+        expect(err).toContain("the services did not become healthy");
+        expect([state, shown(err) !== undefined]).toEqual([state, offered]);
+        expect(err.includes("v1.26.0 was not running as healthy")).toBe(
+          !offered,
+        );
+        const file = join(dir(), ".env");
+        writeFileSync(
+          file,
+          readFileSync(file, "utf8").replace(
+            "PROJECTS_VERSION=v1.27.0",
+            "PROJECTS_VERSION=v1.26.0",
+          ),
+        );
+      }
+    });
+
+    test("not when it only finishes one already in .env, which does not know the version before", () => {
+      writeFileSync(join(fake, "up-fails"), "");
+      expect(shown(update(["--no-backup"]).err)).toBeDefined();
+      const again = update(["--no-backup"]);
+      expect(again.code).toBe(1);
+      expect(again.err).toContain("the services did not become healthy");
+      expect(again.err).not.toContain("go back");
+    });
+
+    test("on the Free, by the script it ran, in a folder with a space in its name", () => {
+      const folder = join(home, "my projects");
+      const script = join(root, "free tools", "projects.sh");
+      mkdirSync(join(root, "free tools"));
+      writeFileSync(script, readFileSync(SCRIPT));
+      mkdirSync(join(fake, "raw"));
+      for (const f of FILES)
+        writeFileSync(join(fake, "raw", f), readFileSync(join(DEPLOY, f)));
+      const args = (version: string) => ["--version", version, "--dir", folder];
+      expect(
+        run(
+          ["install", ...args("v1.25.0"), "--domain", "projects.example.com"],
+          { script },
+        ).code,
+      ).toBe(0);
+      writeFileSync(join(fake, "up-fails"), "");
+      const failed = run(["update", ...args("v1.26.0"), "--no-backup"], {
+        script,
+      });
+      expect(shown(failed.err)).toBe(
+        `bash ${realpathSync(script).replace(" ", "\\ ")} update --version v1.25.0 --dir ${folder.replace(" ", "\\ ")} --no-backup`,
+      );
+      rmSync(join(fake, "up-fails"));
+      expect(paste(shown(failed.err)).code).toBe(0);
+      expect(env(folder).PROJECTS_VERSION).toBe("v1.25.0");
+    });
   });
 
   test("an update already written to .env is finished by running it again, not reported as done", () => {

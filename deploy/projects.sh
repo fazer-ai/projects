@@ -408,13 +408,46 @@ check_override_listed() {
   fi
 }
 
+# NOTE: what an update that does not start adds to its error: the command that puts back the version in
+# use before it, with that release's Compose files. Empty everywhere else.
+GO_BACK=""
+go_back_hint() {
+  local base=$1 current=$2 image=$3 script cmd
+  script=${SCRIPT_PATH:-projects.sh}
+  # NOTE: an update on the release's own copy of this script (run_pinned) runs from a file already gone by then.
+  test -z "$REPO" || script=$REPO/deploy/projects.sh
+  cmd="bash $(printf '%q' "$script") update --version $base"
+  test "$current" = "$base" || cmd="$cmd --tag $current"
+  if test "$current" != "$base" || test "$image" != "$(default_image)" || { test -n "$IMAGE" && test "$IMAGE" != "$image"; }; then
+    cmd="$cmd --image $(printf '%q' "$image")"
+  fi
+  cmd="$cmd --dir $(printf '%q' "$DIR")"
+  test -z "$BACKUP_DIR" || cmd="$cmd --backup-dir $(printf '%q' "$BACKUP_DIR")"
+  test -z "$NO_BACKUP" || cmd="$cmd --no-backup"
+  printf '\nTo go back to %s, which was in use before this update (the database keeps the migrations already applied):\n  %s' "$current" "$cmd"
+}
+
+# NOTE: an app that is there and not healthy: .env names a version that did not start, like the one of an update
+# that failed before this one. One that was stopped, or whose state cannot be read, tells nothing.
+app_is_failing() {
+  local id state
+  id=$(dc ps -a -q app 2>/dev/null) && test -n "$id" || return 1
+  state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' "$id" </dev/null 2>/dev/null) ||
+    return 1
+  case $state in
+    "running healthy" | "running ") return 1 ;;
+    created* | restarting* | running*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 health() {
   local out
   out=$(dc exec -T app wget -qO- http://127.0.0.1:3000/api/health 2>/dev/null) ||
-    die "the app did not answer /api/health ($LOGS_HINT)"
+    die "the app did not answer /api/health ($LOGS_HINT)$GO_BACK"
   case $out in
     *'"status":"ok"'*) say "$out" ;;
-    *) die "/api/health answered without \"status\":\"ok\": $out" ;;
+    *) die "/api/health answered without \"status\":\"ok\": $out$GO_BACK" ;;
   esac
 }
 
@@ -464,7 +497,7 @@ start() {
   pull_missing
   step "starting"
   dc up -d --wait --remove-orphans ||
-    die "the services did not become healthy${START_HINT-" (docker compose ps, $LOGS_HINT). After fixing the cause, ${unset_first}finish with: cd $DIR && docker compose up -d --wait"}"
+    die "the services did not become healthy${START_HINT-" (docker compose ps, $LOGS_HINT). After fixing the cause, ${unset_first}finish with: cd $DIR && docker compose up -d --wait"}$GO_BACK"
   health
   warn_shell
 }
@@ -906,12 +939,18 @@ cmd_update() {
 
   # NOTE: no copy of the files in use: compose.yaml and compose.caddy.yaml were just checked to be
   # the release's own, a Caddyfile is never replaced, and .env only gets PROJECTS_VERSION (and
-  # PROJECTS_IMAGE with --image), whose values before are printed here, to go back by hand when the
-  # new version does not start and the closing line never comes, and ATTACHMENTS_ENABLED=false when
-  # nothing says how attachments run, which an older release ignores.
+  # PROJECTS_IMAGE with --image), and ATTACHMENTS_ENABLED=false when nothing says how attachments run,
+  # which an older release ignores. The values before are printed here, and in the command that goes
+  # back when the new version does not start, since the closing line never comes then.
   local image_before
   image_before=$(env_get PROJECTS_IMAGE)
   say "in use before this update: $current ($image_before)"
+  if app_is_failing; then
+    GO_BACK="
+$current was not running as healthy before this update either, so it is not one to go back to. Find the last version that worked in the output of the earlier update, and pass it to projects.sh update --version."
+  else
+    GO_BACK=$(go_back_hint "$base" "$current" "$image_before")
+  fi
   step "applying $target"
   test -e Caddyfile || cp "$r/Caddyfile" .
   cp "$r/compose.yaml" "$r/compose.caddy.yaml" "$r/.env.example" .

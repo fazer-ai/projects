@@ -41,7 +41,7 @@ If the script stops, see [Troubleshooting](./troubleshooting.mdx).
 <details>
 <summary>On an installation that already runs</summary>
 
-Run the update with the base release tag, your image name, and the build tag. The closing `updated from` line shows the previous image, so you can go back by hand if needed.
+Run the update with the base release tag, your image name, and the build tag. To go back, see [Troubleshooting](./troubleshooting.mdx#go-back-to-the-previous-version).
 
 ```bash
 ~/fazer-ai-projects-pro/deploy/projects.sh update --version vX.Y.Z --image registry.example.com/minha-empresa/projects --tag vX.Y.Z-minha.1
@@ -66,6 +66,12 @@ To install on another server, push the image to your own private registry. If yo
 
 ```bash
 docker login registry.example.com && docker push "$IMAGEM"
+```
+
+That login covers only the machine that builds. On the server, sign in too, with the same user that runs the script, before the install or the update:
+
+```bash
+docker login registry.example.com
 ```
 
 </details>
