@@ -144,6 +144,14 @@ Confira a versão em uso em **Configurações**, na seção **Sobre**, e escolha
 
    Deu certo se imprime `app and database match`. Se não imprimir, confira os dois nomes. Se o seu app usa um banco fora do contêiner do Postgres da instalação, pare aqui, porque estes passos copiariam o banco errado.
 
+   Agora veja onde o app guarda os arquivos de exportações e importações.
+
+   ```bash
+   docker exec "$APP" printenv EXPORTS_DIR
+   ```
+
+   Se imprimir `/app/storage/exports`, siga em frente. Se imprimir outra pasta ou nada, a instalação nova não encontra esses arquivos. Em **Configurações**, na parte **Exportar e importar**, termine as importações em andamento e baixe as exportações de que ainda precisa antes de seguir.
+
 2. Baixe o script no Free ou faça o clone no Pro como em [Instalar](./docker-compose.mdx), mas use o comando abaixo para gravar os arquivos sem subir os serviços, com o domínio de hoje e a tag escolhida. O comando é o do Pro, no Free troque o caminho do script por `~/projects.sh`.
 
    ```bash
@@ -176,7 +184,7 @@ Confira a versão em uso em **Configurações**, na seção **Sobre**, e escolha
    )
    ```
 
-   Deu certo se imprime `configuration copied`. O comando não copia configurações vazias do Coolify. Se você deixou `UPDATE_CHECK_URL` vazio para desligar o aviso de versão nova, ponha a linha `UPDATE_CHECK_URL=` no `.env`.
+   Deu certo se imprime `configuration copied`. O comando não copia configurações vazias do Coolify. Se você deixou `UPDATE_CHECK_URL` vazio para desligar o aviso de versão nova, ponha a linha `UPDATE_CHECK_URL=` no `.env`. Faça o mesmo com `API_CORS_ORIGINS=` se você o deixou vazio para nenhum outro site chamar a API pelo navegador.
 
    Ele também deixa de fora o `CORS_ORIGIN` e os endereços do banco. Se você tinha outros endereços no `CORS_ORIGIN`, escreva-o de novo no `.env`. Se o seu app usava o papel `projects_app` no banco, leia [Leaving the Coolify stack](https://github.com/fazer-ai/projects/blob/main/docs/self-hosting.md#leaving-the-coolify-stack), em inglês, antes do passo 5, porque ele precisa ser criado de novo.
 

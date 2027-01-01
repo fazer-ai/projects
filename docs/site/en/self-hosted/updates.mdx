@@ -144,6 +144,14 @@ Check the running version in **Settings**, under **About**, and choose the tag f
 
    It worked if it prints `app and database match`. If it doesn't, check both names. If your app uses a database outside the installation's Postgres container, stop here, because these steps would copy the wrong database.
 
+   Now see where the app keeps the files of exports and imports.
+
+   ```bash
+   docker exec "$APP" printenv EXPORTS_DIR
+   ```
+
+   If it prints `/app/storage/exports`, go on. If it prints another folder or nothing, the new installation won't find those files. In **Settings**, under **Export and import**, finish the imports in progress and download the exports you still need before going on.
+
 2. Download the script on Free or clone the repository on Pro as shown in [Install](./docker-compose.mdx), then use the command below with your current domain and the tag you chose to write the files without starting any services. The command is for Pro. On Free, replace the script path with `~/projects.sh`.
 
    ```bash
@@ -176,7 +184,7 @@ Check the running version in **Settings**, under **About**, and choose the tag f
    )
    ```
 
-   It worked if it prints `configuration copied`. The command skips settings that are empty in Coolify. If you left `UPDATE_CHECK_URL` empty to turn off the new version notice, add the line `UPDATE_CHECK_URL=` to `.env`.
+   It worked if it prints `configuration copied`. The command skips settings that are empty in Coolify. If you left `UPDATE_CHECK_URL` empty to turn off the new version notice, add the line `UPDATE_CHECK_URL=` to `.env`. Do the same with `API_CORS_ORIGINS=` if you left it empty so that no other site could call the API from the browser.
 
    It also leaves out `CORS_ORIGIN` and the database addresses. If you had other addresses in `CORS_ORIGIN`, write it again in `.env`. If your app connected with the `projects_app` role, read [Leaving the Coolify stack](https://github.com/fazer-ai/projects/blob/main/docs/self-hosting.md#leaving-the-coolify-stack) before step 5, because the role has to be created again.
 
