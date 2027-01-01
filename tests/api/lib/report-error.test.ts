@@ -32,7 +32,7 @@ test("a 503 and a 401 are answers, except where nobody gets one: work that is lo
 });
 
 test("a Prisma error keeps its code, a network one too, and a code of no known form stays out", async () => {
-  const codes = ["P2010", "ECONNREFUSED", "EAI_AGAIN", "ana@example.com", "E1"];
+  const codes = ["P2010", "ECONNREFUSED", "EAI_AGAIN", "ana@example.com", "e1"];
   const events = await eventsOf(async () => {
     for (const code of codes)
       reportError(
@@ -44,11 +44,11 @@ test("a Prisma error keeps its code, a network one too, and a code of no known f
       );
   });
   expect(events.map((event) => event.exception?.values?.[0]?.value)).toEqual([
-    "Prisma error P2010",
-    "Prisma error ECONNREFUSED",
-    "Prisma error EAI_AGAIN",
-    "Prisma error",
-    "Prisma error",
+    "Prisma error P2010 (message withheld)",
+    "Prisma error ECONNREFUSED (message withheld)",
+    "Prisma error EAI_AGAIN (message withheld)",
+    "(message withheld)",
+    "(message withheld)",
   ]);
 });
 

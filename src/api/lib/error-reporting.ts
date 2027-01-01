@@ -7,6 +7,7 @@ import {
   ServiceUnavailableError,
 } from "@/api/lib/errors";
 import logger from "@/api/lib/logger";
+import { currentRequest } from "@/api/lib/request-scope";
 import config from "@/config";
 
 // NOTE: Server half of error reporting, see docs/error-reporting.md. Off (no SENTRY_DSN), the SDK
@@ -113,16 +114,20 @@ export function routeTemplate(
 // NOTE: `route` is the path as registered (`/api/x/:id`) or, for what no request started, a fixed name
 // ("photos sweep"), never the address requested: a segment of it can be a token. A database briefly away is
 // no defect here, since a request answers 503 and a pass runs again, and neither is a 503 or a 401 of the
-// app's own. `lost` is for what nothing runs again, which is reported whatever the error.
+// app's own. `lost` is for what nothing runs again, which is reported whatever the error. With no context it
+// is the request being served, for a route that catches its own failure, and none out of one.
 export function reportError(
   error: unknown,
-  context: { route: string; method?: string; tool?: string; lost?: boolean },
+  context:
+    | { route: string; method?: string; tool?: string; lost?: boolean }
+    | undefined = currentRequest(),
 ) {
-  if (!context.lost && (isAnswer(error) || isTransientDatabaseError(error)))
+  if (!context?.lost && (isAnswer(error) || isTransientDatabaseError(error)))
     return;
+  if (!context) return report(error, {});
   const { route, method, tool } = context;
   report(error, {
-    path: route,
+    path: route || "unmatched",
     ...(method ? { method } : {}),
     ...(tool ? { tool } : {}),
   });
@@ -148,12 +153,16 @@ export function reportJobError(
   });
 }
 
-function report(error: unknown, tags: Record<string, string>) {
+function report(
+  error: unknown,
+  tags: Record<string, string>,
+  how: { uncaught?: boolean } = {},
+) {
   if (!sdk) return;
   const Sentry = sdk;
   Sentry.withScope((scope) => {
     scope.setTags(tags);
-    Sentry.captureException(redactForReport(error));
+    Sentry.captureException(redactForReport(error, how));
   });
 }
 
@@ -168,7 +177,8 @@ async function reportCrash(error: unknown) {
       "the process is ending on an error nothing caught\n%s",
       errorText(error),
     );
-    if (!isAnswer(error)) report(error, { process: "crash" });
+    if (!isAnswer(error))
+      report(error, { process: "crash" }, { uncaught: true });
     await closeErrorReporting();
   } finally {
     process.exit(1);

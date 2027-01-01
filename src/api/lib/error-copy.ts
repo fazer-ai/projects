@@ -1,11 +1,48 @@
+import { MESSAGE_WITHHELD } from "@/api/lib/error-scrub";
+
 // NOTE: what the error service's SDK is given, on the server and in the browser, is a copy of the error and
 // never the error itself (docs/error-reporting.md). The SDK reads the calls out of the text of the stack,
 // where the message is repeated, and takes a line of it for a call: a sentence would travel as the name of
 // a function or of a file, which no filter of the event can tell from a real one.
 
-import { PRISMA_LABEL } from "@/api/lib/error-scrub";
-
 export const PRISMA_ERROR = /^PrismaClient\w*Error$/;
+const DATABASE_CODE = /^[A-Z0-9_]{1,40}$/;
+
+// NOTE: these two say only that a query failed, so the code of Postgres goes with them. Any other code of
+// Prisma already names the failure (P2021, a table that does not exist).
+const SAYS_ONLY_FAILED = new Set(["P2010", "P2039"]);
+
+const codeAmong = (...found: unknown[]) =>
+  found.find(
+    (code): code is string =>
+      typeof code === "string" && DATABASE_CODE.test(code),
+  );
+
+// NOTE: what the database answered, out of an error of Prisma or of its driver. Measured on Prisma 7.10 with
+// adapter-pg: a failed COMMIT throws the DriverAdapterError itself, and any other query a Prisma error that
+// keeps it under `meta`, whose own code may be only P2010 or P2039, "the query failed". The payload is a
+// plain object, with the code of Postgres under `originalCode`. Code that uses `pg` with no Prisma gets its
+// DatabaseError, which has the code itself and "error" for a name.
+export function databaseFailure(error: Error) {
+  const prisma = PRISMA_ERROR.test(error.name);
+  const direct = error.constructor?.name === "DatabaseError";
+  if (!prisma && !direct && error.name !== "DriverAdapterError") return null;
+  const { code, meta } = error as {
+    code?: unknown;
+    meta?: { driverAdapterError?: { cause?: unknown } };
+  };
+  const held = prisma ? meta?.driverAdapterError?.cause : error.cause;
+  const payload = (direct ? error : held) as
+    | { originalCode?: unknown; code?: unknown; originalMessage?: unknown }
+    | null
+    | undefined;
+  return {
+    prismaCode: prisma ? codeAmong(code) : undefined,
+    code: codeAmong(payload?.originalCode, payload?.code),
+    message: direct ? error.message : payload?.originalMessage,
+  };
+}
+
 // NOTE: how many errors one report carries besides its own, causes and the `errors` of an AggregateError
 // together. The SDK sends no more than that.
 const MAX_LINKED = 5;
@@ -84,23 +121,39 @@ function copyOfValue(value: unknown, how: string, at?: Place): Error {
 }
 
 // NOTE: the class, the message (which the scrub cuts, error-scrub.ts), the calls and the errors it carries,
-// each copied the same way. A Prisma error's message quotes the query it failed on, arguments included, so
-// it keeps only its code and loses its causes.
+// each copied the same way. The message of a database error quotes the query it failed on, arguments included,
+// or the row, so it keeps only its codes and loses its causes. `uncaught` withholds every message: nobody
+// foresaw the error, so nothing says that its text follows the rule of this app, whatever its class.
 export function redactForReport(
   error: unknown,
-  { how = "a value was thrown", at }: { how?: string; at?: Place } = {},
+  {
+    how = "a value was thrown",
+    at,
+    uncaught = false,
+  }: { how?: string; at?: Place; uncaught?: boolean } = {},
 ): Error {
   const left = { count: MAX_LINKED };
   const copy = (value: unknown): Error => {
     if (!(value instanceof Error)) return copyOfValue(value, how);
-    if (PRISMA_ERROR.test(value.name)) {
-      const label = `Prisma error ${(value as { code?: unknown }).code}`;
-      return copyOf(value, PRISMA_LABEL.test(label) ? label : "Prisma error");
+    const database = databaseFailure(value);
+    if (database) {
+      const { prismaCode, code } = database;
+      const which = [
+        ...(prismaCode ? [`Prisma error ${prismaCode}`] : []),
+        ...(code && (!prismaCode || SAYS_ONLY_FAILED.has(prismaCode))
+          ? [`database error ${code}`]
+          : []),
+      ].join(", ");
+      return copyOf(value, `${which} ${MESSAGE_WITHHELD}`.trim());
     }
     const { cause, errors } = linkedTo(value);
     const safeCause =
       cause instanceof Error && left.count-- > 0 ? copy(cause) : undefined;
-    const safe = copyOf(value, value.message, safeCause);
+    const safe = copyOf(
+      value,
+      uncaught ? MESSAGE_WITHHELD : value.message,
+      safeCause,
+    );
     const safeErrors: Error[] = [];
     for (const one of errors) {
       if (left.count-- <= 0) break;

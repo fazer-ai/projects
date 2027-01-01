@@ -138,7 +138,7 @@ describe("server error reporting", () => {
       prisma?.exception.values.at(-1)?.stacktrace?.frames.length,
     ).toBeGreaterThan(0);
     expect(prisma?.exception.values.map((v) => v.value)).toEqual([
-      "Prisma error P2009",
+      "Prisma error P2009 (message withheld)",
     ]);
     expect(JSON.stringify(prisma)).not.toContain("leak-458@example.com");
     expect(
@@ -207,13 +207,27 @@ describe("server error reporting", () => {
   });
 
   test.each([
-    ["throw", "boot failed: private-detail", 1],
-    ["reject", "boot failed: private-detail", 1],
-    ["401", "the account no longer exists", 0],
-    ["503", "Service temporarily unavailable", 0],
+    ["throw", "boot failed: private-detail", ["Error (message withheld)"]],
+    ["reject", "boot failed: private-detail", ["Error (message withheld)"]],
+    [
+      "linked",
+      "RangeError: row of private-person refused",
+      [
+        "AggregateError (message withheld)",
+        "RangeError (message withheld)",
+        "TypeError (message withheld)",
+      ],
+    ],
+    [
+      "prisma",
+      "where email is private-email",
+      ["PrismaClientKnownRequestError Prisma error P2002 (message withheld)"],
+    ],
+    ["401", "the account no longer exists", null],
+    ["503", "Service temporarily unavailable", null],
   ])(
-    "an error nothing caught (%s) is logged and reported, and still ends the process",
-    async (how, logged, count) => {
+    "an error nothing caught (%s) is logged whole, reported with no message, and still ends the process",
+    async (how, logged, reported) => {
       received.length = 0;
       const { exitCode, stdout } = await spawn(
         ["bun", "./tests/fixtures/error-reporting/crash.probe.ts", how],
@@ -226,16 +240,62 @@ describe("server error reporting", () => {
       expect(stdout).toContain(logged);
       expect(stdout.match(/the process is ending/g)).toHaveLength(1);
       expect(stdout).toMatch(/\\n +at /);
-      const events = received.flatMap((r) => r.events);
-      expect(events).toHaveLength(count);
+      const events = received.flatMap((r) => r.events) as {
+        release: string;
+        tags: Record<string, string>;
+        exception: {
+          values: {
+            type: string;
+            value: string;
+            stacktrace?: { frames: unknown[] };
+          }[];
+        };
+      }[];
+      expect(events).toHaveLength(reported ? 1 : 0);
       expect(JSON.stringify(events)).not.toContain("private-");
-      if (count)
-        expect(events[0]).toMatchObject({
-          tags: { process: "crash" },
-          exception: { values: [{ value: "boot failed: (withheld)" }] },
-        });
+      if (!reported) return;
+      const [event] = events;
+      expect(event?.tags).toEqual({ process: "crash" });
+      expect(event?.release).toBe(`${packageInfo.name}@${packageInfo.version}`);
+      const values = event?.exception.values ?? [];
+      expect(values.map((v) => `${v.type} ${v.value}`).sort()).toEqual(
+        reported,
+      );
+      for (const { stacktrace } of values)
+        expect(stacktrace?.frames.length).toBeGreaterThan(0);
     },
   );
+
+  test("a handler that answers 500 itself is identified by its request, and what the request left behind is not", async () => {
+    received.length = 0;
+    const { exitCode, stdout, stderr } = await spawn(
+      ["bun", "./tests/fixtures/error-reporting/request.probe.ts"],
+      { SENTRY_DSN: `http://pubkey@127.0.0.1:${ingest.port}/7` },
+    );
+    if (exitCode !== 0) throw new Error(stderr);
+    expect(JSON.parse(stdout.trim().split("\n").at(-1) ?? "")).toEqual([
+      500, 500, 500, 500, 200, 200,
+    ]);
+    const events = received.flatMap((r) => r.events) as {
+      tags?: Record<string, string>;
+      exception: { values: { value: string }[] };
+    }[];
+    expect(JSON.stringify(events)).not.toContain("private-");
+    expect(
+      events
+        .map(({ exception, tags }) => [exception.values[0]?.value, tags ?? {}])
+        .sort(([a], [b]) => String(a).localeCompare(String(b))),
+    ).toEqual([
+      ["early caught", { path: "unmatched", method: "PATCH" }],
+      ["job failed", {}],
+      ["later job failed", {}],
+      ["left behind failed", {}],
+      ["out of a request", {}],
+      ["quick caught", { path: "/api/quick/:token", method: "POST" }],
+      ["slow caught", { path: "/api/slow/:token", method: "GET" }],
+      ["thrown", { path: "/api/thrown/:token", method: "PUT" }],
+    ]);
+  });
 
   test("under bun --hot every error nothing caught is logged once, and the process goes on", async () => {
     received.length = 0;

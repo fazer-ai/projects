@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 import type { Principal } from "@/api/lib/auth";
 import { canonicalAddress, resolveClientIp } from "@/api/lib/clientIp";
+import { reportError } from "@/api/lib/error-reporting";
 import logger from "@/api/lib/logger";
 import {
   runInOrganization,
@@ -133,7 +134,7 @@ export function writeAccessRecord(
 // NOTE: records the access when it is the first of its (credential, IP) in the hour, or always with
 // `always` (a sign-in, which marks the pair all the same). Returns the write so a test can wait for
 // it; callers do not await it. A failed write unmarks the pair, so the next request of the hour tries
-// again.
+// again. Nothing writes a sign-in's again.
 export function recordAccess(
   input: AccessRecordInput,
   options: { now?: Date; always?: boolean } = {},
@@ -159,6 +160,7 @@ export function recordAccess(
         { error, channel: input.channel },
         "access record: write failed",
       );
+      reportError(error, { route: "access record", lost: options.always });
     },
   );
 }

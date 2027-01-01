@@ -1,4 +1,4 @@
-import { linkedTo } from "@/api/lib/error-copy";
+import { databaseFailure, linkedTo } from "@/api/lib/error-copy";
 
 const MAX_LINKED = 10;
 
@@ -18,8 +18,15 @@ export function errorText(
     return typeof error === "object" ? "an object" : String(error);
   const { cause, errors } = linkedTo(error);
   const lines = [withCalls(error)];
+  // NOTE: the code of the database, which the event carries too, and the text it goes with. The message of
+  // some Prisma errors has both already.
+  const database = databaseFailure(error);
+  if (database?.code && !error.message.includes(database.code))
+    lines.push(`database error ${database.code}: ${database.message}`);
   for (const [label, linked] of [
-    ...(cause == null ? [] : [["caused by", cause] as const]),
+    ...(cause == null || (database && !(cause instanceof Error))
+      ? []
+      : [["caused by", cause] as const]),
     ...errors.map((one) => ["one of its errors", one] as const),
   ]) {
     if (left.count-- <= 0) break;

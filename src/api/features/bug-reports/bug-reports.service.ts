@@ -2905,6 +2905,7 @@ export function resolveAwaitingReleaseUntilDone(
           { error, retryInMs: delay },
           "Failed to resolve reports awaiting this version; trying again",
         );
+        reportError(error, { route: "bug reports awaiting release" });
         wait(delay, () => {
           if (deps.stopped?.()) return;
           resolveAwaitingReleaseUntilDone(

@@ -735,12 +735,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // before it, since a refusal counts against the same limit.
   const readAgainAt = useRef(0);
 
+  // NOTE: error events carry the signed-in user's id, and only that (docs/error-reporting.md). Before the
+  // render and not in an effect, which a first screen that breaks never reaches.
+  const acceptUser = useCallback((next: User | null) => {
+    setErrorReportingUser(next?.id ?? null);
+    setUser(next);
+  }, []);
   // NOTE: a session that lapsed (a 401 from anywhere) ends the passkey offer's sign-in too
   // (fazer-ai/projects#633).
   const clearUser = useCallback(() => {
     resetPasskeyOffer();
-    setUser(null);
-  }, []);
+    acceptUser(null);
+  }, [acceptUser]);
   // NOTE: what the tab holds about the person signed in goes when that person changes: signing
   // out, a lapsed session, or another account.
   const signedInId = user?.id;
@@ -767,10 +773,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     [signedInId],
   );
-  // NOTE: error events carry the signed-in user's id, and only that (docs/error-reporting.md).
-  useEffect(() => {
-    setErrorReportingUser(signedInId ?? null);
-  }, [signedInId]);
   // NOTE: fazer-ai/projects#1047. `logout` below has the server forget this browser's push endpoint
   // in its first tick, so the endpoint is read ahead, whatever screen the person signs out from.
   useEffect(() => {
@@ -794,7 +796,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // NOTE: not a settled answer: the boot keeps retrying, as with no answer to /auth/me, so the
       // logout and then the session read run once the connection is back (Codex r24 on #437).
       if (logoutPending() && !(await sendLogout(true))) {
-        setUser(null);
+        acceptUser(null);
         return false;
       }
       // NOTE: a sign-in or a logout that lands while this read is in flight is newer than its answer,
@@ -824,11 +826,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 : "active"
               : "inconclusive",
           );
-          // NOTE: `setUser(data.user ?? null)` (not the prior conditional
+          // NOTE: `acceptUser(data.user ?? null)` (not the prior conditional
           // `if (data.user)`) so a refresh() that observes a logged-out server
           // state clears any stale signed-in client state. The boot path is
           // unaffected (user defaults to null), but refresh() relies on this.
-          setUser(data.user ?? null);
+          acceptUser(data.user ?? null);
           const next: AuthProviders = {};
           if (
             data.providers &&
@@ -903,7 +905,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return false;
       }
     },
-    [applyOrganizations],
+    [acceptUser, applyOrganizations],
   );
 
   const refresh = useCallback(async () => {
@@ -1248,7 +1250,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     suspensionLatch.current = false;
     pendingSuspensionDrop.current = false;
     claimOfflineUser(loggedInUser.id);
-    setUser(loggedInUser);
+    acceptUser(loggedInUser);
     // NOTE: A successful auth means at least one account exists, so first-run
     // setup is necessarily done. Clear the (boot-time) flag so SetupGate stops
     // redirecting to /setup, avoiding a redirect loop right after /setup.
@@ -1293,7 +1295,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearOfflineData(),
       dropBrowserPushSubscriptionForLogout(),
     ]);
-    setUser(null);
+    acceptUser(null);
     sessionGeneration.current += 1;
     setSignInMethods(null);
     setOrganizationRole(null);

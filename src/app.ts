@@ -17,6 +17,7 @@ import {
   registerPublicApiRoutes,
 } from "@/api/lib/public-api-cors";
 import { realtimeConfig } from "@/api/lib/realtime";
+import { requestScope } from "@/api/lib/request-scope";
 import { securityHeaderOptions } from "@/api/lib/security-headers";
 import { serviceWorkerHandler } from "@/api/lib/service-worker";
 import {
@@ -143,6 +144,8 @@ const app = new Elysia({
     maxPayloadLength: realtimeConfig.maxPayloadBytes,
   },
 })
+  // NOTE: first, so every hook and handler below runs in the scope of its request.
+  .use(requestScope)
   .use(
     helmet(
       securityHeaderOptions({

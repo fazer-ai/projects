@@ -24,6 +24,7 @@ import {
 import { OrganizationLimitTargetError } from "@/api/features/plans/organization-limit";
 import { closeOrganizationSockets } from "@/api/features/realtime/realtime.service";
 import type { Principal } from "@/api/lib/auth";
+import { reportError } from "@/api/lib/error-reporting";
 import { translate } from "@/api/lib/i18n";
 import logger from "@/api/lib/logger";
 import { background } from "@/api/lib/shutdown";
@@ -260,12 +261,16 @@ const OPERATOR_PENDING_ACCOUNT_VERIFY = defineTool({
         tx: writeClient(context),
         afterCommit: (work) => {
           context.afterCommit.push(() => {
-            background(
+            background(() =>
               work().catch((error) => {
                 logger.warn(
                   { error, userId: id.toString() },
                   "the work after a pending account's verification failed",
                 );
+                reportError(error, {
+                  route: "pending account verified",
+                  lost: true,
+                });
               }),
             );
           });

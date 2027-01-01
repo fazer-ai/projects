@@ -89,7 +89,7 @@ describe("client error reporting", () => {
       user: Record<string, unknown>;
       breadcrumbs?: unknown;
     };
-    expect(event.exception.values.at(-1)?.value).toBe("probe client boom");
+    expect(event.exception.values.at(-1)?.value).toBe("(message withheld)");
     expect(event.release).toBe("app@1.2.3");
     expect(event.environment).toBe("production");
     expect(event.user).toEqual({ id: "u_42", ip_address: null });
@@ -120,30 +120,187 @@ describe("client error reporting", () => {
     );
   type Values = {
     exception: {
-      values: { value: string; stacktrace?: { frames: object[] } }[];
+      values: {
+        type: string;
+        value: string;
+        stacktrace?: { frames: { lineno: number }[] };
+      }[];
     };
   };
+  const sentValues = () =>
+    (events() as Values[]).map(({ exception }) =>
+      exception.values.map(({ type, value }) => `${type} ${value}`).sort(),
+    );
+  // NOTE: thrown from a line of its own, as the errors of different places are.
+  const errorAt = (line: number, message = "boom") =>
+    Object.assign(new Error(message), {
+      stack: `Error: ${message}\n    at f (https://app.example/a.js:${line}:1)`,
+    });
+  const linesSent = () =>
+    (events() as Values[]).map(
+      ({ exception }) => exception.values[0]?.stacktrace?.frames[0]?.lineno,
+    );
 
   test("what broke before the SDK arrived is sent when it does, once, up to a limit", async () => {
     globalThis.fetch = recordingFetch;
     watchErrors();
-    throwUncaught("first render boom");
-    reject(new Error("effect boom"));
-    dispatchUncaught(new Error("render boom"));
-    for (let i = 0; i < 50; i++) throwUncaught(`again ${i}`);
+    dispatchUncaught(new TypeError("first render of Ana"));
+    reject(new RangeError("effect of Ana"));
+    dispatchUncaught(new SyntaxError("screen of Ana"));
+    for (let line = 1; line <= 50; line++) dispatchUncaught(errorAt(line));
     await startErrorReporting(cfg);
-    throwUncaught("later boom");
+    dispatchUncaught(new ReferenceError("later boom"));
     await stopErrorReporting();
-    const sentValues = (events() as Values[]).map(
-      (e) => e.exception.values.at(-1)?.value,
-    );
-    expect(sentValues).toHaveLength(11);
-    expect(sentValues.slice(0, 3)).toEqual([
-      "first render boom",
-      "effect boom",
-      "render boom",
+    const list = sentValues();
+    expect(list).toHaveLength(11);
+    expect(list.slice(0, 3)).toEqual([
+      ["TypeError (message withheld)"],
+      ["RangeError (message withheld)"],
+      ["SyntaxError (message withheld)"],
     ]);
-    expect(sentValues.at(-1)).toBe("later boom");
+    expect(list.at(-1)).toEqual(["ReferenceError (message withheld)"]);
+  });
+
+  test("no message of an error nothing caught leaves, whatever its class, and the recent error keeps it", async () => {
+    globalThis.fetch = recordingFetch;
+    clearRecentActivity();
+    await startErrorReporting(cfg);
+    const linked = (message: string) =>
+      new TypeError(message, {
+        cause: new AggregateError(
+          [new RangeError("row of Ana refused")],
+          "met Ana today",
+        ),
+      });
+    const thrown = linked("no seat for Ana today");
+    recordException(thrown);
+    dispatchUncaught(thrown);
+    reject(linked("no room for Ana today"));
+    dispatchUncaught(
+      Object.assign(new Error("where name is Ana"), {
+        name: "PrismaClientKnownRequestError",
+        code: "P2002",
+      }),
+    );
+    await stopErrorReporting();
+    expect(JSON.stringify(events())).not.toContain("Ana");
+    const withheld = [
+      "AggregateError (message withheld)",
+      "RangeError (message withheld)",
+      "TypeError (message withheld)",
+    ];
+    expect(sentValues()).toEqual([
+      withheld,
+      withheld,
+      ["PrismaClientKnownRequestError Prisma error P2002 (message withheld)"],
+    ]);
+    expect(recentErrors().map((one) => one.message)).toContain(
+      "TypeError: no seat for Ana today",
+    );
+  });
+
+  test("an error in a loop is one event a minute, and is sent again later", async () => {
+    globalThis.fetch = recordingFetch;
+    let at = 0;
+    watchErrors(() => at);
+    await startErrorReporting(cfg);
+    const loop = () => {
+      for (let turn = 0; turn < 100; turn++) dispatchUncaught(errorAt(1));
+    };
+    loop();
+    at = 59_999;
+    loop();
+    await Bun.sleep(0);
+    expect(linesSent()).toEqual([1]);
+    at = 60_000;
+    loop();
+    await stopErrorReporting();
+    expect(linesSent()).toEqual([1, 1]);
+  });
+
+  test("two defects of one place are two events, although both leave with no message", async () => {
+    globalThis.fetch = recordingFetch;
+    await startErrorReporting(cfg);
+    dispatchUncaught(errorAt(1, "no seat"));
+    dispatchUncaught(errorAt(1, "no room"));
+    await stopErrorReporting();
+    expect(linesSent()).toEqual([1, 1]);
+  });
+
+  test("a loop whose message changes at every turn leaves room for another error, before the SDK and after", async () => {
+    globalThis.fetch = recordingFetch;
+    let at = 0;
+    watchErrors(() => at);
+    const loop = () => {
+      for (let turn = 0; turn < 100; turn++)
+        dispatchUncaught(errorAt(1, `turn ${turn}`));
+    };
+    loop();
+    dispatchUncaught(errorAt(2));
+    await startErrorReporting(cfg);
+    loop();
+    dispatchUncaught(errorAt(3));
+    at = 60_000;
+    loop();
+    await stopErrorReporting();
+    expect(linesSent()).toEqual([1, 1, 1, 1, 1, 2, 3, 1, 1, 1, 1, 1]);
+  });
+
+  test("the page sends 20 errors a minute at most, wherever they come from", async () => {
+    globalThis.fetch = recordingFetch;
+    let at = 0;
+    watchErrors(() => at);
+    await startErrorReporting(cfg);
+    for (let line = 1; line <= 50; line++) dispatchUncaught(errorAt(line));
+    at = 60_000;
+    dispatchUncaught(errorAt(51));
+    await stopErrorReporting();
+    expect(linesSent()).toEqual([
+      ...Array.from({ length: 20 }, (_, i) => i + 1),
+      51,
+    ]);
+  });
+
+  test("what waited for the SDK carries who was signed in when it broke", async () => {
+    globalThis.fetch = recordingFetch;
+    watchErrors();
+    setErrorReportingUser("u_1");
+    dispatchUncaught(errorAt(1));
+    setErrorReportingUser(null);
+    dispatchUncaught(errorAt(2));
+    setErrorReportingUser("u_2");
+    dispatchUncaught(errorAt(3));
+    setErrorReportingUser("u_3");
+    await startErrorReporting(cfg);
+    dispatchUncaught(errorAt(4));
+    setErrorReportingUser(null);
+    dispatchUncaught(errorAt(5));
+    await stopErrorReporting();
+    expect(linesSent()).toEqual([1, 2, 3, 4, 5]);
+    expect(
+      (events() as { user: { id?: string } }[]).map(({ user }) => user.id),
+    ).toEqual(["u_1", undefined, "u_2", "u_3", undefined]);
+  });
+
+  test("what waited for the SDK counts in the minute it is sent", async () => {
+    globalThis.fetch = recordingFetch;
+    let at = 0;
+    watchErrors(() => at);
+    for (let line = 1; line <= 9; line++) dispatchUncaught(errorAt(line));
+    at = 60_000;
+    // NOTE: the same error a minute apart, both sent at once: one event.
+    dispatchUncaught(errorAt(1));
+    at = 110_000;
+    await startErrorReporting(cfg);
+    at = 169_999;
+    for (let line = 1; line <= 50; line++) dispatchUncaught(errorAt(line));
+    at = 170_000;
+    dispatchUncaught(errorAt(1));
+    await stopErrorReporting();
+    expect(linesSent()).toEqual([
+      ...Array.from({ length: 20 }, (_, i) => i + 1),
+      1,
+    ]);
   });
 
   test("what broke early is dropped when reporting is off", async () => {
@@ -220,7 +377,7 @@ describe("client error reporting", () => {
     expect(JSON.stringify(list)).not.toMatch(/Spoken|meet\.example|Ana/);
     for (const event of list) {
       const value = event.exception.values.at(-1);
-      expect(value?.value).toBe("failed: (withheld)");
+      expect(value?.value).toBe("(message withheld)");
       expect(value?.stacktrace?.frames.length).toBeGreaterThan(0);
     }
   });

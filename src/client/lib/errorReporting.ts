@@ -50,33 +50,88 @@ let sdk: Sdk | null = null;
 // the error most worth reporting. So the first errors wait here, from the start of the page (frontend.tsx)
 // until the SDK takes over or the answer is that reporting is off.
 const EARLY_MAX = 10;
-type Captured = [error: Error, original: unknown, mechanism: Mechanism];
+// NOTE: with who was signed in when it broke, since the account can change before the SDK arrives.
+type Captured = [
+  error: Error,
+  original: unknown,
+  mechanism: Mechanism,
+  userId: string | null,
+];
 let early: Captured[] | null = null;
+let userId: string | null = null;
+
+// NOTE: a render or a timer that fails in a loop must not flood the service. In any minute the same error
+// goes once, the errors of one place (class and calls) up to 5 times, for a loop whose message changes at
+// every turn, and the page sends 20. The limit per place is what leaves room for another error meanwhile.
+const MINUTE = 60_000;
+const PLACE_MAX = 5;
+const PAGE_MAX = 20;
+// NOTE: the message as it was thrown, which the event may withhold: two defects of one place are two events.
+// It stays in this list, of at most PAGE_MAX, and never goes.
+let lately: { at: number; place?: string; message: string }[] = [];
+const sinceLoad = () => performance.now();
+let now = sinceLoad;
+
+function withinLimit(error: Error, original: unknown): boolean {
+  const at = now();
+  lately = lately.filter((one) => at - one.at < MINUTE);
+  const place = error.stack;
+  const { message } = original instanceof Error ? original : error;
+  const here = lately.filter((one) => one.place === place);
+  if (
+    lately.length >= PAGE_MAX ||
+    here.length >= PLACE_MAX ||
+    here.some((one) => one.message === message)
+  )
+    return false;
+  lately.push({ at, place, message });
+  return true;
+}
+
+const send = (Sentry: Sdk, [error, original, mechanism, whose]: Captured) =>
+  Sentry.captureException(error, {
+    data: { original },
+    mechanism,
+    captureContext: whose ? { user: { id: whose } } : undefined,
+  });
 
 const capture = (
   error: Error,
   original: unknown,
   mechanism: Mechanism = { type: "page", handled: false },
 ) => {
-  if (sdk) sdk.captureException(error, { data: { original }, mechanism });
-  else if (early && early.length < EARLY_MAX)
-    early.push([error, original, mechanism]);
+  if (!sdk && !(early && early.length < EARLY_MAX)) return;
+  if (!withinLimit(error, original)) return;
+  const captured: Captured = [error, original, mechanism, userId];
+  if (sdk) send(sdk, captured);
+  else early?.push(captured);
 };
 // NOTE: an event with no error is a notice of the browser or a script of another origin, which says nothing.
 const onError = ({ error, filename, lineno, colno }: ErrorEvent) => {
   if (error != null)
-    capture(redactForReport(error, { at: { filename, lineno, colno } }), error);
+    capture(
+      redactForReport(error, {
+        at: { filename, lineno, colno },
+        uncaught: true,
+      }),
+      error,
+    );
 };
 const onRejection = ({ reason }: PromiseRejectionEvent) =>
   capture(
-    redactForReport(reason, { how: "a promise was rejected with a value" }),
+    redactForReport(reason, {
+      how: "a promise was rejected with a value",
+      uncaught: true,
+    }),
     reason,
   );
 
 const stackTraceLimit = Error.stackTraceLimit;
 
-export function watchErrors() {
+// NOTE: the clock is injectable for the tests, which need a minute to pass.
+export function watchErrors(clock = sinceLoad) {
   early = [];
+  now = clock;
   listen();
 }
 
@@ -95,7 +150,6 @@ function stopWatching() {
 }
 
 let starting = false;
-let pendingUserId: string | null = null;
 
 export async function startErrorReporting(
   cfg: ErrorReportingConfig | null,
@@ -126,9 +180,10 @@ export async function startErrorReporting(
     environment: cfg.environment,
     dataCollection: ERROR_DATA_COLLECTION,
     defaultIntegrations: false,
+    // NOTE: no dedupe: it drops an event identical to the previous one however long ago that was. What keeps
+    // a loop from flooding the service is `withinLimit`.
     integrations: [
       Sentry.linkedErrorsIntegration(),
-      Sentry.dedupeIntegration(),
       Sentry.httpContextIntegration(),
     ],
     // NOTE: a collector reverse-proxied under the app's own origin would otherwise get the session
@@ -150,16 +205,17 @@ export async function startErrorReporting(
   });
   sdk = Sentry;
   listen();
-  Sentry.setUser(pendingUserId ? { id: pendingUserId } : null);
-  for (const captured of early ?? []) capture(...captured);
+  // NOTE: what waited may have taken minutes to gather and leaves at once, so it is counted again as of now.
+  lately = [];
+  for (const captured of early ?? [])
+    if (withinLimit(captured[0], captured[1])) send(Sentry, captured);
   early = null;
 }
 
 // NOTE: only the id, never the email or the name: the scrub would drop them anyway, this keeps
 // them from being handed to the SDK at all.
 export function setErrorReportingUser(id: string | null) {
-  pendingUserId = id;
-  sdk?.setUser(id ? { id } : null);
+  userId = id;
 }
 
 // NOTE: for the tests: delivers what is queued and turns reporting back off.
@@ -168,6 +224,8 @@ export async function stopErrorReporting() {
   sdk = null;
   stopWatching();
   starting = false;
-  pendingUserId = null;
+  userId = null;
+  lately = [];
+  now = sinceLoad;
   await Sentry?.close(2000);
 }

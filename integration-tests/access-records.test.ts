@@ -16,6 +16,7 @@ import { COOKIE_NAME } from "@/api/lib/auth";
 import { backgroundSettled } from "@/api/lib/background";
 import { runInOrganization } from "@/api/lib/org-context";
 import { DEFAULT_ORGANIZATION_ID } from "@/shared/organizations";
+import { eventsOf } from "@/tests/utils/error-events";
 import {
   appPrisma,
   describeIntegration,
@@ -221,6 +222,49 @@ describeIntegration("the Marco Civil access records", () => {
     await recordAccess({ ...input, principal: "NOBODY" as never });
     await recordAccess(input);
     expect(await records()).toHaveLength(1);
+  });
+
+  // NOTE: fazer-ai/projects#1692. Nothing writes a sign-in's record again, and a key's next request does.
+  test("a record that cannot be written is one event, and none for a key whose database was briefly away", async () => {
+    resetAccessDedupeForTests();
+    await personWithPassword("davi@example.com", "davi");
+    const refuse = (code: string) =>
+      prisma.$executeRawUnsafe(`
+        CREATE OR REPLACE FUNCTION test_1692() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'private-row' USING ERRCODE = '${code}'; END $$`);
+    await refuse("22000");
+    await prisma.$executeRaw`
+      CREATE TRIGGER test_1692 BEFORE INSERT ON access_records
+      FOR EACH ROW EXECUTE FUNCTION test_1692()`;
+    const input = {
+      userId: 1n,
+      principal: "HUMAN" as const,
+      orgId: null,
+      ip: "203.0.113.9",
+      port: null,
+      channel: "web" as const,
+      credential: "key:1692",
+    };
+    const signIn = async () => {
+      expect((await login("davi@example.com")).status).toBe(200);
+      await backgroundSettled();
+    };
+    const one = [{ path: "access record" }];
+    try {
+      for (const [code, work, tags] of [
+        ["22000", signIn, one],
+        ["22000", () => recordAccess(input), one],
+        ["57P01", signIn, one],
+        ["57P01", () => recordAccess(input), []],
+      ] as const) {
+        await refuse(code);
+        const events = await eventsOf(work);
+        expect(events.map((event) => event.tags)).toEqual([...tags]);
+        expect(JSON.stringify(events)).not.toMatch(/private-row|davi|203\.0/);
+      }
+    } finally {
+      await prisma.$executeRaw`DROP FUNCTION test_1692() CASCADE`;
+    }
   });
 
   test("the app role inserts a record and can neither read, change nor delete one", async () => {

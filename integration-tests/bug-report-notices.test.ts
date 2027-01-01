@@ -24,6 +24,7 @@ import {
 import { backgroundSettled } from "@/api/lib/background";
 import { inOrganizationOf } from "@/api/lib/cross-org";
 import config from "@/config";
+import { eventsOf } from "@/tests/utils/error-events";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import { cleanJobsBetweenTests } from "./helpers/jobs";
 import { toolData } from "./helpers/mcp";
@@ -254,6 +255,35 @@ describeIntegration("bug report notices (fazer-ai/projects#1251)", () => {
     const body = (await res.json()) as { data: InboxRow[]; unread: number };
     expect(body.data.filter((row) => row.kind === "bug_report")).toEqual([]);
     expect(body.unread).toBe(0);
+  });
+
+  // NOTE: fazer-ai/projects#1692.
+  test("notices that cannot be removed are one event, and the delete still answers", async () => {
+    const ana = await person("ana@example.com");
+    await person("op@example.com", "ADMIN");
+    const { id } = await report(ana.cookie);
+    await tick();
+    await prisma.$executeRawUnsafe(`
+      CREATE FUNCTION test_1692() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'private-row' USING ERRCODE = '57P01'; END $$`);
+    await prisma.$executeRawUnsafe(
+      "CREATE TRIGGER test_1692 BEFORE DELETE ON notifications FOR EACH ROW EXECUTE FUNCTION test_1692()",
+    );
+    try {
+      const events = await eventsOf(async () => {
+        const gone = await api(`/api/v1/bug-reports/${id}`, {
+          method: "DELETE",
+          headers: withCookie(ana.cookie),
+        });
+        expect(gone.status).toBe(200);
+      });
+      expect(events.map((event) => event.tags)).toEqual([
+        { path: "bug report notices" },
+      ]);
+      expect(JSON.stringify(events)).not.toContain("private-row");
+    } finally {
+      await prisma.$executeRawUnsafe("DROP FUNCTION test_1692() CASCADE");
+    }
   });
 
   test("with bug reports off, nothing is written, the Inbox shows a notice already there without the start of the report, and nobody is offered the preference", async () => {

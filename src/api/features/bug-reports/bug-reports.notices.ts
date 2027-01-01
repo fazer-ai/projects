@@ -15,6 +15,7 @@ import {
 } from "@/api/features/notifications/operators";
 import { preferencesFor } from "@/api/features/notifications/preferences.service";
 import { instanceTransaction } from "@/api/lib/cross-org";
+import { reportError } from "@/api/lib/error-reporting";
 import logger from "@/api/lib/logger";
 import { runInOrganization } from "@/api/lib/org-context";
 import prisma from "@/api/lib/prisma";
@@ -316,5 +317,6 @@ export async function retractReportNoticesOf(id: string): Promise<void> {
     await retractReportNotices(reportId);
   } catch (error) {
     logger.warn({ error, reportId: id }, "Bug report notices not retracted");
+    reportError(error, { route: "bug report notices", lost: true });
   }
 }

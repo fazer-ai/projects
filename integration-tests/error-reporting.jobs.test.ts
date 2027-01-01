@@ -95,7 +95,7 @@ describeIntegration("error reporting: jobs", () => {
     }
     expect(values).toEqual([
       `job ${KIND} failed`,
-      "Prisma error P1001",
+      "Prisma error P1001 (message withheld)",
       "Service temporarily unavailable",
     ]);
   });

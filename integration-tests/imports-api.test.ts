@@ -4,12 +4,15 @@ import {
   beforeAll,
   beforeEach,
   expect,
+  spyOn,
   test,
 } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ImportWriter } from "@/api/features/portability/imports.writer";
 import config from "@/config";
+import { eventsOf } from "@/tests/utils/error-events";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import { postTaskComment } from "./helpers/collaboration";
 import { toolData, toolError } from "./helpers/mcp";
@@ -933,6 +936,47 @@ describeIntegration("import over REST and MCP (#969)", () => {
     expect(
       (await toolError(biaKey.token, "import_get", { importId: run.id })).code,
     ).toBe("not_found");
+  });
+
+  // NOTE: fazer-ai/projects#1692. The writer finds it under its lock, past the checks that come before it.
+  test("a parent trashed while the import is being written refuses the run, which is no event", async () => {
+    const w = await world();
+    await createProject(w.dona1, { title: "Raiz A" });
+    const exportId = await exportOf(w.dona1, "organization");
+    const destino = await createProject(w.dona2, { title: "Destino" });
+    const run = await okJson<Run>(
+      await startImport(w.dona2, exportId, w.one),
+      201,
+    );
+    const real = ImportWriter.prototype.run;
+    const writing = spyOn(ImportWriter.prototype, "run").mockImplementation(
+      async function (this: ImportWriter, ...args) {
+        await prisma.project.updateMany({
+          where: { orgId: 2n, title: "Destino" },
+          data: { deletedAt: new Date() },
+        });
+        return real.apply(this, args);
+      },
+    );
+    try {
+      const events = await eventsOf(async () => {
+        const asked = await json(
+          `/api/v1/imports/${run.id}/apply`,
+          "POST",
+          { parentId: destino.id },
+          { ...w.dona2, "Idempotency-Key": crypto.randomUUID() },
+        );
+        expect(asked.status).toBe(202);
+        expect(await settleRun(w.dona2, run.id)).toMatchObject({
+          status: "FAILED",
+          error: "parent_gone",
+        });
+      });
+      expect(writing).toHaveBeenCalledTimes(1);
+      expect(events).toEqual([]);
+    } finally {
+      writing.mockRestore();
+    }
   });
 
   test("the apply files the archive's root projects under the parent chosen in review, which a resume keeps (#976)", async () => {

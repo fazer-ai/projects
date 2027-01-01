@@ -85,6 +85,7 @@ import {
   type RewriteContext,
   rewriteImportedMarkdown,
 } from "./imports.rewrite";
+import { ImportRefusedError } from "./imports.service";
 
 export type ReportEntity =
   | "workflows"
@@ -874,8 +875,7 @@ export class ImportWriter {
       WHERE org_id = ${this.target.orgId} AND id = ${id} AND kind = 'STANDARD'
         AND deleted_at IS NULL AND merged_into_id IS NULL
       FOR SHARE`;
-    // NOTE: the run's error reads `parent_gone`, as the service's refusal (`publicError`).
-    if (rows.length === 0) throw new Error("import refused: parent_gone");
+    if (rows.length === 0) throw new ImportRefusedError("parent_gone");
     return id;
   }
 

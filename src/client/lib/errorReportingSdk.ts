@@ -6,9 +6,7 @@
 export {
   captureException,
   close,
-  dedupeIntegration,
   httpContextIntegration,
   init,
   linkedErrorsIntegration,
-  setUser,
 } from "@sentry/browser";

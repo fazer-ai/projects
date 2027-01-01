@@ -28,6 +28,30 @@ describe("an error as the log writes it", () => {
     );
   });
 
+  test("has the code of the database and the text that goes with it, once", () => {
+    const thrown = (message: string, name: string, more: object) =>
+      errorText(Object.assign(new Error(message), { name, ...more }));
+    const cause = { originalCode: "40P01", originalMessage: "deadlock found" };
+    const meta = { driverAdapterError: { cause } };
+    const line = "\ndatabase error 40P01: deadlock found";
+    const bare = thrown("TransactionWriteConflict", "DriverAdapterError", {
+      cause,
+    });
+    expect(bare).toEndWith(line);
+    expect(bare).not.toContain("an object");
+    expect(
+      thrown("a write conflict", "PrismaClientKnownRequestError", { meta }),
+    ).toEndWith(line);
+    expect(
+      thrown("Code: `40P01`", "PrismaClientKnownRequestError", { meta }),
+    ).not.toContain("database error");
+    expect(
+      thrown("ConnectionClosed", "DriverAdapterError", {
+        cause: { kind: "ConnectionClosed" },
+      }),
+    ).not.toContain("database error");
+  });
+
   test("does not write what an object thrown or given as a cause holds", () => {
     expect(errorText({ password: "Pw-1" })).toBe("an object");
   });

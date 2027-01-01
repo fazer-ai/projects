@@ -58,7 +58,7 @@ async function serve(
     repo = await ensurePluginRepo();
   } catch (error) {
     logger.error({ error }, "agent plugin: could not build the plugin repo");
-    reportError(error, { route: "agent plugin repo" });
+    reportError(error);
     return text(503, "Plugin repository unavailable");
   }
   try {
@@ -79,7 +79,7 @@ async function serve(
     });
   } catch (error) {
     logger.error({ error, pathInfo }, "agent plugin: git-http-backend failed");
-    reportError(error, { route: "agent plugin git" });
+    reportError(error);
     return text(500, "Git backend error");
   }
 }

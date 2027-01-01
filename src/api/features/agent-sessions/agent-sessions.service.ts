@@ -17,6 +17,7 @@ import { taskVisibleWhere } from "@/api/features/tasks/tasks/tasks.service";
 import type { Principal } from "@/api/lib/auth";
 import { clock } from "@/api/lib/clock";
 import { idsOfNumbers, numbersOfIds } from "@/api/lib/entity-numbers";
+import { reportError } from "@/api/lib/error-reporting";
 import logger from "@/api/lib/logger";
 import prisma from "@/api/lib/prisma";
 import type { TransactionClient } from "@/api/lib/tx";
@@ -402,6 +403,7 @@ export async function announceSessions(
     numbers = await numbersOfIds("task", [...taskIds]);
   } catch (error) {
     logger.warn({ error }, "agent sessions: announcement failed");
+    reportError(error, { route: "agent sessions announcement" });
     return;
   }
   for (const taskId of taskIds) {
@@ -512,6 +514,7 @@ async function announceVisible(
     );
   } catch (error) {
     logger.warn({ error }, "agent sessions: announcement failed");
+    reportError(error, { route: "agent sessions announcement" });
   }
   await announceSessions(
     principal.orgId,

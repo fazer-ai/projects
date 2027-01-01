@@ -43,6 +43,8 @@ let repoId = 7;
 let repoReadGate: Promise<void> = Promise.resolve();
 let repoAnswer: Json | null = null;
 let slowGate: Promise<void> = Promise.resolve();
+let issueStatus = 201;
+let beforeIssueAnswer: () => Promise<void> = async () => {};
 let releaseSlow: () => void = () => {};
 
 let server: ReturnType<typeof Bun.serve>;
@@ -83,9 +85,10 @@ beforeAll(() => {
       );
       if (issues && req.method === "POST") {
         if (issues[1] === "slow") await slowGate;
+        await beforeIssueAnswer();
         return BunResponse.json(
           { html_url: `http://tracker/acme/${issues[1]}/issues/1` },
-          { status: 201 },
+          { status: issueStatus },
         );
       }
       return new BunResponse("not found", { status: 404 });
@@ -104,6 +107,8 @@ beforeEach(() => {
   repoReadGate = Promise.resolve();
   repoAnswer = null;
   slowGate = Promise.resolve();
+  issueStatus = 201;
+  beforeIssueAnswer = async () => {};
   clearMailOutbox();
   // NOTE: happy-dom's fetch drops the custom headers, and the delivery runs on Bun's own, as in the app.
   globalThis.fetch = globalThis.BunFetch as typeof fetch;
@@ -577,8 +582,11 @@ describeIntegration(
           });
         });
         let id = "";
+        let events: Awaited<ReturnType<typeof eventsOf>> = [];
         try {
-          ({ id } = await report(ana.cookie, "x"));
+          events = await eventsOf(async () => {
+            ({ id } = await report(ana.cookie, "x"));
+          });
         } finally {
           spy.mockRestore();
           (down as ReturnType<typeof spyOn> | null)?.mockRestore();
@@ -598,6 +606,11 @@ describeIntegration(
         expect(deliveries[0]?.detail).toBe(
           "Stopped: could not check the report and the destination; key unavailable",
         );
+        // NOTE: fazer-ai/projects#1692.
+        expect(events.map((event) => event.tags)).toEqual([
+          { path: "bug report delivery" },
+        ]);
+        expect(JSON.stringify(events)).not.toContain("example.com");
       });
 
       // NOTE: fazer-ai/projects#1311. The organization's visibility unreadable, as the database refuses
@@ -1007,6 +1020,51 @@ describeIntegration(
       release();
       expect((await pending).status).toBe(423);
       expect(posted()).toBe(false);
+    });
+
+    // NOTE: fazer-ai/projects#1692.
+    test("an issue's attempt that cannot be written on the report is one event, created or refused, and none when the destination is gone", async () => {
+      const op = await person("op@example.com", "ADMIN");
+      const ana = await person("ana@example.com");
+      const dest = await tracker(op.cookie);
+      const { revision } = await revisionOf(op.cookie, dest.id);
+      const create = async (status: number) => {
+        const { id } = await report(
+          ana.cookie,
+          `Bug ${globalThis.crypto.randomUUID()}`,
+        );
+        return eventsOf(async () => {
+          const res = await createIssue(op.cookie, id, {
+            destinationId: dest.id,
+            revision,
+          });
+          expect(res.status).toBe(status);
+        });
+      };
+      await prisma.$executeRawUnsafe(
+        "ALTER TABLE bug_report_deliveries ADD CONSTRAINT test_1692 CHECK (false) NOT VALID",
+      );
+      try {
+        for (const [answer, status] of [
+          [201, 200],
+          [422, 400],
+        ] as const) {
+          issueStatus = answer;
+          const events = await create(status);
+          expect(events.map((event) => event.tags)).toEqual([
+            { path: "bug report delivery" },
+          ]);
+        }
+      } finally {
+        await prisma.$executeRawUnsafe(
+          "ALTER TABLE bug_report_deliveries DROP CONSTRAINT test_1692",
+        );
+      }
+      issueStatus = 201;
+      beforeIssueAnswer = async () => {
+        await prisma.bugReportDestination.deleteMany({});
+      };
+      expect(await create(200)).toEqual([]);
     });
 
     test("a tracker that does not say whether the repository is private gets no issue", async () => {

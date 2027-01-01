@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { redactForReport } from "@/api/lib/error-copy";
+import { scrubErrorEvent } from "@/api/lib/error-scrub";
+import { errorText } from "@/api/lib/error-text";
 
 const errorWith = (message: string, stack: string, name = "Error") =>
   Object.assign(new Error(message), { name, stack });
@@ -104,6 +106,78 @@ describe("the copy of an error for the error service", () => {
       safe = safe.cause;
     }
     expect(depth).toBe(6);
+  });
+
+  // NOTE: the shapes Prisma 7.10 with adapter-pg throws, which integration-tests/database-error-codes.test.ts
+  // gets from a real Postgres.
+  const payload = { originalCode: "57P01", originalMessage: "row of Ana" };
+  const prisma = (code: unknown, cause?: object) => ({
+    name: "PrismaClientKnownRequestError",
+    code,
+    ...(cause ? { meta: { driverAdapterError: { cause } } } : {}),
+  });
+  const driver = (cause?: unknown) => ({ name: "DriverAdapterError", cause });
+  test.each([
+    [
+      "Prisma, whose code says it all",
+      prisma("P2021", payload),
+      "Prisma error P2021",
+    ],
+    [
+      "Prisma and the database",
+      prisma("P2010", payload),
+      "Prisma error P2010, database error 57P01",
+    ],
+    [
+      "Prisma, and no code of it",
+      prisma("code of Ana", payload),
+      "database error 57P01",
+    ],
+    ["the driver", driver(payload), "database error 57P01"],
+    [
+      "the driver, only under `code`",
+      driver({ code: "40P01" }),
+      "database error 40P01",
+    ],
+    [
+      "the driver, past a text that is no code",
+      driver({ originalCode: "of Ana", code: "53100" }),
+      "database error 53100",
+    ],
+    ["no code", prisma(undefined), ""],
+    ["a text in place of the code", prisma("where name is Ana"), ""],
+    ["the driver with no code", driver({ kind: "ConnectionClosed" }), ""],
+    ["the driver with no payload", driver(), ""],
+  ])(
+    "a database error keeps its codes and nothing of its text: %s",
+    (_name, shape, label) => {
+      for (const uncaught of [false, true]) {
+        const safe = redactForReport(
+          Object.assign(new Error("Ana refused"), shape),
+          { uncaught },
+        );
+        const event = {
+          exception: { values: [{ type: safe.name, value: safe.message }] },
+        };
+        expect(scrubErrorEvent(event).exception.values[0]?.value).toBe(
+          `${label} (message withheld)`.trim(),
+        );
+        expect(safe.cause).toBeUndefined();
+      }
+    },
+  );
+
+  test("an error of the driver used with no Prisma keeps its code", () => {
+    // NOTE: as `pg` throws it: its class says DatabaseError, and its name "error".
+    class DatabaseError extends Error {
+      override name = "error";
+      code = "57014";
+    }
+    const thrown = new DatabaseError("row of Ana");
+    expect(redactForReport(thrown).message).toBe(
+      "database error 57014 (message withheld)",
+    );
+    expect(errorText(thrown)).toEndWith("\ndatabase error 57014: row of Ana");
   });
 
   test("says only the type of a thrown value that is no error", () => {

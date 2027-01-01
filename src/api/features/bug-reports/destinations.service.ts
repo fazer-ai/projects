@@ -496,6 +496,15 @@ async function stopBeforeSend(
     }
     return null;
   } catch (error) {
+    logger.warn(
+      {
+        error,
+        reportId: reportId.toString(),
+        destinationId: destination.id.toString(),
+      },
+      "Bug report destination could not be checked before a send",
+    );
+    reportError(error, { route: "bug report delivery", lost: true });
     return {
       scope: "destination",
       reason: "could not check the report and the destination",
@@ -655,6 +664,25 @@ async function organizationHidden(orgId: bigint): Promise<boolean> {
   return !row || row.deletedAt !== null;
 }
 
+// NOTE: the attempt happened and its row is lost. P2003 is the report or the destination deleted meanwhile,
+// which leaves nowhere to record it.
+function deliveryNotRecorded(
+  error: unknown,
+  reportId: bigint,
+  destinationId: bigint,
+) {
+  logger.warn(
+    {
+      error,
+      reportId: reportId.toString(),
+      destinationId: destinationId.toString(),
+    },
+    "Bug report delivery not recorded",
+  );
+  if ((error as { code?: unknown }).code !== "P2003")
+    reportError(error, { route: "bug report delivery", lost: true });
+}
+
 const inFlight = new Set<Promise<void>>();
 
 // NOTE: for the tests: resolves when every delivery started so far has finished.
@@ -717,13 +745,7 @@ export function dispatchNewReport(reportId: string): void {
             },
           });
         } catch (error) {
-          logger.warn(
-            { error, reportId, destinationId: destination.id.toString() },
-            "Bug report delivery not recorded",
-          );
-          // NOTE: P2003 is that report or destination deleted meanwhile.
-          if ((error as { code?: unknown }).code !== "P2003")
-            reportError(error, { route: "bug report delivery", lost: true });
+          deliveryNotRecorded(error, BigInt(reportId), destination.id);
         }
         if (!result.ok) {
           logger.warn(
@@ -1236,14 +1258,7 @@ async function linkIssue(
   } catch (error) {
     // NOTE: best effort: the destination may have been deleted meanwhile, and losing the delivery row
     // must not lose the link and invite a duplicate issue.
-    logger.warn(
-      {
-        error,
-        reportId: id.toString(),
-        destinationId: destinationId.toString(),
-      },
-      "Bug report issue delivery not recorded",
-    );
+    deliveryNotRecorded(error, id, destinationId);
   }
   if (linked.count > 0) return issueUrl;
   const row = await systemPrisma.bugReport.findUnique({
@@ -1267,7 +1282,7 @@ async function recordFailedAttempt(
         detail: detail.slice(0, 500),
       },
     })
-    .catch(() => undefined);
+    .catch((error) => deliveryNotRecorded(error, id, destinationId));
 }
 
 async function postTrackerIssue(

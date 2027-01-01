@@ -135,10 +135,10 @@ const MESSAGE_KEPT = new Set([
   "TwoFactorError",
   "WorkflowRuleError",
 ]);
-// NOTE: what error-copy.ts writes in place of a Prisma message, with Prisma's own code or the one of the
-// connection, which the driver adapter hands over as is (`ECONNREFUSED`).
-export const PRISMA_LABEL =
-  /^Prisma error(?: (?:P\d{4}|E[A-Z]{2,15}(?:_[A-Z]{2,10})?))?$/;
+// NOTE: what error-copy.ts writes in place of the message of a database error, whose code may be the one of
+// the connection, which the driver adapter hands over as is (`ECONNREFUSED`).
+const DATABASE_LABEL =
+  /^(?:Prisma error [A-Z0-9_]{1,40}(?:, database error [A-Z0-9_]{1,40})?|database error [A-Z0-9_]{1,40}) \(message withheld\)$/;
 const EMAIL = /[^\s@<>"'(),;:]+@[^\s@<>"'(),;:]+/g;
 // NOTE: where the detail starts. A single quote starts it too, except an apostrophe and the engine's own
 // quotes, which hold a name of the code: `(reading 'id')`, `(evaluating 'a.b')`.
@@ -155,7 +155,7 @@ export const MESSAGE_WITHHELD = "(message withheld)";
 // answered or the value that was refused. So the first line goes up to the first colon or quote,
 // and the rest stays in the log.
 function scrubMessage(type: unknown, value: string): string {
-  if (PRISMA_LABEL.test(value)) return value;
+  if (DATABASE_LABEL.test(value)) return value;
   if (typeof type !== "string" || !MESSAGE_KEPT.has(type))
     return MESSAGE_WITHHELD;
   const cut = detailStart(value);

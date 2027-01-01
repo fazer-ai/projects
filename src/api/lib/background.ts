@@ -1,16 +1,19 @@
+import { outOfRequest } from "@/api/lib/request-scope";
+
 // NOTE: fazer-ai/projects#471. Work the app starts past a response and does not wait for (a refused
 // answer's ending, `endLater` in the reviews service). It is kept here until it settles, so what
 // must not overlap it can wait for it first: the integration suite's reset between tests, whose
 // TRUNCATE otherwise meets that work inside its transaction and one of them ends as a deadlock.
 const running = new Set<Promise<void>>();
 
-// NOTE: `work` runs on the next turn of the event loop, past the caller's own transaction, and its
+// NOTE: `work` runs on the next turn of the event loop, past the caller's own transaction and out of the
+// request that started it (an error it reports names no route, src/api/lib/request-scope.ts), and its
 // failure is the caller's to handle (`work` catches and logs): nothing here rethrows.
 export function inBackground(work: () => Promise<void>): void {
   const task: Promise<void> = new Promise<void>((resolve) => {
     setImmediate(resolve);
   })
-    .then(work)
+    .then(() => outOfRequest(work))
     .finally(() => {
       running.delete(task);
     });

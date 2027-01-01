@@ -1,6 +1,9 @@
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
+import { announceSessions } from "@/api/features/agent-sessions/agent-sessions.service";
 import { claudeProjectFolder } from "@/api/features/agent-sessions/launch-dir";
 import { setPublisher } from "@/api/features/realtime/realtime.service";
+import * as entityNumbers from "@/api/lib/entity-numbers";
+import { eventsOf } from "@/tests/utils/error-events";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import { toolData, toolError } from "./helpers/mcp";
 import {
@@ -1235,6 +1238,49 @@ describeIntegration("agent sessions (fazer-ai/projects#1033)", () => {
       title: "Codex's own",
     });
     expect(await titleOf(publicTask.id)).toBe(flat);
+  });
+
+  // NOTE: fazer-ai/projects#1692. The write it follows committed, so the tool answers all the same.
+  test("an announcement that fails is one event, and none when the database was briefly away", async () => {
+    const { token, publicTask } = await team();
+    const touch = (input: Record<string, unknown>) =>
+      toolData(token, "agent_session_touch", input);
+    await touch(
+      claudeTouch("task_get", { taskId: publicTask.id }, { id: publicTask.id }),
+    );
+    await prisma.$executeRaw`ALTER TABLE tasks RENAME COLUMN deleted_at TO deleted_at_away`;
+    try {
+      const events = await eventsOf(() =>
+        touch({
+          client: "claude-code",
+          session: CLAUDE_SESSION,
+          title: "private-title",
+        }),
+      );
+      expect(events.map((event) => event.tags)).toEqual([
+        { path: "agent sessions announcement" },
+      ]);
+      expect(JSON.stringify(events)).not.toContain("private-title");
+    } finally {
+      await prisma.$executeRaw`ALTER TABLE tasks RENAME COLUMN deleted_at_away TO deleted_at`;
+    }
+    for (const [code, tags] of [
+      ["P2010", [{ path: "agent sessions announcement" }]],
+      ["P1001", []],
+    ] as const) {
+      const refused = spyOn(entityNumbers, "numbersOfIds").mockRejectedValue(
+        Object.assign(new Error("refused"), {
+          name: "PrismaClientKnownRequestError",
+          code,
+        }),
+      );
+      try {
+        const events = await eventsOf(() => announceSessions(1n, 1n, [1n]));
+        expect(events.map((event) => event.tags)).toEqual([...tags]);
+      } finally {
+        refused.mockRestore();
+      }
+    }
   });
 
   test("a rename announces only the tasks the person still sees, and names every row", async () => {

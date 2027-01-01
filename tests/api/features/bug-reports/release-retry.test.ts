@@ -4,13 +4,18 @@ import {
   RELEASE_RETRY_DELAYS_MS,
   resolveAwaitingReleaseUntilDone,
 } from "@/api/features/bug-reports/bug-reports.service";
+import { eventsOf } from "@/tests/utils/error-events";
 
 // NOTE: #524. The boot's resolution of reports awaiting this version survives a database that is down
 // when the server starts: a failed attempt is tried again, waiting longer each time, until one works,
 // then the sweep runs a few more times while the previous version may still be draining, and a draining
 // server stops trying.
 
-async function drive(failures: number, stopAfter = Number.POSITIVE_INFINITY) {
+async function drive(
+  failures: number,
+  stopAfter = Number.POSITIVE_INFINITY,
+  failure = new Error("db down"),
+) {
   const versions: string[] = [];
   const waits: number[] = [];
   const tracked: Promise<unknown>[] = [];
@@ -19,7 +24,7 @@ async function drive(failures: number, stopAfter = Number.POSITIVE_INFINITY) {
   resolveAwaitingReleaseUntilDone("3.1.0", {
     run: async (version) => {
       versions.push(version);
-      if (versions.length <= failures) throw new Error("db down");
+      if (versions.length <= failures) throw failure;
     },
     track: (work) => tracked.push(work),
     wait: (ms, next) => {
@@ -64,4 +69,19 @@ test("a sweep that works runs again while the old version may drain, then stops 
 test("a draining server stops trying, whether retrying or reconciling", async () => {
   expect((await drive(10, 2)).versions).toHaveLength(2);
   expect((await drive(0, 1)).versions).toHaveLength(1);
+});
+
+// NOTE: fazer-ai/projects#1692. It tries again for as long as it fails, so a failure that no retry mends
+// would repeat with nobody told.
+test("each attempt that fails is one event, and a database briefly away is none", async () => {
+  const events = await eventsOf(() => drive(2));
+  expect(events.map((event) => event.tags)).toEqual([
+    { path: "bug reports awaiting release" },
+    { path: "bug reports awaiting release" },
+  ]);
+  const away = Object.assign(new Error("away"), {
+    name: "PrismaClientKnownRequestError",
+    code: "P1001",
+  });
+  expect(await eventsOf(() => drive(2, undefined, away))).toEqual([]);
 });

@@ -4,14 +4,18 @@ import {
   beforeAll,
   beforeEach,
   expect,
+  spyOn,
   test,
 } from "bun:test";
 import { Elysia } from "elysia";
 import { upsertGoogleUser } from "@/api/features/auth/google.service";
 import { completeSetup } from "@/api/features/auth/setup.service";
+import * as plans from "@/api/features/plans/plans";
 import { authPlugin, COOKIE_NAME } from "@/api/lib/auth";
+import { backgroundSettled } from "@/api/lib/background";
 import { clearMailOutbox, mailOutbox } from "@/api/lib/mail";
 import config from "@/config";
+import { eventsOf } from "@/tests/utils/error-events";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import { until } from "@/tests/utils/poll";
 import { callTool, toolData } from "./helpers/mcp";
@@ -659,6 +663,60 @@ describeIntegration("pending accounts after #1053", () => {
     );
     expect(replay).toEqual(first);
     expect((await login(INVITED, HOLDER_PASSWORD)).status).toBe(200);
+  });
+
+  // NOTE: fazer-ai/projects#1692.
+  test("the work after the MCP verification's commit is one event when it fails, and the account stays verified", async () => {
+    config.organizationsMode = "multi";
+    await json("/api/auth/signup", "POST", {
+      email: INVITED,
+      password: HOLDER_PASSWORD,
+    });
+    const { id } = await credentialsOf(INVITED);
+    const opAgent = await defaultAgentOf(owner.id);
+    const minted = await json(
+      `/api/v1/agents/${opAgent.id}/api-keys`,
+      "POST",
+      {
+        name: "operador",
+        scopes: ["read", "write", "admin"],
+        expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+        instanceOperator: true,
+      },
+      withCookie(ownerCookie),
+    );
+    expect(minted.status).toBe(201);
+    const { token } = (await minted.json()) as { token: string };
+
+    const broken = spyOn(plans, "afterOrganizationCommitted").mockRejectedValue(
+      // NOTE: a database briefly away too, since nothing does that work again here.
+      Object.assign(new Error("no trial: private-detail"), {
+        name: "PrismaClientKnownRequestError",
+        code: "P1001",
+      }),
+    );
+    try {
+      const events = await eventsOf(async () => {
+        const answer = await toolData(
+          token,
+          "operator_pending_account_verify",
+          {
+            userId: id.toString(),
+            confirm: true,
+            idempotencyKey: crypto.randomUUID(),
+          },
+        );
+        expect(answer).toMatchObject({ after: { pending: false } });
+        await backgroundSettled();
+      });
+      expect(events.map((event) => event.tags)).toEqual([
+        { path: "pending account verified" },
+      ]);
+      expect(JSON.stringify(events)).not.toMatch(/private-|convidada/);
+    } finally {
+      broken.mockRestore();
+    }
+    expect((await credentialsOf(INVITED)).emailVerifiedAt).not.toBeNull();
   });
 
   test("the MCP refusal commits with its replay too", async () => {

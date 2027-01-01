@@ -1,5 +1,6 @@
 import { pendingBackground, track } from "@/api/lib/background";
 import logger from "@/api/lib/logger";
+import { outOfRequest } from "@/api/lib/request-scope";
 
 // NOTE: graceful shutdown for a rolling update (docs/self-hosting.md). The platform starts the new version,
 // waits for it to be ready, then stops this one with SIGTERM and kills it after its stop timeout.
@@ -32,9 +33,12 @@ export const isDraining = () => draining;
 // not wait on it or say anything by its timing. It joins the set `src/api/lib/background.ts` keeps,
 // which shutdown waits for like a request in flight; without this the process exited under an email
 // the response had already reported as sent. Its failure is the caller's to handle.
-/** Runs `work` without awaiting it, and makes a graceful shutdown wait for it to settle. */
-export function background(work: Promise<unknown>) {
-  track(work);
+/**
+ * Runs `work` without awaiting it, and makes a graceful shutdown wait for it to settle. Given a function, it
+ * also runs out of the request that started it, so an error it reports names no route.
+ */
+export function background(work: Promise<unknown> | (() => Promise<unknown>)) {
+  track(typeof work === "function" ? outOfRequest(work) : work);
 }
 
 export { pendingBackground };
