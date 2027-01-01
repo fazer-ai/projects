@@ -29,18 +29,32 @@ export interface LongParagraph {
 // NOTE: these never hold a paragraph that counts; a list item's paragraphs belong to its step.
 const SKIPPED = new Set(["list", "table", "code", "heading"]);
 
+// NOTE: a screen name in bold ends no sentence of its own when the sentence goes on ("**Esqueceu a senha?**
+// precisa de e-mail"), and a bold sentence does ("**Back up first.** Stop the app."): its terminators carry
+// this mark until what follows them is known.
+const IN_BOLD = "\u0001";
+const LABEL_END = new RegExp(`[.!?…]+${IN_BOLD}(?=\\s+\\p{Ll})`, "gu");
+
+const prose = (nodes: MdNode[]): string =>
+  nodes
+    .map(proseText)
+    .join("")
+    .replace(LABEL_END, "")
+    .replaceAll(IN_BOLD, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
 // NOTE: a code span is one word, whatever it holds: `docker compose up -d --wait` is a single thing the
 // reader copies, and its dots (`v1.25.0`, `~/.env`) end no sentence.
 function proseText(node: MdNode): string {
   if (node.type === "text") return node.value ?? "";
   if (node.type === "inlineCode") return "CODE";
   if (node.type === "break") return " ";
-  // NOTE: a screen name in bold ends no sentence of its own: "**Esqueceu a senha?** precisa de e-mail" is one.
   if (node.type === "strong")
     return (node.children ?? [])
       .map(proseText)
       .join("")
-      .replace(/[.!?…]/g, "");
+      .replace(/[.!?…]+/g, `$&${IN_BOLD}`);
   return (node.children ?? []).map(proseText).join("");
 }
 
@@ -78,16 +92,20 @@ export async function longParagraphs(text: string): Promise<LongParagraph[]> {
       () => (tree: MdNode) => {
         const visit = (node: MdNode) => {
           if (SKIPPED.has(node.type)) return;
-          if (node.type === "paragraph") {
-            const prose = proseText(node).replace(/\s+/g, " ").trim();
-            const sentences = countSentences(prose);
-            const words = countWords(prose);
+          // NOTE: a component on one line (`<Callout>…</Callout>`) holds its text with no paragraph around it.
+          const holdsText = node.children?.some(
+            (child) => child.type === "text" && child.value?.trim(),
+          );
+          if (node.type === "paragraph" || holdsText) {
+            const text = prose(node.children ?? []);
+            const sentences = countSentences(text);
+            const words = countWords(text);
             if (sentences > MAX_SENTENCES || words > MAX_WORDS) {
               found.push({
                 line: node.position?.start.line ?? 0,
                 sentences,
                 words,
-                text: prose,
+                text,
               });
             }
             return;

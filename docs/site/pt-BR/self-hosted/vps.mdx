@@ -38,10 +38,10 @@ Use a senha ou a chave que você definiu ao contratar a VPS. Rode os comandos de
 
 ## Preparar o servidor
 
-1. Atualize o sistema.
+1. Atualize o sistema e instale as ferramentas que este guia usa. Uma imagem mínima do Ubuntu pode vir sem elas.
 
    ```bash
-   apt update && apt upgrade -y
+   apt update && apt upgrade -y && apt install -y ufw curl git cron
    ```
 
 2. Configure 2 GB de swap, recomendado em um servidor com 2 GB de memória.
@@ -80,7 +80,10 @@ Use a senha ou a chave que você definiu ao contratar a VPS. Rode os comandos de
 ## Apontar o domínio
 
 1. No painel do seu DNS, crie um registro `A` para o subdomínio que você vai usar, como `projects.example.com`, apontando para o IPv4 público da VPS. Se a VPS tem IPv6, crie também um registro `AAAA` para o mesmo subdomínio apontando para o IPv6 da VPS.
-2. No terminal do seu computador, troque `projects.example.com` pelo seu subdomínio e confira o registro `A`.
+
+   Na Cloudflare, deixe o registro como **Somente DNS** (nuvem cinza). Com o proxy ligado, as conferências abaixo mostram os endereços da Cloudflare em vez dos da VPS.
+
+2. No terminal do seu computador, troque `projects.example.com` pelo seu subdomínio e confira o registro `A`. No Windows, rode `nslookup -type=A projects.example.com` no lugar. O primeiro endereço que ele mostra é o do seu servidor DNS, e o do registro vem depois do nome.
 
    ```bash
    dig +short A projects.example.com
@@ -88,7 +91,7 @@ Use a senha ou a chave que você definiu ao contratar a VPS. Rode os comandos de
 
    Deu certo se a resposta é o IPv4 público da VPS. A propagação pode levar alguns minutos.
 
-3. Confira também o registro `AAAA`, mesmo que você não tenha criado um.
+3. Confira também o registro `AAAA`, mesmo que você não tenha criado um. No Windows, use `nslookup -type=AAAA projects.example.com`.
 
    ```bash
    dig +short AAAA projects.example.com
@@ -104,7 +107,8 @@ Use a senha ou a chave que você definiu ao contratar a VPS. Rode os comandos de
 
 ## Backup diário
 
-Na página [Backup](./backup.mdx), copie a linha da seção **Backup todo dia** para o `crontab -e` no servidor. Ela roda o backup às 3h e apaga os dumps antigos depois de um backup bem-sucedido. Siga também os passos 2 e 3 da mesma página: copie o dump e uma cópia protegida do `.env` para fora do servidor e teste a restauração.
+1. Siga os passos da página [Backup](./backup.mdx): faça o primeiro backup, copie o dump e uma cópia protegida do `.env` para fora do servidor e teste a restauração.
+2. Na mesma página, copie a linha da seção **Backup todo dia** para o `crontab -e` no servidor. Ela roda o backup às 3h e apaga os dumps antigos depois de um backup bem-sucedido.
 
 ## Depois
 

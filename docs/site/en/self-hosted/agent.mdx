@@ -35,7 +35,7 @@ Gather all of this information at once before connecting to the server.
 ssh <host> 'docker version --format "{{.Server.Version}}" && docker compose version --short && command -v openssl curl'
 ```
 
-**Check.** The command exits with status 0, reports Compose 2.24 or later, and prints the paths to `openssl` and `curl`. On Pro, also check `git` with `ssh <host> 'command -v git'`. If Docker is missing, ask the person before installing it using the official method ([Install Docker Engine](https://docs.docker.com/engine/install/)).
+**Check:** The command exits with status 0, reports Compose 2.24 or later, and prints the paths to `openssl` and `curl`. On Pro, also check `git` with `ssh <host> 'command -v git'`. If Docker is missing, ask the person before installing it using the official method ([Install Docker Engine](https://docs.docker.com/engine/install/)).
 
 Also check whether an installation already exists.
 
@@ -43,7 +43,7 @@ Also check whether an installation already exists.
 ssh <host> 'test ! -e ~/projects && p=$(docker compose ls -a -q --filter name=projects) && test -z "$p" && v=$(docker volume ls -q --filter label=com.docker.compose.project=projects) && test -z "$v" && l=$(docker volume ls -q) && n=$(printf "%s\n" "$l" | grep -Ex "projects_(storage|postgres|caddy_data|caddy_config)" || true) && test -z "$n" && echo livre'
 ```
 
-**Check.** The command prints `livre`. If it doesn't, stop and ask the person before taking action that could affect an existing installation. A listing that fails, a stopped project, or a leftover `projects_*` volume also keeps it from printing `livre`.
+**Check:** The command prints `livre`. If it doesn't, stop and ask the person before taking action that could affect an existing installation. A listing that fails, a stopped project, or a leftover `projects_*` volume also keeps it from printing `livre`.
 
 ## Step 2. Check the domain
 
@@ -51,7 +51,7 @@ ssh <host> 'test ! -e ~/projects && p=$(docker compose ls -a -q --filter name=pr
 dig +short A <domain>; dig +short AAAA <domain>
 ```
 
-**Check.** Every address in both responses, IPv4 and IPv6, is one of the server's IPs, the one you use for SSH or one shown by `ssh <host> 'hostname -I'`. Either response may be empty.
+**Check:** Every address in both responses, IPv4 and IPv6, is one of the server's IPs, the one you use for SSH or one shown by `ssh <host> 'hostname -I'`. Either response may be empty.
 
 If HTTPS goes through the person's proxy or Cloudflare, confirm with the person whether the address belongs to the proxy. If there is no response, ask them to create the `A` (or `AAAA`) record and wait before starting step 7.
 
@@ -79,7 +79,7 @@ If the person asked for a specific version, use the tag they gave you in `vX.Y.Z
 curl -fsSL https://api.github.com/repos/fazer-ai/projects/releases/latest | grep -o '"tag_name": *"v[0-9.]*"'
 ```
 
-**Check.** `VERSION` must be in `vX.Y.Z` format. Never use `latest`.
+**Check:** `VERSION` must be in `vX.Y.Z` format. Never use `latest`.
 
 For Pro, if you used MCP, check that the response contains `registry` and `source` with no `error`. If either part contains an `error`, stop and show the person the error with any credentials removed. Installation requires both parts.
 
@@ -97,7 +97,7 @@ For Free, the public image is `ghcr.io/fazer-ai/projects` and requires no login.
 ssh <host> "docker pull <imagem>:<VERSION>"
 ```
 
-**Check.** the pull exits with status 0. If you get `unauthorized`, Docker needs a login or the credential is wrong. If you get `not found`, the tag is wrong.
+**Check:** the pull exits with status 0. If you get `unauthorized`, Docker needs a login or the credential is wrong. If you get `not found`, the tag is wrong.
 
 ## Step 5. Get the source
 
@@ -117,7 +117,7 @@ For Free, there is no clone: download the tag's script to `~/projects.sh`.
 ssh <host> 'curl -fsSL https://raw.githubusercontent.com/fazer-ai/projects/<VERSION>/deploy/projects.sh -o ~/projects.sh.new && chmod +x ~/projects.sh.new && mv ~/projects.sh.new ~/projects.sh && echo ok'
 ```
 
-**Check.** On Pro, the last command prints the tag's SHA and `ok`. Without the SHA, the tag does not exist in the source.
+**Check:** On Pro, the last command prints the tag's SHA and `ok`. Without the SHA, the tag does not exist in the source.
 
 On Free, the command prints `ok`. A `404` error from `curl` means the tag does not exist or predates the install script. Either way, stop and ask the person for another version.
 
@@ -130,7 +130,7 @@ ssh <host> 'ss -Hltun "( sport = :80 or sport = :443 )"'
 ssh <host> 'ss -Hltn "( sport = :3000 )"'
 ```
 
-**Check.** No lines for the ports this installation will use. If a port is taken, ask the person. With their own proxy, pick another free port and pass `--port <port>` in step 7 instead of stopping what is there.
+**Check:** No lines for the ports this installation will use. If a port is taken, ask the person. With their own proxy, pick another free port and pass `--port <port>` in step 7 instead of stopping what is there.
 
 ## Step 7. Install
 
@@ -152,7 +152,7 @@ For Free:
 ssh <host> '~/projects.sh install --version <VERSION> --domain <domain> --caddy'
 ```
 
-**Check.** The command exits with status 0 and prints the `/api/health` JSON with `"status":"ok"`, `"db":{"ok":true}`, and the version, then `==> installed`. Over SSH with no terminal, the script does not print the token: it shows the command that fetches it, which belongs to the person (step 9). Then check `.env` without showing values.
+**Check:** The command exits with status 0 and prints the `/api/health` JSON with `"status":"ok"`, `"db":{"ok":true}`, and the version, then `==> installed`. Over SSH with no terminal, the script does not print the token: it shows the command that fetches it, which belongs to the person (step 9). Then check `.env` without showing values.
 
 ```bash
 ssh <host> 'cd ~/projects && stat -c %a .env && grep -E "^PROJECTS_(IMAGE|VERSION)=" .env && for k in POSTGRES_PASSWORD JWT_SECRET ENCRYPTION_KEY; do grep -qE "^$k=[0-9a-f]{64}$" .env && echo "$k ok"; done && docker compose ps --format "{{.Service}} {{.Health}}"'
@@ -181,7 +181,7 @@ head -c 7000000 /dev/zero | tr '\0' 'a' | curl -s -o /dev/null -w '%{http_code}\
   -H 'content-type: application/json' --data-binary @- https://<domain>/api/auth/login
 ```
 
-**Check.** Expect `200` for the first request and `401` for the second, because the upgrade reached the app and the app turns away requests with no session. A `404` means the proxy dropped the upgrade.
+**Check:** Expect `200` for the first request and `401` for the second, because the upgrade reached the app and the app turns away requests with no session. A `404` means the proxy dropped the upgrade.
 
 Expect `400` for the third because the 7 MB body got through the proxy and the app rejected it as invalid. A `413` is the proxy's limit, and any other status (`403`, `502`, a redirect) is a failure, because the request never reached the app.
 
@@ -193,7 +193,7 @@ If Caddy has a certificate error, run `docker compose logs caddy`. The cause is 
 ssh <host> 'cd ~/projects && docker compose logs app | grep -c "setup?token="'
 ```
 
-**Check.** It prints a number above zero, which shows the token is in the log without bringing it into the conversation. The token works like a password until the account exists. It works once and changes if the app restarts before it is used.
+**Check:** It prints a number above zero, which shows the token is in the log without bringing it into the conversation. The token works like a password until the account exists. It works once and changes if the app restarts before it is used.
 
 Give the person these steps to create the account:
 
@@ -240,7 +240,7 @@ ssh <host> '~/projects.sh backup'
 ssh <host> '~/projects.sh check-backup <file.dump>'
 ```
 
-**Check.** The update ends with `updated from`, the backup with `backup:` and the dump's path, and `check-backup` with `the backup restores`.
+**Check:** The update ends with `updated from`, the backup with `backup:` and the dump's path, and `check-backup` with `the backup restores`.
 
 An installation made before the script (no `PROJECTS_IMAGE` in `.env`) refuses the update. For that installation:
 

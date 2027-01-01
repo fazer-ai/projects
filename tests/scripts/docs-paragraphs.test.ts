@@ -76,6 +76,23 @@ describe("longParagraphs", () => {
     expect(found).toEqual([]);
   });
 
+  test("a bold sentence ends like any other", async () => {
+    const found = await longParagraphs(
+      page("**Back up first.** Stop the app. Then wait. Done."),
+    );
+    expect(found).toEqual([expect.objectContaining({ sentences: 4 })]);
+  });
+
+  test("a component on one line counts as a paragraph", async () => {
+    for (const body of [
+      "<Callout>A. B. C. D.</Callout>",
+      "<p>A. B. **C.** D.</p>",
+    ])
+      expect(await longParagraphs(page(body))).toEqual([
+        expect.objectContaining({ line: 7, sentences: 4 }),
+      ]);
+  });
+
   test("lists, tables, code and headings are not paragraphs", async () => {
     const long = "A. B. C. D. E.";
     const body = [

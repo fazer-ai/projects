@@ -38,10 +38,10 @@ Use the password or key you set when you got the VPS. Run the server preparation
 
 ## Prepare the server
 
-1. Update the system.
+1. Update the system and install the tools this guide uses. A minimal Ubuntu image may come without them.
 
    ```bash
-   apt update && apt upgrade -y
+   apt update && apt upgrade -y && apt install -y ufw curl git cron
    ```
 
 2. Set up 2 GB of swap, which is recommended on a server with 2 GB of memory.
@@ -80,7 +80,10 @@ Use the password or key you set when you got the VPS. Run the server preparation
 ## Point your domain
 
 1. In your DNS control panel, create an `A` record for the subdomain you'll use, such as `projects.example.com`, pointing to the VPS's public IPv4 address. If the VPS has IPv6, also create an `AAAA` record for the same subdomain pointing to the VPS's IPv6 address.
-2. In your computer's terminal, replace `projects.example.com` with your subdomain and check the `A` record.
+
+   On Cloudflare, set the record to **DNS only** (gray cloud). With the proxy on, the checks below show Cloudflare's addresses instead of the VPS's.
+
+2. In your computer's terminal, replace `projects.example.com` with your subdomain and check the `A` record. On Windows, run `nslookup -type=A projects.example.com` instead. The first address it prints is your DNS server's, and the record's comes after the name.
 
    ```bash
    dig +short A projects.example.com
@@ -88,7 +91,7 @@ Use the password or key you set when you got the VPS. Run the server preparation
 
    It worked if the response is the VPS's public IPv4 address. DNS propagation can take a few minutes.
 
-3. Check the `AAAA` record too, even if you didn't create one.
+3. Check the `AAAA` record too, even if you didn't create one. On Windows, use `nslookup -type=AAAA projects.example.com`.
 
    ```bash
    dig +short AAAA projects.example.com
@@ -104,7 +107,8 @@ Use the password or key you set when you got the VPS. Run the server preparation
 
 ## Daily backup
 
-On the [Backup](./backup.mdx) page, copy the line under **Daily backup** into `crontab -e` on the server. It runs the backup at 3 a.m. and deletes old dumps after a successful backup. Also follow steps 2 and 3 on that page: copy the dump and a protected copy of `.env` off the server, and test the restore.
+1. Follow the steps on the [Backup](./backup.mdx) page: make the first backup, copy the dump and a protected copy of `.env` off the server, and test the restore.
+2. On the same page, copy the line under **Daily backup** into `crontab -e` on the server. It runs the backup at 3 a.m. and deletes old dumps after a successful backup.
 
 ## Next
 
