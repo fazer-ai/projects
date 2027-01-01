@@ -13766,7 +13766,7 @@
           "Auth"
         ],
         "summary": "List the ways I can confirm it is me",
-        "description": "Returns what this account can use to confirm who is asking before a deletion is scheduled. With `recentSignIn` true, nothing else is needed.",
+        "description": "Returns what this account can use to confirm who is asking before a deletion is scheduled or a passkey is added. With `recentSignIn` true, nothing else is needed for the next `recentSignInSeconds`.",
         "security": [
           {
             "sessionCookie": []
@@ -13774,13 +13774,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Returns `{ recentSignIn, password, twoFactor, google, passkey }`, all booleans.",
+            "description": "Returns `{ recentSignIn, recentSignInSeconds, password, twoFactor, google, passkey }`. `recentSignInSeconds` is 0 when the sign-in is not recent. A passkey confirms a deletion, not another passkey.",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "required": [
                     "recentSignIn",
+                    "recentSignInSeconds",
                     "password",
                     "twoFactor",
                     "google",
@@ -13789,6 +13790,10 @@
                   "properties": {
                     "recentSignIn": {
                       "type": "boolean"
+                    },
+                    "recentSignInSeconds": {
+                      "minimum": 0,
+                      "type": "integer"
                     },
                     "password": {
                       "type": "boolean"

@@ -61,6 +61,19 @@ export async function recentSignInProves(
   return !(await isTwoFactorEnabled(userId));
 }
 
+// NOTE: fazer-ai/projects#1701. How long the sign-in still stands in for that proof: whole seconds, 0 when it
+// does not. Seconds left and not a time, since the browser's clock may be off.
+export async function recentSignInSecondsLeft(
+  userId: bigint,
+  signIn: SignIn,
+  now = new Date(),
+): Promise<number> {
+  if (!signIn || !(await recentSignInProves(userId, signIn, now))) return 0;
+  const left =
+    signIn.at.getTime() + PASSKEY_OFFER.freshSignInMs - now.getTime();
+  return Math.floor(left / 1000);
+}
+
 // NOTE: when the offer stands, until when: the end of the recent sign-in
 // window, after which "Create passkey" would need the password again, so the
 // card goes away with it.

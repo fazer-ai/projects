@@ -257,6 +257,7 @@
     "adminKeyTooLong": "An admin key expires in 7 days at most",
     "adminPendingAccount": "This account is waiting for verification. Verify it first.",
     "adminUnprovenPassword": "This account's password was set through an invite's link and its owner has not proven the address yet. They sign in with Google or reset the password first, or an operator who knows who holds the account runs bun set-admin <email> --keep-password.",
+    "adminUnprovenPasswordCode": "This account's password was set through an invite's link and its owner has not proven the address yet. They sign in with Google or a code by email, or reset the password first, or an operator who knows who holds the account runs bun set-admin <email> --keep-password.",
     "agentHandleFixed": "An agent's handle is set when the agent is created and cannot be changed",
     "agentInstructionsChanged": "The instructions changed since ifUpdatedAt. Nothing was saved",
     "agentInstructionsTooLong": "The instructions have {{length}} characters and the limit is {{max}}. Shorten the text and save again.",
@@ -1434,8 +1435,8 @@
     "identityProof": {
       "body": "Confirms who is asking, for a browser session only: `password` (with `code` when two-step verification is on), `googleCredential` or `passkey`. It can be left out within 5 minutes of signing in. An API key or an authorized app never sends it.",
       "options": {
-        "description": "Returns what this account can use to confirm who is asking before a deletion is scheduled. With `recentSignIn` true, nothing else is needed.",
-        "result": "Returns `{ recentSignIn, password, twoFactor, google, passkey }`, all booleans.",
+        "description": "Returns what this account can use to confirm who is asking before a deletion is scheduled or a passkey is added. With `recentSignIn` true, nothing else is needed for the next `recentSignInSeconds`.",
+        "result": "Returns `{ recentSignIn, recentSignInSeconds, password, twoFactor, google, passkey }`. `recentSignInSeconds` is 0 when the sign-in is not recent. A passkey confirms a deletion, not another passkey.",
         "summary": "List the ways I can confirm it is me"
       }
     },

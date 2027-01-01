@@ -177,14 +177,14 @@ export const identityProofController = new Elysia({
           ),
           docText(
             "openapi.identityProof.options.description",
-            "Returns what this account can use to confirm who is asking before a deletion is scheduled. With `recentSignIn` true, nothing else is needed.",
+            "Returns what this account can use to confirm who is asking before a deletion is scheduled or a passkey is added. With `recentSignIn` true, nothing else is needed for the next `recentSignInSeconds`.",
           ),
         ),
         ...successResponses({
           200: jsonResponse(
             docText(
               "openapi.identityProof.options.result",
-              "Returns `{ recentSignIn, password, twoFactor, google, passkey }`, all booleans.",
+              "Returns `{ recentSignIn, recentSignInSeconds, password, twoFactor, google, passkey }`. `recentSignInSeconds` is 0 when the sign-in is not recent. A passkey confirms a deletion, not another passkey.",
             ),
             IdentityProofOptionsSchema,
           ),

@@ -46,6 +46,13 @@ try {
   process.exit(1);
 }
 
+// NOTE: fazer-ai/projects#1701. What the person can do to prove the address: the sign-in by a code by email
+// only where it is on. Read here because this command stays clear of `@/config`.
+const PROVE_THE_ADDRESS =
+  process.env.EMAIL_CODE_LOGIN_ENABLED?.trim() === "true"
+    ? "sign in with Google using this email or with a code sent to it, or reset the password from the login screen"
+    : "sign in with Google using this email or reset the password from the login screen";
+
 // NOTE: the account an administrator is born as, from a row of its own in the caller's transaction: a new
 // address, or a pending one (fazer-ai/projects#1032) this verifies.
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
@@ -196,7 +203,7 @@ async function main() {
   if (user.emailVerifiedAt === null) {
     if (!keepPassword && (user.pendingPasswordHash ?? user.passwordHash)) {
       console.error(
-        `The account ${normalizeEmail(email)} is waiting for verification, and the password chosen at its sign-up does not prove that whoever chose it holds the address. Nothing was changed. Verify it in Admin > Users, or have the person sign in with Google using this email or reset the password from the login screen, then run this again. If you know who asked for this account and want to keep its password, run it with ${KEEP_PASSWORD}.`,
+        `The account ${normalizeEmail(email)} is waiting for verification, and the password chosen at its sign-up does not prove that whoever chose it holds the address. Nothing was changed. Verify it in Admin > Users, or have the person ${PROVE_THE_ADDRESS}, then run this again. If you know who asked for this account and want to keep its password, run it with ${KEEP_PASSWORD}.`,
       );
       process.exit(1);
     }
@@ -214,7 +221,7 @@ async function main() {
   if (user.passwordUnproven) {
     if (!keepPassword) {
       console.error(
-        `The password of ${normalizeEmail(email)} was set through an invite's link and nobody has proven the address. Nothing was changed. Have the person sign in with Google using this email or reset the password from the login screen, then run this again. If you know who holds this account and want to keep its password, run it with ${KEEP_PASSWORD}.`,
+        `The password of ${normalizeEmail(email)} was set through an invite's link and nobody has proven the address. Nothing was changed. Have the person ${PROVE_THE_ADDRESS}, then run this again. If you know who holds this account and want to keep its password, run it with ${KEEP_PASSWORD}.`,
       );
       process.exit(1);
     }

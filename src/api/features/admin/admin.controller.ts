@@ -18,6 +18,7 @@ import {
 } from "@/api/lib/openapi";
 import { PAGE_QUERY, pageQueryDocs } from "@/api/lib/page-query";
 import { count, dateTime, SuccessSchema } from "@/api/lib/response-schemas";
+import config from "@/config";
 import { ID_PATTERN, parseId } from "@/shared/ids";
 import { ORGANIZATION_LIMIT_MAX } from "@/shared/organization-limit";
 import { LastOwnerError } from "@/shared/organizations";
@@ -587,10 +588,15 @@ export const adminController = new Elysia({
                     "errors.adminPendingAccount",
                     "This account is waiting for verification. Verify it first.",
                   )
-                : translate(
-                    "errors.adminUnprovenPassword",
-                    "This account's password was set through an invite's link and its owner has not proven the address yet. They sign in with Google or reset the password first, or an operator who knows who holds the account runs bun set-admin <email> --keep-password.",
-                  ),
+                : config.emailCodeLoginEnabled
+                  ? translate(
+                      "errors.adminUnprovenPasswordCode",
+                      "This account's password was set through an invite's link and its owner has not proven the address yet. They sign in with Google or a code by email, or reset the password first, or an operator who knows who holds the account runs bun set-admin <email> --keep-password.",
+                    )
+                  : translate(
+                      "errors.adminUnprovenPassword",
+                      "This account's password was set through an invite's link and its owner has not proven the address yet. They sign in with Google or reset the password first, or an operator who knows who holds the account runs bun set-admin <email> --keep-password.",
+                    ),
           };
         }
         if (error instanceof LastOwnerError) {

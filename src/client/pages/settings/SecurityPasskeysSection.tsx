@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import {
   Button,
@@ -55,12 +56,16 @@ type RenamePayload = { id: string; name: string | null; label: string };
 // NOTE: fazer-ai/projects#1032 (Codex r10 on #1036). An account with neither a password nor a usable
 // Google sign-in signs in by a code by email (EMAIL_CODE_LOGIN_ENABLED): its proof is that sign-in, within
 // the recent window the server accepts with no proof in the body (`recentSignInProves`).
+// NOTE: fazer-ai/projects#1701. While `recentUntil` is ahead the server takes the sign-in itself as the proof
+// (docs/passkeys.md), whatever the account has, so nothing is asked.
 function AddPasskeyModal({
   modal,
   hasPassword,
   twoFactorEnabled,
   googleClientId,
   proveByRecentCode,
+  recentUntil,
+  onRefused,
   onAdded,
 }: {
   modal: ModalController<void>;
@@ -68,6 +73,8 @@ function AddPasskeyModal({
   twoFactorEnabled: boolean;
   googleClientId: string | null;
   proveByRecentCode: boolean;
+  recentUntil: number | null;
+  onRefused: () => void;
   onAdded: () => void;
 }) {
   const { t } = useTranslation();
@@ -91,15 +98,37 @@ function AddPasskeyModal({
     setSaving(false);
   });
 
+  // NOTE: the `recentUntil` whose time ran out, so a new one counts from its first render.
+  const [endedUntil, setEndedUntil] = useState<number | null>(null);
+  useEffect(() => {
+    if (recentUntil === null) return;
+    const timer = setTimeout(
+      () => setEndedUntil(recentUntil),
+      Math.max(0, recentUntil - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [recentUntil]);
+
+  // NOTE: a try under way was let through by the sign-in already: it ends before the dialog asks for anything.
+  const sentRecentRef = useRef(false);
+  const useRecentSignIn =
+    (recentUntil !== null && recentUntil !== endedUntil) ||
+    (saving && sentRecentRef.current);
   const useRecentCode = !hasPassword && proveByRecentCode;
   const useGoogle = !hasPassword && !useRecentCode;
   const needsCode = !useGoogle && !useRecentCode && twoFactorEnabled;
-  const canSubmit = useRecentCode
-    ? true
-    : useGoogle
-      ? !!googleCredential
-      : password.length > 0 && (!needsCode || code.trim().length > 0);
+  const canSubmit =
+    useRecentSignIn || useRecentCode
+      ? true
+      : useGoogle
+        ? !!googleCredential
+        : password.length > 0 && (!needsCode || code.trim().length > 0);
   const description = (() => {
+    if (useRecentSignIn)
+      return t(
+        "settings.passkeyAddRecentSignInDescription",
+        "Your recent sign-in confirms it is you. Your browser asks for your fingerprint, face or device PIN.",
+      );
     return useRecentCode
       ? t(
           "settings.passkeyAddRecentCodeDescription",
@@ -120,12 +149,13 @@ function AddPasskeyModal({
     event.preventDefault();
     if (!canSubmit || submittingRef.current) return;
     submittingRef.current = true;
+    sentRecentRef.current = useRecentSignIn;
     setSaving(true);
     setError("");
     let done = false;
     try {
       await registerPasskey(
-        useRecentCode
+        useRecentSignIn || useRecentCode
           ? {}
           : useGoogle
             ? { googleCredential: googleCredential ?? undefined }
@@ -151,6 +181,8 @@ function AddPasskeyModal({
       // NOTE: a Google credential is spent by the failed proof; the button
       // has to be used again.
       if (useGoogle) setGoogleCredential(null);
+      // NOTE: the sign-in may prove it no longer (two-step verification turned on in another tab).
+      if (useRecentSignIn) onRefused();
       setError(
         (e instanceof PasskeyFailed && e.serverMessage) ||
           t(
@@ -210,7 +242,7 @@ function AddPasskeyModal({
             )}
           />
         </FormField>
-        {useRecentCode ? (
+        {useRecentSignIn || useRecentCode ? (
           error && (
             <p role="alert" className="text-sm text-error">
               {error}
@@ -442,6 +474,36 @@ export function SecurityPasskeysSection({
   const confirm = useModalController<ConfirmPayload>();
   const rename = useModalController<RenamePayload>();
   const addModal = useModalController();
+  // NOTE: read before the dialog opens, so it opens already asking for what it needs. With no answer it
+  // asks as if the sign-in were not recent.
+  const [proof, setProof] = useState<{
+    recentUntil: number | null;
+    twoFactor: boolean;
+  } | null>(null);
+  const [openingAdd, setOpeningAdd] = useState(false);
+  const addButtonRef = useRef<HTMLButtonElement>(null);
+  const readRecentSignIn = async () => {
+    const askedAt = Date.now();
+    const { data } = await api.api.auth["identity-proof"]
+      .get()
+      .catch(() => ({ data: null }));
+    setProof(
+      data && {
+        recentUntil: data.recentSignIn
+          ? askedAt + data.recentSignInSeconds * 1000
+          : null,
+        twoFactor: data.twoFactor,
+      },
+    );
+  };
+  const openAdd = async () => {
+    setOpeningAdd(true);
+    await readRecentSignIn();
+    flushSync(() => setOpeningAdd(false));
+    // NOTE: the button loses the focus while it is disabled, and the dialog gives it back to what had it.
+    if (document.activeElement === document.body) addButtonRef.current?.focus();
+    addModal.open();
+  };
   const [passkeys, setPasskeys] = useState<Passkey[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorStatus, setErrorStatus] = useState<number | null>(null);
@@ -572,7 +634,11 @@ export function SecurityPasskeysSection({
               {t("settings.passkeyAddInNewTab", "Add passkey in a new tab")}
             </a>
           ) : supported ? (
-            <Button onClick={() => addModal.open()}>
+            <Button
+              ref={addButtonRef}
+              loading={openingAdd}
+              onClick={() => void openAdd()}
+            >
               <KeyRound className="size-4" aria-hidden />
               {t("settings.passkeyAdd", "Add passkey")}
             </Button>
@@ -677,9 +743,12 @@ export function SecurityPasskeysSection({
       <AddPasskeyModal
         modal={addModal}
         hasPassword={hasPassword}
-        twoFactorEnabled={twoFactorEnabled}
+        // NOTE: two-step verification may have been turned on or off in another tab since the page loaded.
+        twoFactorEnabled={proof?.twoFactor ?? twoFactorEnabled}
         googleClientId={googleClientId}
         proveByRecentCode={proveByRecentCode}
+        recentUntil={proof?.recentUntil ?? null}
+        onRefused={() => void readRecentSignIn()}
         onAdded={added}
       />
       <RenamePasskeyModal

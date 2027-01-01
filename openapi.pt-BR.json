@@ -13766,7 +13766,7 @@
           "Auth"
         ],
         "summary": "Listar as formas de confirmar que sou eu",
-        "description": "Devolve o que esta conta pode usar para confirmar quem está pedindo antes de agendar uma exclusão. Com `recentSignIn` verdadeiro, não é preciso mais nada.",
+        "description": "Devolve o que esta conta pode usar para confirmar quem está pedindo antes de agendar uma exclusão ou criar uma chave de acesso. Com `recentSignIn` verdadeiro, não é preciso mais nada nos próximos `recentSignInSeconds`.",
         "security": [
           {
             "sessionCookie": []
@@ -13774,13 +13774,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Devolve `{ recentSignIn, password, twoFactor, google, passkey }`, todos booleanos.",
+            "description": "Devolve `{ recentSignIn, recentSignInSeconds, password, twoFactor, google, passkey }`. `recentSignInSeconds` é 0 quando o login não é recente. Uma chave de acesso confirma uma exclusão, não outra chave.",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "required": [
                     "recentSignIn",
+                    "recentSignInSeconds",
                     "password",
                     "twoFactor",
                     "google",
@@ -13789,6 +13790,10 @@
                   "properties": {
                     "recentSignIn": {
                       "type": "boolean"
+                    },
+                    "recentSignInSeconds": {
+                      "minimum": 0,
+                      "type": "integer"
                     },
                     "password": {
                       "type": "boolean"

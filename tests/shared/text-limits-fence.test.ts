@@ -110,8 +110,10 @@ const LIMITS: Record<string, Limit> = {
     ],
     mcp: [],
     client: {
+      "src/client/pages/ForgotPasswordPage.tsx": 1,
       "src/client/pages/LoginPage.tsx": 1,
       "src/client/pages/SetupPage.tsx": 1,
+      "src/client/pages/SignupPage.tsx": 1,
       "src/client/pages/settings/OrganizationInvitesSection.tsx": 1,
     },
   },

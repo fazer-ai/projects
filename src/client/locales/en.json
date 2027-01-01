@@ -2541,6 +2541,7 @@
     "passkeyAddInNewTab": "Add passkey in a new tab",
     "passkeyAddPasswordDescription": "Enter your password to confirm it is you, then your browser asks for your fingerprint, face or device PIN.",
     "passkeyAddRecentCodeDescription": "Your recent sign-in with a code by email confirms it is you, then your browser asks for your fingerprint, face or device PIN. If you signed in more than 5 minutes ago, sign out and sign in again with a code first.",
+    "passkeyAddRecentSignInDescription": "Your recent sign-in confirms it is you. Your browser asks for your fingerprint, face or device PIN.",
     "passkeyAddTitle": "Add a passkey",
     "passkeyAlreadyRegistered": "This device already has a passkey for this account. To add another, use another device or password manager.",
     "passkeyCreate": "Create passkey",

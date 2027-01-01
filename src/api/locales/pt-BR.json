@@ -257,6 +257,7 @@
     "adminKeyTooLong": "Uma chave admin expira em no máximo 7 dias",
     "adminPendingAccount": "Esta conta aguarda verificação. Verifique-a primeiro.",
     "adminUnprovenPassword": "A senha desta conta foi definida pelo link de um convite, e a posse do endereço ainda não foi provada. A pessoa entra com o Google ou redefine a senha antes, ou um operador que sabe quem tem a conta roda bun set-admin <email> --keep-password.",
+    "adminUnprovenPasswordCode": "A senha desta conta foi definida pelo link de um convite, e a posse do endereço ainda não foi provada. A pessoa entra com o Google ou com um código por e-mail, ou redefine a senha antes, ou um operador que sabe quem tem a conta roda bun set-admin <email> --keep-password.",
     "agentHandleFixed": "O handle de um agente é definido na criação e não pode ser alterado",
     "agentInstructionsChanged": "As instruções mudaram desde ifUpdatedAt. Nada foi salvo",
     "agentInstructionsTooLong": "As instruções têm {{length}} caracteres e o limite é {{max}}. Encurte o texto e salve de novo.",
@@ -1434,8 +1435,8 @@
     "identityProof": {
       "body": "Confirma quem está pedindo, só para a sessão do navegador: `password` (com `code` quando a verificação em duas etapas está ligada), `googleCredential` ou `passkey`. Pode ficar de fora até 5 minutos depois de entrar. Uma chave de API ou um app autorizado nunca envia.",
       "options": {
-        "description": "Devolve o que esta conta pode usar para confirmar quem está pedindo antes de agendar uma exclusão. Com `recentSignIn` verdadeiro, não é preciso mais nada.",
-        "result": "Devolve `{ recentSignIn, password, twoFactor, google, passkey }`, todos booleanos.",
+        "description": "Devolve o que esta conta pode usar para confirmar quem está pedindo antes de agendar uma exclusão ou criar uma chave de acesso. Com `recentSignIn` verdadeiro, não é preciso mais nada nos próximos `recentSignInSeconds`.",
+        "result": "Devolve `{ recentSignIn, recentSignInSeconds, password, twoFactor, google, passkey }`. `recentSignInSeconds` é 0 quando o login não é recente. Uma chave de acesso confirma uma exclusão, não outra chave.",
         "summary": "Listar as formas de confirmar que sou eu"
       }
     },

@@ -5,7 +5,7 @@ import {
   SessionUserSchema,
 } from "@/api/features/auth/session-user";
 import { OrganizationSummarySchema } from "@/api/features/organizations/organizations.schemas";
-import { nullableString } from "@/api/lib/response-schemas";
+import { count, nullableString } from "@/api/lib/response-schemas";
 import { literalUnion } from "@/shared/literal-union";
 
 // NOTE: fazer-ai/projects#1109. What the routes answer, for the spec only (docs/openapi.md, "Success bodies").
@@ -76,6 +76,7 @@ export const AuthStateSchema = t.Object({
 
 export const IdentityProofOptionsSchema = t.Object({
   recentSignIn: t.Boolean(),
+  recentSignInSeconds: count,
   password: t.Boolean(),
   twoFactor: t.Boolean(),
   google: t.Boolean(),

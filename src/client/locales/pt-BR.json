@@ -2605,6 +2605,7 @@
     "passkeyAddInNewTab": "Adicionar chave de acesso em uma nova aba",
     "passkeyAddPasswordDescription": "Digite sua senha para confirmar que é você; depois o navegador pede sua digital, rosto ou PIN do dispositivo.",
     "passkeyAddRecentCodeDescription": "Sua entrada recente com um código por e-mail confirma que é você. Depois o navegador pede sua digital, rosto ou PIN do dispositivo. Se você entrou há mais de 5 minutos, saia e entre de novo com um código antes.",
+    "passkeyAddRecentSignInDescription": "Seu login recente confirma que é você. O navegador pede sua digital, rosto ou PIN do dispositivo.",
     "passkeyAddTitle": "Adicionar chave de acesso",
     "passkeyAlreadyRegistered": "Este dispositivo já tem uma chave de acesso desta conta. Para adicionar outra, use outro dispositivo ou gerenciador de senhas.",
     "passkeyCreate": "Criar chave de acesso",

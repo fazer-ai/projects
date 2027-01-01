@@ -28,6 +28,7 @@ import {
   MIN_PASSWORD_LENGTH,
 } from "@/shared/password-limits";
 import { resolveSafeRedirect } from "@/shared/safe-redirect";
+import { EMAIL_MAX_LENGTH } from "@/shared/text-limits";
 
 const CODE_LENGTH = 6;
 
@@ -291,6 +292,7 @@ export function ForgotPasswordPage() {
             <Input
               id="email"
               type="email"
+              maxLength={EMAIL_MAX_LENGTH}
               autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}

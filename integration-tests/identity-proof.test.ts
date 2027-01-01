@@ -311,11 +311,12 @@ describeIntegration("the proof a scheduled deletion asks for", () => {
 
   test("the options name the ways this account has", async () => {
     const options = async (h: Record<string, string>) =>
-      okJson<Record<string, boolean>>(
+      okJson<Record<string, boolean | number>>(
         await api("/api/auth/identity-proof", { headers: h }),
       );
     expect(await options(headers)).toEqual({
       recentSignIn: false,
+      recentSignInSeconds: 0,
       password: true,
       twoFactor: false,
       google: true,
@@ -323,7 +324,16 @@ describeIntegration("the proof a scheduled deletion asks for", () => {
     });
     await passkeyOf(ana);
     await turnTwoFactorOn(headers);
-    expect(await options(await headersOf(ana, "password+code"))).toMatchObject({
+    // NOTE: a passkey sign-in never counts, and a password alone does not once two-step verification is on.
+    for (const method of ["passkey", "password"] as const)
+      expect(await options(await headersOf(ana, method))).toMatchObject({
+        recentSignIn: false,
+        recentSignInSeconds: 0,
+      });
+    const fresh = await options(await headersOf(ana, "password+code"));
+    expect(Number(fresh.recentSignInSeconds)).toBeGreaterThan(240);
+    expect(Number(fresh.recentSignInSeconds)).toBeLessThanOrEqual(300);
+    expect(fresh).toMatchObject({
       recentSignIn: true,
       twoFactor: true,
       passkey: true,

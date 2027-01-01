@@ -138,6 +138,17 @@ describeIntegration("set-admin script", () => {
     expect(refused.exitCode).toBe(1);
     expect(refused.stderr).toContain("Nothing was changed");
     expect(refused.stderr).toContain("--keep-password");
+    // NOTE: fazer-ai/projects#1701. The sign-in by a code proves the address too, named only where it is on.
+    for (const [value, named] of [
+      ["true", true],
+      ["false", false],
+      ["", false],
+    ] as const)
+      expect(
+        setAdmin(["convidada@example.com"], {
+          EMAIL_CODE_LOGIN_ENABLED: value,
+        }).stderr.includes("with a code sent to it"),
+      ).toBe(named);
     const read = () =>
       prisma.user.findUniqueOrThrow({
         where: { id: invited.id },

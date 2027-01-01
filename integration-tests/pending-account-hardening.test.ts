@@ -756,4 +756,38 @@ describeIntegration("pending accounts after #1053", () => {
     expect(replay).toEqual(first);
     expect(await prisma.user.count({ where: { email: INVITED } })).toBe(0);
   });
+
+  // NOTE: fazer-ai/projects#1701. The refusal names the ways to prove the address that this install has.
+  test("the refused promotion names the sign-in by a code only where it is on", async () => {
+    const admin = await createHuman({
+      email: "operadora@example.com",
+      handle: "operadora",
+      role: "ADMIN",
+      orgRole: "owner",
+    });
+    const invited = await createHuman({ email: INVITED, handle: "convidada" });
+    await prisma.user.update({
+      where: { id: invited.id },
+      data: { passwordUnproven: true },
+    });
+    const headers = withCookie(await cookieOf(admin));
+    const before = config.emailCodeLoginEnabled;
+    try {
+      for (const on of [true, false]) {
+        config.emailCodeLoginEnabled = on;
+        const refused = await json(
+          `/api/admin/users/${invited.id}/role`,
+          "PATCH",
+          { role: "ADMIN" },
+          headers,
+        );
+        expect(refused.status).toBe(409);
+        const { error } = (await refused.json()) as { error: string };
+        expect(error).toContain("reset the password");
+        expect(error.includes("a code by email")).toBe(on);
+      }
+    } finally {
+      config.emailCodeLoginEnabled = before;
+    }
+  });
 });

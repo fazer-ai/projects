@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
+import pg from "pg";
 import api from "@/api";
 import {
   activatePendingAccount,
@@ -184,10 +185,13 @@ describeIntegration("sign-in by a code from the email", () => {
     expect(((await me(verify.session)).user as { email: string }).email).toBe(
       "ana@example.com",
     );
-    const row = await prisma.user.findFirstOrThrow({
-      where: { email: "ana@example.com" },
+    // NOTE: written after the answer.
+    await until("the last sign-in to be written", async () => {
+      const row = await prisma.user.findFirstOrThrow({
+        where: { email: "ana@example.com" },
+      });
+      return row.lastLoginAt !== null;
     });
-    expect(row.lastLoginAt).not.toBeNull();
 
     // NOTE: spent: the same code a second time signs nobody in.
     const again = await call(null, "POST", "/auth/code/verify", {
@@ -336,10 +340,37 @@ describeIntegration("sign-in by a code from the email", () => {
     const second = await mailedCode("twin@example.com");
     expect(second).not.toBe(first);
     const options = { mayCreate: true, invite: null };
-    const outcomes = await Promise.all([
-      completeCodeSignIn("twin@example.com", first, options),
-      completeCodeSignIn("twin@example.com", second, options),
-    ]);
+    // NOTE: fazer-ai/projects#1701. Both codes are held until both sign-ins have looked the address up and wait
+    // to spend theirs, so neither sees the account the other creates.
+    const holder = new pg.Client({
+      connectionString: process.env.MIGRATION_DATABASE_URL,
+    });
+    await holder.connect();
+    let outcomes: Awaited<ReturnType<typeof completeCodeSignIn>>[];
+    try {
+      await holder.query("BEGIN");
+      const held = await holder.query(
+        "SELECT pg_backend_pid() AS pid FROM signup_codes WHERE email = $1 FOR UPDATE",
+        ["twin@example.com"],
+      );
+      expect(held.rowCount).toBe(2);
+      const both = Promise.all([
+        completeCodeSignIn("twin@example.com", first, options),
+        completeCodeSignIn("twin@example.com", second, options),
+      ]);
+      both.catch(() => {});
+      await until("both sign-ins to wait for their code", async () => {
+        const waiting = await holder.query(
+          "SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))",
+          [held.rows[0].pid],
+        );
+        return waiting.rowCount === 2;
+      });
+      await holder.query("COMMIT");
+      outcomes = await both;
+    } finally {
+      await holder.end();
+    }
     expect(outcomes.map((o) => o.ok)).toEqual([true, true]);
     expect(outcomes.map((o) => (o.ok ? o.kind : "failed")).sort()).toEqual([
       "created",

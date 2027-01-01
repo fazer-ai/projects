@@ -8,7 +8,7 @@ import {
   requireSecondFactorIfEnabled,
   TwoFactorError,
 } from "@/api/features/auth/two-factor.service";
-import { recentSignInProves } from "@/api/features/passkeys/offer";
+import { recentSignInSecondsLeft } from "@/api/features/passkeys/offer";
 import {
   loginWithPasskey,
   PasskeyError,
@@ -64,8 +64,10 @@ export async function identityProofOptions(userId: bigint, signIn: SignIn) {
     },
   });
   const password = row.passwordHash !== null && config.passwordLoginEnabled;
+  const recentSignInSeconds = await recentSignInSecondsLeft(userId, signIn);
   return {
-    recentSignIn: await recentSignInProves(userId, signIn),
+    recentSignIn: recentSignInSeconds > 0,
+    recentSignInSeconds,
     password,
     twoFactor: password && (await isTwoFactorEnabled(userId)),
     google: row.googleId !== null && config.googleOAuthEnabled,
