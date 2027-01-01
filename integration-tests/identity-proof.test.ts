@@ -18,6 +18,7 @@ import { totpAt, totpStep } from "@/api/lib/totp";
 import config from "@/config";
 import { fakeAuthenticator } from "@/tests/utils/fake-authenticator";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
+import { withClockStopped } from "./helpers/clock";
 import { type FakeGoogle, startFakeGoogle } from "./helpers/google";
 import { dropOtherOrganizations } from "./helpers/organizations";
 import {
@@ -113,16 +114,18 @@ async function turnTwoFactorOn(headers: Record<string, string>) {
   const { secret } = await okJson<{ secret: string }>(
     await json("/api/auth/2fa/enroll", "POST", { password: PASSWORD }, headers),
   );
-  const step = totpStep(new Date());
-  const { recoveryCodes } = await okJson<{ recoveryCodes: string[] }>(
-    await json(
-      "/api/auth/2fa/enroll/confirm",
-      "POST",
-      { code: totpAt(secret, step - 1) },
-      headers,
-    ),
-  );
-  return { secret, step, recoveryCodes };
+  return withClockStopped(async (now) => {
+    const step = totpStep(now);
+    const { recoveryCodes } = await okJson<{ recoveryCodes: string[] }>(
+      await json(
+        "/api/auth/2fa/enroll/confirm",
+        "POST",
+        { code: totpAt(secret, step - 1) },
+        headers,
+      ),
+    );
+    return { secret, step, recoveryCodes };
+  });
 }
 
 describeIntegration("the proof a scheduled deletion asks for", () => {

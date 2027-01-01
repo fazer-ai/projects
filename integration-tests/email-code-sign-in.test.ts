@@ -26,6 +26,7 @@ import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import { withNativeResponse } from "@/tests/utils/native-response";
 import { until } from "@/tests/utils/poll";
 import { withPublishedBody } from "@/tests/utils/published-bodies";
+import { withClockStopped } from "./helpers/clock";
 import { whileWriting } from "./helpers/while-writing";
 
 // NOTE: fazer-ai/projects#1028, behind EMAIL_CODE_LOGIN_ENABLED since #1032 (off by default). The sign-in
@@ -864,9 +865,12 @@ describeIntegration("sign-in by a code from the email", () => {
       password: PASSWORD,
     });
     const secret = start.json.secret as string;
-    const step = totpStep(new Date());
-    await call(login.session, "POST", "/auth/2fa/enroll/confirm", {
-      code: totpAt(secret, step - 1),
+    const step = await withClockStopped(async (now) => {
+      const step = totpStep(now);
+      await call(login.session, "POST", "/auth/2fa/enroll/confirm", {
+        code: totpAt(secret, step - 1),
+      });
+      return step;
     });
     const pending = await call(null, "POST", "/auth/login", {
       email: ana.email,
@@ -899,9 +903,12 @@ describeIntegration("sign-in by a code from the email", () => {
       password: PASSWORD,
     });
     const secret = start.json.secret as string;
-    const step = totpStep(new Date());
-    await call(login.session, "POST", "/auth/2fa/enroll/confirm", {
-      code: totpAt(secret, step - 1),
+    const step = await withClockStopped(async (now) => {
+      const step = totpStep(now);
+      await call(login.session, "POST", "/auth/2fa/enroll/confirm", {
+        code: totpAt(secret, step - 1),
+      });
+      return step;
     });
     clearMailOutbox();
     await call(null, "POST", "/auth/code", { email: "ana@example.com" });

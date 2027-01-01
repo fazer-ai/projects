@@ -1,4 +1,4 @@
-import { afterEach, beforeEach } from "bun:test";
+import { afterEach, beforeEach, setSystemTime } from "bun:test";
 import { clock } from "@/api/lib/clock";
 
 const originalNow = clock.now;
@@ -27,3 +27,17 @@ export function holdMidday(): void {
 
 export const todayOf = (timeZone: string): Temporal.PlainDate =>
   clock.now().toZonedDateTimeISO(timeZone).toPlainDate();
+
+// NOTE: an authenticator's code is accepted in its own 30 s step and the ones beside it, so the code of the step
+// before, sent just as the next one begins, is refused. `Date` stands still at `now` while `work` runs.
+export async function withClockStopped<T>(
+  work: (now: Date) => Promise<T>,
+): Promise<T> {
+  const now = new Date();
+  setSystemTime(now);
+  try {
+    return await work(now);
+  } finally {
+    setSystemTime();
+  }
+}

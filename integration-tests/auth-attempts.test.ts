@@ -80,8 +80,9 @@ const send = (
   body: unknown,
   ip = IP,
   target: { handle: typeof app.handle } = app,
-) =>
-  withNativeResponse(() =>
+) => {
+  sent++;
+  return withNativeResponse(() =>
     target.handle(
       new BunRequest(`http://localhost${path}`, {
         method: "POST",
@@ -94,10 +95,20 @@ const send = (
       }),
     ),
   );
+};
 
-// NOTE: the watch runs after the answer, on the next turn of the loop.
+// NOTE: the watch runs after the answer, which on a loaded machine may be long after. Each attempt is logged as
+// it is counted, in the same turn that starts the notice.
+let sent = 0;
+let logged = 0;
+const info = logger.info;
+const countLogged = ((...args: Parameters<typeof info>) => {
+  if (args[1] === "Authentication attempt") logged++;
+  return info.apply(logger, args);
+}) as typeof info;
+
 async function settled() {
-  await Bun.sleep(20);
+  while (logged < sent) await Bun.sleep(1);
   while (pendingBackground() > 0) await Bun.sleep(5);
 }
 
@@ -122,12 +133,17 @@ describeIntegration("attempts from one address", () => {
   let admins: bigint[];
 
   afterEach(async () => {
+    await settled();
+    logger.info = info;
     Object.assign(config, { trustProxy, accountVerification, signupEnabled });
     retry.firstMs = firstMs;
     await dropOtherOrganizations();
   });
   beforeEach(async () => {
     config.trustProxy = true;
+    sent = 0;
+    logged = 0;
+    logger.info = countLogged;
     clearAttempts();
     clearMailOutbox();
     const a = await createHuman({
@@ -539,6 +555,7 @@ describeIntegration("attempts from one address", () => {
       ...args: unknown[]
     ) => {
       lines.push(JSON.stringify(args));
+      countLogged(...(args as Parameters<typeof countLogged>));
     }) as typeof logger.info);
     try {
       const email = "user@example.com";

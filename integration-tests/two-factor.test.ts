@@ -19,6 +19,7 @@ import { totpAt, totpStep } from "@/api/lib/totp";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import { withNativeResponse } from "@/tests/utils/native-response";
 import { withPublishedBody } from "@/tests/utils/published-bodies";
+import { withClockStopped } from "./helpers/clock";
 
 const PASSWORD = "old-password-123";
 
@@ -105,9 +106,15 @@ async function enroll(user: { email: string; cookie: string }) {
   });
   expect(start.status).toBe(200);
   const secret = start.json.secret as string;
-  const step = totpStep(new Date());
-  const confirm = await call(user.cookie, "POST", "/auth/2fa/enroll/confirm", {
-    code: totpAt(secret, step - 1),
+  const { step, confirm } = await withClockStopped(async (now) => {
+    const step = totpStep(now);
+    const confirm = await call(
+      user.cookie,
+      "POST",
+      "/auth/2fa/enroll/confirm",
+      { code: totpAt(secret, step - 1) },
+    );
+    return { step, confirm };
   });
   expect(confirm.status).toBe(200);
   return {
@@ -233,15 +240,18 @@ describeIntegration("two-step verification", () => {
     });
     expect(start.status).toBe(200);
     const secret = start.json.secret as string;
-    const step = totpStep(new Date());
-    const confirm = await call(cookie, "POST", "/auth/2fa/enroll/confirm", {
-      code: totpAt(secret, step - 1),
+    const { confirm, off } = await withClockStopped(async (now) => {
+      const step = totpStep(now);
+      const confirm = await call(cookie, "POST", "/auth/2fa/enroll/confirm", {
+        code: totpAt(secret, step - 1),
+      });
+      const off = await call(cookie, "POST", "/auth/2fa/disable", {
+        password: long,
+        code: totpAt(secret, step),
+      });
+      return { confirm, off };
     });
     expect(confirm.status).toBe(200);
-    const off = await call(cookie, "POST", "/auth/2fa/disable", {
-      password: long,
-      code: totpAt(secret, step),
-    });
     expect(off.status).toBe(200);
   });
 

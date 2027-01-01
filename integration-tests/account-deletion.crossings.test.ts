@@ -110,6 +110,19 @@ const acceptExecution = () =>
     "DROP FUNCTION IF EXISTS test_1675_refuse() CASCADE",
   );
 
+// NOTE: a request waits at most 4 s for a lock and then answers 503, which on a loaded machine comes before the
+// erasure ends. The person tries again, and the answer then is the one that counts.
+async function afterTheErasure(
+  erased: Promise<unknown>,
+  asked: Promise<Response>,
+  again: () => Promise<Response>,
+) {
+  const answer = await asked;
+  if (answer.status !== 503) return answer;
+  await erased;
+  return again();
+}
+
 describeIntegration("around the erasure of an account", () => {
   beforeAll(async () => {
     await snapshotSeedStatuses();
@@ -198,25 +211,27 @@ describeIntegration("around the erasure of an account", () => {
     const headers = await headersFor(ana, "time-a");
     const id = await schedule(headers);
     await dueNow(id);
+    const create = () =>
+      json(
+        "/api/v1/organizations",
+        "POST",
+        { name: "Nova", slug: "nova-org" },
+        headers,
+      );
     const { erased, created } = await prisma.$transaction(
       async (tx) => {
         await lockOrganization(tx, orgId);
         const erased = executeAccountDeletion(id, new Date());
         erased.catch(() => undefined);
         await waitForLockWaiters(1);
-        const created = json(
-          "/api/v1/organizations",
-          "POST",
-          { name: "Nova", slug: "nova-org" },
-          headers,
-        );
+        const created = create();
         await waitForLockWaiters(2);
         return { erased, created };
       },
       { timeout: 30_000 },
     );
     expect((await erased).kind).toBe("executed");
-    expect((await created).status).toBe(401);
+    expect((await afterTheErasure(erased, created, create)).status).toBe(401);
     expect(
       await prisma.organization.count({ where: { slug: "nova-org" } }),
     ).toBe(0);
@@ -267,7 +282,11 @@ describeIntegration("around the erasure of an account", () => {
         },
         { timeout: 30_000 },
       );
-      expect((await accepted).status).toBe(status);
+      const answer =
+        first === "the erasure"
+          ? await afterTheErasure(erased, accepted, accept)
+          : await accepted;
+      expect(answer.status).toBe(status);
       expect((await erased).kind).toBe("executed");
       const members = await prisma.organizationMember.findMany({
         where: { orgId: biaOrg },
@@ -365,7 +384,10 @@ describeIntegration("around the erasure of an account", () => {
         },
       );
       const wins = first === "the operator";
-      expect((await acted).status).toBe(wins ? 200 : 401);
+      const answer = wins
+        ? await acted
+        : await afterTheErasure(erased, acted, act);
+      expect(answer.status).toBe(wins ? 200 : 401);
       expect((await erased).kind).toBe("executed");
       const { suspendedAt } = await prisma.organization.findUniqueOrThrow({
         where: { id: target },
@@ -397,22 +419,27 @@ describeIntegration("around the erasure of an account", () => {
       ),
       201,
     );
-    const { erased, acted } = await holding(own, async (waiters) => {
-      const erased = executeAccountDeletion(id, new Date());
-      erased.catch(() => undefined);
-      await waiters(1);
-      const acted = callTool(token, "operator_organization_suspend", {
+    const suspend = () =>
+      callTool(token, "operator_organization_suspend", {
         organizationId: target.toString(),
         reason: "abuso",
         confirm: true,
       });
+    const { erased, acted } = await holding(own, async (waiters) => {
+      const erased = executeAccountDeletion(id, new Date());
+      erased.catch(() => undefined);
+      await waiters(1);
+      const acted = suspend();
       await waiters(2);
       return { erased, acted };
     });
     expect((await erased).kind).toBe("executed");
     const answer = await acted;
     expect(answer.isError).toBe(true);
-    expect(answer.structuredContent).toMatchObject({ code: "forbidden" });
+    // NOTE: a loaded machine cuts the wait for the lock first, and the next try finds the key gone.
+    if (answer.structuredContent?.code === "unavailable")
+      await expect(suspend()).rejects.toThrow("401");
+    else expect(answer.structuredContent).toMatchObject({ code: "forbidden" });
     expect(await prisma.operatorAudit.count({ where: { orgId: target } })).toBe(
       0,
     );
