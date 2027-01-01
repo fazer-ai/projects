@@ -23,15 +23,17 @@ export const NOTIFICATION_EVENT_KINDS = [
   // NOTE: fazer-ai/projects#843: the organization's storage is filling up. Offered to its owners and
   // admins, only while it has a limit.
   "storage_threshold",
+  // NOTE: fazer-ai/projects#1671: one address made many sign-in attempts. Only an instance operator is told.
+  "auth_burst",
 ] as const;
 
 export type NotificationEventKind = (typeof NOTIFICATION_EVENT_KINDS)[number];
 
-// NOTE: fazer-ai/projects#1251. Kinds only an instance operator ever receives, and only while their
-// feature is on: the preferences, the Inbox's filters and the tab notifications list them for nobody
-// else.
+// NOTE: fazer-ai/projects#1251. Kinds only an instance operator ever receives: the preferences, the
+// Inbox's filters and the tab notifications list them for nobody else.
 export const OPERATOR_ONLY_KINDS: readonly NotificationEventKind[] = [
   "bug_report",
+  "auth_burst",
 ];
 
 const BUG_REPORT_KINDS: readonly NotificationEventKind[] = [
@@ -53,12 +55,15 @@ export function offeredKinds(
 }
 
 // NOTE: fazer-ai/projects#1377. The kinds with an email switch in the preferences: all but
-// `bug_report`, whose emails are the destinations an operator sets in the Admin.
-export type EmailKind = Exclude<NotificationEventKind, "bug_report">;
+// `bug_report`, whose emails are the destinations an operator sets in the Admin, and `auth_burst`.
+export type EmailKind = Exclude<
+  NotificationEventKind,
+  "bug_report" | "auth_burst"
+>;
 
 export const EMAIL_KINDS: readonly EmailKind[] =
   NOTIFICATION_EVENT_KINDS.filter(
-    (kind): kind is EmailKind => kind !== "bug_report",
+    (kind): kind is EmailKind => kind !== "bug_report" && kind !== "auth_burst",
   );
 
 export function hasEmail(kind: NotificationEventKind): kind is EmailKind {

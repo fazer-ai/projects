@@ -4500,6 +4500,24 @@
                     "type": "boolean"
                   }
                 }
+              },
+              "auth_burst": {
+                "type": "object",
+                "required": [
+                  "web",
+                  "push"
+                ],
+                "properties": {
+                  "web": {
+                    "type": "boolean"
+                  },
+                  "push": {
+                    "type": "boolean"
+                  },
+                  "email": {
+                    "type": "boolean"
+                  }
+                }
               }
             }
           }
@@ -4525,6 +4543,7 @@
           "bugReport",
           "bugReportUpdate",
           "storage",
+          "authBurst",
           "readAt",
           "archivedAt",
           "createdAt"
@@ -4577,6 +4596,10 @@
               },
               {
                 "const": "storage_threshold",
+                "type": "string"
+              },
+              {
+                "const": "auth_burst",
                 "type": "string"
               }
             ]
@@ -5059,6 +5082,73 @@
                   "allowedBytes": {
                     "minimum": 0,
                     "type": "integer"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "authBurst": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "ip",
+                  "attempts",
+                  "kinds",
+                  "since",
+                  "until"
+                ],
+                "properties": {
+                  "ip": {
+                    "type": "string"
+                  },
+                  "attempts": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "kinds": {
+                    "type": "object",
+                    "properties": {
+                      "signup_code": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "signup": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "sign_in_code": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "sign_in_code_use": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "login": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "password_reset_code": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "password_reset": {
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    }
+                  },
+                  "since": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "until": {
+                    "format": "date-time",
+                    "type": "string"
                   }
                 }
               },
@@ -39142,7 +39232,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Retorna `{ data, total, unread, kindUnread, limit, offset, nextCursor }`. `total` conta todos os resultados do filtro antes da paginação, `unread` conta todas as notificações não lidas na caixa de entrada, e `kindUnread` conta as notificações não lidas dos tipos solicitados ou de todos os tipos se nenhum for informado. `nextCursor` é nulo no fim da lista ou com `unreadFirst=true`. O campo `path` de cada notificação abre o destino no app, e `task`, `project`, `excerpt` e `dueAt` refletem os valores do momento da criação. `actor` identifica quem gerou a notificação e inclui `owner` se for um agente. Uma notificação `export_request` abre `/settings/export-import?scope=personal` e inclui `exportRequest: { reason, deletionDueAt, organization }`, com o motivo `manual` ou `deletion`. Um `bug_report` (um operador da instância é avisado de um novo relato de problema) traz `bugReport: { id, excerpt }`. O `path` (`/admin/bug-reports?report=<id>`) e o `excerpt` (o começo do relato) vêm só para a sessão de um operador da instância, e são null para os demais. Um `bug_report_update` (novidade em um relato da própria pessoa) traz `bugReportUpdate: { id, status, version, reply, excerpt }`: o novo estado, se mudou, a versão que corrigiu, se veio uma resposta, e o começo dela ou do relato. As notificações de revisão incluem `review.event`, o ID e as pessoas envolvidas na solicitação quando registrados e o estado atual do lembrete para uma solicitação parada. Se `review.nudge` for `told_today`, aguarde até `review.nudgeAvailableAt` para enviar outro lembrete. Com `grouped=true`, uma linha de várias notificações é a mais nova delas com um `group`: quantas são, os `ids`, quem agiu, o `path` do comentário mais antigo, as notificações a listar em `items` e quantos comentários ficaram de fora. Nas outras, `group` é null.",
+            "description": "Retorna `{ data, total, unread, kindUnread, limit, offset, nextCursor }`. `total` conta todos os resultados do filtro antes da paginação, `unread` conta todas as notificações não lidas na caixa de entrada, e `kindUnread` conta as notificações não lidas dos tipos solicitados ou de todos os tipos se nenhum for informado. `nextCursor` é nulo no fim da lista ou com `unreadFirst=true`. O campo `path` de cada notificação abre o destino no app, e `task`, `project`, `excerpt` e `dueAt` refletem os valores do momento da criação. `actor` identifica quem gerou a notificação e inclui `owner` se for um agente. Uma notificação `export_request` abre `/settings/export-import?scope=personal` e inclui `exportRequest: { reason, deletionDueAt, organization }`, com o motivo `manual` ou `deletion`. Um `bug_report` (um operador da instância é avisado de um novo relato de problema) traz `bugReport: { id, excerpt }`. O `path` (`/admin/bug-reports?report=<id>`) e o `excerpt` (o começo do relato) vêm só para a sessão de um operador da instância, e são null para os demais. Um `bug_report_update` (novidade em um relato da própria pessoa) traz `bugReportUpdate: { id, status, version, reply, excerpt }`: o novo estado, se mudou, a versão que corrigiu, se veio uma resposta, e o começo dela ou do relato. Um `auth_burst` (um operador da instância é avisado de que um endereço fez muitas tentativas de acesso) traz `authBurst: { ip, attempts, kinds, since, until }`, só para a sessão de um operador da instância. As notificações de revisão incluem `review.event`, o ID e as pessoas envolvidas na solicitação quando registrados e o estado atual do lembrete para uma solicitação parada. Se `review.nudge` for `told_today`, aguarde até `review.nudgeAvailableAt` para enviar outro lembrete. Com `grouped=true`, uma linha de várias notificações é a mais nova delas com um `group`: quantas são, os `ids`, quem agiu, o `path` do comentário mais antigo, as notificações a listar em `items` e quantos comentários ficaram de fora. Nas outras, `group` é null.",
             "content": {
               "application/json": {
                 "schema": {
@@ -39362,7 +39452,7 @@
                   },
                   "kinds": {
                     "minItems": 1,
-                    "maxItems": 11,
+                    "maxItems": 12,
                     "description": "Com `{ all: true }`, marca apenas as notificações não lidas dos tipos informados. Este campo é ignorado quando `ids` é informado.",
                     "type": "array",
                     "items": {
@@ -39378,6 +39468,7 @@
                         "bug_report",
                         "bug_report_update",
                         "storage_threshold",
+                        "auth_burst",
                         "export_request"
                       ]
                     }
@@ -39404,7 +39495,7 @@
                   },
                   "kinds": {
                     "minItems": 1,
-                    "maxItems": 11,
+                    "maxItems": 12,
                     "description": "Com `{ all: true }`, marca apenas as notificações não lidas dos tipos informados. Este campo é ignorado quando `ids` é informado.",
                     "type": "array",
                     "items": {
@@ -39420,6 +39511,7 @@
                         "bug_report",
                         "bug_report_update",
                         "storage_threshold",
+                        "auth_burst",
                         "export_request"
                       ]
                     }
@@ -39446,7 +39538,7 @@
                   },
                   "kinds": {
                     "minItems": 1,
-                    "maxItems": 11,
+                    "maxItems": 12,
                     "description": "Com `{ all: true }`, marca apenas as notificações não lidas dos tipos informados. Este campo é ignorado quando `ids` é informado.",
                     "type": "array",
                     "items": {
@@ -39462,6 +39554,7 @@
                         "bug_report",
                         "bug_report_update",
                         "storage_threshold",
+                        "auth_burst",
                         "export_request"
                       ]
                     }
@@ -39771,7 +39864,7 @@
         "description": "Consulta as preferências de notificação de cada evento. Por padrão, todos os eventos geram notificações web. O Web Push fica desativado por padrão e exige configuração no servidor e ativação no navegador que recebe as notificações (`GET /me/push`), e o e-mail fica desativado por padrão.",
         "responses": {
           "200": {
-            "description": "Retorna `{ locale, channels: { <kind>: { web, push, email } }, available: { email } }`, com um indicador para cada canal de entrega de cada tipo de evento (`bug_report` não tem `email`). `locale` é o idioma dos e-mails e do título que um agente da pessoa escreve na tarefa quando mescla outra nela (sem nenhum salvo, esse título segue a requisição, e `GET /me` responde `locale: null`), e `available.email` diz se este servidor envia e-mail.",
+            "description": "Retorna `{ locale, channels: { <kind>: { web, push, email } }, available: { email } }`, com um indicador para cada canal de entrega de cada tipo de evento (`bug_report` e `auth_burst` não têm `email`). `locale` é o idioma dos e-mails e do título que um agente da pessoa escreve na tarefa quando mescla outra nela (sem nenhum salvo, esse título segue a requisição, e `GET /me` responde `locale: null`), e `available.email` diz se este servidor envia e-mail.",
             "content": {
               "application/json": {
                 "schema": {
@@ -39959,6 +40052,18 @@
                             "type": "boolean"
                           }
                         }
+                      },
+                      "auth_burst": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "properties": {
+                          "web": {
+                            "type": "boolean"
+                          },
+                          "push": {
+                            "type": "boolean"
+                          }
+                        }
                       }
                     }
                   },
@@ -40127,6 +40232,18 @@
                             "type": "boolean"
                           }
                         }
+                      },
+                      "auth_burst": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "properties": {
+                          "web": {
+                            "type": "boolean"
+                          },
+                          "push": {
+                            "type": "boolean"
+                          }
+                        }
                       }
                     }
                   },
@@ -40292,6 +40409,18 @@
                             "type": "boolean"
                           },
                           "email": {
+                            "type": "boolean"
+                          }
+                        }
+                      },
+                      "auth_burst": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "properties": {
+                          "web": {
+                            "type": "boolean"
+                          },
+                          "push": {
                             "type": "boolean"
                           }
                         }

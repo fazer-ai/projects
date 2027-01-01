@@ -6,9 +6,9 @@ import { NOTIFICATION_EVENT_KINDS, offeredKinds } from "@/shared/notifications";
 // notice shows.
 
 describe("offeredKinds", () => {
-  test("only an instance operator is offered new bug reports, and nobody any bug report kind while the reports are off", () => {
+  test("only an instance operator is offered new bug reports and bursts of attempts, and nobody any bug report kind while the reports are off", () => {
     const others = NOTIFICATION_EVENT_KINDS.filter(
-      (kind) => kind !== "bug_report",
+      (kind) => kind !== "bug_report" && kind !== "auth_burst",
     );
     expect(offeredKinds("ADMIN", { bugReports: true, storage: true })).toEqual([
       ...NOTIFICATION_EVENT_KINDS,
@@ -16,8 +16,9 @@ describe("offeredKinds", () => {
     // NOTE: fazer-ai/projects#1374. The news on one's own report is everyone's, while the reports are on.
     expect(others).toContain("bug_report_update");
     const off = others.filter((kind) => kind !== "bug_report_update");
+    // NOTE: fazer-ai/projects#1671. Bursts of attempts are an operator's whatever else is on.
     expect(offeredKinds("ADMIN", { bugReports: false, storage: true })).toEqual(
-      off,
+      [...off, "auth_burst"],
     );
     expect(offeredKinds("USER", { bugReports: false, storage: true })).toEqual(
       off,

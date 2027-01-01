@@ -1306,6 +1306,19 @@
     "allKinds": "Todos os tipos",
     "archive": "Arquivar",
     "archiveFailed": "Não foi possível arquivar a notificação",
+    "authBurst": {
+      "detail": "{{attempts}} tentativas: {{kinds}}. {{when}}",
+      "kinds": {
+        "login": "login recusado",
+        "passwordReset": "redefinição de senha recusada",
+        "passwordResetCode": "redefinição de senha pedida",
+        "signInCode": "código de acesso pedido",
+        "signInCodeUse": "código de acesso recusado",
+        "signup": "cadastro recusado",
+        "signupCode": "cadastro pedido"
+      },
+      "target": "De {{ip}}"
+    },
     "bellUnread_one": "{{label}}, {{count}} não lida",
     "bellUnread_many": "{{label}}, {{count}} não lidas",
     "bellUnread_other": "{{label}}, {{count}} não lidas",
@@ -1326,6 +1339,7 @@
     "filter": {
       "agent_created": "Criadas por agentes",
       "assignment": "Atribuições",
+      "auth_burst": "Tentativas de acesso",
       "bug_report": "Relatos de problema",
       "bug_report_update": "Novidades nos meus relatos",
       "comment": "Comentários",
@@ -1358,6 +1372,7 @@
     "kinds": {
       "agent_created": "criou uma tarefa para você",
       "assignment": "atribuiu uma tarefa a você",
+      "auth_burst": "Muitas tentativas de acesso",
       "bug_report": "Novo relato de problema",
       "bug_report_update": {
         "other": "Novidade em um problema que você relatou",
@@ -1744,6 +1759,7 @@
     "kinds": {
       "agent_created": "Criadas para mim por um agente",
       "assignment": "Atribuídas a mim",
+      "auth_burst": "Muitas tentativas de acesso",
       "bug_report": "Novos relatos de problema",
       "bug_report_update": "Novidades nos meus relatos",
       "comment": "Comentários em tarefas que acompanho",

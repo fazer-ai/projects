@@ -4,12 +4,15 @@ import {
   type JobHandler,
   registerJobHandler,
 } from "@/api/features/core/jobs/jobs.service";
-import { ACTIVE_USER_WHERE } from "@/api/features/core/principals/active-user";
 import {
   announceNotifications,
   announceTo,
   createNotifications,
 } from "@/api/features/notifications/notifications.service";
+import {
+  type OperatorHome,
+  operatorHomes,
+} from "@/api/features/notifications/operators";
 import { preferencesFor } from "@/api/features/notifications/preferences.service";
 import { instanceTransaction } from "@/api/lib/cross-org";
 import logger from "@/api/lib/logger";
@@ -57,15 +60,10 @@ export async function scheduleReportNotices(
   });
 }
 
-interface Recipient {
-  userId: bigint;
-  orgId: bigint;
-}
-
 // NOTE: who is told of a report, and in which organization, read across organizations (the operators'
 // memberships are in theirs). Null when nothing is due: reports off, the report gone, or its
 // organization hidden for deletion (docs/deletion.md: nothing of it goes out).
-async function recipientsOf(reportId: bigint): Promise<Recipient[] | null> {
+async function recipientsOf(reportId: bigint): Promise<OperatorHome[] | null> {
   return instanceTransaction(async (tx) => {
     const report = await tx.bugReport.findUnique({
       where: { id: reportId },
@@ -75,40 +73,7 @@ async function recipientsOf(reportId: bigint): Promise<Recipient[] | null> {
       },
     });
     if (!report || report.org.deletedAt !== null) return null;
-    const operators = await tx.user.findMany({
-      where: {
-        role: "ADMIN",
-        kind: "HUMAN",
-        id: { not: report.reporterId },
-        ...ACTIVE_USER_WHERE,
-      },
-      select: {
-        id: true,
-        lastOrgId: true,
-        organizationMemberships: {
-          where: { organization: { deletedAt: null } },
-          orderBy: [{ createdAt: "asc" }, { orgId: "asc" }],
-          select: {
-            orgId: true,
-            organization: { select: { suspendedAt: true } },
-          },
-        },
-      },
-      orderBy: { id: "asc" },
-    });
-    return operators.flatMap((operator) => {
-      // NOTE: an organization suspended since is one the operator cannot open (`OrganizationGate`) and
-      // whose push never goes, so an active one comes first, and a suspended one only when it is all
-      // they have.
-      const memberships = operator.organizationMemberships;
-      const active = memberships.filter((m) => !m.organization.suspendedAt);
-      const orgs = (active.length > 0 ? active : memberships).map(
-        (m) => m.orgId,
-      );
-      const home =
-        orgs.find((orgId) => orgId === operator.lastOrgId) ?? orgs[0];
-      return home === undefined ? [] : [{ userId: operator.id, orgId: home }];
-    });
+    return operatorHomes(tx, report.reporterId);
   });
 }
 

@@ -122,6 +122,7 @@ function readableAnswer(body: string): boolean {
 // of the report nor its link to the Admin: they are for whoever can read the reports at the moment of
 // the live read, and a copy served offline after a demotion, or with the reports turned off, would
 // show them to someone who no longer may. Offline, the notice names the report by its number.
+// NOTE: fazer-ai/projects#1671. Nor does a burst of sign-in attempts keep where it came from.
 const NOTIFICATIONS_PATH = "/api/v1/notifications";
 
 export function keptBody(path: string, body: string): string {
@@ -135,6 +136,10 @@ export function keptBody(path: string, body: string): string {
         kind?: unknown;
         bugReport?: { id?: unknown; excerpt?: unknown } | null;
       };
+      if (notice?.kind === "auth_burst") {
+        changed = true;
+        return { ...notice, authBurst: null };
+      }
       if (notice?.kind !== "bug_report") return row;
       changed = true;
       return {

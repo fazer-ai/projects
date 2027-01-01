@@ -12,7 +12,7 @@ import {
 } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router";
-import { NOTIFICATION_EVENT_KINDS } from "@/shared/notifications";
+import { EMAIL_KINDS, NOTIFICATION_EVENT_KINDS } from "@/shared/notifications";
 import { stubModule } from "@/tests/utils/stub-module";
 import { installFakeApi, reply } from "../../utils/fakeApi";
 
@@ -54,10 +54,10 @@ function prefs() {
     available: { email: mail },
     channels: Object.fromEntries(
       NOTIFICATION_EVENT_KINDS.filter(
-        (kind) => operator || kind !== "bug_report",
+        (kind) => operator || (kind !== "bug_report" && kind !== "auth_burst"),
       ).map((kind) => [
         kind,
-        kind === "bug_report"
+        kind === "bug_report" || kind === "auth_burst"
           ? { web: true }
           : { web: true, email: chosen.includes(kind) },
       ]),
@@ -170,9 +170,8 @@ describe("SettingsNotificationsPage", () => {
     );
   });
 
-  // NOTE: fazer-ai/projects#1377. Every event has a switch of it but new bug reports, which an operator
-  // sees.
-  test("every event but new bug reports has an email switch, where the server sends email", async () => {
+  // NOTE: fazer-ai/projects#1377. Every event has a switch of it but the two only an operator sees.
+  test("every event but the operator's has an email switch, where the server sends email", async () => {
     mail = true;
     operator = true;
     chosen = ["bug_report_update"];
@@ -181,7 +180,7 @@ describe("SettingsNotificationsPage", () => {
       name: "Updates on my reports by email",
     });
     expect(screen.getAllByRole("switch", { name: / by email$/ })).toHaveLength(
-      NOTIFICATION_EVENT_KINDS.length - 1,
+      EMAIL_KINDS.length,
     );
     expect(
       screen.queryByRole("switch", { name: "New bug reports by email" }),
@@ -207,7 +206,7 @@ describe("SettingsNotificationsPage", () => {
       "Email is turned off on this instance.",
     );
     const email = screen.getAllByRole("switch", { name: / by email$/ });
-    expect(email).toHaveLength(NOTIFICATION_EVENT_KINDS.length - 1);
+    expect(email).toHaveLength(EMAIL_KINDS.length);
     for (const each of email) {
       expect(each).toHaveAttribute("aria-disabled", "true");
       expect(each).toHaveAttribute("aria-checked", "false");

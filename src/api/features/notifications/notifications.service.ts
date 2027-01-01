@@ -37,6 +37,7 @@ import {
   nudgeAvailableAt,
   openReviewWhere,
 } from "@/api/features/tasks/reviews/reviews.rules";
+import type { Burst } from "@/api/lib/attempt-window";
 import { instanceTransaction } from "@/api/lib/cross-org";
 import { isMailEnabled } from "@/api/lib/mail";
 import prisma from "@/api/lib/prisma";
@@ -633,12 +634,32 @@ export function storageNoticeOf(payload: Record<string, unknown>): {
   };
 }
 
+// NOTE: fazer-ai/projects#1671. The notice has no page: its line in the Inbox, which the bell shows cut,
+// says all of it.
+const AUTH_BURST_PATH = "/inbox?kind=auth_burst";
+
+// NOTE: fazer-ai/projects#1671. Written by `notifyBurst` (attempt-watch.ts).
+function authBurstOf(payload: Record<string, unknown>): AuthBurstNotice {
+  const { ip, attempts, kinds, since, until } =
+    payload as unknown as AuthBurstNotice;
+  return { ip, attempts, kinds, since, until };
+}
+
+export interface AuthBurstNotice {
+  ip: string;
+  attempts: number;
+  kinds: Burst["kinds"];
+  since: string;
+  until: string;
+}
+
 export function serializeNotification(
   row: NotificationRow,
   nudges: Map<string, Nudge> = new Map(),
   reports: BugReportReading = { readable: false, excerpts: new Map() },
   sources: ReadonlySet<string> = new Set(),
   updates: ReadonlyMap<string, string> = new Map(),
+  asOperator = false,
 ) {
   const payload = snapshot(row.payload);
   const reportId =
@@ -679,11 +700,13 @@ export function serializeNotification(
             ? PERSONAL_EXPORT_PATH
             : row.kind === "storage_threshold"
               ? STORAGE_NOTICE_PATH
-              : notificationPath(
-                  row.entityType,
-                  wireEntity(row),
-                  notificationFragment(row.kind, row.entityType, payload),
-                ),
+              : row.kind === "auth_burst"
+                ? AUTH_BURST_PATH
+                : notificationPath(
+                    row.entityType,
+                    wireEntity(row),
+                    notificationFragment(row.kind, row.entityType, payload),
+                  ),
     task: (payload.task as SnapshotTask | undefined) ?? null,
     project: (payload.project as SnapshotProject | undefined) ?? null,
     excerpt: typeof payload.excerpt === "string" ? payload.excerpt : null,
@@ -715,6 +738,10 @@ export function serializeNotification(
     bugReportUpdate: bugReportUpdateOf(row, updates),
     // NOTE: fazer-ai/projects#843. For a `storage_threshold`, the threshold and the use then.
     storage: row.kind === "storage_threshold" ? storageNoticeOf(payload) : null,
+    // NOTE: fazer-ai/projects#1671. For an `auth_burst`, the address, how many attempts of each kind and
+    // between when, only for whoever reads as an operator, like the start of a bug report.
+    authBurst:
+      row.kind === "auth_burst" && asOperator ? authBurstOf(payload) : null,
     readAt: row.readAt?.toISOString() ?? null,
     archivedAt: row.archivedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
@@ -816,6 +843,11 @@ async function inboxWhere(
   const hiddenTasks = hidden(taskIds, tasks);
   const hiddenProjects = hidden(projectIds, projects);
   const hiddenReports = await goneBugReportNotices(client, own);
+  // NOTE: fazer-ai/projects#1671. Who stopped being an operator no longer sees where attempts came from.
+  const operator = await client.user.count({
+    where: { id: viewer.visibleAs, role: "ADMIN" },
+  });
+  if (operator === 0) own.kind = { not: "auth_burst" };
   if (
     hiddenTasks.length === 0 &&
     hiddenProjects.length === 0 &&
@@ -1189,10 +1221,10 @@ async function pageOf(
 export async function listNotifications(
   viewer: ProjectViewer,
   filter: NotificationFilter,
-  // NOTE: fazer-ai/projects#1251. Whether the caller may read the bug reports (an operator's session
+  // NOTE: fazer-ai/projects#1251. Whether the caller reads as an instance operator (their session
   // on REST, on MCP a key or an OAuth connection that reaches the operator's tools): only then does a `bug_report` notice carry its link and the
-  // start of the report, and only while reports are on.
-  options: { readsBugReports?: boolean } = {},
+  // start of the report, and only while reports are on, and an `auth_burst` one its details.
+  options: { asOperator?: boolean } = {},
 ): Promise<{
   data: (NotificationView & { group: NotificationGroup | null })[];
   total: number;
@@ -1293,8 +1325,7 @@ export async function listNotifications(
     },
     { isolationLevel: "RepeatableRead" },
   );
-  const readable =
-    options.readsBugReports === true && config.bugReports.enabled;
+  const readable = options.asOperator === true && config.bugReports.enabled;
   const reports: BugReportReading = {
     readable,
     excerpts: new Map(),
@@ -1312,7 +1343,14 @@ export async function listNotifications(
   const views = new Map(
     [...rows, ...extra].map((row) => [
       row.id,
-      serializeNotification(row, nudges, reports, sources, updates),
+      serializeNotification(
+        row,
+        nudges,
+        reports,
+        sources,
+        updates,
+        options.asOperator === true,
+      ),
     ]),
   );
   return {

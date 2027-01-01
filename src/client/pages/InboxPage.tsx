@@ -68,6 +68,8 @@ function kindFilterLabel(kind: NotificationEventKind, t: TFunction): string {
       return t("inbox.filter.merged", "Merged tasks");
     case "storage_threshold":
       return t("inbox.filter.storage_threshold", "Storage");
+    case "auth_burst":
+      return t("inbox.filter.auth_burst", "Sign-in attempts");
     default:
       kind satisfies never;
       return t("inbox.filter.other", "Other notifications");

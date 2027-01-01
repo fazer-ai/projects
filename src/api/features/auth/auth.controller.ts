@@ -1,5 +1,6 @@
 import { Elysia, t } from "elysia";
 import * as jose from "jose";
+import { attemptWatch } from "@/api/features/auth/attempt-watch";
 import {
   AuthStateSchema,
   LogoutSchema,
@@ -260,6 +261,7 @@ const baseAuthController = () =>
     prefix: "/auth",
     tags: ["Auth"],
   })
+    .use(attemptWatch)
     .use(authPlugin)
     .use(passwordPruneMiddleware)
     .get(

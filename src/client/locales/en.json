@@ -1280,6 +1280,19 @@
     "allKinds": "All kinds",
     "archive": "Archive",
     "archiveFailed": "Could not archive the notification",
+    "authBurst": {
+      "detail": "{{attempts}} attempts: {{kinds}}. {{when}}",
+      "kinds": {
+        "login": "login refused",
+        "passwordReset": "password reset refused",
+        "passwordResetCode": "password reset requested",
+        "signInCode": "sign-in code requested",
+        "signInCodeUse": "sign-in code refused",
+        "signup": "sign-up refused",
+        "signupCode": "sign-up requested"
+      },
+      "target": "From {{ip}}"
+    },
     "bellUnread_one": "{{label}}, {{count}} unread",
     "bellUnread_other": "{{label}}, {{count}} unread",
     "bugReport": {
@@ -1299,6 +1312,7 @@
     "filter": {
       "agent_created": "Created by agents",
       "assignment": "Assignments",
+      "auth_burst": "Sign-in attempts",
       "bug_report": "Bug reports",
       "bug_report_update": "Updates on my reports",
       "comment": "Comments",
@@ -1326,6 +1340,7 @@
     "kinds": {
       "agent_created": "created a task for you",
       "assignment": "assigned you a task",
+      "auth_burst": "Many sign-in attempts",
       "bug_report": "New bug report",
       "bug_report_update": {
         "other": "News on a problem you reported",
@@ -1703,6 +1718,7 @@
     "kinds": {
       "agent_created": "Created for me by an agent",
       "assignment": "Assigned to me",
+      "auth_burst": "Many sign-in attempts",
       "bug_report": "New bug reports",
       "bug_report_update": "Updates on my reports",
       "comment": "Comments on tasks I follow",

@@ -34,6 +34,7 @@ import { SettingsSection } from "./SettingsSection";
 // t('notificationSettings.kinds.bug_report_update', 'Updates on my reports')
 // t('notificationSettings.kinds.merged', 'A task I follow merged into another')
 // t('notificationSettings.kinds.storage_threshold', 'Storage filling up')
+// t('notificationSettings.kinds.auth_burst', 'Many sign-in attempts')
 // NOTE: the English default rides along with each key, so the label is right even where no catalog
 // is loaded (a test that stubs react-i18next).
 const KIND_LABELS: Record<NotificationEventKind, [string, string]> = {
@@ -58,6 +59,10 @@ const KIND_LABELS: Record<NotificationEventKind, [string, string]> = {
   storage_threshold: [
     "notificationSettings.kinds.storage_threshold",
     "Storage filling up",
+  ],
+  auth_burst: [
+    "notificationSettings.kinds.auth_burst",
+    "Many sign-in attempts",
   ],
 };
 

@@ -1612,6 +1612,9 @@ enum NotificationKind {
   // NOTE: fazer-ai/projects#843: the organization's storage reached 80%, 95% or 100% of its limit, told to
   // its owners and admins (docs/attachments.md, "The notice before it is full").
   storage_threshold
+  // NOTE: fazer-ai/projects#1671: one address made many sign-in attempts. Only an instance operator is
+  // told (docs/auth.md, "Bursts of attempts").
+  auth_burst
 }
 
 // NOTE: One row per recipient, channel and event. `dedupeKey` names that triple (the activity or the
@@ -1680,6 +1683,10 @@ model NotificationPreference {
   // reason `bugReportWeb` is; its email is in `emailSince` like any other.
   storageThresholdWeb  Boolean            @default(true) @map("storage_threshold_web")
   storageThresholdPush Boolean            @default(false) @map("storage_threshold_push")
+  // NOTE: fazer-ai/projects#1671. The channels of `auth_burst`, in columns of their own for the reason
+  // `bugReportWeb` is.
+  authBurstWeb         Boolean            @default(true) @map("auth_burst_web")
+  authBurstPush        Boolean            @default(false) @map("auth_burst_push")
   // NOTE: fazer-ai/projects#1377. The kinds the person turned on for email, each with the instant it
   // was turned on: `{ "mention": "2026-12-24T12:00:00.000Z" }`. Off is absent, the default. The
   // instant keeps a notification from before it out of any email, so turning a kind off cancels what

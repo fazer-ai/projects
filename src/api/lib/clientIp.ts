@@ -81,6 +81,26 @@ export function canonicalAddress(
   return canonical;
 }
 
+// NOTE: The NAT64 prefix (RFC 6052): a translator writes each IPv4 client as `64:ff9b::a.b.c.d`.
+const NAT64 = /^64:ff9b::(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4})?)?$/;
+
+// NOTE: fazer-ai/projects#1671. Who a client is when its attempts are counted, from its canonical address:
+// an IPv4 address whole, an IPv6 one by its /64, since a single IPv6 connection is handed a whole /64 at
+// least. Loopback and an IPv4 client behind NAT64 stay whole. The rate limiters still count each address.
+export function clientNetwork(address: string): string {
+  if (isIP(address) !== 6 || address === "::1" || NAT64.test(address)) {
+    return address;
+  }
+  const [head = "", tail] = address.split("::");
+  const groups = head ? head.split(":") : [];
+  if (tail !== undefined) {
+    const after = tail ? tail.split(":").length : 0;
+    while (groups.length + after < 8) groups.push("0");
+    if (after) groups.push(...tail.split(":"));
+  }
+  return `${groups.slice(0, 4).join(":")}::/64`;
+}
+
 function blockListOf(ranges: readonly Range[]): BlockList {
   const list = new BlockList();
   for (const [address, prefix] of ranges) {

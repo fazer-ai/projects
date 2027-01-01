@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   canonicalAddress,
+  clientNetwork,
   countForwardedHops,
   isInternalAddress,
   isPrivateAddress,
@@ -456,5 +457,19 @@ describe("countForwardedHops", () => {
         legacyHops: 2,
       }),
     ).toBe("198.51.100.99");
+  });
+});
+
+// NOTE: fazer-ai/projects#1671.
+describe("clientNetwork", () => {
+  test.each([
+    ["203.0.113.7", "203.0.113.7"],
+    ["2001:db8:1:2:3:4:5:6", "2001:db8:1:2::/64"],
+    ["2001:db8::1", "2001:db8:0:0::/64"],
+    ["2001::3:4:5:6:7:8", "2001:0:3:4::/64"],
+    ["::1", "::1"],
+    ["64:ff9b::cb00:7107", "64:ff9b::cb00:7107"],
+  ])("%s counts as %s", (address, network) => {
+    expect(clientNetwork(address)).toBe(network);
   });
 });

@@ -181,6 +181,29 @@ describe("a notification of a new bug report", () => {
     expect(getByText(/New bug report/)).toBeInTheDocument();
   });
 
+  // NOTE: fazer-ai/projects#1671. The line is where all of a burst is read: the bell only says from where.
+  test("a burst of attempts says from where, how many of each kind and when", () => {
+    const { getByRole, getByText } = draw({
+      kind: "auth_burst",
+      path: "/inbox?kind=auth_burst",
+      authBurst: {
+        ip: "203.0.113.7",
+        attempts: 21,
+        kinds: { signup_code: 6, login: 15 },
+        since: "2026-12-18T10:50:00.000Z",
+        until: "2026-12-18T10:58:00.000Z",
+      },
+    });
+    expect(
+      getByRole("button", { name: /From 203\.0\.113\.7/ }),
+    ).toBeInTheDocument();
+    expect(
+      getByText(
+        /^21 attempts: login refused \(15\) and sign-up requested \(6\)\. Dec 18, 2026/,
+      ),
+    ).toBeInTheDocument();
+  });
+
   test("without the start of the report, it names the report by its number", () => {
     const { getByRole } = draw({
       path: null,

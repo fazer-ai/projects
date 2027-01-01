@@ -200,8 +200,10 @@ describe("offlineCaching", () => {
             bugReport: { id: "12", excerpt: "The save button does nothing" },
           },
           { id: "2", kind: "mention", path: "/t/5", excerpt: "olha isso" },
+          // NOTE: fazer-ai/projects#1671. Nor where a burst of attempts came from.
+          { id: "3", kind: "auth_burst", authBurst: { ip: "203.0.113.7" } },
         ],
-        total: 2,
+        total: 3,
       });
     const live = await fetcher(`${ORIGIN}/api/v1/notifications?limit=50`);
     expect(JSON.stringify(await live.json())).toContain("save button");
@@ -219,6 +221,7 @@ describe("offlineCaching", () => {
         bugReport: { id: "12", excerpt: null },
       },
       { id: "2", kind: "mention", path: "/t/5", excerpt: "olha isso" },
+      { id: "3", kind: "auth_burst", authBurst: null },
     ]);
   });
 

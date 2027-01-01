@@ -1,4 +1,5 @@
 import type { TFunction } from "i18next";
+import type { AttemptKind } from "@/api/lib/attempt-window";
 import { api } from "@/client/lib/api";
 import type { LanguageCode } from "@/client/lib/languages";
 import { reviewVerb } from "@/client/lib/reviews";
@@ -80,6 +81,8 @@ export function notificationVerb(
             threshold: notification.storage?.threshold ?? 0,
             defaultValue: "Storage at {{threshold}}%",
           });
+    case "auth_burst":
+      return t("inbox.kinds.auth_burst", "Many sign-in attempts");
     default:
       kind satisfies never;
       return t("inbox.kinds.other", "sent you a notification");
@@ -116,6 +119,63 @@ export function storageTarget(
   return t("inbox.storage.target", "{{used}} of {{allowed}} in use", {
     used: formatDecimalBytes(storage.usedBytes, locale),
     allowed: formatDecimalBytes(storage.allowedBytes, locale),
+  });
+}
+
+function attemptKindLabel(kind: AttemptKind, t: TFunction): string {
+  switch (kind) {
+    case "signup_code":
+      return t("inbox.authBurst.kinds.signupCode", "sign-up requested");
+    case "signup":
+      return t("inbox.authBurst.kinds.signup", "sign-up refused");
+    case "sign_in_code":
+      return t("inbox.authBurst.kinds.signInCode", "sign-in code requested");
+    case "sign_in_code_use":
+      return t("inbox.authBurst.kinds.signInCodeUse", "sign-in code refused");
+    case "login":
+      return t("inbox.authBurst.kinds.login", "login refused");
+    case "password_reset_code":
+      return t(
+        "inbox.authBurst.kinds.passwordResetCode",
+        "password reset requested",
+      );
+    case "password_reset":
+      return t("inbox.authBurst.kinds.passwordReset", "password reset refused");
+  }
+}
+
+// NOTE: fazer-ai/projects#1671. One address made many attempts: which one, then how many of each kind, the
+// commonest first, and between when.
+export function authBurstTarget(
+  notification: Pick<Notification, "authBurst">,
+  t: TFunction,
+): string | null {
+  const { authBurst } = notification;
+  return authBurst
+    ? t("inbox.authBurst.target", "From {{ip}}", { ip: authBurst.ip })
+    : null;
+}
+
+export function authBurstDetail(
+  notification: Pick<Notification, "authBurst">,
+  t: TFunction,
+  locale: string,
+  timeZone: string,
+): string | null {
+  const { authBurst } = notification;
+  if (!authBurst) return null;
+  const kinds = (Object.entries(authBurst.kinds) as [AttemptKind, number][])
+    .sort(([, a], [, b]) => b - a)
+    .map(([kind, n]) => `${attemptKindLabel(kind, t)} (${n})`);
+  return t("inbox.authBurst.detail", {
+    attempts: authBurst.attempts,
+    kinds: new Intl.ListFormat(locale).format(kinds),
+    when: new Intl.DateTimeFormat(locale, {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone,
+    }).formatRange(new Date(authBurst.since), new Date(authBurst.until)),
+    defaultValue: "{{attempts}} attempts: {{kinds}}. {{when}}",
   });
 }
 

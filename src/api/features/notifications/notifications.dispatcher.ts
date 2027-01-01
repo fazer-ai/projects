@@ -90,6 +90,8 @@ const PRECEDENCE: Record<NotificationKind, number> = {
   bug_report_update: 0,
   // NOTE: fazer-ai/projects#843: written by its own job (storage-notices.ts), never from an activity.
   storage_threshold: 0,
+  // NOTE: fazer-ai/projects#1671: written after the attempts (attempt-watch.ts), never from an activity.
+  auth_burst: 0,
   // NOTE: fazer-ai/projects#1241: the only kind `task.merged_here` gives.
   merged: 0,
 };

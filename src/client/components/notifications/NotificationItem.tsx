@@ -1,4 +1,4 @@
-import { AlarmClock, Bug, HardDrive } from "lucide-react";
+import { AlarmClock, Bug, HardDrive, ShieldAlert } from "lucide-react";
 import { type ReactElement, useId } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { PersonAvatar } from "@/client/components/Avatar";
@@ -12,6 +12,8 @@ import { Tooltip } from "@/client/components/Tooltip";
 import { useMe } from "@/client/contexts/MeContext";
 import { useNotifications } from "@/client/contexts/NotificationsContext";
 import {
+  authBurstDetail,
+  authBurstTarget,
   bugReportTarget,
   bugReportUpdateTarget,
   exportRequestTarget,
@@ -75,6 +77,7 @@ export function NotificationItem({
       bugReportTarget(notification, t) ??
       bugReportUpdateTarget(notification, t) ??
       storageTarget(notification, t, i18n.language) ??
+      authBurstTarget(notification, t) ??
       "");
   const headId = useId();
   const excerptId = useId();
@@ -82,8 +85,14 @@ export function NotificationItem({
   // NOTE: fazer-ai/projects#267. A read notification of a comment deleted since keeps its line and
   // says so in place of the excerpt.
   const deleted = notification.commentDeleted;
+  // NOTE: fazer-ai/projects#1671. A burst has no page of its own: its line is where all of it is read.
+  const burst = authBurstDetail(notification, t, i18n.language, timezone);
   const excerpt =
-    (group !== null || Boolean(notification.excerpt) || deleted) && !compact;
+    (group !== null ||
+      Boolean(notification.excerpt) ||
+      deleted ||
+      burst !== null) &&
+    !compact;
   const nudge = useNudgeReview();
   const toggleRead = useToggleNotificationRead();
   const toggleLabel = unread
@@ -163,6 +172,8 @@ export function NotificationItem({
               <Bug />
             ) : notification.kind === "storage_threshold" ? (
               <HardDrive />
+            ) : notification.kind === "auth_burst" ? (
+              <ShieldAlert />
             ) : (
               <AlarmClock />
             )}
@@ -273,13 +284,14 @@ export function NotificationItem({
         {excerpt && !group && (
           <span
             id={excerptId}
-            className={cn("line-clamp-2 text-xs break-words text-text-muted", {
+            className={cn("text-xs break-words text-text-muted", {
               italic: deleted,
+              "line-clamp-2": burst === null,
             })}
           >
             {deleted
               ? t("notifications.commentDeleted", "Comment deleted")
-              : notification.excerpt}
+              : (burst ?? notification.excerpt)}
           </span>
         )}
       </span>

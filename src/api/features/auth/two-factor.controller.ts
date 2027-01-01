@@ -1,4 +1,5 @@
 import { Elysia, t } from "elysia";
+import { attemptWatch } from "@/api/features/auth/attempt-watch";
 import { updateLastLogin } from "@/api/features/auth/auth.service";
 import {
   PasswordBudgetExceededError,
@@ -105,6 +106,7 @@ export const twoFactorController = new Elysia({
   prefix: "/auth",
   tags: ["Auth"],
 })
+  .use(attemptWatch)
   .use(authPlugin)
   .use(passwordPruneMiddleware)
   .post(

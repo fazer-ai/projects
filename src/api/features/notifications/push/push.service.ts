@@ -63,7 +63,8 @@ export const PUSH_TTL_SECONDS = 24 * 60 * 60;
 export const PUSH_REQUEST_TIMEOUT_MS = 10_000;
 
 const TITLE_MAX = 120;
-const BODY_MAX = 240;
+// NOTE: fazer-ai/projects#1671. Room for a burst of attempts of every kind; push services take 4 KB.
+export const PUSH_BODY_MAX = 400;
 
 export function pushChannelOn(): boolean {
   return config.push !== null;
@@ -241,7 +242,7 @@ export async function reasonNotToSend(
 ): Promise<string | null> {
   const person = await prisma.user.findFirst({
     where: { id: row.userId, ...ACTIVE_USER_WHERE },
-    select: { id: true },
+    select: { role: true },
   });
   if (!person) return "recipient_inactive";
   // NOTE: fazer-ai/projects#887. Nothing of a suspended organization reaches a member, a push neither:
@@ -262,6 +263,9 @@ export async function reasonNotToSend(
   // either while this waited is told nothing.
   if (row.kind === "storage_threshold" && !isOrganizationAdmin(role))
     return "not_an_admin";
+  // NOTE: fazer-ai/projects#1671. Nor is one who stopped being an instance operator.
+  if (row.kind === "auth_burst" && person.role !== "ADMIN")
+    return "not_an_operator";
   const viewer = recipientViewer(row.userId, role, row.orgId);
   if (row.entityType === "TASK" && row.entityId !== null) {
     const visible = await prisma.task.count({
@@ -449,7 +453,7 @@ export function pushPayloadOf(
   const url = slug ? `/${slug}${path}` : path;
   return {
     title: clip(text.title, TITLE_MAX),
-    body: clip(text.body, BODY_MAX),
+    body: clip(text.body, PUSH_BODY_MAX),
     url,
     // NOTE: fazer-ai/projects#1374. One report's updates replace each other on the device, as they do in
     // the Inbox, and so do one task's notifications (fazer-ai/projects#1350). One kept on push only has

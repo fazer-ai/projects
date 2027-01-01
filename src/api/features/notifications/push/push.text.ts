@@ -1,4 +1,5 @@
 import type { NotificationKind } from "@/../generated/prisma/client";
+import type { AttemptKind } from "@/api/lib/attempt-window";
 import { requestLocale, translate } from "@/api/lib/i18n";
 import { formatDecimalBytes } from "@/shared/bytes";
 import { REVIEW_EVENTS } from "@/shared/notifications";
@@ -144,6 +145,9 @@ function verb(
     // NOTE: fazer-ai/projects#843. The push says the numbers under it (`storageText`).
     case "storage_threshold":
       return storageText(payload).title;
+    // NOTE: fazer-ai/projects#1671. Written whole by `pushText` too.
+    case "auth_burst":
+      return burstTitle(payload);
     default:
       kind satisfies never;
       return translate("push.kinds.other", "sent you a notification");
@@ -203,6 +207,76 @@ export function storageText(payload: Record<string, unknown>): {
   };
 }
 
+function burstTitle(payload: Record<string, unknown>): string {
+  return translate(
+    "push.kinds.auth_burst.title",
+    "Many sign-in attempts from {{ip}}",
+    { ip: String(payload.ip) },
+  );
+}
+
+function attemptKindName(kind: AttemptKind): string {
+  switch (kind) {
+    case "signup_code":
+      return translate(
+        "push.kinds.auth_burst.kinds.signup_code",
+        "sign-up requested",
+      );
+    case "signup":
+      return translate("push.kinds.auth_burst.kinds.signup", "sign-up refused");
+    case "sign_in_code":
+      return translate(
+        "push.kinds.auth_burst.kinds.sign_in_code",
+        "sign-in code requested",
+      );
+    case "sign_in_code_use":
+      return translate(
+        "push.kinds.auth_burst.kinds.sign_in_code_use",
+        "sign-in code refused",
+      );
+    case "login":
+      return translate("push.kinds.auth_burst.kinds.login", "login refused");
+    case "password_reset_code":
+      return translate(
+        "push.kinds.auth_burst.kinds.password_reset_code",
+        "password reset requested",
+      );
+    case "password_reset":
+      return translate(
+        "push.kinds.auth_burst.kinds.password_reset",
+        "password reset refused",
+      );
+  }
+}
+
+// NOTE: fazer-ai/projects#1671. All of it, since an operator who turned the web off for this kind reads
+// it nowhere else.
+function burstDetails(payload: Record<string, unknown>) {
+  const burst = payload as unknown as {
+    attempts: number;
+    kinds: Partial<Record<AttemptKind, number>>;
+    since: string;
+    until: string;
+    timeZone: string;
+  };
+  const kinds = Object.entries(burst.kinds)
+    .sort(([, a], [, b]) => b - a)
+    .map(([kind, n]) => `${attemptKindName(kind as AttemptKind)} (${n})`);
+  return {
+    attempts: burst.attempts,
+    kinds: new Intl.ListFormat(requestLocale()).format(kinds),
+    when: new Intl.DateTimeFormat(requestLocale(), {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZone: burst.timeZone,
+      timeZoneName: "short",
+    }).formatRange(new Date(burst.since), new Date(burst.until)),
+  };
+}
+
 // NOTE: fazer-ai/projects#1377. Who did what, the first line of the push's body and of each entry of
 // a notification email.
 export function eventLine(row: {
@@ -240,6 +314,16 @@ export function pushText(row: {
         "News on a problem you reported",
       ),
       body: translate("push.kinds.bug_report_update.body", "Open it to read."),
+    };
+  }
+  if (row.kind === "auth_burst") {
+    return {
+      title: burstTitle(row.payload),
+      body: translate(
+        "push.kinds.auth_burst.body",
+        "{{attempts}} attempts: {{kinds}}. {{when}}",
+        burstDetails(row.payload),
+      ),
     };
   }
   if (row.kind === "storage_threshold") {

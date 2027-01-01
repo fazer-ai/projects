@@ -42,6 +42,7 @@ export const NotificationPreferencesSchema = component(
       bug_report: t.Optional(ChannelSchema),
       bug_report_update: t.Optional(ChannelSchema),
       storage_threshold: t.Optional(ChannelSchema),
+      auth_burst: t.Optional(ChannelSchema),
     }),
   }),
 );
@@ -73,6 +74,7 @@ const NotificationSchema = component(
       "bug_report",
       "bug_report_update",
       "storage_threshold",
+      "auth_burst",
     ]),
     actor: t.Nullable(PrincipalBadgeSchema),
     entityType: t.Nullable(literalUnion(Object.values(EntityType))),
@@ -132,6 +134,25 @@ const NotificationSchema = component(
     ),
     storage: t.Nullable(
       t.Object({ threshold: count, usedBytes: count, allowedBytes: count }),
+    ),
+    authBurst: t.Nullable(
+      t.Object({
+        ip: t.String(),
+        attempts: count,
+        kinds: t.Partial(
+          t.Object({
+            signup_code: count,
+            signup: count,
+            sign_in_code: count,
+            sign_in_code_use: count,
+            login: count,
+            password_reset_code: count,
+            password_reset: count,
+          }),
+        ),
+        since: dateTime,
+        until: dateTime,
+      }),
     ),
     readAt: nullableDateTime,
     archivedAt: nullableDateTime,

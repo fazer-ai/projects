@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { PUSH_BODY_MAX } from "@/api/features/notifications/push/push.service";
 import { pushText } from "@/api/features/notifications/push/push.text";
+import { ATTEMPT_KINDS } from "@/api/lib/attempt-window";
 import { inLocale } from "@/api/lib/i18n";
 
 // NOTE: fazer-ai/projects#705. What a push says, in the language of the browser that receives it:
@@ -141,5 +143,47 @@ describe("pushText", () => {
       title: "Novidade em um problema que você relatou",
       body: "Abra para ler.",
     });
+  });
+
+  // NOTE: fazer-ai/projects#1671.
+  test("a burst of attempts says from where, how many of each kind and when, on the operator's clock", () => {
+    const row = {
+      kind: "auth_burst" as const,
+      payload: {
+        ip: "203.0.113.7",
+        attempts: 23,
+        kinds: { login: 3, password_reset_code: 20 },
+        since: "2026-12-30T19:44:00.000Z",
+        until: "2026-12-30T19:52:00.000Z",
+        timeZone: "America/Sao_Paulo",
+      },
+      actor: null,
+    };
+    const en = inLocale("en", () => pushText(row));
+    expect(en.title).toBe("Many sign-in attempts from 203.0.113.7");
+    expect(en.body).toStartWith(
+      "23 attempts: password reset requested (20) and login refused (3). Dec 30, 2026",
+    );
+    const pt = inLocale("pt-BR", () => pushText(row));
+    expect(pt.title).toBe("Muitas tentativas de acesso de 203.0.113.7");
+    expect(pt.body).toStartWith(
+      "23 tentativas: redefinição de senha pedida (20) e login recusado (3). 30 de dez. de 2026",
+    );
+    expect(pt.body).toMatch(/16:44.+16:52.+BRT/);
+    // NOTE: the longest one, every kind and over midnight, is not cut on its way out.
+    const all = Object.fromEntries(ATTEMPT_KINDS.map((kind) => [kind, 176]));
+    const longest = inLocale("pt-BR", () =>
+      pushText({
+        ...row,
+        payload: {
+          ...row.payload,
+          attempts: 1232,
+          kinds: all,
+          since: "2026-12-31T02:58:00.000Z",
+          until: "2026-12-31T03:04:00.000Z",
+        },
+      }),
+    );
+    expect(longest.body.length).toBeLessThanOrEqual(PUSH_BODY_MAX);
   });
 });

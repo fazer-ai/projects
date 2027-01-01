@@ -68,6 +68,10 @@ The preferences offer it only to an owner or admin of the current organization, 
 
 The email's link to the preferences names the organization, since the switch exists only where the person is an owner or admin. An image rollback past this release leaves the Inbox of whoever has one of these notices failing until they are removed (`DELETE FROM notifications WHERE kind = 'storage_threshold'`).
 
+**`auth_burst` tells the instance operators that one address made many sign-in attempts** (fazer-ai/projects#1671, [`auth.md`](auth.md) "Bursts of attempts"). It is written after the attempts were answered (`attempt-watch.ts`), never from an activity, with no actor, task or project, in the organization each operator's notification Inbox opens in (`operatorHomes`, the one a new bug report uses). Its `authBurst` holds `{ ip, attempts, kinds, since, until }`, only for an operator's session or a credential with the `admin` scope that reaches the operator's tools. The line in the Inbox says all of it, so `path` is `/inbox?kind=auth_burst`.
+
+Only an operator is offered the preference and the filter, and one who stops being an operator no longer sees the notices already written, nor gets a push still waiting. Its channels are columns of their own, like `merged`: the web on by default, push off, and no email. The push says all of it, on the operator's clock (`timeZone` in the payload), since whoever turned the web off reads it nowhere else. An image rollback past this release leaves the Inbox of whoever has one of these notices failing until they are removed (`DELETE FROM notifications WHERE kind = 'auth_burst'`).
+
 ## Email
 
 Every event but `bug_report` (whose emails are the destinations an operator sets in the Admin) has an `email` switch (fazer-ai/projects#1377), off until the person turns it on. `available.email` tells whether this server sends email. When it does not, Settings → Notifications keeps the column with its switches off and disabled, and a note above the list says why (fazer-ai/projects#1419). What the person had chosen stays saved. `email/notification-email.service.ts` sends them:

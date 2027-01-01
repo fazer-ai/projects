@@ -87,12 +87,14 @@ function eventKinds(
 // the row's `bugReportWeb` and `bugReportPush` (prisma/schema.prisma says why). `merged`
 // (fazer-ai/projects#1241) the same, in `mergedWeb` and `mergedPush`, and `bug_report_update`
 // (fazer-ai/projects#1374) in `bugReportUpdateWeb`, `bugReportUpdatePush` and `bugReportUpdateEmail`, and
-// `storage_threshold` (fazer-ai/projects#843) in `storageThresholdWeb` and `storageThresholdPush`.
+// `storage_threshold` (fazer-ai/projects#843) in `storageThresholdWeb` and `storageThresholdPush`, and
+// `auth_burst` (fazer-ai/projects#1671) in `authBurstWeb` and `authBurstPush`.
 const COLUMN_KINDS: readonly NotificationEventKind[] = [
   "bug_report",
   "merged",
   "bug_report_update",
   "storage_threshold",
+  "auth_burst",
 ];
 
 function listKinds(
@@ -116,12 +118,14 @@ function columnKinds(flags: {
   merged: boolean;
   bugReportUpdate: boolean;
   storageThreshold: boolean;
+  authBurst: boolean;
 }): Set<NotificationEventKind> {
   const on = new Set<NotificationEventKind>();
   if (flags.bugReport) on.add("bug_report");
   if (flags.merged) on.add("merged");
   if (flags.bugReportUpdate) on.add("bug_report_update");
   if (flags.storageThreshold) on.add("storage_threshold");
+  if (flags.authBurst) on.add("auth_burst");
   return on;
 }
 
@@ -151,6 +155,7 @@ export async function preferencesOf(
                   merged: row.mergedWeb,
                   bugReportUpdate: row.bugReportUpdateWeb,
                   storageThreshold: row.storageThresholdWeb,
+                  authBurst: row.authBurstWeb,
                 }),
               ),
               pushKinds: withColumnKinds(
@@ -160,6 +165,7 @@ export async function preferencesOf(
                   merged: row.mergedPush,
                   bugReportUpdate: row.bugReportUpdatePush,
                   storageThreshold: row.storageThresholdPush,
+                  authBurst: row.authBurstPush,
                 }),
               ),
               emailKinds: emailKindsOf(
@@ -371,6 +377,8 @@ export async function updatePreferences(
       bugReportUpdateEmail: after.emailKinds.includes("bug_report_update"),
       storageThresholdWeb: after.webKinds.includes("storage_threshold"),
       storageThresholdPush: after.pushKinds.includes("storage_threshold"),
+      authBurstWeb: after.webKinds.includes("auth_burst"),
+      authBurstPush: after.pushKinds.includes("auth_burst"),
       emailSince: Object.fromEntries(
         Object.entries(emailSince).map(([kind, since]) => [
           kind,
