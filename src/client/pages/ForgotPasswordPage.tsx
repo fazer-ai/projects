@@ -21,12 +21,13 @@ import { useAuth } from "@/client/contexts/AuthContext";
 import { formatSeconds, useCountdown } from "@/client/hooks/useCountdown";
 import { api } from "@/client/lib/api";
 import { type AuthNavState, readAuthNavState } from "@/client/lib/authNavState";
-import { resolveSafeRedirect, withRedirect } from "@/client/lib/safeRedirect";
+import { withRedirect } from "@/client/lib/safeRedirect";
 import type { ApiErrorPayload } from "@/client/lib/types";
 import {
   MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
 } from "@/shared/password-limits";
+import { resolveSafeRedirect } from "@/shared/safe-redirect";
 
 const CODE_LENGTH = 6;
 

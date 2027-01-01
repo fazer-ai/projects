@@ -2805,6 +2805,9 @@ model OidcAuthRequest {
   // NOTE: the invite the sign-in came through (`/convite/<token>`), which admits its address's
   // sign-up with SIGNUP_ENABLED=false, as with Google. Encrypted (`encryptJson`).
   inviteToken  String?  @map("invite_token")
+  // NOTE: fazer-ai/projects#1672. Where the callback lands: the sign-in page's `redirect`, already checked
+  // to be a path of this app (`resolveSafeRedirect`); null lands on "/".
+  redirect     String?
   expiresAt    DateTime @map("expires_at") @db.Timestamptz(3)
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 

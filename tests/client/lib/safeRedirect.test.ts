@@ -1,9 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import {
-  isServerRedirect,
-  resolveSafeRedirect,
-  withRedirect,
-} from "@/client/lib/safeRedirect";
+import { isServerRedirect, withRedirect } from "@/client/lib/safeRedirect";
+import { resolveSafeRedirect } from "@/shared/safe-redirect";
 
 const ORIGIN = "http://localhost:3210";
 

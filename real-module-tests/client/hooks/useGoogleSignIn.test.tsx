@@ -68,7 +68,7 @@ await stubModule("@/client/lib/api", {
 });
 
 const { useGoogleSignIn } = await import("@/client/hooks/useGoogleSignIn");
-const { resolveSafeRedirect } = await import("@/client/lib/safeRedirect");
+const { resolveSafeRedirect } = await import("@/shared/safe-redirect");
 
 const USER: GoogleUser = {
   id: "u1",

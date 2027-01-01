@@ -21,16 +21,13 @@ import { useGoogleSignIn } from "@/client/hooks/useGoogleSignIn";
 import { api } from "@/client/lib/api";
 import type { AuthNavState } from "@/client/lib/authNavState";
 import { signupOptions } from "@/client/lib/inviteSignup";
-import {
-  isServerRedirect,
-  resolveSafeRedirect,
-  withRedirect,
-} from "@/client/lib/safeRedirect";
+import { isServerRedirect, withRedirect } from "@/client/lib/safeRedirect";
 import type { ApiErrorPayload } from "@/client/lib/types";
 import {
   MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
 } from "@/shared/password-limits";
+import { resolveSafeRedirect } from "@/shared/safe-redirect";
 
 const CODE_LENGTH = 6;
 

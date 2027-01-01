@@ -32,14 +32,11 @@ import {
   passkeysSupported,
   signInWithPasskey,
 } from "@/client/lib/passkey";
-import {
-  isServerRedirect,
-  resolveSafeRedirect,
-  withRedirect,
-} from "@/client/lib/safeRedirect";
+import { isServerRedirect, withRedirect } from "@/client/lib/safeRedirect";
 import type { ApiErrorPayload } from "@/client/lib/types";
 import { apiErrorMessage } from "@/client/lib/utils";
 import { MAX_PASSWORD_LENGTH } from "@/shared/password-limits";
+import { resolveSafeRedirect } from "@/shared/safe-redirect";
 import { EMAIL_MAX_LENGTH } from "@/shared/text-limits";
 import { TwoFactorStep } from "./login/TwoFactorStep";
 
