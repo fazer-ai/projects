@@ -228,6 +228,9 @@ export function Tooltip({
         return;
       }
       if (node.isConnected) tellLeft(node, armedAt.current);
+      // NOTE: fazer-ai/projects#1696. With no child left there is nobody to tell, and the open Radix
+      // still has pending would fire and close another tooltip: a fresh Radix root drops it.
+      else if (childGone.current) setGeneration((g) => g + 1);
       else owed.current = true;
       disarm();
     };
@@ -235,9 +238,8 @@ export function Tooltip({
     return () => cancelAnimationFrame(frame);
   }, [armed, open, disarm]);
   return (
-    <TooltipPrimitive.Root open={open} onOpenChange={setOpen}>
+    <TooltipPrimitive.Root key={generation} open={open} onOpenChange={setOpen}>
       <TooltipPrimitive.Trigger
-        key={generation}
         asChild={asChild}
         ref={trigger}
         onPointerMove={onPointerMove}

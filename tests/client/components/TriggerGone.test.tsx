@@ -123,6 +123,56 @@ describe("a tooltip whose trigger stops being shown", () => {
     await waitFor(() => expect(tooltip()?.textContent).toBe("Mensagem"));
   });
 
+  // NOTE: fazer-ai/projects#1696. The open still waiting its delay goes with its trigger: fired, it
+  // closed the tooltip another button had opened meanwhile, and left the next ones with no delay.
+  test("a trigger taken out before its tooltip opens leaves another one's open", async () => {
+    const wait = (ms: number) =>
+      act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, ms));
+      });
+    function Two() {
+      const [shown, setShown] = useState(true);
+      return (
+        <TooltipPrimitive.Provider delayDuration={300} skipDelayDuration={50}>
+          <Tooltip content="First">
+            {
+              (shown ? (
+                <button type="button">a</button>
+              ) : null) as unknown as ReactElement
+            }
+          </Tooltip>
+          <Tooltip content="Second">
+            <button type="button">b</button>
+          </Tooltip>
+          <button type="button" onClick={() => setShown((s) => !s)}>
+            toggle
+          </button>
+        </TooltipPrimitive.Provider>
+      );
+    }
+    render(<Two />);
+    const toggle = screen.getByRole("button", { name: "toggle" });
+    const b = screen.getByRole("button", { name: "b" });
+    fireEvent.pointerMove(screen.getByRole("button", { name: "a" }), {
+      pointerType: "mouse",
+    });
+    fireEvent.click(toggle);
+    fireEvent.focus(b);
+    // NOTE: two waits, since React renders what was set inside an `act` only when it ends.
+    await wait(50);
+    await wait(450);
+    expect(tooltip()?.textContent).toBe("Second");
+    fireEvent.blur(b);
+    await wait(150);
+    expect(tooltip()).toBeNull();
+    fireEvent.click(toggle);
+    fireEvent.pointerMove(screen.getByRole("button", { name: "a" }), {
+      pointerType: "mouse",
+    });
+    expect(tooltip()).toBeNull();
+    await waitFor(() => expect(tooltip()?.textContent).toBe("First"));
+  });
+
   // NOTE: #750. Radix keeps on its trigger that a pointer move opened the tooltip until a
   // pointerleave, which a button hidden under a pointer that did not move never gets (the people
   // list's row actions when the list reorders): the first hover once it is shown again opens it.

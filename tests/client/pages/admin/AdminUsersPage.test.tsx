@@ -755,3 +755,50 @@ test("AdminUsersPage: the totals of an older read never replace a newer one's", 
   expect(screen.getAllByText("77")).not.toHaveLength(0);
   expect(screen.queryByText("55")).toBeNull();
 });
+
+// NOTE: fazer-ai/projects#1696. The older answer was dropped for a newer read that never brought one.
+for (const late of ["before", "after"] as const)
+  test(`AdminUsersPage: an older read's totals land when the newest one fails ${late} them`, async () => {
+    const first = deferred<void>();
+    const second = deferred<void>();
+    let reads = 0;
+    const fake = installFakeApi({
+      "GET /api/admin/stats": async () => {
+        reads += 1;
+        if (reads > 1) {
+          await second.promise;
+          return new Response("{}", { status: 503 });
+        }
+        await first.promise;
+        return { stats: { totalUsers: 55, admins: 1, activeToday: 0 } };
+      },
+      "GET /api/admin/users/pending-count": () => ({ pending: 0 }),
+      "GET /api/admin/users": () => ({
+        users: [person("1", "gabriel@example.com", null)],
+        total: 1,
+        page: 1,
+        pageSize: 20,
+        totalPages: 1,
+      }),
+    });
+    restore = fake.restore;
+    render(
+      <ToastProvider>
+        <TooltipPrimitive.Provider>
+          <MemoryRouter>
+            <AdminUsersPage />
+          </MemoryRouter>
+        </TooltipPrimitive.Provider>
+      </ToastProvider>,
+    );
+    await inTable().findByText("gabriel@example.com");
+    fireEvent.focus(window);
+    await waitFor(() => expect(reads).toBe(2));
+    const order = late === "before" ? [second, first] : [first, second];
+    for (const answer of order)
+      await act(async () => {
+        answer.resolve();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+    expect(screen.getAllByText("55")).not.toHaveLength(0);
+  });
