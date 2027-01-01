@@ -59,6 +59,7 @@ import {
   QUEUED_PATCH,
   reconnect,
   reconnectRefused,
+  signInOffline,
 } from "../utils/memoryQueue";
 import { makeTask } from "../utils/taskFixture";
 import { findToast } from "../utils/toasts";
@@ -158,7 +159,7 @@ function setup({
   heldRead?: (id: string) => Promise<void> | undefined;
   search?: (body: Record<string, unknown>) => unknown;
   // NOTE: what the answer of an edit waits for.
-  patch?: () => Promise<void>;
+  patch?: () => Promise<unknown>;
   // NOTE: the app's own panel host, whose Discard remounts the body (`discardBody`).
   host?: boolean;
 }) {
@@ -182,7 +183,8 @@ function setup({
       return held.then(() => asked);
     },
     "PATCH /api/v1/tasks/:id": async (call) => {
-      await patch?.();
+      const refused = await patch?.();
+      if (refused) return refused as Response;
       return answerIfConnected(tasks[call.path.split("/").pop() as string]);
     },
     [QUEUED_PATCH]: (call) =>
@@ -893,6 +895,58 @@ describe("Merge into… after the first review (Codex r1 on #1338)", () => {
       saved.resolve();
       await write;
     });
+    await within(dialog).findByText(/No comments, files or subtasks go to #70/);
+    expect(sentTo(api)).toBe(1);
+  });
+
+  // NOTE: fazer-ai/projects#1677.
+  test("a write the check waited for that fails is named, with nothing from before it shown", async () => {
+    const saved = deferred<void>();
+    const api = setup({
+      dryRun: () => preview(),
+      patch: () =>
+        saved.promise.then(() => {
+          throw new Error("500");
+        }),
+    });
+    await screen.findByDisplayValue("Login quebra no Safari");
+    const write = patchFields("70", { priority: 2 }).catch(() => {});
+    const dialog = await pickSeventy();
+    await act(async () => {
+      saved.resolve();
+      await write;
+    });
+    await within(dialog).findByText(/^A change to #70 could not be saved/);
+    expect(
+      within(dialog).queryByText(/No comments, files or subtasks/),
+    ).toBeNull();
+    expect(sentTo(api)).toBe(0);
+  });
+
+  test("a failed edit stays named when the end of another task's hold checks the merge again, until the task is chosen again", async () => {
+    const saved = deferred<void>();
+    const api = setup({
+      dryRun: () => preview(),
+      patch: () =>
+        saved.promise.then(() => reply(500, { error: "Internal error" })),
+    });
+    await screen.findByDisplayValue("Login quebra no Safari");
+    await act(() => signInOffline());
+    const write = patchFields("12", { priority: 2 }).catch(() => {});
+    await act(() => editOffline("70", "Login falha no Safari"));
+    const dialog = await pickSeventy();
+    await act(async () => {
+      saved.resolve();
+      await write;
+    });
+    await within(dialog).findByText(/^#70 has changes made on this device/);
+    await reconnect("70");
+    await within(dialog).findByText(/^A change to #12 could not be saved/);
+    expect(sentTo(api)).toBe(0);
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Choose another task" }),
+    );
+    fireEvent.click(await within(dialog).findByRole("button", { name: /#70/ }));
     await within(dialog).findByText(/No comments, files or subtasks go to #70/);
     expect(sentTo(api)).toBe(1);
   });

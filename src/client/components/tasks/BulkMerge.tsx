@@ -28,6 +28,8 @@ import {
   previewTaskMerge,
   submittedBy,
   useMergeHolds,
+  type WritesAhead,
+  writesAhead,
 } from "@/client/lib/taskMutations";
 import {
   ApiError,
@@ -183,10 +185,14 @@ export function BulkMergeDialog({
   // NOTE: a sign-in empties the queue too, and changes what holds the merge: the previews read again for
   // that stay bound to whoever asked for the first ones, and only a choice of the person binds anew.
   const asked = useRef<{ choice: string; madeBy: () => void } | null>(null);
+  const ahead = useRef<WritesAhead | null>(null);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `round` reads the previews again on purpose.
   useEffect(() => {
-    if (!modal.isOpen) asked.current = null;
+    if (!modal.isOpen) {
+      asked.current = null;
+      ahead.current = null;
+    }
     if (!modal.isOpen || !keep || otherIds === "") return;
     let current = true;
     // NOTE: the old checks go before the new ones are read: a tick given to what they showed would
@@ -197,10 +203,12 @@ export function BulkMergeDialog({
     const madeBy =
       asked.current?.choice === choice ? asked.current.madeBy : submittedBy();
     asked.current = { choice, madeBy };
+    const edits = ahead.current ?? writesAhead([keep, ...otherIds.split(",")]);
+    ahead.current = edits;
     void Promise.all(
       otherIds.split(",").map(
         (id): Promise<BulkPreview> =>
-          previewTaskMerge(id, keep).then(
+          previewTaskMerge(id, keep, edits).then(
             (preview) => ({ id, preview, error: null }),
             (error: unknown) => ({
               id,
@@ -267,6 +275,8 @@ export function BulkMergeDialog({
     // that person is still the one signed in (another tab's sign-in included), as the row writes are
     // (`submittedBy`, taskMutations.ts).
     const stillMadeBy = previews.madeBy;
+    const edits = writesAhead([keep, ...others.map((task) => task.id)]);
+    ahead.current = edits;
     const keys = new Map(
       widening.map((item) => [item.id, item.preview?.audienceKey ?? undefined]),
     );
@@ -277,6 +287,7 @@ export function BulkMergeDialog({
       try {
         await mergeTaskInto(task.id, keep, {
           stillMadeBy,
+          asked: edits,
           confirmAudience: widenConfirmed ? keys.get(task.id) : undefined,
         });
         merged.push(task.id);
@@ -525,7 +536,10 @@ export function BulkMergeDialog({
                   name={groupId}
                   value={task.id}
                   checked={task.id === keep}
-                  onChange={() => setKeeper(task.id)}
+                  onChange={() => {
+                    ahead.current = null;
+                    setKeeper(task.id);
+                  }}
                   className="size-4 shrink-0 self-center accent-accent-solid"
                 />
                 <span className="shrink-0 text-xs text-text-muted tabular-nums">

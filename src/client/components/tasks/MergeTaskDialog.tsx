@@ -21,6 +21,8 @@ import {
   previewTaskMerge,
   submittedBy,
   useMergeHolds,
+  type WritesAhead,
+  writesAhead,
 } from "@/client/lib/taskMutations";
 import {
   ApiError,
@@ -282,6 +284,12 @@ export function mergeStopText(t: TFunction, stop: MergeStop): string {
         "#{{number}} has a change that was not saved. Open the task and decide what to do with it before merging.",
         { number: stop.taskId },
       );
+    case "editFailed":
+      return t(
+        "task.mergeDialog.editFailed",
+        "A change to #{{number}} could not be saved, so the merge stopped. Check the task and start the merge again.",
+        { number: stop.taskId },
+      );
     case "queueUnreadable":
       return t(
         "task.mergeDialog.queueUnreadable",
@@ -353,6 +361,7 @@ export function MergeTaskDialog({
   // NOTE: the person signed in when the preview was asked for, which the merge and its Undo hold to:
   // once someone else signs in on this browser, neither sends anything (`submittedBy`).
   const madeBy = useRef<(() => void) | null>(null);
+  const asked = useRef<WritesAhead | undefined>(undefined);
 
   useOnModalOpen(modal, () => {
     session.current++;
@@ -418,8 +427,13 @@ export function MergeTaskDialog({
   const hold = merging ? undefined : holds[0];
   const holdKey = hold && `${hold.why}:${hold.taskId}`;
 
-  const choose = (task: MergeTarget, again: string | null = null) => {
+  const choose = (
+    task: MergeTarget,
+    again: string | null = null,
+    ahead = source ? writesAhead([source.id, task.id]) : undefined,
+  ) => {
     if (!source) return;
+    asked.current = ahead;
     const mine = ++session.current;
     setTarget({ id: task.id, title: task.title });
     setPreview(null);
@@ -427,7 +441,7 @@ export function MergeTaskDialog({
     setWidenConfirmed(false);
     setRecheck(again);
     madeBy.current = submittedBy();
-    previewTaskMerge(source.id, task.id).then(
+    previewTaskMerge(source.id, task.id, ahead).then(
       (answer) => {
         if (mine === session.current) setPreview(answer);
       },
@@ -466,7 +480,7 @@ export function MergeTaskDialog({
       setFailure(mergeStopText(t, { why: "otherPerson" }));
       return;
     }
-    choose(target);
+    choose(target, null, asked.current);
   }, [holdKey, merging]);
 
   const back = () => {
@@ -491,6 +505,7 @@ export function MergeTaskDialog({
     }
     setMerging(true);
     setFailure(null);
+    asked.current = writesAhead([source.id, target.id]);
     const settled = () => {
       modal.close();
       mergeToast(
@@ -506,6 +521,7 @@ export function MergeTaskDialog({
     try {
       await mergeTaskInto(source.id, target.id, {
         stillMadeBy,
+        asked: asked.current,
         confirmAudience:
           widenConfirmed && preview.audienceKey !== null
             ? preview.audienceKey
@@ -522,6 +538,7 @@ export function MergeTaskDialog({
               "task.mergeDialog.audienceChanged",
               "Who sees these tasks changed since the check. Read the merge again before confirming it.",
             ),
+            asked.current,
           );
         }
         return;

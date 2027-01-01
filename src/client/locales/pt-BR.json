@@ -3121,6 +3121,7 @@
       },
       "confirm": "Mesclar em #{{number}}",
       "done": "#{{source}} mesclada em #{{target}}",
+      "editFailed": "Não deu para salvar uma alteração em #{{number}}, então a mescla parou. Confira a tarefa e comece a mescla de novo.",
       "ends": {
         "recurrence": "A recorrência de #{{source}} será removida. As conclusões passadas continuam no histórico dela.",
         "reminders_one": "{{count}} lembrete relativo às datas de #{{source}} será removido.",

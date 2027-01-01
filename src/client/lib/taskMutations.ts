@@ -97,13 +97,13 @@ import {
   MergeNotSentError,
   type MergePreview,
   type MergeResult,
-  type MergeStop,
   newKey,
   type RecurrenceWithNext,
   type Task,
   type TaskPatch,
 } from "@/client/lib/tasks";
 import {
+  anyAheadFails,
   enqueueForTask,
   enqueueForTasks,
   enqueueUnlessAheadFails,
@@ -1003,7 +1003,25 @@ async function nothingHeld(taskIds: readonly string[]): Promise<void> {
   if (held) throw new MergeNotSentError(held);
 }
 
-export type MergeHold = Extract<MergeStop, { taskId: string }>;
+export type MergeHold = { why: "waiting" | "refused"; taskId: string };
+
+// NOTE: fazer-ai/projects#1677. What was on its way for these tasks when the merge was asked for: an
+// edit that failed is not on the server, and the merge would copy the text from before it. The screen
+// takes it when the person chooses or merges, and passes it to every check it makes on its own after
+// that, so a failure is only let go once they ask again.
+export type WritesAhead = (taskIds: readonly string[]) => Promise<void>;
+
+export function writesAhead(taskIds: readonly string[]): WritesAhead {
+  const ahead = taskIds.map((taskId) => ({
+    taskId,
+    failed: anyAheadFails(taskId),
+  }));
+  return async (asked) => {
+    for (const { taskId, failed } of ahead)
+      if (asked.includes(taskId) && (await failed))
+        throw new MergeNotSentError({ why: "editFailed", taskId });
+  };
+}
 
 function holdsOf(taskIds: readonly string[]): MergeHold[] {
   return taskIds.flatMap((taskId): MergeHold[] =>
@@ -1018,9 +1036,13 @@ function holdsOf(taskIds: readonly string[]): MergeHold[] {
 export async function previewTaskMerge(
   id: string,
   intoId: string,
+  asked?: WritesAhead,
 ): Promise<MergePreview> {
+  const ahead = writesAhead([id, intoId]);
   await Promise.all([settledFor(id), settledFor(intoId)]);
   await nothingHeld([id, intoId]);
+  await asked?.([id, intoId]);
+  await ahead([id, intoId]);
   return apiPreviewMerge(id, intoId);
 }
 
@@ -1031,8 +1053,14 @@ export function mergeTaskInto(
   {
     confirmAudience,
     stillMadeBy,
-  }: { confirmAudience?: string; stillMadeBy: () => void },
+    asked,
+  }: {
+    confirmAudience?: string;
+    stillMadeBy: () => void;
+    asked?: WritesAhead;
+  },
 ): Promise<MergeResult> {
+  const ahead = writesAhead([id, intoId]);
   return withBusy(id, () =>
     withBusy(intoId, () =>
       enqueueForTasks([id, intoId], async () => {
@@ -1042,6 +1070,8 @@ export function mergeTaskInto(
         } catch {
           throw new MergeNotSentError({ why: "otherPerson" });
         }
+        await asked?.([id, intoId]);
+        await ahead([id, intoId]);
         // NOTE: the answer is not kept as the target's snapshot: an edit begun on its text from before
         // the merge would then be saved over the merged one with no conflict.
         return apiMergeTask(id, intoId, { confirmAudience });

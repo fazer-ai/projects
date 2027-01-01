@@ -48,6 +48,34 @@ function priorOf(key: string): Promise<unknown> {
   return others.length === 0 ? own : Promise.all([own, ...others]);
 }
 
+// NOTE: fazer-ai/projects#1677. The writes of each key still on their way, each as whether it went
+// through: the chains swallow a failure, and a merge has to know of one it waited for. A merge is not
+// one of them, since a failed one leaves no older text behind.
+const onTheirWay = new Map<string, Set<Promise<boolean>>>();
+
+function track(key: string, run: Promise<unknown>): void {
+  const writes = onTheirWay.get(key) ?? new Set();
+  const settle = (went: boolean) => {
+    writes.delete(outcome);
+    if (writes.size === 0 && onTheirWay.get(key) === writes)
+      onTheirWay.delete(key);
+    return went;
+  };
+  const outcome: Promise<boolean> = run.then(
+    () => settle(true),
+    () => settle(false),
+  );
+  onTheirWay.set(key, writes.add(outcome));
+}
+
+// NOTE: whether a write of the key on its way now fails, known once they all settle.
+export async function anyAheadFails(key: string): Promise<boolean> {
+  const ahead = [key, ...aliasesOf(key)].flatMap((k) => [
+    ...(onTheirWay.get(k) ?? []),
+  ]);
+  return (await Promise.all(ahead)).includes(false);
+}
+
 export function enqueueForTask<T>(
   taskId: string,
   action: () => Promise<T>,
@@ -55,6 +83,7 @@ export function enqueueForTask<T>(
   generations.set(taskId, currentGeneration(taskId) + 1);
   const prior = priorOf(taskId);
   const run = prior.catch(() => {}).then(action);
+  track(taskId, run);
   chains.set(
     taskId,
     run.catch(() => {}),
@@ -189,6 +218,7 @@ export function fuse<T>(
 // module and not the guards layered on top of it in `taskMutations.ts` would leave THOSE stale.
 export function resetTaskWriteQueueForTests(): void {
   chains.clear();
+  onTheirWay.clear();
   inFlight.clear();
   generations.clear();
   pendingCounts.clear();

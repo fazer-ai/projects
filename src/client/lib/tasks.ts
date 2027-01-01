@@ -454,13 +454,14 @@ export type MergeResult = Exclude<MergeAnswer, { dryRun: true }>;
 // - waiting: a task of it has writes on this device that have not reached the server, which would copy
 //   the task as it was before them;
 // - refused: the server refused an edit of the task, and the person has not decided on it yet;
+// - editFailed: an edit of the task still on its way when the merge was asked for did not go through;
 // - queueUnreadable: the queue could not be read, so it may hold such a write;
 // - otherPerson: someone else signed in since the merge was asked for;
 // - serverBehind: the dry run came from a server that does not know `audienceKey` (a replica behind
 //   during a deploy, or an image put back). It does not count every reader the merge would add, and
 //   would write it with no confirmation.
 export type MergeStop =
-  | { why: "waiting" | "refused"; taskId: string }
+  | { why: "waiting" | "refused" | "editFailed"; taskId: string }
   | { why: "queueUnreadable" | "otherPerson" | "serverBehind" };
 
 export class MergeNotSentError extends Error {

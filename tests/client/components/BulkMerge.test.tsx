@@ -856,6 +856,78 @@ describe("the bulk merge after the second review (Codex r2 on #1338)", () => {
     expect(mergeBodies(api)).toEqual([]);
   });
 
+  // NOTE: fazer-ai/projects#1677.
+  test("an edit of a later task that fails while the first merge goes stops there, and the first one stays merged", async () => {
+    const first = deferred<undefined>();
+    const { api } = await setup(TASKS, {
+      merge: (id) => (id === "25" ? first.promise : undefined),
+    });
+    const dialog = await openDialog([
+      "Quarta cópia",
+      "Original",
+      "Segunda cópia",
+    ]);
+    const merge = within(dialog).getByRole("button", {
+      name: "Merge into #22",
+    });
+    await waitFor(() => expect(merge).toBeEnabled());
+    const saved = deferred<void>();
+    held = saved.promise.then(() => {
+      throw new Error("500");
+    });
+    const write = patchFields("40", { priority: 2 }).catch(() => {});
+    fireEvent.click(merge);
+    await act(async () => {
+      saved.resolve();
+      await write;
+    });
+    await act(async () => {
+      first.resolve(undefined);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    const report = await within(dialog).findByRole("alert");
+    expect(report.textContent).toContain(
+      "#40 was not merged: A change to #40 could not be saved, so the merge stopped.",
+    );
+    expect(mergeBodies(api).map(([id]) => id)).toEqual(["25"]);
+  });
+
+  test("an edit that failed while a merge went is still named when the audience is asked about again, until another task is chosen to stay", async () => {
+    const first = deferred<FakeReply>();
+    const { api } = await setup(TASKS, {
+      merge: (id) => (id === "25" ? first.promise : undefined),
+    });
+    const dialog = await openDialog([
+      "Quarta cópia",
+      "Original",
+      "Segunda cópia",
+    ]);
+    const button = (name: string) =>
+      within(dialog).getByRole("button", { name });
+    await waitFor(() => expect(button("Merge into #22")).toBeEnabled());
+    const saved = deferred<void>();
+    held = saved.promise.then(() => {
+      throw new Error("500");
+    });
+    const write = patchFields("40", { priority: 2 }).catch(() => {});
+    fireEvent.click(button("Merge into #22"));
+    await act(async () => {
+      saved.resolve();
+      await write;
+    });
+    await act(async () => {
+      first.resolve(
+        reply(409, { error: "Confirm it", code: "audience_unconfirmed" }),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    await within(dialog).findByText(/A change to #40 could not be saved/);
+    expect(button("Merge into #22")).toBeDisabled();
+    fireEvent.click(within(dialog).getByRole("radio", { name: /#25/ }));
+    await waitFor(() => expect(button("Merge into #25")).toBeEnabled());
+    expect(mergeBodies(api).map(([id]) => id)).toEqual(["25"]);
+  });
+
   test("someone else signing in while a write holds the merges: what was chosen before stays the first person's, and nothing is sent", async () => {
     const { api } = await setup(TASKS);
     await act(() => editOffline("25", "Segunda cópia"));

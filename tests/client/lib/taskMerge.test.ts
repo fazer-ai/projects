@@ -99,6 +99,52 @@ describe("a merge goes behind the writes of both tasks", () => {
     expect(order).toEqual(["edit", "merge"]);
   });
 
+  // NOTE: fazer-ai/projects#1677.
+  test.each(["12", "70"])(
+    "an edit of #%s on its way that fails stops the merge and its check, and asking again sends it (bug: the text from before the edit copied)",
+    async (id) => {
+      const answer = deferred<void>();
+      const order = server(async () => {
+        await answer.promise;
+        throw new Error("500");
+      });
+      const edit = patchFields(id, { priority: 2 }).catch(() => {});
+      const later = patchFields(id, { priority: 3 }).catch(() => {});
+      const merged = mergeTaskInto("12", "70", { stillMadeBy: mine });
+      const checked = previewTaskMerge("12", "70");
+      const stops = Promise.all(
+        [merged, checked].map((p) => p.then(() => "sent", stopOf)),
+      );
+      answer.resolve();
+      await Promise.all([edit, later]);
+      const stop = { why: "editFailed", taskId: id };
+      expect(await stops).toEqual([stop, stop]);
+      expect(isMergeRefusal(await merged.catch((e: unknown) => e))).toBe(true);
+      expect(order).toEqual([]);
+      await mergeTaskInto("12", "70", { stillMadeBy: mine });
+      expect(order).toEqual(["merge"]);
+    },
+  );
+
+  test("an edit that failed is known even when a later one went through", async () => {
+    let first = true;
+    const order = server(async () => {
+      if (!first) return;
+      first = false;
+      throw new Error("500");
+    });
+    const edits = [2, 3].map((priority) =>
+      patchFields("12", { priority }).catch(() => {}),
+    );
+    const merged = mergeTaskInto("12", "70", { stillMadeBy: mine });
+    expect(stopOf(await merged.catch((e: unknown) => e))).toEqual({
+      why: "editFailed",
+      taskId: "12",
+    });
+    await Promise.all(edits);
+    expect(order).toEqual(["edit"]);
+  });
+
   test("someone else signed in by the end of the wait: nothing is sent", async () => {
     const order = server();
     const merged = mergeTaskInto("12", "70", {

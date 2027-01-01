@@ -3045,6 +3045,7 @@
       },
       "confirm": "Merge into #{{number}}",
       "done": "#{{source}} merged into #{{target}}",
+      "editFailed": "A change to #{{number}} could not be saved, so the merge stopped. Check the task and start the merge again.",
       "ends": {
         "recurrence": "The recurrence of #{{source}} will be removed. Its past completions stay in its history.",
         "reminders_one": "{{count}} reminder relative to the dates of #{{source}} will be removed.",
