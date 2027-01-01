@@ -75,6 +75,8 @@ The script validates the new Compose configuration with your `.env` and keeps yo
 
 The script backs up the database, copies in the new files, changes `PROJECTS_VERSION`, writes `ATTACHMENTS_ENABLED=false` to `.env` if there is no attachments bucket, starts the services, and checks app health. `--no-backup` skips the database backup.
 
+The update also pulls the PostgreSQL 18 image again, for its latest fixes. If that download fails, it continues with the image already on the server.
+
 </details>
 
 <details>

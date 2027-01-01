@@ -183,12 +183,17 @@ docker compose logs caddy
 ```text
 error: PROJECTS_VERSION is exported in this shell with a value other than the one in /root/projects/.env: unset it (unset PROJECTS_VERSION) and run again
 error: DATABASE_URL is exported in this shell and /root/projects/.env sets none: unset it (unset DATABASE_URL) and run again
+error: this installation runs as the Compose project team, a name that only this shell sets. Write COMPOSE_PROJECT_NAME=team in /root/projects/.env and run again
 ```
 
 <details>
 <summary>Como resolver</summary>
 
 Uma variável exportada no shell passa na frente do `.env` em todo comando do Docker Compose. Rode o `unset` que a mensagem mostra e repita o comando.
+
+Se a mensagem pede `COMPOSE_PROJECT_NAME` no `.env`, acrescente essa linha e não rode `unset` antes. Sem esse nome, o Docker Compose não encontra os serviços que estão rodando.
+
+O script também pode terminar e mostrar `this shell exports variables that win over ...`. Rode esse `unset` antes do próximo comando `docker compose` no mesmo shell.
 
 </details>
 

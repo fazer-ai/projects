@@ -272,16 +272,64 @@ env_keys() {
   awk -F= '/^[A-Za-z_][A-Za-z0-9_]*=/ { print $1 }' "${1:-.env}" | sort -u
 }
 
+# NOTE: fazer-ai/projects#1697. What the shell exported when the command was called, kept under another
+# name (the release's own copy of this script inherits it too) before this script stops exporting it or
+# assigns a variable of that name (DOMAIN).
+keep_shell() {
+  local k name value
+  for k in "$@"; do
+    name=PROJECTS_SHELL_$k
+    test -z "${!name+set}" || continue
+    value=$(printenv "$k") || continue
+    export "$name=$value"
+  done
+}
+shell_value() {
+  local name=PROJECTS_SHELL_$1
+  if test -n "${!name+set}"; then printf '%s' "${!name}"; else printenv "$1"; fi
+}
+
+# NOTE: from here on the docker compose calls take these from .env, as it is at each call. `export -n`, not
+# unset: DOMAIN is also this script's own variable. What git, curl and docker read for themselves (a proxy, a
+# CA) stays, even when a Compose file reads it too: the script's downloads need it.
+drop_exports() {
+  local k
+  for k in "$@"; do
+    case $k in PATH | HOME | DOCKER_* | *_PROXY | *_proxy | CURL_* | SSL_* | GIT_*) continue ;; esac
+    keep_shell "$k"
+    export -n "$k"
+  done
+}
+
+# NOTE: the variables Compose takes from the person's shell with a value other than the .env of this folder's,
+# or that .env does not set: a docker compose run there by hand would not follow .env.
+shell_over_env() {
+  local k value keys
+  keys=$(env_keys)
+  for k in $(printf '%s\n' COMPOSE_FILE COMPOSE_PROJECT_NAME $(compose_vars) | sort -u); do
+    value=$(shell_value "$k") || continue
+    if printf '%s\n' "$keys" | has_line "$k" && test "$value" = "$(env_get "$k")"; then continue; fi
+    printf ' %s' "$k"
+  done
+}
+warn_shell() {
+  local names
+  names=$(shell_over_env)
+  test -z "$names" ||
+    say "this shell exports variables that win over $DIR/.env in docker compose. Before running it here: unset$names"
+}
+
 # NOTE: a variable exported in the shell wins over .env in every docker compose call, so a value of an
 # earlier installation (PROJECTS_VERSION, POSTGRES_PASSWORD) would run the wrong image or the wrong
 # secrets while the script reports success. One that disagrees with .env stops the command, by name
 # only. An exported COMPOSE_PROJECT_NAME on a folder whose .env names none (an installation started
 # with it) is kept only when Docker says that project's containers were created from this folder.
+# One that agrees with .env stops being exported: the command may change .env after this.
 check_exported() {
   local k exported keys
   keys=$(env_keys)
   for k in $keys; do
-    exported=$(printenv "$k") || continue
+    exported=$(shell_value "$k") || continue
     test "$exported" = "$(env_get "$k")" ||
       die "$k is exported in this shell with a value other than the one in $DIR/.env: unset it (unset $k) and run again"
   done
@@ -289,9 +337,12 @@ check_exported() {
   # would be taken from the shell, pointing the app or the backup at another installation.
   for k in COMPOSE_FILE $(compose_vars); do
     printf '%s\n' "$keys" | has_line "$k" && continue
-    printenv "$k" >/dev/null || continue
+    shell_value "$k" >/dev/null || continue
     die "$k is exported in this shell and $DIR/.env sets none: unset it (unset $k) and run again"
   done
+  # NOTE: only what Compose reads. COMPOSE_PROJECT_NAME without one in .env is the case below.
+  drop_exports COMPOSE_FILE $(compose_vars)
+  if printf '%s\n' "$keys" | has_line COMPOSE_PROJECT_NAME; then drop_exports COMPOSE_PROJECT_NAME; fi
   exported=$(printenv COMPOSE_PROJECT_NAME) || return 0
   test -z "$(env_get COMPOSE_PROJECT_NAME)" || return 0
   docker ps -a --filter "label=com.docker.compose.project=$exported" \
@@ -309,12 +360,15 @@ override_file() {
   done
 }
 
-# The variables the Compose files of the current folder interpolate (${NAME...}).
+# The variables the Compose files given, or the ones of the current folder, interpolate (${NAME...}).
 compose_vars() {
   local f
   (
-    IFS=:
-    for f in $(compose_files); do test ! -f "$f" || cat "$f"; done
+    if test $# -eq 0; then
+      IFS=:
+      set -- $(compose_files)
+    fi
+    for f in "$@"; do test ! -f "$f" || cat "$f"; done
   ) | { grep -o '\${[A-Za-z_][A-Za-z0-9_]*' || true; } | cut -c3- | sort -u
 }
 
@@ -332,12 +386,12 @@ compose_files() {
 # before deploy/ existed has the image written in compose.yaml instead.
 in_install() {
   in_dir
-  local v
-  for v in COMPOSE_PROJECT_NAME COMPOSE_FILE; do
-    printenv "$v" >/dev/null || continue
-    test -n "$(env_get "$v")" ||
-      die "$v is exported in this shell and $DIR/.env names none: unset it (unset $v) and run again"
-  done
+  # NOTE: in_dir let it through, so the containers are of this folder and of that name: unset, Compose would
+  # take the folder's own name and miss them (fazer-ai/projects#1697).
+  local name
+  if name=$(printenv COMPOSE_PROJECT_NAME) && test -z "$(env_get COMPOSE_PROJECT_NAME)"; then
+    die "this installation runs as the Compose project $name, a name that only this shell sets. Write COMPOSE_PROJECT_NAME=$name in $DIR/.env and run again"
+  fi
   test -n "$(env_get PROJECTS_IMAGE)" ||
     die "this installation predates deploy/ (no PROJECTS_IMAGE in .env): this script does not update it yet, so keep updating it the way it was installed"
 }
@@ -367,7 +421,8 @@ health() {
 # NOTE: pulls only what is missing here, one image at a time, so the error names the image that failed. A
 # release tag never moves, so an image already on this machine is the one to run, and an own build
 # (`--tag`) or an image of the old format may exist only here. Arguments go to `docker compose` (an
-# update reads the images of the release it is about to apply).
+# update reads the images of the release it is about to apply). The database's tag is the one that moves:
+# see refresh_database.
 pull_missing() {
   local images missing="" failed="" i
   images=$(docker compose "$@" config --images </dev/null) || die "docker compose config failed with this .env"
@@ -386,13 +441,32 @@ pull_missing() {
   esac
 }
 
+# NOTE: fazer-ai/projects#1697. postgres:18-alpine moves with PostgreSQL's fixes, and pull_missing leaves an
+# image that is already here as it is. Only a tag of one major (18, 18-alpine): a fixed version or a digest
+# does not move, and `latest` may move to a major that does not open this data.
+refresh_database() {
+  local images i
+  images=$(docker compose "$@" config --images </dev/null) || die "docker compose config failed with this .env"
+  for i in $images; do
+    printf '%s' "$i" | grep -Eq '(^|/)postgres(:[0-9]+(-[a-z0-9]+)?)$' || continue
+    docker image inspect "$i" >/dev/null 2>&1 </dev/null || continue
+    step "pulling $i again"
+    docker pull -q "$i" >/dev/null </dev/null ||
+      say "could not pull $i: going on with the one already on this server"
+  done
+}
+
 start() {
+  local names unset_first=""
+  names=$(shell_over_env)
+  test -z "$names" || unset_first="run \`unset$names\` (this shell exports them over .env) and "
   dc config --quiet || die "docker compose config failed with this .env"
   pull_missing
   step "starting"
   dc up -d --wait --remove-orphans ||
-    die "the services did not become healthy${START_HINT-" (docker compose ps, $LOGS_HINT). After fixing the cause, finish with: cd $DIR && docker compose up -d --wait"}"
+    die "the services did not become healthy${START_HINT-" (docker compose ps, $LOGS_HINT). After fixing the cause, ${unset_first}finish with: cd $DIR && docker compose up -d --wait"}"
   health
+  warn_shell
 }
 
 # --- Commands -----------------------------------------------------------------------------------------
@@ -461,9 +535,8 @@ cmd_install() {
     env_set COMPOSE_FILE "compose.yaml:compose.caddy.yaml" "$tmp/.env"
   fi
   # NOTE: a new installation runs with its new .env, whatever an earlier one exported in this shell.
-  # (`export -n`, not unset: DOMAIN is also this script's own variable)
   # The variables its Compose files read but .env leaves unset (DATABASE_URL) go too.
-  for k in $(env_keys "$tmp/.env") COMPOSE_FILE $(cd "$tmp" && compose_vars); do export -n "$k"; done
+  drop_exports $(env_keys "$tmp/.env") COMPOSE_FILE $(cd "$tmp" && compose_vars)
   # NOTE: the images come down before the folder gets its name, so a failed pull (a missing docker
   # login) leaves nothing behind and the same command can simply run again.
   if test -z "$NO_START"; then
@@ -475,6 +548,7 @@ cmd_install() {
   say "image $image:${OWN_TAG:-$VERSION}, domain $DOMAIN, three new secrets, in $DIR/.env (mode 600)"
 
   if test -n "$NO_START"; then
+    (cd "$DIR" && warn_shell)
     say "not started (--no-start): cd $DIR && docker compose up -d --wait"
     return 0
   fi
@@ -566,14 +640,17 @@ check_ports() {
 }
 
 # NOTE: Caddy has no healthcheck, so `up --wait` is content with a container that ran for an instant, and one
-# that refuses its Caddyfile restarts in a loop. It stays when it runs through three seconds.
+# that refuses its Caddyfile restarts in a loop. It stays when it runs through three seconds. The time it
+# started is compared too: between two restarts of the loop it is running for an instant, with the count of
+# before (fazer-ai/projects#1697).
 caddy_stays() {
-  local id before after
+  local id before after state='{{.State.Status}} {{.RestartCount}} {{.State.StartedAt}}'
   id=$(dc ps -a -q caddy) && test -n "$id" || return 1
-  before=$(docker inspect --format '{{.RestartCount}}' "$id" </dev/null) || return 1
+  before=$(docker inspect --format "$state" "$id" </dev/null) || return 1
   sleep 3
-  after=$(docker inspect --format '{{.State.Status}} {{.RestartCount}}' "$id" </dev/null) || return 1
-  test "$after" = "running $before"
+  after=$(docker inspect --format "$state" "$id" </dev/null) || return 1
+  test "$after" = "$before" || return 1
+  case $after in "running "*) ;; *) return 1 ;; esac
 }
 
 # NOTE: only the app's own answer: a redirect or another server's page also answers at the domain.
@@ -812,10 +889,13 @@ cmd_update() {
   while IFS= read -r f; do
     if test -e "$r/$f"; then compose_args+=(-f "$r/$f"); else compose_args+=(-f "$f"); fi
   done < <(printf '%s\n' "$files" | tr ':' '\n')
+  # NOTE: a variable only the new release's files read was not checked against .env, which does not set it.
+  drop_exports $(compose_vars "$r/compose.yaml" "$r/compose.caddy.yaml")
   (
     export PROJECTS_VERSION=$target
     test -z "$IMAGE" || export PROJECTS_IMAGE=$IMAGE
     docker compose "${compose_args[@]}" config --quiet </dev/null || die "the compose files of $VERSION do not accept this .env"
+    refresh_database "${compose_args[@]}"
     pull_missing "${compose_args[@]}"
   ) || { REPORTED=1; exit 1; }
 
@@ -852,6 +932,7 @@ cmd_update() {
 # every docker compose call of this script at another installation. A new install drops them here,
 # before it runs the release's own script; an existing one is checked by check_exported.
 compose_selection() {
+  keep_shell COMPOSE_PROJECT_NAME COMPOSE_FILE
   test "$CMD" = install || return 0
   unset COMPOSE_PROJECT_NAME COMPOSE_FILE
 }
@@ -861,6 +942,7 @@ main() {
   test -n "$CMD" || usage 1
   ARGS=("$@")
   shift
+  keep_shell DOMAIN
   VERSION="" DOMAIN="" IMAGE="" OWN_TAG="" CADDY="" NO_START="" NO_BACKUP="" FILE="" BACKUP_DIR="" PORT=""
   DIR="$HOME/projects" DIR_GIVEN=""
   while test $# -gt 0; do

@@ -56,7 +56,14 @@ case "$1" in
       *RestartCount*)
         n=$(cat "$F/caddy-loops" 2>/dev/null || echo 0)
         test ! -e "$F/caddy-loops" || echo $((n + 1)) > "$F/caddy-loops"
-        case "$3" in *Status*) echo "$(cat "$F/caddy-status" 2>/dev/null || echo running) $n" ;; *) echo "$n" ;; esac ;;
+        started=$(cat "$F/caddy-started" 2>/dev/null || echo 0)
+        test ! -e "$F/caddy-started" || echo $((started + 1)) > "$F/caddy-started"
+        status=$(cat "$F/caddy-status" 2>/dev/null || echo running)
+        case "$3" in
+          *StartedAt*) echo "$status $n $started" ;;
+          *Status*) echo "$status $n" ;;
+          *) echo "$n" ;;
+        esac ;;
       *Labels*) cat "$F/label" ;;
       *Mounts*) cat "$F/mount" ;;
       *Config.Image*) cat "$F/app-image" ;;
@@ -100,7 +107,7 @@ case "$*" in
   "up "*) test ! -e "$F/up-fails" || exit 1
     if test -e "$F/hold-up"; then rm "$F/hold-up"; exec bash "$F/hold"; fi
     if test -e "$F/caddy-fails" && grep -q '^COMPOSE_FILE=.*caddy' .env; then exit 1; fi
-    printf 'up-project %s\nup-pw %s\nup-db %s\nup-cf %s\n' "\${COMPOSE_PROJECT_NAME:-unset}" "\${POSTGRES_PASSWORD:-unset}" "\${DATABASE_URL:-unset}" "\${COMPOSE_FILE:-unset}" >> "$F/calls" ;;
+    printf 'up-project %s\nup-pw %s\nup-db %s\nup-cf %s\nup-version %s\n' "\${COMPOSE_PROJECT_NAME:-unset}" "\${POSTGRES_PASSWORD:-unset}" "\${DATABASE_URL:-unset}" "\${COMPOSE_FILE:-unset}" "\${PROJECTS_VERSION:-.env}" >> "$F/calls" ;;
   "exec -T postgres pg_dump"*)
     echo DUMP
     if test -e "$F/hold-dump"; then exec bash "$F/hold"; fi ;;
@@ -118,6 +125,7 @@ while test $# -gt 0; do
 done
 name=\${url##*/}
 printf 'curl %s\\n' "$url" >> "$F/calls"
+test -z "\${HTTPS_PROXY:-}" || printf 'curl-proxy %s %s\\n' "$HTTPS_PROXY" "\${REQUESTS_CA:-unset}" >> "$F/calls"
 case "$url" in https://projects.example.com/*)
   if test -e "$F/answer"; then cat "$F/answer"; else printf '{"status":"ready"}\n200'; fi
   exit 0 ;;
@@ -471,6 +479,36 @@ describe("projects.sh install", () => {
     expect(existsSync(dir)).toBe(false);
     expect(r.calls.some((c) => c.startsWith("compose up"))).toBe(false);
   });
+
+  // NOTE: fazer-ai/projects#1697. The person runs the next docker compose in the same shell.
+  for (const [how, extra] of [
+    ["left to be started", ["--no-start"]],
+    ["that does not start", []],
+  ] as const)
+    test(`an installation ${how} names what the shell exports over its .env, and nothing when there is nothing`, () => {
+      writeFileSync(join(fake, "up-fails"), "");
+      const args = (dir: string) =>
+        "install --version v1.25.0 --domain projects.example.com --dir"
+          .split(" ")
+          .concat(dir, extra);
+      const r = run(args(join(home, "one")), {
+        env: {
+          COMPOSE_PROJECT_NAME: "another-stack",
+          DATABASE_URL: "postgres://u:pw@db.example.com/x",
+          DOMAIN: "projects.example.com",
+          UNRELATED: "1",
+        },
+      });
+      const text = r.out + r.err;
+      expect(text).toContain("unset COMPOSE_PROJECT_NAME DATABASE_URL");
+      expect(text).not.toContain("another-stack");
+      expect(text).not.toContain("db.example.com");
+      expect(text).not.toMatch(/unset[^\n]*(DOMAIN|UNRELATED)/);
+      const last = text.trimEnd().split("\n").at(-1);
+      expect(last).toContain("docker compose up -d --wait");
+      const plain = run(args(join(home, "two")));
+      expect(plain.out + plain.err).not.toContain("unset");
+    });
 
   test("a volume named after the project without Compose labels stops install, other projects' volumes do not", () => {
     // NOTE: `docker volume create projects_postgres` has no Compose labels; installing over it would start Postgres on its old data.
@@ -889,6 +927,7 @@ describe("projects.sh https, when it cannot turn Caddy on", () => {
   test.each([
     ["restarts in a loop", "caddy-loops", "1"],
     ["is not running", "caddy-status", "restarting"],
+    ["runs for an instant between two restarts", "caddy-started", "1"],
   ])(
     "Caddy that %s after the start counts as not started",
     (_name, file, value) => {
@@ -1177,6 +1216,134 @@ describe("projects.sh update", () => {
     expect(r.err).toContain("PROJECTS_VERSION is exported in this shell");
     expect(r.err).not.toContain("v1.25.0-old");
     expect(r.calls.some((c) => c.startsWith("compose up"))).toBe(false);
+  });
+
+  // NOTE: fazer-ai/projects#1697. In docker compose an exported variable wins over .env: equal to it when the
+  // update starts, it is the old value once .env has the new one.
+  test("a version exported at the one in use does not hold the update back, and is named without its value", () => {
+    const exported = { env: { PROJECTS_VERSION: "v1.25.0" } };
+    const args = ["update", "--version", "v1.26.0", "--dir", dir()];
+    const r = run([...args, "--no-backup"], exported);
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    expect(r.calls).toContain("up-version .env");
+    expect(r.calls).not.toContain("up-version v1.25.0");
+    expect(r.out).toContain("unset PROJECTS_VERSION\n");
+    expect(r.out.trimEnd().split("\n").at(-1)).toBe(
+      "updated from v1.25.0 to v1.26.0",
+    );
+  });
+
+  test("a proxy exported as in .env still reaches the downloads of the script", () => {
+    const file = join(dir(), ".env");
+    writeFileSync(
+      file,
+      `${readFileSync(file, "utf8")}HTTPS_PROXY=http://proxy.example.com:3128\nREQUESTS_CA=/ca.pem\n`,
+    );
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a Compose interpolation, not a template
+    const override = "x-p: ${HTTPS_PROXY}\n";
+    writeFileSync(join(dir(), "compose.override.yaml"), override);
+    const r = run(["https", "--dir", dir()], {
+      env: {
+        HTTPS_PROXY: "http://proxy.example.com:3128",
+        REQUESTS_CA: "/ca.pem",
+      },
+    });
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    expect(r.calls).toContain(
+      "curl-proxy http://proxy.example.com:3128 /ca.pem",
+    );
+  });
+
+  test("a start that fails after the update says to unset what the shell still exports", () => {
+    writeFileSync(join(fake, "up-fails"), "");
+    const r = run(
+      ["update", "--version", "v1.26.0", "--dir", dir(), "--no-backup"],
+      { env: { PROJECTS_VERSION: "v1.25.0" } },
+    );
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("run `unset PROJECTS_VERSION`");
+    expect(r.err).not.toContain("v1.25.0");
+  });
+
+  test("an exported DOMAIN equal to .env's is accepted, and another one is refused", () => {
+    const args = ["update", "--version", "v1.26.0", "--dir", dir()];
+    const other = run([...args, "--no-backup"], {
+      env: { DOMAIN: "other.example.com" },
+    });
+    expect(other.code).toBe(1);
+    expect(other.err).toContain("DOMAIN is exported in this shell");
+    const same = run([...args, "--no-backup"], {
+      env: { DOMAIN: "projects.example.com" },
+    });
+    expect(same.err).toBe("");
+    expect(same.code).toBe(0);
+    expect(same.out).not.toContain("unset");
+  });
+
+  test("https with COMPOSE_FILE exported at the one of .env starts with the new one", () => {
+    const file = join(dir(), ".env");
+    writeFileSync(
+      file,
+      `${readFileSync(file, "utf8")}COMPOSE_FILE=compose.yaml\n`,
+    );
+    const r = run(["https", "--dir", dir()], {
+      env: { COMPOSE_FILE: "compose.yaml" },
+    });
+    expect(r.code).toBe(0);
+    expect(env(dir()).COMPOSE_FILE).toBe("compose.yaml:compose.caddy.yaml");
+    expect(r.calls).toContain("up-cf unset");
+    expect(r.out).toContain("unset COMPOSE_FILE\n");
+  });
+
+  test("a project name that only the shell sets is asked for in .env, and then the update runs", () => {
+    const file = join(dir(), ".env");
+    writeFileSync(
+      file,
+      readFileSync(file, "utf8").replace(/^COMPOSE_PROJECT_NAME=.*\n/m, ""),
+    );
+    writeFileSync(join(fake, "project-dirs"), `${dir()}\n`);
+    const before = readFileSync(file, "utf8");
+    for (const args of [
+      ["update", "--version", "v1.26.0", "--no-backup"],
+      ["https"],
+    ]) {
+      const r = run([...args, "--dir", dir()], {
+        env: { COMPOSE_PROJECT_NAME: "team" },
+      });
+      expect(r.code).toBe(1);
+      expect(r.err).toContain(
+        `Write COMPOSE_PROJECT_NAME=team in ${dir()}/.env`,
+      );
+      expect(r.err).not.toContain("unset");
+      expect(readFileSync(file, "utf8")).toBe(before);
+    }
+    writeFileSync(file, `${before}COMPOSE_PROJECT_NAME=team\n`);
+    const r = run(
+      ["update", "--version", "v1.26.0", "--no-backup", "--dir", dir()],
+      { env: { COMPOSE_PROJECT_NAME: "team" } },
+    );
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    expect(r.out).not.toContain("unset");
+  });
+
+  test("the database image is pulled again on an update, and a pull that fails keeps the one here", () => {
+    const fixed =
+      "img:tag\npostgres\npostgres:latest\npostgres:alpine\npostgres:18.1-alpine\ncaddy:2.11.9-alpine\n";
+    writeFileSync(join(fake, "images"), `${fixed}postgres:18-alpine\n`);
+    writeFileSync(join(fake, "compose-images"), `${fixed}postgres:18-alpine\n`);
+    writeFileSync(join(fake, "pull-fails"), "postgres:18-alpine\n");
+    const r = update(["--no-backup"]);
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    expect(r.calls.filter((c) => c.startsWith("pull"))).toEqual([
+      "pull -q postgres:18-alpine",
+    ]);
+    expect(r.out).toContain(
+      "could not pull postgres:18-alpine: going on with the one already on this server",
+    );
   });
 
   test("the preflight reads a compose.override.yml too", () => {

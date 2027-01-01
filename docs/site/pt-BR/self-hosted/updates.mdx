@@ -75,6 +75,8 @@ O script valida o Compose novo com seu `.env` e conserva o seu `Caddyfile`. Se o
 
 O script faz backup do banco, copia os arquivos da versão nova, troca `PROJECTS_VERSION`, grava `ATTACHMENTS_ENABLED=false` no `.env` se não houver bucket de anexos, sobe os serviços e confere o health. `--no-backup` pula o backup do banco.
 
+O update também baixa de novo a imagem do PostgreSQL 18, para trazer as correções mais recentes. Se esse download falhar, ele continua com a imagem que já está no servidor.
+
 </details>
 
 <details>
