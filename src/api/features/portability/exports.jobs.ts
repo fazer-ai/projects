@@ -23,6 +23,7 @@ import {
 } from "@/api/features/core/jobs/jobs.service";
 import { runningVersion } from "@/api/features/updates/updates.service";
 import { inOrganizationOf, scanClient } from "@/api/lib/cross-org";
+import { reportError, reportJobError } from "@/api/lib/error-reporting";
 import { inLocale } from "@/api/lib/i18n";
 import logger from "@/api/lib/logger";
 import { isMailEnabled, MailDeliveryError, sendMail } from "@/api/lib/mail";
@@ -257,12 +258,12 @@ async function refusal(
 
 // NOTE: The export failed. From a build run (`job` given) the write is fenced like every other write of
 // the run, so a run that lost its job cannot fail an export another run is building; the sweep's
-// decision about an export whose job is gone passes no job.
+// decision about an export whose job is gone passes no job. Whether the export is failed by this call.
 async function fail(
   row: Export,
   code: keyof typeof EXPORT_ERRORS,
   job?: ClaimedJob,
-) {
+): Promise<boolean> {
   const write = (db: TransactionClient | typeof prisma) =>
     db.export.updateMany({
       where: { id: row.id, status: { in: ["PENDING", "RUNNING"] } },
@@ -276,6 +277,7 @@ async function fail(
     ? await fenced(job, write)
     : (await write(prisma)).count > 0;
   if (changed) announce(row);
+  return changed;
 }
 
 // NOTE: Keeps the claim alive while `work` runs, and stops renewing once it settles. A renewal that
@@ -576,6 +578,7 @@ async function sendReadyMail(job: ClaimedJob): Promise<JobResult> {
         { err: error, exportId: row.id.toString() },
         "exports: the ready e-mail failed and is not tried again",
       );
+      reportError(error, { route: EXPORT_MAIL_KIND, lost: true });
       return { result: "done" };
     }
     throw error;
@@ -863,11 +866,15 @@ export async function buildExport(
     // NOTE: The last attempt fails the export with a reason the page shows and a retry offered; the
     // earlier ones retry from the checkpoint through the queue's backoff.
     if (job.attempts >= job.maxAttempts) {
-      logger.error(
-        { err: error, exportId: exportId.toString() },
-        "exports: the export failed for good",
-      );
-      await fail(row, "build_failed", job);
+      // NOTE: reported once it is written: a cancelled export did not fail, and a write that breaks leaves
+      // the job DEAD, which the queue reports.
+      if (await fail(row, "build_failed", job)) {
+        logger.error(
+          { err: error, exportId: exportId.toString() },
+          "exports: the export failed for good",
+        );
+        reportJobError(error, job);
+      }
       return { result: "done" };
     }
     throw error;

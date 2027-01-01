@@ -12,6 +12,7 @@ import {
   unregisterUserSocket,
 } from "@/api/features/realtime/realtime.service";
 import { authPlugin } from "@/api/lib/auth";
+import { reportError } from "@/api/lib/error-reporting";
 import logger from "@/api/lib/logger";
 import {
   isOrganizationSuspended,
@@ -168,8 +169,10 @@ function startSuspensionSweep(): void {
         sweepRevokedSessionSockets(),
       ]).then((results) => {
         for (const result of results)
-          if (result.status === "rejected")
+          if (result.status === "rejected") {
             logger.warn({ error: result.reason }, "realtime sweep failed");
+            reportError(result.reason, { route: "realtime sweep" });
+          }
         sweep.inFlight = false;
       }),
     );
@@ -370,7 +373,12 @@ export const realtimeController = new Elysia({
         "realtime ws closed",
       );
     },
-    error({ error }) {
+    error(context) {
+      const { error } = context;
       logger.warn({ error }, "realtime ws error");
+      // NOTE: Elysia calls this for the request that opens the socket too, with its `code`, after the API's
+      // error handler, which is the one that reports a request.
+      if (!("code" in context))
+        reportError(error, { route: "realtime socket" });
     },
   });

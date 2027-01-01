@@ -2,6 +2,7 @@ import { ValidationError } from "elysia";
 import { OrganizationLimitError } from "@/api/features/plans/organization-limit";
 import { SeatLimitError } from "@/api/features/plans/seats";
 import { reportError } from "@/api/lib/error-reporting";
+import { errorText } from "@/api/lib/error-text";
 import {
   AccountGoneError,
   isCrossOrganizationRefusal,
@@ -251,7 +252,20 @@ export function handleApiError({
     return isApi ? fail(validationMessage(error), 422) : undefined;
   }
 
-  logger.error("%s\n%s", logged, error);
+  // NOTE: a handler returning or throwing `status(...)` arrives here too, as an
+  // ElysiaCustomStatusResponse, whose code is the number, and so does a thrown `Response`. That is a
+  // deliberate answer, not a failure, so it is left for Elysia to serialize. An Error never is: Elysia
+  // takes its `code` too, and a library may have put a number there.
+  const deliberate =
+    !(error instanceof Error) &&
+    (typeof code === "number" || error instanceof Response);
+  // NOTE: `%s` writes only the class and the message, and the calls are what says where it broke. Not for
+  // an unknown address, which any crawler asks for.
+  logger.error(
+    "%s\n%s",
+    logged,
+    deliberate || code === "NOT_FOUND" ? error : errorText(error),
+  );
   switch (code) {
     case "NOT_FOUND":
       // NOTE: SPA paths normally don't reach here because the /* catch-all
@@ -271,16 +285,15 @@ export function handleApiError({
       // reached. Anything a dependency puts in a message (a connection string, a row, an upstream
       // payload) went straight to the caller.
       //
-      // The `instanceof` guard is not just for the types: a handler returning `status(...)` also
-      // arrives here, as an ElysiaCustomStatusResponse rather than a thrown Error. That is a
-      // deliberate response, not a failure, so it is left for Elysia to serialize.
-      if (!(error instanceof Error)) return;
-      // NOTE: the one place a server error is reported (docs/error-reporting.md): an unexpected
+      // A thrown value that is no Error (`throw "text"`) is answered the same way, since Elysia would
+      // send the value itself.
+      if (deliberate) return;
+      // NOTE: where a request's server error is reported (docs/error-reporting.md): an unexpected
       // throw, never a 4xx, a 503 or a deliberate status. A no-op without SENTRY_DSN.
-      reportError(error, { path: route?.() ?? "unmatched", method });
+      reportError(error, { route: route?.() ?? "unmatched", method });
       const message =
         config.env === "development"
-          ? (error.stack ?? error.message)
+          ? ((error as Error)?.stack ?? String(error))
           : "Something went wrong";
       return fail(`${message}`, 500);
     }

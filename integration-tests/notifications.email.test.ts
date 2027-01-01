@@ -11,6 +11,7 @@ import { inOrganizationOf } from "@/api/lib/cross-org";
 import { clearMailOutbox, mailOutbox } from "@/api/lib/mail";
 import tenantPrisma from "@/api/lib/prisma";
 import config from "@/config";
+import { eventsOf } from "@/tests/utils/error-events";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import {
   deleteComment,
@@ -578,7 +579,10 @@ describeIntegration("notification emails", () => {
       provider: "smtp",
       smtp: { host: "127.0.0.1", port: 1, secure: false },
     });
-    expect(await runEmails(later())).toEqual(["retrying"]);
+    const away = await eventsOf(async () =>
+      expect(await runEmails(later())).toEqual(["retrying"]),
+    );
+    expect(away).toEqual([]);
     const [row] = await prisma.notification.findMany({
       where: { userId: cast.lucas.id, channel: "EMAIL" },
     });
@@ -598,7 +602,10 @@ describeIntegration("notification emails", () => {
       provider: "smtp",
       smtp: { host: "127.0.0.1", port: 1, secure: false },
     });
-    await runEmails(later());
+    const lost = await eventsOf(() => runEmails(later()));
+    expect(lost.map((event) => event.tags)).toEqual([
+      { path: "notification_email" },
+    ]);
     expect(await errorsOf(cast.lucas.id)).toEqual([null, "mail_failed"]);
   });
 

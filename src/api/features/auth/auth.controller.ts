@@ -88,6 +88,7 @@ import {
 } from "@/api/features/realtime/realtime.service";
 import { authPlugin } from "@/api/lib/auth";
 import { inBackground } from "@/api/lib/background";
+import { reportError } from "@/api/lib/error-reporting";
 import { RequestOrganizationError } from "@/api/lib/errors";
 import { translate } from "@/api/lib/i18n";
 import { jsonRequestOnly } from "@/api/lib/json-request";
@@ -227,6 +228,7 @@ function notifyPasswordChanged(
         { error, userId: user.id.toString() },
         "Failed to send the password-changed notice",
       );
+      reportError(error, { route: "password changed notice", lost: true });
     }),
   );
 }
@@ -776,6 +778,7 @@ const baseAuthController = () =>
             })
             .catch((error) => {
               logger.error({ error }, "Failed to send the signup email");
+              reportError(error, { route: "signup code", lost: true });
             }),
         );
         return {
@@ -974,6 +977,7 @@ const baseAuthController = () =>
             })
             .catch((error) => {
               logger.error({ error }, "Failed to send the sign-in code");
+              reportError(error, { route: "sign-in code", lost: true });
             }),
         );
         return answer;
@@ -1126,6 +1130,7 @@ const baseAuthController = () =>
                 { error },
                 "Failed to send the password reset email",
               );
+              reportError(error, { route: "password reset", lost: true });
             }),
         );
         return {

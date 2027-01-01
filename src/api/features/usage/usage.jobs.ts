@@ -9,6 +9,7 @@ import {
   foldRequestWindows,
   purgeOldUsage,
 } from "@/api/features/usage/request-budget";
+import { reportError } from "@/api/lib/error-reporting";
 import logger from "@/api/lib/logger";
 
 // NOTE: fazer-ai/projects#697 (docs/saas.md, section 4.5). The fold of the request windows into the
@@ -33,6 +34,7 @@ const runFold: JobHandler = async (_job, { now }) => {
     await foldRequestWindows();
   } catch (error) {
     logger.error({ err: error }, "usage: request windows fold failed");
+    reportError(error, { route: "usage fold" });
   }
   return {
     result: "reschedule",

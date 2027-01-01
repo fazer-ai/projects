@@ -6,6 +6,7 @@ import {
   registerPlanner,
 } from "@/api/features/core/jobs/jobs.service";
 import { sweepProfilePhotos } from "@/api/features/core/principals/photos.service";
+import { reportError } from "@/api/lib/error-reporting";
 import logger from "@/api/lib/logger";
 import config from "@/config";
 
@@ -31,6 +32,7 @@ const runSweep: JobHandler = async (_job, { now }) => {
     if (swept + failed > 0) logger.info({ swept, failed }, "photos: swept");
   } catch (error) {
     logger.error({ err: error }, "photos: sweep pass failed");
+    reportError(error, { route: "photos sweep" });
   }
   return {
     result: "reschedule",

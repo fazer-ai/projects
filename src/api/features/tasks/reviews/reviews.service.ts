@@ -46,6 +46,7 @@ import {
 } from "@/api/features/tasks/tasks/tasks.service";
 import { inBackground } from "@/api/lib/background";
 import { inOrganizationOf, scanClient } from "@/api/lib/cross-org";
+import { reportError } from "@/api/lib/error-reporting";
 import logger from "@/api/lib/logger";
 import prisma from "@/api/lib/prisma";
 import { RestoreRefusedError } from "@/api/lib/restore-error";
@@ -483,6 +484,7 @@ function endLater(taskId: bigint): void {
           { err: error, taskId },
           "reviews: ending a lapsed request failed",
         );
+        reportError(error, { route: "reviews lapse" });
       },
     ),
   );
@@ -841,6 +843,7 @@ export async function remindReviews(now: Date = new Date()): Promise<number> {
         { err: error, taskId: seen.taskId },
         "reviews: reminding of a request failed",
       );
+      reportError(error, { route: "reviews reminders" });
     }
   }
   return written;
@@ -1139,6 +1142,7 @@ export async function sweepReviews(
       ended += changes.length;
     } catch (error) {
       logger.error({ err: error, taskId }, "reviews: sweep of a task failed");
+      reportError(error, { route: "reviews sweep" });
     }
   }
   return ended;

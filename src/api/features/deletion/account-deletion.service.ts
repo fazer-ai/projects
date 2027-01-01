@@ -28,6 +28,7 @@ import {
 import type { Principal } from "@/api/lib/auth";
 import { inBackground } from "@/api/lib/background";
 import { instanceTransaction } from "@/api/lib/cross-org";
+import { reportError } from "@/api/lib/error-reporting";
 import { inLocale, type Locale, requestLocale } from "@/api/lib/i18n";
 import logger from "@/api/lib/logger";
 import { isMailEnabled, MailDeliveryError, sendMail } from "@/api/lib/mail";
@@ -621,9 +622,11 @@ export async function notifyPerson(
       },
       "account deletion: the person's e-mail was not sent",
     );
-    return error instanceof MailDeliveryError && !error.retryable
-      ? "lost"
-      : "retry";
+    const lost = error instanceof MailDeliveryError && !error.retryable;
+    // NOTE: only the warning is sent again, by its job, and after a `lost` one a day later.
+    if (lost || notice !== "warning")
+      reportError(error, { route: "account deletion email", lost: true });
+    return lost ? "lost" : "retry";
   }
 }
 

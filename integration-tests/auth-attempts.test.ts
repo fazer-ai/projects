@@ -30,6 +30,7 @@ import { pendingBackground } from "@/api/lib/shutdown";
 import { localeMiddleware } from "@/api/middlewares/locale";
 import { strictRateLimitMiddleware } from "@/api/middlewares/rateLimit";
 import config from "@/config";
+import { eventsOf } from "@/tests/utils/error-events";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import { withNativeResponse } from "@/tests/utils/native-response";
 import { toolData } from "./helpers/mcp";
@@ -420,6 +421,33 @@ describeIntegration("attempts from one address", () => {
     }
     while ((await notices()).length < admins.length) await Bun.sleep(5);
     expect(await notices()).toHaveLength(admins.length);
+  });
+
+  test.each([
+    ["with another try ahead is no event", BURST_QUIET_MS - 1, []],
+    ["given up for good is one", BURST_QUIET_MS, ["sign-in burst notice"]],
+  ])("a notice the database was away for, %s", async (_, wait, routes) => {
+    retry.firstMs = wait;
+    const logged = spyOn(logger, "error").mockImplementation(() => {});
+    await prisma.$executeRawUnsafe(
+      "CREATE FUNCTION no_notice() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'away' USING ERRCODE = '57P01'; END $$ LANGUAGE plpgsql",
+    );
+    await prisma.$executeRawUnsafe(
+      "CREATE TRIGGER no_notice BEFORE INSERT ON notifications FOR EACH STATEMENT EXECUTE FUNCTION no_notice()",
+    );
+    try {
+      const events = await eventsOf(async () => {
+        await each(BURST_ATTEMPTS, wrongLogin);
+        await settled();
+      });
+      expect(logged).toHaveBeenCalledTimes(1);
+      expect(events.map((event) => event.tags?.path)).toEqual(routes);
+      expect(JSON.stringify(events)).not.toContain(IP);
+    } finally {
+      await prisma.$executeRawUnsafe("DROP TRIGGER no_notice ON notifications");
+      await prisma.$executeRawUnsafe("DROP FUNCTION no_notice()");
+      logged.mockRestore();
+    }
   });
 
   test("a locked notifications table holds no answer, and the burst is told later", async () => {

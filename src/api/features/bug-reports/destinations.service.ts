@@ -15,6 +15,7 @@ import {
 } from "@/api/features/bug-reports/bug-reports.service";
 import { instanceTransaction } from "@/api/lib/cross-org";
 import { decryptJson, encryptJson } from "@/api/lib/crypto";
+import { reportError } from "@/api/lib/error-reporting";
 import logger from "@/api/lib/logger";
 import { sendMail } from "@/api/lib/mail";
 import { background } from "@/api/lib/shutdown";
@@ -604,6 +605,9 @@ export async function deliverTo(
         if (error instanceof DeliveryStopped) {
           return stopped(error.stop, retrying ? to : null);
         }
+        // NOTE: a list that fails is one delivery that failed.
+        if (failed.length === 0)
+          reportError(error, { route: "bug report delivery", lost: true });
         failed.push(
           `${to}: ${error instanceof Error ? error.message : String(error)}`,
         );
@@ -693,6 +697,7 @@ export function dispatchNewReport(reportId: string): void {
             { error, reportId, destinationId: destination.id.toString() },
             "Bug report destination could not be delivered to",
           );
+          reportError(error, { route: "bug report delivery", lost: true });
           result = { ok: false, detail: "The destination could not be read" };
         }
         // NOTE: fazer-ai/projects#1251. A report deleted mid-dispatch has nowhere to record anything,
@@ -716,6 +721,9 @@ export function dispatchNewReport(reportId: string): void {
             { error, reportId, destinationId: destination.id.toString() },
             "Bug report delivery not recorded",
           );
+          // NOTE: P2003 is that report or destination deleted meanwhile.
+          if ((error as { code?: unknown }).code !== "P2003")
+            reportError(error, { route: "bug report delivery", lost: true });
         }
         if (!result.ok) {
           logger.warn(
@@ -726,6 +734,7 @@ export function dispatchNewReport(reportId: string): void {
       }
     } catch (error) {
       logger.error({ error, reportId }, "Bug report dispatch failed");
+      reportError(error, { route: "bug report dispatch", lost: true });
     }
   })();
   inFlight.add(run);

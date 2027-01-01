@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { scrubErrorEvent, stripQuery } from "@/api/lib/error-scrub";
+import { scrubErrorEvent, scrubFile, stripQuery } from "@/api/lib/error-scrub";
 
 // NOTE: the shape the SDKs hand to beforeSend when every collector is on: what a future SDK
 // version, or an integration someone turns back on, would put in an event.
@@ -70,10 +70,10 @@ describe("scrubErrorEvent", () => {
     }
   });
 
-  test("the request keeps only the method and the URL without query or fragment", () => {
+  test("the request keeps only the method and the origin of the URL", () => {
     expect(scrubErrorEvent(fullEvent()).request as unknown).toEqual({
       method: "POST",
-      url: "https://app.example/api/x",
+      url: "https://app.example",
     });
   });
 
@@ -96,13 +96,17 @@ describe("scrubErrorEvent", () => {
   });
 });
 
-test("stack frames keep their path without the query", () => {
+test("a frame with the address of the page keeps the origin, and one with a script its file", () => {
   const frame = scrubErrorEvent(fullEvent()).exception.values[0]?.stacktrace
     .frames[0];
   expect(frame).toEqual({
-    filename: "https://app.example/oauth/consent",
-    abs_path: "https://app.example/oauth/consent",
+    filename: "https://app.example",
+    abs_path: "https://app.example",
   });
+  expect(scrubFile("https://app.example/build/index-ab12.js?v=1")).toBe(
+    "https://app.example/build/index-ab12.js",
+  );
+  expect(scrubFile("/app/src/index.ts")).toBe("/app/src/index.ts");
 });
 
 describe("stripQuery", () => {
@@ -111,13 +115,76 @@ describe("stripQuery", () => {
     expect(stripQuery("/a#c?b")).toBe("/a");
     expect(stripQuery("/a")).toBe("/a");
   });
+});
 
-  // NOTE: fazer-ai/projects#650. An invite's page keeps its token in the path, which a browser error
-  // report would carry as the page's address.
-  test("replaces an invite's token in the path it keeps", () => {
-    const token = "x".repeat(43);
-    expect(stripQuery(`https://app.example/convite/${token}?a=1`)).toBe(
-      "https://app.example/convite/[token]",
+describe("the message of an error", () => {
+  const messageOf = (type: string, value: string) =>
+    scrubErrorEvent({ exception: { values: [{ type, value }] } }).exception
+      .values[0]?.value;
+
+  test("is kept for the app's own throws, without the addresses in it", () => {
+    expect(messageOf("Error", "no seat for Ana <ana@example.com>, retry")).toBe(
+      "no seat for Ana <(email)>, retry",
     );
+  });
+
+  test("is kept, up to the detail, for a class the app wrote", () => {
+    expect(messageOf("OidcSignInError", "Code exchange refused")).toBe(
+      "Code exchange refused",
+    );
+    expect(messageOf("MailDeliveryError", "SMTP send failed: Ana")).toBe(
+      "SMTP send failed: (withheld)",
+    );
+  });
+
+  test("goes up to the first colon, quote or line, where the detail starts", () => {
+    expect(messageOf("Error", 'cannot read "Spoken words"')).toBe(
+      "cannot read: (withheld)",
+    );
+    expect(messageOf("Error", "failed\nSpoken words")).toBe(
+      "failed: (withheld)",
+    );
+    expect(messageOf("Error", "no person 'Ana' here")).toBe(
+      "no person: (withheld)",
+    );
+    expect(messageOf("Error", ": Spoken words")).toBe("(message withheld)");
+  });
+
+  test("goes up to a single quote, and an apostrophe is not one", () => {
+    expect(
+      messageOf(
+        "TypeError",
+        "Cannot create property 'x' on string 'I don't know Ana'",
+      ),
+    ).toBe("Cannot create property: (withheld)");
+    expect(messageOf("Error", "refused 'Ana: secret'")).toBe(
+      "refused: (withheld)",
+    );
+    expect(messageOf("Error", "the file can't be read")).toBe(
+      "the file can't be read",
+    );
+  });
+
+  test("keeps the name of the code the engine quotes", () => {
+    const text = "Cannot read properties of undefined (reading 'id')";
+    expect(messageOf("TypeError", text)).toBe(text);
+    expect(messageOf("Error", "failed while reading 'Ana.pdf' now")).toBe(
+      "failed while reading: (withheld)",
+    );
+  });
+
+  test("is withheld for a thrown value that is no error, in every copy of it", () => {
+    const out = scrubErrorEvent({
+      message: "Spoken words",
+      logentry: { message: "Spoken words" },
+      exception: { values: [{ type: "Error", value: "Spoken words" }] },
+    });
+    expect(JSON.stringify(out)).not.toContain("Spoken");
+    expect(out.exception.values[0]?.value).toBe("(message withheld)");
+  });
+
+  test("is withheld for any other class, a rejected string included", () => {
+    for (const type of ["AI_APICallError", "error", "UnhandledRejection"])
+      expect(messageOf(type, "Spoken words")).toBe("(message withheld)");
   });
 });

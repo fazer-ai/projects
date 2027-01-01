@@ -34,6 +34,7 @@ import {
   preferencesOf,
 } from "@/api/features/notifications/preferences.service";
 import { instanceTransaction } from "@/api/lib/cross-org";
+import { reportError } from "@/api/lib/error-reporting";
 import { getLocaleFromHeader, inLocale } from "@/api/lib/i18n";
 import logger from "@/api/lib/logger";
 import { isMailEnabled, MailDeliveryError, sendMail } from "@/api/lib/mail";
@@ -1247,6 +1248,7 @@ export async function reporterMailRefusal(
       { error, reportId: reportId.toString() },
       "Whether the reporter gets this email could not be read",
     );
+    reportError(error, { route: "bug report email", lost: true });
     return "failed";
   }
 }
@@ -1313,6 +1315,7 @@ async function sendResolvedEmail(row: {
       { error, reportId: row.id.toString() },
       "Bug report resolved email failed",
     );
+    reportError(error, { route: "bug report email", lost: true });
     return {
       notice: "failed",
       // NOTE: SMTP has no idempotency key, and a failure the transport does not call retryable may
@@ -1341,6 +1344,7 @@ async function sendResolvedEmail(row: {
       { error, reportId: row.id.toString() },
       "Bug report resolved email sent, but not stamped",
     );
+    reportError(error, { route: "bug report email", lost: true });
     return { notice: "sent" };
   }
   return { notice: "sent", notifiedAt };
@@ -1723,6 +1727,7 @@ async function followResolution(marked: {
         "Duplicates of a resolved bug report not resolved",
       );
       if (wait) await Bun.sleep(wait);
+      else reportError(error, { route: "bug report duplicates", lost: true });
     }
   }
   return null;
@@ -1963,6 +1968,7 @@ async function sendOutcomeEmail(
       { error, reportId: row.id.toString(), kind },
       "Bug report outcome email failed",
     );
+    reportError(error, { route: "bug report email", lost: true });
     return "failed";
   }
 }
@@ -2764,6 +2770,7 @@ export async function storeAdminMessage(
         { error, reportId: id.toString() },
         "Bug report reply email failed",
       );
+      reportError(error, { route: "bug report email", lost: true });
       return "failed";
     }
   };

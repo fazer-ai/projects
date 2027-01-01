@@ -20,6 +20,7 @@ import { formatDeletionDate } from "@/api/features/deletion/deletion.rules";
 import { announceNotifications } from "@/api/features/notifications/notifications.service";
 import { viewerOf } from "@/api/features/tasks/projects/projects.service";
 import type { Principal } from "@/api/lib/auth";
+import { reportError } from "@/api/lib/error-reporting";
 import { RequestOrganizationError } from "@/api/lib/errors";
 import { inLocale, type Locale, requestLocale } from "@/api/lib/i18n";
 import logger from "@/api/lib/logger";
@@ -462,6 +463,10 @@ export async function sendPersonalExportRequestMail(
       },
       "personal export request: a person's e-mail was not sent",
     );
+    reportError(error, {
+      route: PERSONAL_EXPORT_REQUEST_MAIL_KIND,
+      lost: true,
+    });
   }
   return { result: "done" };
 }

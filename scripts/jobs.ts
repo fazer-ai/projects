@@ -22,6 +22,10 @@ import {
   unhandledDueKinds,
 } from "@/api/features/core/jobs/jobs.service";
 import { registerAppJobs } from "@/api/jobs";
+import {
+  closeErrorReporting,
+  initErrorReporting,
+} from "@/api/lib/error-reporting";
 import prisma from "@/api/lib/prisma";
 import { parseId } from "@/shared/ids";
 import { DEFAULT_ORGANIZATION_ID } from "@/shared/organizations";
@@ -131,6 +135,8 @@ async function retry(argv: string[]): Promise<number> {
 }
 
 async function tick(): Promise<number> {
+  // NOTE: a process of its own: the jobs it gives up on are reported here, not by the server.
+  await initErrorReporting();
   registerAppJobs();
   const s = await runTickOnce({ awaitRenewing: true });
   console.log(
@@ -169,6 +175,7 @@ try {
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
 } finally {
+  await closeErrorReporting();
   await prisma.$disconnect();
 }
 // NOTE: Explicit, because the logger's transport keeps a worker thread alive after the work is done.

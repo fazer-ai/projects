@@ -73,6 +73,7 @@ import {
 } from "@/api/features/portability/exports.storage";
 import { dropOwnedArchive } from "@/api/features/portability/imports.service";
 import { closeUserSocketsIn } from "@/api/features/realtime/realtime.service";
+import { reportError } from "@/api/lib/error-reporting";
 import logger from "@/api/lib/logger";
 import { runInOrganization } from "@/api/lib/org-context";
 import prisma from "@/api/lib/prisma";
@@ -1058,6 +1059,7 @@ const runWarning: JobHandler = async (job, { now }) => {
       { err: error, requestId: requestId.toString() },
       "organization deletion: the warning could not be prepared",
     );
+    reportError(error, { route: ORGANIZATION_DELETION_WARNING_KIND });
     return "retry" as const;
   };
   const owners = await runInOrganization(orgId, null, async () =>

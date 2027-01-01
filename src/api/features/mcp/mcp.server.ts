@@ -10,6 +10,7 @@ import { type TObject, Type } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 import { mcpMaxRequestBodySize } from "@/api/features/mcp/mcp.limits";
 import { MCP_REFUSALS, MCP_TOOLS } from "@/api/features/mcp/mcp.tools";
+import { MCP_PATH } from "@/api/features/mcp/oauth/metadata";
 import {
   type McpErrorCode,
   type McpRefusal,
@@ -29,6 +30,7 @@ import {
 import { budgetRefusalBody } from "@/api/features/usage/budget-request";
 import { presentCommitted } from "@/api/lib/after-commit";
 import type { Principal } from "@/api/lib/auth";
+import { reportError } from "@/api/lib/error-reporting";
 import {
   AccountGoneError,
   isCrossOrganizationRefusal,
@@ -483,6 +485,7 @@ export async function callTool(
       { error, tool: tool.name, userId: principal.user.id.toString() },
       "MCP tool failed",
     );
+    reportError(error, { route: MCP_PATH, tool: tool.name });
     return errorResult(
       "internal",
       translate(

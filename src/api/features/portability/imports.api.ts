@@ -29,8 +29,10 @@ import {
 } from "./exports.storage";
 import type { ImportPlan } from "./imports.plan";
 import {
+  brokeRun,
   createFileImport,
   dropOwnedArchive,
+  IMPORT_PARSE_KIND,
   ImportRefusedError,
   organizationClosedReason,
   parentOf,
@@ -348,8 +350,9 @@ export async function startImportFromExport(
     });
     try {
       await parseImport(principal.orgId, id);
-    } catch {
+    } catch (error) {
       // NOTE: the run is FAILED with the reason, which the answer carries.
+      brokeRun(error, id, IMPORT_PARSE_KIND);
     }
     const run = await prisma.import.findUniqueOrThrow({ where: { id } });
     // NOTE: only a parse that failed: a run someone applied meanwhile, and that failed after writing,

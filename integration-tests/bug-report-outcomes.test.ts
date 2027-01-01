@@ -5,6 +5,7 @@ import { backgroundSettled } from "@/api/lib/background";
 import * as db from "@/api/lib/cross-org";
 import * as mail from "@/api/lib/mail";
 import config from "@/config";
+import { eventsOf } from "@/tests/utils/error-events";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import { until } from "@/tests/utils/poll";
 import { cleanJobsBetweenTests } from "./helpers/jobs";
@@ -594,13 +595,89 @@ describeIntegration("the outcomes of a bug report", () => {
             ...rest,
           )) as typeof db.instanceTransaction);
     try {
-      const res = await patch(dup, {
-        status: "duplicate",
-        duplicateOf: original,
+      const events = await eventsOf(async () => {
+        const res = await patch(dup, {
+          status: "duplicate",
+          duplicateOf: original,
+        });
+        expect(await res.json()).toMatchObject({ notice: "failed" });
       });
-      expect(await res.json()).toMatchObject({ notice: "failed" });
+      expect(events.map((event) => event.tags)).toEqual([
+        { path: "bug report duplicates" },
+      ]);
     } finally {
       spy.mockRestore();
+    }
+  });
+
+  test("an email to the reporter that does not go is one event, and never says the address", async () => {
+    const [fixed, notBug, asked, refused] = [
+      await report(ana, "Fixed"),
+      await report(ana, "Not a bug"),
+      await report(ana, "Asked"),
+      await report(ana, "Refused"),
+    ];
+    const spy = spyOn(mail, "sendMail").mockRejectedValue(
+      new mail.MailDeliveryError(
+        "Resend refused: ana@example.com",
+        "resend",
+        false,
+      ),
+    );
+    try {
+      const events = await eventsOf(async () => {
+        for (const [id, body] of [
+          [fixed, { status: "resolved" }],
+          [notBug, { status: "not_a_bug" }],
+        ] as const)
+          expect(await (await patch(id, body)).json()).toMatchObject({
+            notice: "failed",
+          });
+        const reply = await api(`/api/admin/bug-reports/${asked}/messages`, {
+          method: "POST",
+          headers: { cookie: admin, "content-type": "application/json" },
+          body: JSON.stringify({ body: "Which browser?" }),
+        });
+        expect(await reply.json()).toMatchObject({ notice: "failed" });
+      });
+      expect(events.map((event) => event.tags)).toEqual([
+        { path: "bug report email" },
+        { path: "bug report email" },
+        { path: "bug report email" },
+      ]);
+      expect(JSON.stringify(events)).not.toContain("ana@");
+    } finally {
+      spy.mockRestore();
+    }
+    // NOTE: the two steps around the send: whether the person wants it, and the stamp that it went.
+    const real = db.instanceTransaction;
+    for (const [marker, notice] of [
+      ["isActiveReporter", "failed"],
+      ["notifiedAt", "sent"],
+    ] as const) {
+      await patch(refused, { status: "accepted" });
+      const down = spyOn(db, "instanceTransaction").mockImplementation(((
+        run: { toString(): string },
+        ...rest: unknown[]
+      ) =>
+        run.toString().length < 900 && run.toString().includes(marker)
+          ? Promise.reject(new Error("connection lost"))
+          : (real as (...args: unknown[]) => unknown)(
+              run,
+              ...rest,
+            )) as typeof db.instanceTransaction);
+      try {
+        const events = await eventsOf(async () =>
+          expect(
+            await (await patch(refused, { status: "resolved" })).json(),
+          ).toMatchObject({ notice }),
+        );
+        expect(events.map((event) => event.tags)).toEqual([
+          { path: "bug report email" },
+        ]);
+      } finally {
+        down.mockRestore();
+      }
     }
   });
 

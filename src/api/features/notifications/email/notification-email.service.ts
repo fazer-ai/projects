@@ -23,6 +23,7 @@ import {
   DELIVERY_SELECT,
   reasonNotToSend,
 } from "@/api/features/notifications/push/push.service";
+import { reportError } from "@/api/lib/error-reporting";
 import { inLocale, type Locale } from "@/api/lib/i18n";
 import logger from "@/api/lib/logger";
 import { isMailEnabled, MailDeliveryError, sendMail } from "@/api/lib/mail";
@@ -443,6 +444,7 @@ export async function deliverNotificationEmail(
     );
     if (!retryable) {
       await closeRows(ids, now, "mail_failed");
+      reportError(error, { route: "notification_email", lost: true });
       return { skipped: "mail_failed" };
     }
     await prisma.notification.updateMany({

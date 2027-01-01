@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { loggedStatus, loggedUrl } from "@/api/lib/logger";
+import { createLogger, loggedStatus, loggedUrl } from "@/api/lib/logger";
 
 // Regression: the request log used to read `set.status` directly. When a hook answers with a
 // `Response` of its own (elysia-rate-limit's beforeHandle), `set.status` stays at 200 while the
@@ -56,4 +56,63 @@ test("loggedUrl with a route logs the registered path, not the one sent", () => 
       "/api/admin/organizations/:id/suspension",
     ),
   ).toBe("http://localhost/api/admin/organizations/:id/suspension?page=…");
+});
+
+// NOTE: fullstack#1139. The line of the caller went through a package that read a stack frame that
+// may not be there, and logging threw inside the callback that was logging.
+describe("the caller's line in development", () => {
+  function devLogger() {
+    const lines: Record<string, unknown>[] = [];
+    const log = createLogger("development", {
+      write: (line: string) => lines.push(JSON.parse(line)),
+    });
+    return { log, lines };
+  }
+
+  test("names the file and line, from a child logger too, and keeps the record", () => {
+    const { log, lines } = devLogger();
+    log.error({ error: new Error("storage") }, "failed");
+    log.child({ job: 7 }).info("child");
+    // NOTE: a frame of the runtime itself comes before ours.
+    ["each"].forEach(log.info.bind(log));
+    expect(lines).toHaveLength(3);
+    for (const line of lines)
+      expect(line.caller).toMatch(/tests\/api\/lib\/logger\.test\.ts:\d+:\d+/);
+    expect(lines[0]).toMatchObject({ error: { message: "storage" } });
+    expect(lines[1]).toMatchObject({ job: 7, msg: "child" });
+  });
+
+  test("is left out when nothing of ours is in the stack", async () => {
+    const { log, lines } = devLogger();
+    await new Promise<void>((done) => {
+      setTimeout(log.error.bind(log, { error: new Error("storage") }, "timer"));
+      setTimeout(done, 5);
+    });
+    await Promise.resolve("promise").then(log.info.bind(log));
+    expect(lines.map(({ msg }) => msg)).toEqual(["timer", "promise"]);
+    for (const line of lines) expect(line).not.toHaveProperty("caller");
+  });
+
+  test.each([0, 1, 2])(
+    "a stack cut at %d frames logs all the same",
+    (limit) => {
+      const { log, lines } = devLogger();
+      const before = Error.stackTraceLimit;
+      Error.stackTraceLimit = limit;
+      try {
+        log.error("short");
+      } finally {
+        Error.stackTraceLimit = before;
+      }
+      expect(lines).toMatchObject([{ msg: "short" }]);
+    },
+  );
+
+  test("production has no such line", () => {
+    const lines: string[] = [];
+    createLogger("production", {
+      write: (line: string) => lines.push(line),
+    }).error("boom");
+    expect(lines[0]).not.toContain('"caller"');
+  });
 });

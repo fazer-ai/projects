@@ -3,6 +3,7 @@ import {
   setErrorReportingUser,
   startErrorReporting,
   stopErrorReporting,
+  watchErrors,
 } from "@/client/lib/errorReporting";
 import {
   clearRecentActivity,
@@ -44,10 +45,14 @@ const events = () =>
     return out;
   });
 
-const throwUncaught = (message: string) => {
-  const error = new Error(message);
-  window.dispatchEvent(new ErrorEvent("error", { error, message }));
+// NOTE: the SDK takes the error from the event only when it is tagged [object ErrorEvent], as a
+// browser tags it; happy-dom leaves the tag out.
+const dispatchUncaught = (error: Error) => {
+  const event = new ErrorEvent("error", { error, message: error.message });
+  Object.defineProperty(event, Symbol.toStringTag, { value: "ErrorEvent" });
+  window.dispatchEvent(event);
 };
+const throwUncaught = (message: string) => dispatchUncaught(new Error(message));
 
 afterEach(async () => {
   await stopErrorReporting();
@@ -91,6 +96,15 @@ describe("client error reporting", () => {
     expect(event.breadcrumbs).toBeUndefined();
   });
 
+  test("an error event with no error, as a script of another origin gives, sends nothing", async () => {
+    globalThis.fetch = recordingFetch;
+    await startErrorReporting(cfg);
+    window.dispatchEvent(new ErrorEvent("error", { message: "Script error." }));
+    throwUncaught("probe client after");
+    await stopErrorReporting();
+    expect(events()).toHaveLength(1);
+  });
+
   test("a built bundle reports its own release, not the one /me names", async () => {
     // NOTE: an old shell after a deploy: /me answers from the new server, the code is the old one.
     globalThis.fetch = recordingFetch;
@@ -100,8 +114,122 @@ describe("client error reporting", () => {
     expect(events().map((e) => e.release)).toEqual(["app@1.2.2"]);
   });
 
+  const reject = (reason: unknown) =>
+    window.dispatchEvent(
+      Object.assign(new Event("unhandledrejection"), { reason }),
+    );
+  type Values = {
+    exception: {
+      values: { value: string; stacktrace?: { frames: object[] } }[];
+    };
+  };
+
+  test("what broke before the SDK arrived is sent when it does, once, up to a limit", async () => {
+    globalThis.fetch = recordingFetch;
+    watchErrors();
+    throwUncaught("first render boom");
+    reject(new Error("effect boom"));
+    dispatchUncaught(new Error("render boom"));
+    for (let i = 0; i < 50; i++) throwUncaught(`again ${i}`);
+    await startErrorReporting(cfg);
+    throwUncaught("later boom");
+    await stopErrorReporting();
+    const sentValues = (events() as Values[]).map(
+      (e) => e.exception.values.at(-1)?.value,
+    );
+    expect(sentValues).toHaveLength(11);
+    expect(sentValues.slice(0, 3)).toEqual([
+      "first render boom",
+      "effect boom",
+      "render boom",
+    ]);
+    expect(sentValues.at(-1)).toBe("later boom");
+  });
+
+  test("what broke early is dropped when reporting is off", async () => {
+    globalThis.fetch = recordingFetch;
+    const limit = Error.stackTraceLimit;
+    watchErrors();
+    throwUncaught("first render boom");
+    await startErrorReporting(null);
+    expect(Error.stackTraceLimit).toBe(limit);
+    throwUncaught("later boom");
+    // NOTE: a started SDK would send what was still kept.
+    await startErrorReporting(cfg);
+    await stopErrorReporting();
+    expect(events()).toHaveLength(0);
+  });
+
+  test("two thrown values that are no error are two events, each with where it was thrown", async () => {
+    globalThis.fetch = recordingFetch;
+    await startErrorReporting(cfg);
+    for (const lineno of [3, 9]) {
+      const filename = "https://app.example/a.js";
+      window.dispatchEvent(
+        new ErrorEvent("error", { error: "Ana", filename, lineno, colno: 5 }),
+      );
+    }
+    await stopErrorReporting();
+    expect(
+      (events() as Values[]).map(
+        (e) => e.exception.values[0]?.stacktrace?.frames,
+      ),
+    ).toMatchObject([
+      [{ filename: "https://app.example/a.js", lineno: 3, colno: 5 }],
+      [{ filename: "https://app.example/a.js", lineno: 9, colno: 5 }],
+    ]);
+  });
+
+  test("the calls of Safari arrive, the one of a function with no name included", async () => {
+    globalThis.fetch = recordingFetch;
+    await startErrorReporting(cfg);
+    dispatchUncaught(
+      Object.assign(new Error("safari case"), {
+        stack:
+          "outer@https://app.example/a.js:10:5\nhttps://app.example/a.js:20:7\ninner@https://app.example/a.js:30:9",
+      }),
+    );
+    await stopErrorReporting();
+    expect(
+      (events() as Values[])[0]?.exception.values[0]?.stacktrace?.frames,
+    ).toMatchObject([
+      { lineno: 30, function: "inner" },
+      { lineno: 20, colno: 7 },
+      { lineno: 10, function: "outer" },
+    ]);
+  });
+
+  test("no line of a message leaves as a call, thrown or rejected", async () => {
+    globalThis.fetch = recordingFetch;
+    await startErrorReporting(cfg);
+    const said =
+      "failed\nSpoken private words https://meet.example/abc\nAna said yes and/or no";
+    throwUncaught(said);
+    window.dispatchEvent(
+      Object.assign(new Event("unhandledrejection"), {
+        reason: new TypeError(said),
+      }),
+    );
+    await stopErrorReporting();
+    const list = events() as {
+      exception: {
+        values: { value: string; stacktrace?: { frames: unknown[] } }[];
+      };
+    }[];
+    expect(list).toHaveLength(2);
+    expect(JSON.stringify(list)).not.toMatch(/Spoken|meet\.example|Ana/);
+    for (const event of list) {
+      const value = event.exception.values.at(-1);
+      expect(value?.value).toBe("failed: (withheld)");
+      expect(value?.stacktrace?.frames.length).toBeGreaterThan(0);
+    }
+  });
+
   test("a download that fails leaves reporting off without throwing, and is not retried", async () => {
     globalThis.fetch = recordingFetch;
+    const limit = Error.stackTraceLimit;
+    watchErrors();
+    throwUncaught("first render boom");
     let attempts = 0;
     const failing = async () => {
       attempts += 1;
@@ -110,6 +238,7 @@ describe("client error reporting", () => {
     await startErrorReporting(cfg, failing);
     // NOTE: a second /me answer in the same page load, as a refresh produces.
     await startErrorReporting(cfg, failing);
+    expect(Error.stackTraceLimit).toBe(limit);
     throwUncaught("probe client sdk down");
     await stopErrorReporting();
     expect(attempts).toBe(1);

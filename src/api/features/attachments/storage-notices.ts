@@ -11,6 +11,7 @@ import {
 } from "@/api/features/notifications/notifications.service";
 import { entitlementsOf } from "@/api/features/plans/plans";
 import { inBackground } from "@/api/lib/background";
+import { reportError } from "@/api/lib/error-reporting";
 import logger from "@/api/lib/logger";
 import { runInOrganization } from "@/api/lib/org-context";
 import prisma from "@/api/lib/prisma";
@@ -106,7 +107,8 @@ export function noteStorageRefusal(
         }),
       );
     } catch (error) {
-      logger.warn({ error, orgId: orgId.toString() }, "Storage notice lost");
+      logger.error({ error, orgId: orgId.toString() }, "Storage notice lost");
+      reportError(error, { route: "storage notice", lost: true });
     }
   });
 }

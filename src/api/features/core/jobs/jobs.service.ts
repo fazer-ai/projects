@@ -7,6 +7,8 @@ import {
   recordActivity,
 } from "@/api/features/core/activity/activity.service";
 import { track } from "@/api/lib/background";
+import { reportError, reportJobError } from "@/api/lib/error-reporting";
+import { errorText } from "@/api/lib/error-text";
 import {
   isTransientDatabaseError,
   isWriteConflictError,
@@ -341,7 +343,7 @@ export async function reapStaleJobs(
   const ttlMs = options.ttlMs ?? config.jobs.claimTtlMs;
   const cutoff = new Date(now.getTime() - ttlMs);
   const held = [...unrecorded].filter((h) => Date.now() - h.triedAt < ttlMs);
-  return prisma.$queryRaw<ReapedJob[]>`
+  const reaped = await prisma.$queryRaw<ReapedJob[]>`
     UPDATE jobs SET
       status = CASE WHEN rearmed OR attempts < max_attempts THEN 'PENDING'::"JobStatus"
                     ELSE 'DEAD'::"JobStatus" END,
@@ -357,6 +359,20 @@ export async function reapStaleJobs(
         WHERE held.id = jobs.id AND held.claim_seq = jobs.claim_seq)
     RETURNING id, kind, dedupe_key AS "dedupeKey", status::text AS status
   `;
+  for (const job of reaped)
+    if (job.status === "DEAD") gaveUp(job, REAPED_ERROR);
+  return reaped;
+}
+
+// NOTE: a job past its last attempt is nobody's to run again until an operator does, and only the table
+// would say so: it is logged whole here and reported once (docs/error-reporting.md).
+function gaveUp(job: { id: bigint; kind: string }, error: unknown) {
+  logger.error(
+    { jobId: job.id.toString(), kind: job.kind },
+    "jobs: a job ran out of attempts\n%s",
+    errorText(error),
+  );
+  reportJobError(error, job);
 }
 
 // NOTE: fazer-ai/projects#677. A live run's claim, renewed: `claimed_at` moves to now only while the
@@ -619,14 +635,17 @@ export async function runJob(
     // NOTE: The claim only takes registered kinds, so this is the guard for a handler unregistered
     // between the claim and the run (a test restoring its registry, a caller passing its own
     // `kinds`). Straight to DEAD, not through the backoff: no retry can make a handler appear.
-    return close(
+    const outcome = await close(
       job,
       { status: "DEAD", lastError: NO_HANDLER_ERROR },
       "dead",
       options.now ?? new Date(),
     );
+    if (outcome === "dead") gaveUp(job, NO_HANDLER_ERROR);
+    return outcome;
   }
   let result: JobResult;
+  let thrown: unknown;
   try {
     // NOTE: fazer-ai/projects#648. A job about one organization's row runs in that organization, so
     // the row-level security policies admit its rows and nothing else; a sweep's runs in none.
@@ -643,6 +662,7 @@ export async function runJob(
         ? await runInOrganization(job.orgId, null, () => handler(job, context))
         : await runWithoutOrganization(() => handler(job, context));
   } catch (error) {
+    thrown = error;
     result = { result: "fail", error: sanitizeJobError(error) };
   }
   const now = options.now ?? new Date();
@@ -668,7 +688,14 @@ export async function runJob(
       ? sanitizeJobError(result.error)
       : "invalid handler result";
   if (job.attempts >= job.maxAttempts) {
-    return close(job, { status: "DEAD", lastError: error }, "dead", now);
+    const outcome = await close(
+      job,
+      { status: "DEAD", lastError: error },
+      "dead",
+      now,
+    );
+    if (outcome === "dead") gaveUp(job, thrown ?? error);
+    return outcome;
   }
   return close(
     job,
@@ -754,6 +781,7 @@ export async function runPlanner(
       await work();
     } catch (error) {
       logger.error({ err: error }, "jobs: planner follow-up failed");
+      reportError(error, { route: "jobs planner follow-up" });
     }
   }
   return result;

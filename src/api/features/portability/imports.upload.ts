@@ -34,7 +34,9 @@ import {
 } from "./imports.api";
 import {
   assertMayImportNow,
+  brokeRun,
   dropOwnedArchive,
+  IMPORT_PARSE_KIND,
   ImportRefusedError,
   parseImport,
 } from "./imports.service";
@@ -333,8 +335,9 @@ export async function completeUpload(
   await rename(part, path);
   try {
     await parseImport(principal.orgId, run.id);
-  } catch {
+  } catch (error) {
     // NOTE: the run is FAILED with the reason, which the answer carries.
+    brokeRun(error, run.id, IMPORT_PARSE_KIND);
   }
   let parsed = await prisma.import.findUniqueOrThrow({ where: { id: run.id } });
   // NOTE: whatever the parse answered, a scope this credential may not start is refused here, and the

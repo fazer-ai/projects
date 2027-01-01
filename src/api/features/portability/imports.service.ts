@@ -23,17 +23,19 @@ import {
   registerJobHandler,
 } from "@/api/features/core/jobs/jobs.service";
 import { entitlementsOf } from "@/api/features/plans/plans";
+import { reportError } from "@/api/lib/error-reporting";
 import logger from "@/api/lib/logger";
 import { runInOrganization } from "@/api/lib/org-context";
 import { isOrganizationSuspended } from "@/api/lib/organization-suspension";
 import prisma from "@/api/lib/prisma";
+import { RestoreRefusedError } from "@/api/lib/restore-error";
 import config from "@/config";
 import {
   isOrganizationAdmin,
   organizationRoleOf,
 } from "@/shared/organizations";
 import { readProjectsArchive } from "@/shared/portability/archive";
-import { fileSource, ZipReader } from "@/shared/portability/zip";
+import { ArchiveError, fileSource, ZipReader } from "@/shared/portability/zip";
 import {
   type ExportBackend,
   openStream,
@@ -945,6 +947,23 @@ function payloadId(raw: unknown): bigint | null {
   return BigInt(value);
 }
 
+// NOTE: the run is FAILED with the reason and nothing is left to retry, so a reason that is no refusal (of
+// the archive, or of what the person asked) is the app's own failure and is reported here: by the jobs, and
+// by a request that parses the archive while the person waits.
+export function brokeRun(error: unknown, importId: bigint, kind: string): void {
+  if (
+    error instanceof ImportRefusedError ||
+    error instanceof RestoreRefusedError ||
+    error instanceof ArchiveError
+  )
+    return;
+  logger.error(
+    { err: error, importId: importId.toString() },
+    "import: the run failed",
+  );
+  reportError(error, { route: kind, lost: true });
+}
+
 export function registerImportJobs() {
   registerJobHandler(IMPORT_PARSE_KIND, async (job): Promise<JobResult> => {
     const id = payloadId(job.payload);
@@ -954,8 +973,8 @@ export function registerImportJobs() {
     await runInOrganization(orgId, null, async () => {
       try {
         await parseImport(orgId, id);
-      } catch {
-        // NOTE: The run is FAILED with the reason; the job has nothing left to retry.
+      } catch (error) {
+        brokeRun(error, id, IMPORT_PARSE_KIND);
       }
     });
     return { result: "done" };
@@ -983,8 +1002,9 @@ export function registerImportJobs() {
       await runInOrganization(orgId, null, async () => {
         try {
           await applyImport(orgId, id, lease);
-        } catch {
+        } catch (error) {
           // NOTE: The run is FAILED with what it wrote kept; applying it again finishes it.
+          brokeRun(error, id, IMPORT_APPLY_KIND);
         }
       });
     } finally {

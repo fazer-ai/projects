@@ -14,6 +14,7 @@ import {
 } from "@/api/lib/attempt-window";
 import { clientNetwork } from "@/api/lib/clientIp";
 import { instanceTransaction } from "@/api/lib/cross-org";
+import { reportError } from "@/api/lib/error-reporting";
 import logger, { loggedStatus } from "@/api/lib/logger";
 import { background } from "@/api/lib/shutdown";
 
@@ -113,6 +114,8 @@ function tell(ip: string, source: string, burst: Burst, wait: number) {
         { error, ip, again },
         "Failed to notify a burst of attempts",
       );
+      // NOTE: a database briefly away says nothing while there is another try, and the last one tells it.
+      reportError(error, { route: "sign-in burst notice", lost: !again });
       if (again)
         setTimeout(() => tell(ip, source, burst, 2 * wait), wait).unref();
     }),

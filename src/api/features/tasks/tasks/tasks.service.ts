@@ -109,6 +109,7 @@ import type { Principal } from "@/api/lib/auth";
 import { clock } from "@/api/lib/clock";
 import { inOrganizationOf, scanClient } from "@/api/lib/cross-org";
 import { numbersOfIds } from "@/api/lib/entity-numbers";
+import { reportError } from "@/api/lib/error-reporting";
 import logger from "@/api/lib/logger";
 import prisma from "@/api/lib/prisma";
 import type { TransactionClient } from "@/api/lib/tx";
@@ -4112,6 +4113,7 @@ async function purgeOneExpired(id: bigint, now: Date): Promise<boolean> {
     return done;
   } catch (error) {
     logger.error({ err: error, taskId: id }, "trash: purge of a task failed");
+    reportError(error, { route: "trash purge" });
     return false;
   }
 }

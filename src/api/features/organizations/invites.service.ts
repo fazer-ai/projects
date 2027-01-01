@@ -15,6 +15,7 @@ import {
   recordInboxCreated,
 } from "@/api/features/tasks/projects/projects.service";
 import type { Principal } from "@/api/lib/auth";
+import { reportError } from "@/api/lib/error-reporting";
 import { RequestOrganizationError } from "@/api/lib/errors";
 import { lockPerson } from "@/api/lib/lock-person";
 import logger from "@/api/lib/logger";
@@ -259,6 +260,7 @@ export async function createInvite(
         { error, inviteId: row.id.toString() },
         "Failed to send the organization invite",
       );
+      reportError(error, { route: "organization invites", lost: true });
       delivery = "failed";
     }
   }

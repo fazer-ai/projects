@@ -14,6 +14,7 @@ import {
   deliverPush,
   NOTIFICATION_DELIVER_KIND,
 } from "@/api/features/notifications/push/push.service";
+import { reportError } from "@/api/lib/error-reporting";
 import logger from "@/api/lib/logger";
 
 // NOTE: The dispatcher runs as ONE job that reschedules itself (`notifications_dispatch`, key
@@ -48,6 +49,7 @@ const runDispatcher: JobHandler = async (_job, { now }) => {
     };
   } catch (error) {
     logger.error({ err: error }, "notifications: dispatch pass failed");
+    reportError(error, { route: "notifications dispatch" });
     return {
       result: "reschedule",
       runAt: new Date(now.getTime() + DISPATCH_RETRY_MS),

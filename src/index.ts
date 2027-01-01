@@ -7,6 +7,7 @@ import { settleDefaultOrganizationAtBoot } from "@/api/lib/default-organization"
 import {
   closeErrorReporting,
   initErrorReporting,
+  logUncaughtUnderHot,
 } from "@/api/lib/error-reporting";
 import logger, { loggableConfig } from "@/api/lib/logger";
 import prisma from "@/api/lib/prisma";
@@ -22,6 +23,7 @@ import config from "@/config";
 
 const MAX_PORT_ATTEMPTS = 10;
 
+logUncaughtUnderHot();
 // NOTE: before the server takes requests, so the first failing one is already reported.
 await initErrorReporting();
 

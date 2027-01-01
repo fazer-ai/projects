@@ -1,4 +1,5 @@
 import { closeUserSockets } from "@/api/features/realtime/realtime.service";
+import { reportError } from "@/api/lib/error-reporting";
 import logger from "@/api/lib/logger";
 import { runInOrganization } from "@/api/lib/org-context";
 import prisma from "@/api/lib/prisma";
@@ -46,5 +47,6 @@ export async function cutUnprovenAccess(userId: bigint): Promise<void> {
       { error, userId: userId.toString() },
       "revoking an unproven account's agents after its proof failed",
     );
+    reportError(error, { route: "unproven account agents", lost: true });
   }
 }

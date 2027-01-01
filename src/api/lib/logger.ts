@@ -1,5 +1,5 @@
 import path, { join } from "node:path";
-import pino from "pino";
+import pino, { type DestinationStream } from "pino";
 import type { PrettyOptions } from "pino-pretty";
 import config from "@/config";
 import { redactInviteTokens } from "@/shared/invites";
@@ -103,47 +103,81 @@ export function loggableConfig(value: Record<string, unknown>): string {
   );
 }
 
+// NOTE: pino reads an error only under `err`, and one logged as `{ error }` would come out as `{}`.
+const serializers = { error: pino.stdSerializers.err };
+
+const SOURCE_ROOT = `${join(__dirname, "..", "..")}/`;
+// NOTE: a frame of the runtime itself names no file ("native:7:39", "node:internal/timers:…").
+const ABSOLUTE_PATH = /(?:^|[\s(])(?:\/|[A-Za-z]:\\)/;
+
+// NOTE: fullstack#1139. The line of the caller, on every development record. A timer or a promise
+// that runs the logger itself has no frame of ours (a package's, at most), and neither does a callback that
+// ends in `return logger.error(…)`, which Bun leaves out of the stack: the record then goes without the line.
+// The pino-caller package read a frame that was not there and threw inside the logger.
+function callerLine(): { caller?: string } {
+  const frame = String(new Error().stack ?? "")
+    .split("\n")
+    .map((line) => line.match(/^\s+at (.+)$/)?.[1])
+    .find(
+      (at) =>
+        at !== undefined &&
+        ABSOLUTE_PATH.test(at) &&
+        !/node_modules[\\/]pino/.test(at) &&
+        !at.includes(__filename),
+    );
+  return frame && !frame.includes("node_modules")
+    ? { caller: frame.replace(SOURCE_ROOT, "") }
+    : {};
+}
+
 // NOTE: In production, avoid pino transports (which use thread-stream worker threads)
 // because the compiled binary's virtual FS prevents resolving packages like real-require.
-// Write JSON to stdout instead — Docker captures stdout natively.
-let logger = pino(
-  config.env === "production"
-    ? {
-        level: config.logLevel,
-      }
-    : {
-        level: "debug",
-        transport: {
-          targets: [
-            {
-              level: config.logLevel,
-              target: "pino-pretty",
-              options: {
-                colorize: true,
-                translateTime: "SYS:standard",
-                mkdir: true,
-              } as PrettyOptions,
-            },
-            {
-              level: config.logLevel,
-              target: "pino-roll",
-              options: {
-                file: path.join("logs", "log"),
-                size: "50m",
-                limit: { count: 10 },
-                mkdir: true,
-              },
-            },
-          ],
+// Write JSON to stdout instead — Docker captures stdout natively. `destination` exists for
+// tests/api/lib/logger.test.ts, which builds the logger over an in-memory stream to read what it
+// writes; the app passes none.
+export function createLogger(
+  env: string = config.env,
+  destination?: DestinationStream,
+) {
+  if (env === "production") {
+    const options = { serializers, level: config.logLevel };
+    return destination ? pino(options, destination) : pino(options);
+  }
+  const options = {
+    serializers,
+    level: "debug",
+    mixin: callerLine,
+  };
+  if (destination) return pino(options, destination);
+  return pino({
+    ...options,
+    transport: {
+      targets: [
+        {
+          level: config.logLevel,
+          target: "pino-pretty",
+          options: {
+            colorize: true,
+            translateTime: "SYS:standard",
+            mkdir: true,
+          } as PrettyOptions,
         },
-      },
-);
-
-if (config.env === "development") {
-  logger = require("pino-caller")(logger, {
-    relativeTo: join(__dirname, ".."),
+        {
+          level: config.logLevel,
+          target: "pino-roll",
+          options: {
+            file: path.join("logs", "log"),
+            size: "50m",
+            limit: { count: 10 },
+            mkdir: true,
+          },
+        },
+      ],
+    },
   });
 }
+
+const logger = createLogger();
 
 export default logger;
 

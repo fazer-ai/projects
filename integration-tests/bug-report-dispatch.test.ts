@@ -13,6 +13,7 @@ import * as crypto from "@/api/lib/crypto";
 import * as mail from "@/api/lib/mail";
 import { clearMailOutbox, mailOutbox } from "@/api/lib/mail";
 import config from "@/config";
+import { eventsOf } from "@/tests/utils/error-events";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import {
   createHuman,
@@ -484,6 +485,81 @@ describeIntegration(
         expect(deliveries[0]?.detail).toStartWith(
           "Stopped: the destination was disabled; b@example.com: not confirmed, its retry was stopped; a@example.com: ",
         );
+      });
+
+      test("a delivery that breaks here is one event, and what an address or the other server refused to the webhook is none", async () => {
+        const op = await person("op@example.com", "ADMIN");
+        const ana = await person("ana@example.com");
+        await addDestination(op.cookie, {
+          kind: "webhook",
+          name: "Gone",
+          url: `${server.url}nowhere`,
+        });
+        const quiet = await eventsOf(() => report(ana.cookie, "one"));
+        expect(quiet).toEqual([]);
+        await prisma.bugReportDestination.deleteMany({});
+
+        // NOTE: a list whose every address fails is one delivery that failed.
+        await addDestination(op.cookie, {
+          kind: "email",
+          name: "Team",
+          addresses: ["a@example.com", "b@example.com"],
+        });
+        const refuse = spyOn(mail, "sendMail").mockRejectedValue(
+          new mail.MailDeliveryError("refused: a@example.com", "resend", false),
+        );
+        try {
+          const events = await eventsOf(() => report(ana.cookie, "two"));
+          expect(events.map((event) => event.tags)).toEqual([
+            { path: "bug report delivery" },
+          ]);
+          expect(JSON.stringify(events)).not.toContain("a@example");
+        } finally {
+          refuse.mockRestore();
+        }
+
+        const unreadable = spyOn(crypto, "decryptJson").mockImplementation(
+          () => {
+            throw new Error("key unavailable");
+          },
+        );
+        try {
+          const events = await eventsOf(() => report(ana.cookie, "three"));
+          expect(events.map((event) => event.tags)).toEqual([
+            { path: "bug report delivery" },
+          ]);
+        } finally {
+          unreadable.mockRestore();
+        }
+
+        // NOTE: nothing is left to record it on once its destination is deleted, which breaks nothing.
+        const gone = spyOn(mail, "sendMail").mockImplementation(async () => {
+          await prisma.bugReportDestination.deleteMany({});
+          return { id: null };
+        });
+        try {
+          expect(await eventsOf(() => report(ana.cookie, "four"))).toEqual([]);
+        } finally {
+          gone.mockRestore();
+        }
+        await addDestination(op.cookie, {
+          kind: "webhook",
+          name: "Hook",
+          url: `${server.url}hook`,
+        });
+        await prisma.$executeRawUnsafe(
+          "ALTER TABLE bug_report_deliveries ADD CONSTRAINT test_1680 CHECK (false) NOT VALID",
+        );
+        try {
+          const events = await eventsOf(() => report(ana.cookie, "five"));
+          expect(events.map((event) => event.tags)).toEqual([
+            { path: "bug report delivery" },
+          ]);
+        } finally {
+          await prisma.$executeRawUnsafe(
+            "ALTER TABLE bug_report_deliveries DROP CONSTRAINT test_1680",
+          );
+        }
       });
 
       test("a check that cannot complete stops the list, and keeps what already went", async () => {

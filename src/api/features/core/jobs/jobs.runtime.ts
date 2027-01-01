@@ -7,6 +7,7 @@ import {
   runJob,
   runPlanner,
 } from "@/api/features/core/jobs/jobs.service";
+import { reportError } from "@/api/lib/error-reporting";
 import logger from "@/api/lib/logger";
 import { background } from "@/api/lib/shutdown";
 import config from "@/config";
@@ -61,6 +62,7 @@ export async function runLanes<T>(
           { err: error },
           "jobs: could not claim the next job, stopping this round's lanes",
         );
+        reportError(error, { route: "jobs claim" });
         return;
       }
       if (item === undefined) {
@@ -142,6 +144,7 @@ async function runClaimedBatch(
         { err: error, jobId: job.id.toString(), kind: job.kind },
         "jobs: could not record the outcome of a run",
       );
+      reportError(error, { route: "jobs outcome" });
       return;
     }
     if (result === "timed-out") {
@@ -162,11 +165,13 @@ async function runClaimedBatch(
             { jobId: job.id.toString(), kind: job.kind, outcome },
             "jobs: a handler abandoned past its claim TTL finished afterwards",
           ),
-        (error) =>
+        (error) => {
           logger.error(
             { err: error, jobId: job.id.toString(), kind: job.kind },
             "jobs: could not record the outcome of a run abandoned past its claim TTL",
-          ),
+          );
+          reportError(error, { route: "jobs outcome" });
+        },
       );
       return;
     }
@@ -264,6 +269,7 @@ async function runRound(): Promise<void> {
       await runPlanner();
     } catch (error) {
       logger.error({ err: error }, "jobs: planner failed");
+      reportError(error, { route: "jobs planner" });
     }
   }
   const summary = await runTickOnce({
@@ -310,6 +316,7 @@ async function loop(
     await tick();
   } catch (error) {
     logger.error({ err: error }, "jobs: round failed");
+    reportError(error, { route: "jobs round" });
   }
   arm(generation, tickMs, tick, tickMs);
 }

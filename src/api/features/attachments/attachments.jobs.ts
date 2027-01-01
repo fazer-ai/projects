@@ -7,6 +7,7 @@ import {
   registerJobHandler,
   registerPlanner,
 } from "@/api/features/core/jobs/jobs.service";
+import { reportError } from "@/api/lib/error-reporting";
 import logger from "@/api/lib/logger";
 // NOTE: fazer-ai/projects#648. The sweep is a maintenance pass over every organization's rows and
 // objects, which owns no business rule of any of them: through the system client.
@@ -299,6 +300,7 @@ const runSweep: JobHandler = async (_job, { now }) => {
     }
   } catch (error) {
     logger.error({ err: error }, "attachments: sweep pass failed");
+    reportError(error, { route: "attachments sweep" });
   }
   return {
     result: "reschedule",
@@ -365,6 +367,7 @@ const runRecount: JobHandler = async (_job, { now }) => {
     await recountStorage();
   } catch (error) {
     logger.error({ err: error }, "attachments: storage recount failed");
+    reportError(error, { route: "storage recount" });
   }
   return {
     result: "reschedule",

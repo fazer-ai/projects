@@ -1,3 +1,4 @@
+import { reportError } from "@/api/lib/error-reporting";
 import { currentLiveOrigin } from "@/api/lib/live-origin";
 import logger from "@/api/lib/logger";
 import { realtimeConfig, WS_CLOSE } from "@/api/lib/realtime";
@@ -205,6 +206,7 @@ function publish(topic: string, event: ServerEvent): void {
     // Bad subscribers themselves are dropped by Bun's close handler;
     // this catch covers serializer failures and publisher misconfig.
     logger.warn({ error, topic }, "realtime publish failed");
+    reportError(error, { route: "realtime publish" });
   }
 }
 

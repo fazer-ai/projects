@@ -44,6 +44,7 @@ import { invalidateEntitlements } from "@/api/features/plans/plans";
 import { closeUserSockets } from "@/api/features/realtime/realtime.service";
 import { sweepReviews } from "@/api/features/tasks/reviews/reviews.service";
 import { instanceTransaction } from "@/api/lib/cross-org";
+import { reportError } from "@/api/lib/error-reporting";
 import logger from "@/api/lib/logger";
 import { isMailEnabled } from "@/api/lib/mail";
 import type { TransactionClient } from "@/api/lib/tx";
@@ -564,6 +565,7 @@ const runWarning: JobHandler = async (job, { now }) => {
       { err: error, requestId: payload.requestId.toString() },
       "account deletion: the warning failed, trying again later",
     );
+    reportError(error, { route: ACCOUNT_DELETION_WARNING_KIND });
     return retry;
   }
 };

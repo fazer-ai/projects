@@ -16,6 +16,7 @@ import {
   organizationDeletionWarningEmail,
 } from "@/api/features/deletion/deletion.emails";
 import { formatDeletionDate } from "@/api/features/deletion/deletion.rules";
+import { reportError } from "@/api/lib/error-reporting";
 import { inLocale, type Locale, translate } from "@/api/lib/i18n";
 import logger from "@/api/lib/logger";
 import { isMailEnabled, MailDeliveryError, sendMail } from "@/api/lib/mail";
@@ -216,7 +217,12 @@ export async function sendOwnerNotice(
         ? "organization deletion: an owner's e-mail was not sent, and is tried again"
         : "organization deletion: an owner's e-mail was not sent",
     );
-    return retry ? "retry" : "lost";
+    if (retry) return "retry";
+    reportError(error, {
+      route: ORGANIZATION_DELETION_NOTICE_KIND,
+      lost: true,
+    });
+    return "lost";
   }
 }
 
