@@ -175,6 +175,11 @@ export interface Principal {
   // (`apiKeyPrincipal`), or an MCP OAuth token granted them on the consent screen
   // (`verifyAccessToken`), whose agent's owner is the instance operator now. Never set for a session.
   instanceOperator?: boolean;
+  // NOTE: fazer-ai/projects#1685. The password fingerprint of the session that authenticated the request
+  // (null for one with no claim), for an issue that checks it again under a lock
+  // (`holdIssuingSession`). Never read from the session a second time: one that ended meanwhile reads as
+  // none, which an account with no password would match. Absent on a key or an OAuth token.
+  sessionPwd?: string | null;
   // NOTE: The organization the request acts in (docs/organizations.md, section 2.4). Every write
   // stamps it on the row's `org_id`, never a value from the body. A session's is the one the page
   // names (`resolveSessionOrganization`); a key and an OAuth token carry their own.
@@ -473,8 +478,9 @@ export const authPlugin = new Elysia({ name: "auth" })
           if (!verified) return null;
           return inItsOrganization(apiKeyPrincipal(verified, "API_KEY"));
         }
-        const user = await readSessionUser();
-        if (!user) return null;
+        const session = await readSession();
+        if (!session) return null;
+        const { user } = session;
         // NOTE: fazer-ai/projects#649 (docs/organizations.md, section 2.4). The organization the
         // page names (`X-Organization`, or `org` on what the browser loads by itself), organization
         // 1 for a tab from before the slug routes; a person who is not in it is refused by
@@ -487,6 +493,7 @@ export const authPlugin = new Elysia({ name: "auth" })
           via: "WEB",
           scopes: scopesForOrgRole(organization.role),
           keyId: null,
+          sessionPwd: session.pwd,
           orgId: organization.orgId,
         } satisfies Principal;
       })();

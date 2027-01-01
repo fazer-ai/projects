@@ -39,6 +39,7 @@ import {
 import { authPlugin } from "@/api/lib/auth";
 import { translate } from "@/api/lib/i18n";
 import { withRequestIdempotency } from "@/api/lib/idempotency";
+import { holdIssuingSession } from "@/api/lib/issuing-session";
 import {
   docText,
   errors,
@@ -498,6 +499,11 @@ export const agentsController = new Elysia({
               },
             };
           }
+          await holdIssuingSession(tx, {
+            ownerId: principal.user.id,
+            agentId: agent.id,
+            sessionPwd: principal.sessionPwd ?? null,
+          });
           const key = await createApiKey({
             userId: agent.id,
             orgId: principal.orgId,

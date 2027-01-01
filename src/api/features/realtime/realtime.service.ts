@@ -430,15 +430,27 @@ export function socketSessionIds(): string[] {
   return [...ids];
 }
 
+// NOTE: fazer-ai/projects#1685. The sockets open now, taken by the sweep before it reads the accounts: one
+// that opens during the read was checked against a newer row than the one the sweep gets.
+export function openUserSockets(): ReadonlySet<object> {
+  const open = new Set<object>();
+  for (const sockets of userSockets.values())
+    for (const socket of sockets.values()) open.add(socket);
+  return open;
+}
+
 // NOTE: fazer-ai/projects#1053. Closes, with SESSION_EXPIRED, the person's sockets whose session (its
 // `pwd` claim, its id) `revoked` says no longer holds. Returns how many it closed.
 export function closeUserSocketsWhere(
   userId: bigint,
   revoked: (socket: Pick<UserSocket, "pwd" | "sessionId">) => boolean,
+  among?: ReadonlySet<object>,
 ): number {
   const sockets = userSockets.get(userId.toString());
   if (!sockets) return 0;
-  const closers = [...sockets.values()].filter(revoked);
+  const closers = [...sockets.values()].filter(
+    (socket) => (among?.has(socket) ?? true) && revoked(socket),
+  );
   for (const { close } of closers)
     close(WS_CLOSE.SESSION_EXPIRED, "session revoked");
   return closers.length;

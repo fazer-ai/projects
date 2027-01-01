@@ -333,7 +333,7 @@ describeIntegration("sign-in by a code from the email", () => {
     ).toBe("signup-sent");
     const second = await mailedCode("twin@example.com");
     expect(second).not.toBe(first);
-    const options = { mayCreate: true, inviteOrgId: null };
+    const options = { mayCreate: true, invite: null };
     const outcomes = await Promise.all([
       completeCodeSignIn("twin@example.com", first, options),
       completeCodeSignIn("twin@example.com", second, options),
@@ -429,7 +429,7 @@ describeIntegration("sign-in by a code from the email", () => {
       await expect(
         completeCodeSignIn("ana@example.com", code, {
           mayCreate: false,
-          inviteOrgId: null,
+          invite: null,
         }),
       ).rejects.toThrow();
     } finally {
@@ -482,7 +482,7 @@ describeIntegration("sign-in by a code from the email", () => {
     // NOTE: a wrong guess is charged here too, so its answer takes as long as one on a mailed code.
     await completeCodeSignIn("nobody@example.com", "000000", {
       mayCreate: false,
-      inviteOrgId: null,
+      invite: null,
     });
     expect((await rows("nobody@example.com"))[0]?.attempts).toBe(1);
     const later = new Date(Date.now() + 60_000);
@@ -596,7 +596,7 @@ describeIntegration("sign-in by a code from the email", () => {
         await completeCodeSignIn(
           "rui@example.com",
           await mailedCode("rui@example.com"),
-          { mayCreate: false, inviteOrgId: null },
+          { mayCreate: false, invite: null },
         ),
       ).toMatchObject({ ok: true, kind: "existing" });
     },
@@ -635,7 +635,7 @@ describeIntegration("sign-in by a code from the email", () => {
     const signIn = (code: string) =>
       completeCodeSignIn("ana@example.com", code, {
         mayCreate: false,
-        inviteOrgId: null,
+        invite: null,
       });
     const past = new Date(Date.now() - 120_000);
     await requestSignInCode("ana@example.com", false, past);
@@ -659,7 +659,7 @@ describeIntegration("sign-in by a code from the email", () => {
     const signIn = (code: string) =>
       completeCodeSignIn("leo@example.com", code, {
         mayCreate: false,
-        inviteOrgId: null,
+        invite: null,
       });
     const past = new Date(Date.now() - 120_000);
     await requestSignInCode("leo@example.com", false, past);

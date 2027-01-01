@@ -76,7 +76,8 @@ import { forgeDirectory } from "@/api/features/forges/forges.service";
 import { originOf } from "@/api/features/mcp/oauth/metadata";
 import {
   inviteAdmitsSignup,
-  inviteOrganizationForSignup,
+  inviteForSignup,
+  type SignupInvite,
 } from "@/api/features/organizations/invites.service";
 import {
   NewOrganizationField,
@@ -89,7 +90,11 @@ import {
 import { authPlugin } from "@/api/lib/auth";
 import { inBackground } from "@/api/lib/background";
 import { reportError } from "@/api/lib/error-reporting";
-import { RequestOrganizationError } from "@/api/lib/errors";
+import {
+  InviteClosedError,
+  InviteNotFoundError,
+  RequestOrganizationError,
+} from "@/api/lib/errors";
 import { translate } from "@/api/lib/i18n";
 import { jsonRequestOnly } from "@/api/lib/json-request";
 import logger from "@/api/lib/logger";
@@ -155,16 +160,16 @@ const codeSignInOn = () => config.emailCodeLoginEnabled && config.mail.enabled;
 async function codeSignupDecision(
   email: string,
   inviteToken: string | undefined,
-): Promise<{ mayCreate: boolean; inviteOrgId: bigint | null }> {
-  const refused = { mayCreate: false, inviteOrgId: null };
+): Promise<{ mayCreate: boolean; invite: SignupInvite | null }> {
+  const refused = { mayCreate: false, invite: null };
   if (isSetupRequired() || !codeSignInOn()) return refused;
   // NOTE: Codex r4 on #1077. The invite is read before the allowlists, which decide only whether a NEW account
   // may be created: a pending account the lists no longer admit is still activated by the code, in its
   // invite's organization, as the Google path does, never in one of its own.
-  const inviteOrgId = await inviteOrganizationForSignup(inviteToken, email);
-  if (!isEmailAllowedToSignup(email)) return { mayCreate: false, inviteOrgId };
-  if (config.signupEnabled) return { mayCreate: true, inviteOrgId };
-  return { mayCreate: inviteOrgId !== null, inviteOrgId };
+  const invite = await inviteForSignup(inviteToken, email);
+  if (!isEmailAllowedToSignup(email)) return { mayCreate: false, invite };
+  if (config.signupEnabled) return { mayCreate: true, invite };
+  return { mayCreate: invite !== null, invite };
 }
 
 const codeSignInUnavailable = () =>
@@ -843,10 +848,7 @@ const baseAuthController = () =>
         }
         // NOTE: fazer-ai/projects#650. In `multi`, an account created through an open invite for its
         // address lands in the invite's organization instead of creating its own.
-        const inviteOrgId = await inviteOrganizationForSignup(
-          body.inviteToken,
-          body.email,
-        );
+        const invite = await inviteForSignup(body.inviteToken, body.email);
         // NOTE: fazer-ai/projects#1032 (docs/auth.md, "Account verification"). With ACCOUNT_VERIFICATION=email
         // the code mailed by /signup/start is required and spent. With `admin` the account is created from
         // the email and the password with no code (one sent anyway is ignored): verified through an
@@ -869,13 +871,9 @@ const baseAuthController = () =>
                 body.code,
                 body.password,
                 new Date(),
-                inviteOrgId,
+                invite,
               )
-            : await completeUncodedSignup(
-                body.email,
-                body.password,
-                inviteOrgId === null ? null : { orgId: inviteOrgId },
-              );
+            : await completeUncodedSignup(body.email, body.password, invite);
         if (!outcome.ok) {
           if (outcome.reason === "account-exists") {
             set.status = 409;
@@ -942,7 +940,7 @@ const baseAuthController = () =>
           security: [],
         },
         beforeHandle: jsonRequestOnly,
-        response: errors(400, 403, 409, 415, 503),
+        response: errors(400, 403, 404, 409, 410, 415, 503),
       },
     )
     // NOTE: fazer-ai/projects#1028, behind EMAIL_CODE_LOGIN_ENABLED since #1032 (off by default). The sign-in
@@ -1020,7 +1018,7 @@ const baseAuthController = () =>
           return status(403, { error: codeSignInUnavailable() });
         }
         await refreshSetupState();
-        const { mayCreate, inviteOrgId } = await codeSignupDecision(
+        const { mayCreate, invite } = await codeSignupDecision(
           body.email,
           body.inviteToken,
         );
@@ -1028,7 +1026,7 @@ const baseAuthController = () =>
           ? ({ ok: false } as const)
           : await completeCodeSignIn(body.email, body.code, {
               mayCreate,
-              inviteOrgId,
+              invite,
             });
         if (!outcome.ok) {
           return status(400, {
@@ -1096,7 +1094,7 @@ const baseAuthController = () =>
           security: [],
         },
         beforeHandle: jsonRequestOnly,
-        response: errors(400, 403, 415, 503),
+        response: errors(400, 403, 404, 410, 415, 503),
       },
     )
     .post(
@@ -1434,8 +1432,14 @@ const googleAuthController = baseAuthController()
         // NOTE: Unexpected operational failures (Prisma, JWKS network, cookie
         // signing, etc.) bubble up so they surface as 5xx instead of getting
         // misreported as bad credentials.
-        // NOTE: fazer-ai/projects#887. An invite into a suspended organization: the 403 itself.
-        if (error instanceof RequestOrganizationError) throw error;
+        // NOTE: fazer-ai/projects#887, #1685. An invite into a suspended organization, or one that closed
+        // while the sign-in ran: its own answer.
+        if (
+          error instanceof RequestOrganizationError ||
+          error instanceof InviteClosedError ||
+          error instanceof InviteNotFoundError
+        )
+          throw error;
         logger.error({ error }, "Unexpected error during Google sign-in");
         throw error;
       }
@@ -1475,7 +1479,7 @@ const googleAuthController = baseAuthController()
           ),
         }),
       },
-      response: { ...errors(400, 403, 422, 503), ...setupToken401 },
+      response: { ...errors(400, 403, 404, 410, 422, 503), ...setupToken401 },
     },
   )
   // NOTE: fazer-ai/projects#239. The authorization code flow: the API exchanges the code with the
@@ -1524,8 +1528,14 @@ const googleAuthController = baseAuthController()
         }
         // NOTE: Google's token endpoint or JWKS unreachable, Prisma, cookie signing: a 5xx, not
         // bad credentials. The error never carries the client secret (only the status is in it).
-        // NOTE: fazer-ai/projects#887. An invite into a suspended organization: the 403 itself.
-        if (error instanceof RequestOrganizationError) throw error;
+        // NOTE: fazer-ai/projects#887, #1685. An invite into a suspended organization, or one that closed
+        // while the sign-in ran: its own answer.
+        if (
+          error instanceof RequestOrganizationError ||
+          error instanceof InviteClosedError ||
+          error instanceof InviteNotFoundError
+        )
+          throw error;
         logger.error({ error }, "Unexpected error during Google code sign-in");
         throw error;
       }
@@ -1560,7 +1570,7 @@ const googleAuthController = baseAuthController()
         ),
         security: [],
       },
-      response: { ...errors(400, 403, 404, 422, 503), ...setupToken401 },
+      response: { ...errors(400, 403, 404, 410, 422, 503), ...setupToken401 },
     },
   );
 

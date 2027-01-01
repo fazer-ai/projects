@@ -105,15 +105,19 @@ export function AdminUsersPage() {
   const organizationLimitDefault = stats?.organizationLimit ?? null;
 
   // NOTE: `quiet` keeps the cards on screen while they are read again (the window's focus).
+  // NOTE: fazer-ai/projects#1685. Only the newest request's answer lands.
+  const statsRequest = useRef(0);
   const fetchStats = useCallback(async (quiet = false) => {
+    statsRequest.current += 1;
+    const request = statsRequest.current;
     if (!quiet) setStatsLoading(true);
     try {
       const { data } = await api.api.admin.stats.get();
-      if (data?.stats) {
+      if (data?.stats && request === statsRequest.current) {
         setStats(data.stats);
       }
     } finally {
-      setStatsLoading(false);
+      if (request === statsRequest.current) setStatsLoading(false);
     }
   }, []);
 

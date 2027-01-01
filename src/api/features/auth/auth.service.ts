@@ -7,6 +7,10 @@ import {
   uniqueHandleFor,
   withDerivedHandle,
 } from "@/api/features/core/principals/principals.service";
+import {
+  requireOpenInvite,
+  type SignupInvite,
+} from "@/api/features/organizations/invites.service";
 import { defaultOrganizationName } from "@/api/features/organizations/organization-input";
 import {
   afterOrganizationCommitted,
@@ -196,15 +200,15 @@ export type JoinNewAccount = (
 // which an empty name leaves as it is. A slug another organization has (the advisory-locked
 // `assert_slug_free`) runs the whole of it again with the next candidate (`withNewOrganizationAddress`).
 //
-// NOTE: fazer-ai/projects#650. In `multi`, an account created through an invite (`inviteOrgId`, the
-// organization of an open invite for its address) lands in that organization and creates none of its
+// NOTE: fazer-ai/projects#650. In `multi`, an account created through an invite (`invite`, an
+// open one for its address) lands in that organization and creates none of its
 // own: the creation runs there, the address with no slug opens it, and the person becomes a member
 // when they accept on the invite's page, with the invite's role and its seat. In `single` every new
 // account joins organization 1 as before, invite or not.
 export async function inNewAccountOrganization<T>(
   work: (join: JoinNewAccount) => Promise<T>,
   options: {
-    inviteOrgId?: bigint | null;
+    invite?: SignupInvite | null;
     organization?: NewOrganizationInput | null;
     nameDefault?: boolean;
     // NOTE: fazer-ai/projects#1053. For a `work` that runs in a transaction its caller commits (the MCP's
@@ -217,14 +221,17 @@ export async function inNewAccountOrganization<T>(
     // an invite of a suspended organization admits no account either (a closed sign-up would otherwise
     // let it in). Read here, after the caller verified the mailed code or Google's address (Codex r7
     // on #895).
-    if (options.inviteOrgId != null)
-      await refuseSuspendedOrganization(options.inviteOrgId);
+    const { invite } = options;
+    if (invite) await refuseSuspendedOrganization(invite.orgId);
     const typedName = (options.organization?.name ?? "").trim();
     if (!options.nameDefault || typedName === "") {
       return inDefaultOrganization(() =>
-        work((tx, person, options) =>
-          joinDefaultOrganization(tx, person.id, options),
-        ),
+        work(async (tx, person, options) => {
+          const role = await joinDefaultOrganization(tx, person.id, options);
+          if (invite)
+            await requireOpenInvite(tx, invite, DEFAULT_ORGANIZATION_ID);
+          return role;
+        }),
       );
     }
     return withNewOrganizationAddress(
@@ -239,8 +246,9 @@ export async function inNewAccountOrganization<T>(
         ),
     );
   }
-  const inviteOrgId = options.inviteOrgId;
-  if (inviteOrgId != null) {
+  const { invite } = options;
+  if (invite) {
+    const inviteOrgId = invite.orgId;
     return runInOrganization(inviteOrgId, null, () =>
       work(async (tx, person) => {
         // NOTE: fazer-ai/projects#887. The suspension is read here, in the transaction that creates the
@@ -248,6 +256,7 @@ export async function inNewAccountOrganization<T>(
         // verified (no address is confirmed to match an invite before that, Codex r7 on #895), and a
         // suspension that commits meanwhile rolls the account and the code back (Codex r5).
         await refuseSuspendedOrganizationLocked(tx, inviteOrgId);
+        await requireOpenInvite(tx, invite, inviteOrgId);
         await tx.user.update({
           where: { id: person.id },
           data: { lastOrgId: inviteOrgId },
@@ -367,7 +376,7 @@ export async function createGoogleUser(params: {
   googleId: string;
   email: string;
   name: string | null;
-  inviteOrgId?: bigint | null;
+  invite?: SignupInvite | null;
 }): Promise<AuthUser> {
   // NOTE: The person, their default agent (fazer-ai/projects#80) and their membership of
   // organization 1 (#644) in one transaction. A handle collision on either user row rolls all of it
@@ -393,7 +402,7 @@ export async function createGoogleUser(params: {
           });
           return user;
         }),
-      { inviteOrgId: params.inviteOrgId },
+      { invite: params.invite },
     ),
   );
 }
@@ -558,9 +567,13 @@ export async function activatePendingAccount(
     // NOTE: true when the activation is itself a sign-in (Google, the code), which stamps the first login.
     signIn?: boolean;
     role?: UserRole;
-    // NOTE: fazer-ai/projects#1053. The organization of the invite the proof came through, where the
+    // NOTE: fazer-ai/projects#1053. The invite the proof came through, in whose organization the
     // account lands in `multi` instead of creating its own, as a sign-up through it does.
-    inviteOrgId?: bigint | null;
+    invite?: SignupInvite | null;
+    // NOTE: fazer-ai/projects#1685. Spends the mailed code that proved the address, in this transaction and
+    // once the row is taken, so a refused activation leaves the code working. It throws on a code
+    // already spent, which rolls the activation back.
+    spend?: (tx: Prisma.TransactionClient) => Promise<void>;
   },
   client?: ActivationClient,
 ): Promise<AuthUser | null> {
@@ -622,6 +635,7 @@ export async function activatePendingAccount(
           },
         });
         if (count !== 1) return null;
+        await params.spend?.(tx);
         const user = await tx.user.findUniqueOrThrow({
           where: { id: userId },
           select: AUTH_USER_SELECT,
@@ -637,7 +651,7 @@ export async function activatePendingAccount(
         return user;
       }),
     {
-      inviteOrgId: params.inviteOrgId ?? null,
+      invite: params.invite,
       afterCommit: client?.afterCommit,
     },
   );

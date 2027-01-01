@@ -3,6 +3,7 @@ import {
   closeOrganizationSockets,
   closeUserSocketsWhere,
   detachUser,
+  openUserSockets,
   registerUserSocket,
   socketOrganizationIds,
   socketSessionIds,
@@ -94,6 +95,7 @@ export async function sweepSuspendedSockets(): Promise<number> {
 export async function sweepRevokedSessionSockets(): Promise<number> {
   const ids = socketUserIds();
   if (ids.length === 0) return 0;
+  const open = openUserSockets();
   const [users, endedRows] = await Promise.all([
     prisma.user.findMany({
       where: { id: { in: ids } },
@@ -122,6 +124,7 @@ export async function sweepRevokedSessionSockets(): Promise<number> {
         user.emailVerifiedAt === null ||
         !sessionPasswordMatches(pwd, user.passwordHash) ||
         (sessionId !== undefined && ended.has(sessionId)),
+      open,
     );
   }
   return closed;

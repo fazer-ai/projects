@@ -3,14 +3,13 @@ import { OrgRole } from "@/../generated/prisma/enums";
 import { OrganizationRefSchema } from "@/api/features/core/principals/principals.schemas";
 import {
   acceptInvite,
-  InviteClosedError,
   InviteEmailMismatchError,
-  InviteNotFoundError,
   previewInvite,
 } from "@/api/features/organizations/invites.service";
 import { InvitePreviewSchema } from "@/api/features/organizations/organizations.schemas";
 import { authPlugin } from "@/api/lib/auth";
 import { translate } from "@/api/lib/i18n";
+import { inviteClosedAnswer } from "@/api/lib/invite-closed";
 import {
   doc,
   docText,
@@ -26,21 +25,11 @@ import { literalUnion } from "@/shared/literal-union";
 // the person it is for accepts it from a page with no slug.
 
 function refusal(error: unknown, set: { status?: number | string }) {
-  if (error instanceof InviteNotFoundError) {
-    set.status = 404;
-    return { error: translate("errors.inviteNotFound", "Invite not found") };
-  }
-  if (error instanceof InviteClosedError) {
-    set.status = 410;
-    return {
-      code: `invite_${error.state}`,
-      error:
-        error.state === "expired"
-          ? translate("errors.inviteExpired", "This invite has expired")
-          : error.state === "revoked"
-            ? translate("errors.inviteRevoked", "This invite was revoked")
-            : translate("errors.inviteUsed", "This invite was already used"),
-    };
+  const closed = inviteClosedAnswer(error);
+  if (closed) {
+    const { status, ...body } = closed;
+    set.status = status;
+    return body;
   }
   if (error instanceof InviteEmailMismatchError) {
     set.status = 403;

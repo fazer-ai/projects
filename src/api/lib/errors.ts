@@ -271,3 +271,27 @@ export class AccountGoneError extends Error {
     this.name = "AccountGoneError";
   }
 }
+
+export class InviteNotFoundError extends Error {
+  constructor() {
+    super("invite not found");
+    this.name = "InviteNotFoundError";
+  }
+}
+
+// NOTE: fazer-ai/projects#1685. The session asking was signed under a password the account no longer has,
+// read under the lock of the write it was about to make: the same 401 as no session.
+export class SessionEndedError extends Error {
+  constructor() {
+    super("the session ended meanwhile");
+    this.name = "SessionEndedError";
+  }
+}
+
+// NOTE: an invite that admits nobody any more, and why: it expired, was revoked, or was already used.
+export class InviteClosedError extends Error {
+  constructor(readonly state: "accepted" | "revoked" | "expired") {
+    super(`invite ${state}`);
+    this.name = "InviteClosedError";
+  }
+}

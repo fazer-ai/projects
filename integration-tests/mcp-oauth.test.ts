@@ -1196,6 +1196,46 @@ describeIntegration("MCP OAuth against a real database", () => {
     expect(await prisma.mcpOAuthClientApproval.count()).toBe(0);
   });
 
+  // NOTE: fazer-ai/projects#1685. The proof of an address drops the password an invite's link set, and a
+  // connection approved from a session signed under it must not outlive the revocation that follows.
+  for (const trusted of [false, true])
+    test(`a connection ${trusted ? "remembered" : "approved"} while the session's password changes is refused, with no code`, async () => {
+      const ana = await person("ana");
+      const clientId = await register();
+      if (trusted) {
+        await approvedCode(ana.cookie, clientId, pkce().challenge);
+        await prisma.mcpOAuthClient.update({
+          where: { clientId },
+          data: { firstParty: true },
+        });
+      }
+      const before = await prisma.mcpOAuthAuthorizationCode.count();
+      let ask = () => authorize(ana.cookie, clientId, pkce().challenge);
+      if (!trusted) {
+        const req = requestIdFrom(await ask());
+        const { csrfToken } = await consentDetails(ana.cookie, req);
+        ask = () =>
+          decide(ana.cookie, req, "approve", {
+            csrfToken,
+            agentId: ana.agent.id.toString(),
+          });
+      }
+      let asked: Promise<Response> | undefined;
+      await prisma.$transaction(
+        async (tx) => {
+          await tx.user.update({
+            where: { id: ana.human.id },
+            data: { passwordHash: "senha nova" },
+          });
+          asked = ask();
+          await untilSomethingWaitsOnALock();
+        },
+        { timeout: 10_000 },
+      );
+      expect((await asked)?.status).toBe(401);
+      expect(await prisma.mcpOAuthAuthorizationCode.count()).toBe(before);
+    });
+
   // NOTE: Takes the pair's lock and holds it until `release`, then runs `work` in the same
   // transaction. Returns once the lock is held.
   async function pairHeld(

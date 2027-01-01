@@ -6,7 +6,7 @@
 // after runs in the invite's organization, under its row-level security.
 
 import { createHash, randomBytes } from "node:crypto";
-import type { OrgRole } from "@/../generated/prisma/client";
+import type { OrgRole, Prisma } from "@/../generated/prisma/client";
 import { recordActivity } from "@/api/features/core/activity/activity.service";
 import { organizationInviteEmail } from "@/api/features/organizations/invites.emails";
 import { takeSeat } from "@/api/features/plans/seats";
@@ -16,7 +16,14 @@ import {
 } from "@/api/features/tasks/projects/projects.service";
 import type { Principal } from "@/api/lib/auth";
 import { reportError } from "@/api/lib/error-reporting";
-import { RequestOrganizationError } from "@/api/lib/errors";
+import {
+  InviteClosedError,
+  InviteNotFoundError,
+  RequestOrganizationError,
+} from "@/api/lib/errors";
+
+export { InviteClosedError, InviteNotFoundError };
+
 import { lockPerson } from "@/api/lib/lock-person";
 import logger from "@/api/lib/logger";
 import { sendMail } from "@/api/lib/mail";
@@ -48,21 +55,6 @@ export class InviteForbiddenError extends Error {
   }
 }
 
-export class InviteNotFoundError extends Error {
-  constructor() {
-    super("invite not found");
-    this.name = "InviteNotFoundError";
-  }
-}
-
-// NOTE: an invite that admits nobody any more, and why: it expired, was revoked, or was already used.
-export class InviteClosedError extends Error {
-  constructor(readonly state: Exclude<InviteState, "open">) {
-    super(`invite ${state}`);
-    this.name = "InviteClosedError";
-  }
-}
-
 // NOTE: the person signed in is not the address the invite is for; `email` is that address, masked.
 export class InviteEmailMismatchError extends Error {
   constructor(readonly email: string) {
@@ -88,6 +80,37 @@ function newInviteToken(): string {
 
 export function inviteUrl(token: string): string {
   return `${config.publicUrl.replace(/\/$/, "")}${invitePath(token)}`;
+}
+
+// NOTE: fazer-ai/projects#1685 (docs/organizations.md, section 8.3). What a sign-up carries of the
+// invite it came through, so its transaction reads the same row again (`requireOpenInvite`): the hash
+// too, since an invite sent again has a new token.
+export type SignupInvite = { id: bigint; orgId: bigint; tokenHash: string };
+
+// NOTE: fazer-ai/projects#1685. The sign-up read the invite before its transaction, and an admin may have
+// revoked it since. Read again in the transaction that creates or activates the account, holding the
+// invite's row, which a revoke, a renewal and an acceptance update: one already running commits first
+// and refuses here, and one that starts later waits for the account. Called after the organization's row
+// is taken, the order every write of an invite locks in. `boundTo` is the organization the transaction
+// is bound to, which in `single` may be another than the invite's.
+export async function requireOpenInvite(
+  tx: Prisma.TransactionClient,
+  invite: SignupInvite,
+  boundTo: bigint,
+): Promise<void> {
+  const bind = (orgId: bigint) =>
+    tx.$executeRaw`SELECT set_config('app.org_id', ${orgId.toString()}, true)`;
+  if (invite.orgId !== boundTo) await bind(invite.orgId);
+  await tx.$queryRaw`
+    SELECT "id" FROM "organization_invites" WHERE "id" = ${invite.id} FOR SHARE`;
+  const row = await tx.organizationInvite.findFirst({
+    where: { id: invite.id, tokenHash: invite.tokenHash },
+    select: { expiresAt: true, acceptedAt: true, revokedAt: true },
+  });
+  if (invite.orgId !== boundTo) await bind(boundTo);
+  if (!row) throw new InviteNotFoundError();
+  const state = stateOf(row, new Date());
+  if (state !== "open") throw new InviteClosedError(state);
 }
 
 function stateOf(
@@ -331,17 +354,17 @@ export async function inviteAdmitsSignup(
   email: string,
   now = new Date(),
 ): Promise<boolean> {
-  return (await inviteOrganizationForSignup(token, email, now)) !== null;
+  return (await inviteForSignup(token, email, now)) !== null;
 }
 
-// NOTE: the organization of the open invite the token names for this address, or null. In `multi` an
+// NOTE: the open invite the token names for this address, with its organization, or null. In `multi` an
 // account created through an invite lands there instead of creating an organization of its own
 // (section 8.3 and S8's `inNewAccountOrganization`); it becomes a member when it accepts.
-export async function inviteOrganizationForSignup(
+export async function inviteForSignup(
   token: string | undefined,
   email: string,
   now = new Date(),
-): Promise<bigint | null> {
+): Promise<SignupInvite | null> {
   if (!token) return null;
   const found = await inviteOfToken(token);
   if (!found) return null;
@@ -366,7 +389,7 @@ export async function inviteOrganizationForSignup(
     // (`inNewAccountOrganization`), after the mailed code is verified: refused here, the 403 would tell
     // anyone that an address matches the invite before they prove the mailbox (Codex r7 on #895). An
     // open sign-up therefore never gives that person an organization of their own instead (Codex r4).
-    return found.orgId;
+    return found;
   });
 }
 

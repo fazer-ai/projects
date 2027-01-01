@@ -9722,6 +9722,25 @@
           }
         }
       },
+      "Gone_3687abb186": {
+        "description": "Indisponível em definitivo. O recurso existia e deixou de valer, como um convite expirado, revogado ou usado.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "description": "Indisponível em definitivo. O recurso existia e deixou de valer, como um convite expirado, revogado ou usado.",
+              "type": "object",
+              "required": [
+                "error"
+              ],
+              "properties": {
+                "error": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
       "NoSuchOrganization_3420e2e059": {
         "description": "A organização não existe (`organization_not_found`).",
         "content": {
@@ -11532,8 +11551,14 @@
           "403": {
             "$ref": "#/components/responses/Forbidden_d7c52c5358"
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound_4ffb1c93d3"
+          },
           "409": {
             "$ref": "#/components/responses/Conflict_443bd5957f"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone_3687abb186"
           },
           "415": {
             "$ref": "#/components/responses/Error_09c3b811d8"
@@ -11711,6 +11736,12 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden_d7c52c5358"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound_4ffb1c93d3"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone_3687abb186"
           },
           "415": {
             "$ref": "#/components/responses/Error_09c3b811d8"
@@ -12135,6 +12166,12 @@
           "403": {
             "$ref": "#/components/responses/Forbidden_d7c52c5358"
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound_4ffb1c93d3"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone_3687abb186"
+          },
           "422": {
             "$ref": "#/components/responses/Unprocessable_652de66abb"
           },
@@ -12299,6 +12336,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound_4ffb1c93d3"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone_3687abb186"
           },
           "422": {
             "$ref": "#/components/responses/Unprocessable_652de66abb"

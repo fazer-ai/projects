@@ -713,3 +713,45 @@ describe("AdminUsersPage: the organization limit", () => {
     ).toEqual([]);
   });
 });
+
+// NOTE: fazer-ai/projects#1685. The window's focus reads the totals again while the first read is out.
+test("AdminUsersPage: the totals of an older read never replace a newer one's", async () => {
+  const first = deferred<void>();
+  let reads = 0;
+  const fake = installFakeApi({
+    "GET /api/admin/stats": async () => {
+      reads += 1;
+      if (reads > 1)
+        return { stats: { totalUsers: 77, admins: 1, activeToday: 0 } };
+      await first.promise;
+      return { stats: { totalUsers: 55, admins: 1, activeToday: 0 } };
+    },
+    "GET /api/admin/users/pending-count": () => ({ pending: 0 }),
+    "GET /api/admin/users": () => ({
+      users: [person("1", "gabriel@example.com", null)],
+      total: 1,
+      page: 1,
+      pageSize: 20,
+      totalPages: 1,
+    }),
+  });
+  restore = fake.restore;
+  render(
+    <ToastProvider>
+      <TooltipPrimitive.Provider>
+        <MemoryRouter>
+          <AdminUsersPage />
+        </MemoryRouter>
+      </TooltipPrimitive.Provider>
+    </ToastProvider>,
+  );
+  await inTable().findByText("gabriel@example.com");
+  fireEvent.focus(window);
+  await screen.findAllByText("77");
+  await act(async () => {
+    first.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  expect(screen.getAllByText("77")).not.toHaveLength(0);
+  expect(screen.queryByText("55")).toBeNull();
+});

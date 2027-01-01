@@ -10,8 +10,10 @@ import {
   ProEditionError,
   RequestOrganizationError,
   ServiceUnavailableError,
+  SessionEndedError,
 } from "@/api/lib/errors";
 import { translate } from "@/api/lib/i18n";
+import { inviteClosedAnswer } from "@/api/lib/invite-closed";
 import logger from "@/api/lib/logger";
 import { PageSizeError } from "@/api/lib/offset-page";
 import config from "@/config";
@@ -151,8 +153,18 @@ export function handleApiError({
       : new Response(sizeRefusal.error, { status: 422 });
   }
 
-  if (error instanceof AccountGoneError)
+  if (error instanceof AccountGoneError || error instanceof SessionEndedError)
     return fail(translate("errors.unauthorized", "Unauthorized"), 401);
+
+  // NOTE: fazer-ai/projects#1685. The invite a sign-up came through closed while it ran: the answer its
+  // acceptance gives (`inviteClosedAnswer`), and nothing was created.
+  const invite = inviteClosedAnswer(error);
+  if (invite) {
+    const { status, ...body } = invite;
+    return isApi
+      ? Response.json(body, { status })
+      : new Response(body.error, { status });
+  }
 
   // NOTE: docs/editions.md, section 6. A Free stub reached a branch only the Pro has.
   if (error instanceof ProEditionError) {

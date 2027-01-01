@@ -18,7 +18,7 @@ import {
   verifySetupToken,
 } from "@/api/features/auth/setup.service";
 import { googlePictureFromClaim } from "@/api/features/core/principals/avatar";
-import { inviteOrganizationForSignup } from "@/api/features/organizations/invites.service";
+import { inviteForSignup } from "@/api/features/organizations/invites.service";
 import type { AuthUser } from "@/api/lib/auth";
 import logger from "@/api/lib/logger";
 import config from "@/config";
@@ -286,10 +286,7 @@ async function resolveAndLinkByEmail(
       passwordHash: null,
       googleId: profile.sub,
       signIn: true,
-      inviteOrgId: await inviteOrganizationForSignup(
-        opts.inviteToken,
-        profile.email,
-      ),
+      invite: await inviteForSignup(opts.inviteToken, profile.email),
     });
     if (activated) return activated;
     // NOTE: the row changed in between (verified, a new password, linked): decide on it again.
@@ -422,11 +419,8 @@ async function resolveGoogleUser(
   // Google-only registration channel. Login and account-linking for existing
   // users above are unaffected. An open invite for this address is the one way past it
   // (fazer-ai/projects#650): it admits that address alone, and the allowlist below still applies.
-  const inviteOrgId = await inviteOrganizationForSignup(
-    opts.inviteToken,
-    profile.email,
-  );
-  if (!config.signupEnabled && inviteOrgId === null) {
+  const invite = await inviteForSignup(opts.inviteToken, profile.email);
+  if (!config.signupEnabled && invite === null) {
     throw new GoogleRegistrationDisabledError();
   }
 
@@ -442,7 +436,7 @@ async function resolveGoogleUser(
       googleId: profile.sub,
       email: profile.email,
       name: profile.name,
-      inviteOrgId,
+      invite,
     });
   } catch (error) {
     const existing = await getUserByGoogleId(profile.sub);

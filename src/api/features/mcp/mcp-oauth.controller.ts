@@ -9,6 +9,7 @@ import {
 } from "@/api/features/mcp/oauth/oauth.schemas";
 import { authPlugin, type Scope } from "@/api/lib/auth";
 import { translate } from "@/api/lib/i18n";
+import { holdIssuingSession } from "@/api/lib/issuing-session";
 import {
   doc,
   docText,
@@ -313,14 +314,15 @@ export const mcpOAuthController = new Elysia({
   )
   .get(
     "/authorize",
-    async ({ getAuthUser, query, request, set }) => {
+    async ({ getAuthSession, query, request, set }) => {
       // NOTE: fazer-ai/projects#879 (docs/mcp.md, "Two addresses at once"). Each host is
       // self-sufficient: the authorize, the sign-in and the consent run on the host the client
       // started on, and the callback's `iss` names it. The issuer is that host as `originOf` reads
       // it, one of the configured origins, never anything the query says. NULL is the canonical.
       const origin = originOf(request);
       const issuer = origin === canonicalOrigin() ? null : origin;
-      const user = await getAuthUser();
+      const session = await getAuthSession();
+      const user = session?.user;
       // NOTE: Reached by a browser the MCP client opened, so an anonymous visitor gets the sign-in
       // screen and comes back here, rather than a JSON 401 while the client waits for a callback
       // that never arrives. The client checks stay after this gate, so an anonymous caller cannot
@@ -411,6 +413,11 @@ export const mcpOAuthController = new Elysia({
         // still mint a code on the strength of it. `undefined` is a client deleted since the
         // lookup above; `null` an approval gone or narrowed since, which falls back to consent.
         const code = await prisma.$transaction(async (tx) => {
+          await holdIssuingSession(tx, {
+            ownerId: user.id,
+            agentId: remembered.agentId,
+            sessionPwd: session.pwd,
+          });
           if (!(await lockGrant(tx, remembered.agentId, client.clientId))) {
             return undefined;
           }
@@ -672,8 +679,9 @@ export const mcpOAuthController = new Elysia({
   )
   .post(
     "/consent/:req",
-    async ({ getAuthUser, params, query, body, status }) => {
-      const user = await getAuthUser();
+    async ({ getAuthSession, params, query, body, status }) => {
+      const session = await getAuthSession();
+      const user = session?.user;
       if (!user) {
         return status(401, {
           error: translate("errors.unauthorized", "Unauthorized"),
@@ -718,6 +726,11 @@ export const mcpOAuthController = new Elysia({
       // NOTE: The decision, the code it mints and the remembered approval commit together, so a
       // failure cannot leave an approval with no code or a consumed request with nothing to show.
       const redirect = await prisma.$transaction(async (tx) => {
+        await holdIssuingSession(tx, {
+          ownerId: user.id,
+          agentId: agent.id,
+          sessionPwd: session.pwd,
+        });
         if (!(await lockGrant(tx, agent.id, parked.clientId))) return null;
         // NOTE: fazer-ai/projects#887. A suspension that committed after the screen's check rolls the
         // decision back, with the request unspent (Codex r6 on #895).

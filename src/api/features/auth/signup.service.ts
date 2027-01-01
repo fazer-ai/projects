@@ -26,6 +26,7 @@ import {
 } from "@/api/features/auth/unproven-access";
 import { withDerivedHandle } from "@/api/features/core/principals/principals.service";
 import { savedLocaleOf } from "@/api/features/notifications/preferences.service";
+import type { SignupInvite } from "@/api/features/organizations/invites.service";
 import type { AuthUser } from "@/api/lib/auth";
 import { withAccountLocale } from "@/api/lib/i18n";
 import { sendMail } from "@/api/lib/mail";
@@ -267,6 +268,8 @@ export type SignupOutcome =
   | { ok: true; user: AuthUser; passwordHash: string | null }
   | { ok: false; reason: "invalid-code" | "account-exists" };
 
+class CodeSpent extends Error {}
+
 // NOTE: the creation half of a sign-up, after a code matched: the code is spent and the account created
 // in one transaction. `password` null is the sign-up by code alone (fazer-ai/projects#1028).
 class AccountExistsMeanwhile extends Error {}
@@ -276,7 +279,7 @@ async function createAccountSpendingCode(
   match: { id: bigint },
   password: string | null,
   now: Date,
-  inviteOrgId: bigint | null,
+  invite: SignupInvite | null,
 ): Promise<SignupOutcome> {
   // NOTE: hashed before the transaction, so the slow part never holds the
   // code's row lock, and only after a match, so a wrong guess costs no bcrypt.
@@ -310,7 +313,7 @@ async function createAccountSpendingCode(
             );
             return { ok: true, user, passwordHash } as const;
           }),
-        { inviteOrgId },
+        { invite },
       ),
     );
   } catch (error) {
@@ -336,14 +339,14 @@ export async function completeSignup(
   code: string,
   password: string,
   now = new Date(),
-  // NOTE: fazer-ai/projects#650. The organization of the open invite the sign-up came through, where
+  // NOTE: fazer-ai/projects#650. The open invite the sign-up came through, in whose organization
   // the account lands in `multi` instead of creating its own (`inNewAccountOrganization`).
-  inviteOrgId: bigint | null = null,
+  invite: SignupInvite | null = null,
 ): Promise<SignupOutcome> {
   const email = normalizeEmail(rawEmail);
   const match = await matchLiveCode(email, code, now);
   if (!match) return { ok: false, reason: "invalid-code" };
-  return createAccountSpendingCode(email, match, password, now, inviteOrgId);
+  return createAccountSpendingCode(email, match, password, now, invite);
 }
 
 // NOTE: fazer-ai/projects#1032 (docs/auth.md, "Account verification"). The password sign-up with
@@ -359,7 +362,7 @@ export type UncodedSignupOutcome = SignupOutcome | { ok: true; pending: true };
 export async function completeUncodedSignup(
   rawEmail: string,
   password: string,
-  invite: { orgId: bigint } | null,
+  invite: SignupInvite | null,
 ): Promise<UncodedSignupOutcome> {
   const email = normalizeEmail(rawEmail);
   // NOTE: hashed before the address is looked up, so every answer costs the same bcrypt.
@@ -378,7 +381,7 @@ export async function completeUncodedSignup(
       expectedHash: existing.passwordHash,
       passwordHash,
       passwordUnproven: true,
-      inviteOrgId: invite.orgId,
+      invite,
       // NOTE: Codex r1 on #1077. The route signs the person in, so it is their first login.
       signIn: true,
     });
@@ -401,7 +404,7 @@ export async function completeUncodedSignup(
               );
               return { ok: true, user, passwordHash } as const;
             }),
-          { inviteOrgId: invite.orgId },
+          { invite },
         ),
       );
     }
@@ -492,7 +495,7 @@ export type CodeSignInOutcome =
 export async function completeCodeSignIn(
   rawEmail: string,
   code: string,
-  options: { mayCreate: boolean; inviteOrgId: bigint | null },
+  options: { mayCreate: boolean; invite: SignupInvite | null },
   now = new Date(),
 ): Promise<CodeSignInOutcome> {
   const email = normalizeEmail(rawEmail);
@@ -513,26 +516,6 @@ export async function completeCodeSignIn(
       passwordUnproven,
       ...user
     } = existing;
-    const startSecondStep = (tx?: Prisma.TransactionClient) =>
-      startPendingLogin({ id: user.id, passwordHash }, now, "email", tx);
-    // NOTE: fazer-ai/projects#1030. With two-step verification on, the pending login is created in the
-    // transaction that spends the code: if it fails, the code still works.
-    const spent = await prisma.$transaction(async (tx) => {
-      if (!(await spendCode(tx, match.id, now))) return null;
-      const secondStep =
-        emailVerifiedAt !== null &&
-        !passwordUnproven &&
-        (await isTwoFactorEnabled(user.id, tx));
-      return { twoFactorToken: secondStep ? await startSecondStep(tx) : null };
-    });
-    if (!spent) return { ok: false, reason: "invalid-code" };
-    if (spent.twoFactorToken !== null) {
-      return {
-        ok: true,
-        kind: "second-step",
-        twoFactorToken: spent.twoFactorToken,
-      };
-    }
     // NOTE: fazer-ai/projects#1032 (docs/auth.md, "Account verification"). The code proved the mailbox, so a
     // pending account is verified by it and born now, in the organization of the invite it came through
     // (fazer-ai/projects#1053); it held nothing, and the password whoever typed the address chose goes. A
@@ -543,10 +526,36 @@ export async function completeCodeSignIn(
         expectedHash: passwordHash,
         passwordHash: null,
         signIn: true,
-        inviteOrgId: options.inviteOrgId,
+        invite: options.invite,
+        // NOTE: fazer-ai/projects#1685. Spent with the activation: one that is refused (the invite's
+        // organization suspended, the invite revoked) or fails leaves the code working.
+        spend: async (tx) => {
+          if (!(await spendCode(tx, match.id, now))) throw new CodeSpent();
+        },
+      }).catch((error: unknown) => {
+        if (error instanceof CodeSpent) return null;
+        throw error;
       });
       if (!activated) return { ok: false, reason: "invalid-code" };
       return { ok: true, kind: "created", user: activated };
+    }
+    const startSecondStep = (tx?: Prisma.TransactionClient) =>
+      startPendingLogin({ id: user.id, passwordHash }, now, "email", tx);
+    // NOTE: fazer-ai/projects#1030. With two-step verification on, the pending login is created in the
+    // transaction that spends the code: if it fails, the code still works.
+    const spent = await prisma.$transaction(async (tx) => {
+      if (!(await spendCode(tx, match.id, now))) return null;
+      const secondStep =
+        !passwordUnproven && (await isTwoFactorEnabled(user.id, tx));
+      return { twoFactorToken: secondStep ? await startSecondStep(tx) : null };
+    });
+    if (!spent) return { ok: false, reason: "invalid-code" };
+    if (spent.twoFactorToken !== null) {
+      return {
+        ok: true,
+        kind: "second-step",
+        twoFactorToken: spent.twoFactorToken,
+      };
     }
     // NOTE: fazer-ai/projects#1053. The same proof drops a password an invite's link set with no code, and
     // the passkeys and second step added under it, before the route looks for a second step.
@@ -579,7 +588,7 @@ export async function completeCodeSignIn(
     match,
     null,
     now,
-    options.inviteOrgId,
+    options.invite,
   );
   if (created.ok) return { ok: true, kind: "created", user: created.user };
   // NOTE: Codex r4 on #1029. Another request created the account meanwhile (a second code verified at
