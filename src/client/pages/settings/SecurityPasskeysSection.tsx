@@ -182,7 +182,10 @@ function AddPasskeyModal({
       // has to be used again.
       if (useGoogle) setGoogleCredential(null);
       // NOTE: the sign-in may prove it no longer (two-step verification turned on in another tab).
-      if (useRecentSignIn) onRefused();
+      // NOTE: fazer-ai/projects#1710. A password sent without a code is refused when two-step verification was turned
+      // on in another tab: what the server asks for now is read again, and the code field appears.
+      const passwordAlone = !useRecentCode && !useGoogle && !needsCode;
+      if (useRecentSignIn || passwordAlone) onRefused();
       setError(
         (e instanceof PasskeyFailed && e.serverMessage) ||
           t(

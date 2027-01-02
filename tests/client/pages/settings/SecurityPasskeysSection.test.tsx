@@ -674,13 +674,40 @@ test.each([
   },
 );
 
+// NOTE: holds the timer of the recent sign-in, the only one this long, until the test ends the five minutes itself.
+function holdFiveMinutes() {
+  const real = globalThis.setTimeout;
+  const ended: (() => void)[] = [];
+  globalThis.setTimeout = ((
+    run: () => void,
+    ms?: number,
+    ...rest: unknown[]
+  ) => {
+    if ((ms ?? 0) < 60_000) return real(run, ms, ...(rest as []));
+    ended.push(run);
+    return 0;
+  }) as unknown as typeof setTimeout;
+  return {
+    end: () =>
+      act(async () => {
+        expect(ended.length).toBeGreaterThan(0);
+        for (const run of ended) run();
+      }),
+    [Symbol.dispose]: () => {
+      globalThis.setTimeout = real;
+    },
+  };
+}
+
 test("when the five minutes end with the dialog open, it asks for the password", async () => {
-  recentSeconds = 0.3;
+  recentSeconds = 200;
+  using fiveMinutes = holdFiveMinutes();
   stubWebAuthn(cancelled);
   renderSection();
   const dialog = await openAdd();
   expect(passwordField(dialog)).toBeNull();
-  await waitFor(() => expect(passwordField(dialog)).not.toBeNull());
+  await fiveMinutes.end();
+  expect(passwordField(dialog)).not.toBeNull();
   expect(createButton(dialog).disabled).toBe(true);
   expect(
     within(dialog).getByText(/Enter your password to confirm it is you/),
@@ -688,7 +715,8 @@ test("when the five minutes end with the dialog open, it asks for the password",
 });
 
 test("a passkey being created when the five minutes end is not interrupted", async () => {
-  recentSeconds = 0.3;
+  recentSeconds = 200;
+  using fiveMinutes = holdFiveMinutes();
   let refuse = () => {};
   stubWebAuthn(
     () =>
@@ -701,30 +729,34 @@ test("a passkey being created when the five minutes end is not interrupted", asy
   await act(async () => {
     fireEvent.click(createButton(dialog));
   });
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 400));
-  });
+  await fiveMinutes.end();
   expect(passwordField(dialog)).toBeNull();
   await act(async () => refuse());
   await waitFor(() => expect(passwordField(dialog)).not.toBeNull());
 });
 
-test("a recent sign-in the server no longer takes as proof gives way to the password", async () => {
-  recentSeconds = 200;
-  stubWebAuthn(() => Promise.reject(new Error("must not be reached")));
-  renderSection();
-  const dialog = await openAdd();
-  mockRegisterOptions.mockImplementationOnce(async () => ({
-    data: null as never,
-    error: { status: 400, value: { error: "Could not confirm it is you." } },
-  }));
-  recentSeconds = 0;
-  await act(async () => {
-    fireEvent.click(createButton(dialog));
-  });
-  await waitFor(() => expect(passwordField(dialog)).not.toBeNull());
-  expect(within(dialog).getByText("Could not confirm it is you.")).toBeTruthy();
-});
+test.each([false, true])(
+  "a recent sign-in the server no longer takes as proof gives way to the password (two-step verification: %p)",
+  async (twoFactorEnabled) => {
+    twoFactorNow = twoFactorEnabled;
+    recentSeconds = 200;
+    stubWebAuthn(() => Promise.reject(new Error("must not be reached")));
+    renderSection({ twoFactorEnabled });
+    const dialog = await openAdd();
+    mockRegisterOptions.mockImplementationOnce(async () => ({
+      data: null as never,
+      error: { status: 400, value: { error: "Could not confirm it is you." } },
+    }));
+    recentSeconds = 0;
+    await act(async () => {
+      fireEvent.click(createButton(dialog));
+    });
+    await waitFor(() => expect(passwordField(dialog)).not.toBeNull());
+    expect(
+      within(dialog).getByText("Could not confirm it is you."),
+    ).toBeTruthy();
+  },
+);
 
 test("two-step verification turned on in another tab asks for the code too", async () => {
   recentSeconds = 200;
@@ -763,6 +795,39 @@ test("closing the dialog gives the focus back to the button that opened it", asy
   const dialog = await screen.findByRole("dialog");
   fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(document.activeElement).toBe(add));
+});
+
+test("a password refused after two-step verification was turned on in another tab brings the code field", async () => {
+  stubWebAuthn(cancelled);
+  renderSection();
+  const dialog = await openAddWithPassword("my-password");
+  fireEvent.change(within(dialog).getByRole("textbox"), {
+    target: { value: "Notebook" },
+  });
+  twoFactorNow = true;
+  mockRegisterOptions.mockImplementationOnce(async () => ({
+    data: null as never,
+    error: { status: 400, value: { error: "That code did not work" } },
+  }));
+  await act(async () => {
+    fireEvent.click(createButton(dialog));
+  });
+  await waitFor(() =>
+    expect(within(dialog).getAllByRole("textbox")).toHaveLength(2),
+  );
+  expect(within(dialog).getByText("That code did not work")).toBeTruthy();
+  const [name, code] = within(dialog).getAllByRole(
+    "textbox",
+  ) as HTMLInputElement[];
+  expect(name?.value).toBe("Notebook");
+  fireEvent.change(code as HTMLInputElement, { target: { value: "123456" } });
+  await act(async () => {
+    fireEvent.click(createButton(dialog));
+  });
+  expect(mockRegisterOptions).toHaveBeenLastCalledWith({
+    password: "my-password",
+    code: "123456",
+  });
 });
 
 test("with no answer about the sign-in, the dialog asks for the password", async () => {

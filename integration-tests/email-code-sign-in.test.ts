@@ -360,6 +360,8 @@ describeIntegration("sign-in by a code from the email", () => {
       ]);
       both.catch(() => {});
       await until("both sign-ins to wait for their code", async () => {
+        // NOTE: inside a transaction, PostgreSQL answers every read of pg_stat_activity with the first one.
+        await holder.query("SELECT pg_stat_clear_snapshot()");
         const waiting = await holder.query(
           "SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))",
           [held.rows[0].pid],
