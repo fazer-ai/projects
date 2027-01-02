@@ -107,6 +107,8 @@ Para os próximos updates, acrescente ao `app` a variável `EXPORTS_DIR: /app/st
   cd ~/projects && docker compose pull && docker compose up -d --wait
 ```
 
+Se `DATABASE_URL` aponta para um banco externo, o script recusa o backup e o comando para ali. Faça o backup nesse banco e depois rode só a segunda linha.
+
 </details>
 
 <details>

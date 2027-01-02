@@ -64,6 +64,6 @@ For another installation on the same server, use a line with its own `--dir` and
 
 If you use an S3 bucket, back up the attachments in the bucket or enable versioning. Without a bucket, the `storage` volume holds completed exports and files from imports you haven't applied yet.
 
-If `DATABASE_URL` points to an external database, the script stops with `DATABASE_URL points at another database server`. Back up that database separately.
+If `DATABASE_URL` points to an external database, the script stops with an error that says `is not the postgres service of this folder`. Back up that database separately.
 
 </details>

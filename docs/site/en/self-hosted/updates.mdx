@@ -107,6 +107,8 @@ For later updates, add `EXPORTS_DIR: /app/storage/exports` and the volume `stora
   cd ~/projects && docker compose pull && docker compose up -d --wait
 ```
 
+If `DATABASE_URL` points to an external database, the script refuses the backup and the command stops there. Back up that database where it runs, and then run only the second line.
+
 </details>
 
 <details>
