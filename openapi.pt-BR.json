@@ -8436,6 +8436,631 @@
           }
         }
       },
+      "Webhook": {
+        "type": "object",
+        "required": [
+          "id",
+          "url",
+          "events",
+          "project",
+          "enabled",
+          "stopped",
+          "createdBy",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "const": "task.created",
+                  "type": "string"
+                },
+                {
+                  "const": "task.updated",
+                  "type": "string"
+                },
+                {
+                  "const": "task.completed",
+                  "type": "string"
+                },
+                {
+                  "const": "task.reopened",
+                  "type": "string"
+                },
+                {
+                  "const": "task.rolled",
+                  "type": "string"
+                },
+                {
+                  "const": "task.moved",
+                  "type": "string"
+                },
+                {
+                  "const": "task.assigned",
+                  "type": "string"
+                },
+                {
+                  "const": "task.unassigned",
+                  "type": "string"
+                },
+                {
+                  "const": "task.deleted",
+                  "type": "string"
+                },
+                {
+                  "const": "task.restored",
+                  "type": "string"
+                },
+                {
+                  "const": "task.purged",
+                  "type": "string"
+                },
+                {
+                  "const": "task.merged",
+                  "type": "string"
+                },
+                {
+                  "const": "task.unmerged",
+                  "type": "string"
+                },
+                {
+                  "const": "task.merged_here",
+                  "type": "string"
+                },
+                {
+                  "const": "task.unmerged_here",
+                  "type": "string"
+                },
+                {
+                  "const": "task.attachment_added",
+                  "type": "string"
+                },
+                {
+                  "const": "task.attachment_removed",
+                  "type": "string"
+                },
+                {
+                  "const": "task.attachment_restored",
+                  "type": "string"
+                },
+                {
+                  "const": "recurrence.set",
+                  "type": "string"
+                },
+                {
+                  "const": "recurrence.removed",
+                  "type": "string"
+                },
+                {
+                  "const": "comment.created",
+                  "type": "string"
+                },
+                {
+                  "const": "comment.updated",
+                  "type": "string"
+                },
+                {
+                  "const": "comment.deleted",
+                  "type": "string"
+                },
+                {
+                  "const": "comment.reacted",
+                  "type": "string"
+                },
+                {
+                  "const": "comment.unreacted",
+                  "type": "string"
+                },
+                {
+                  "const": "review.requested",
+                  "type": "string"
+                },
+                {
+                  "const": "review.approved",
+                  "type": "string"
+                },
+                {
+                  "const": "review.changes_requested",
+                  "type": "string"
+                },
+                {
+                  "const": "review.canceled",
+                  "type": "string"
+                },
+                {
+                  "const": "review.cleared",
+                  "type": "string"
+                },
+                {
+                  "const": "project.created",
+                  "type": "string"
+                },
+                {
+                  "const": "project.updated",
+                  "type": "string"
+                },
+                {
+                  "const": "project.moved",
+                  "type": "string"
+                },
+                {
+                  "const": "project.merged",
+                  "type": "string"
+                },
+                {
+                  "const": "project.deleted",
+                  "type": "string"
+                },
+                {
+                  "const": "project.archived",
+                  "type": "string"
+                },
+                {
+                  "const": "project.unarchived",
+                  "type": "string"
+                },
+                {
+                  "const": "project.member_added",
+                  "type": "string"
+                },
+                {
+                  "const": "project.member_removed",
+                  "type": "string"
+                },
+                {
+                  "const": "project.access_changed",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "project": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "id",
+                  "title"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Null quando quem pede não pode mais ver o projeto."
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "stopped": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "const": "api_key_ended",
+                    "type": "string"
+                  },
+                  {
+                    "const": "connection_ended",
+                    "type": "string"
+                  },
+                  {
+                    "const": "agent_deactivated",
+                    "type": "string"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdBy": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "id",
+                  "handle",
+                  "name",
+                  "app"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "handle": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "app": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "O nome do app pelo qual o agente foi conectado, ou null para uma chave de API."
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        }
+      },
+      "WebhookDelivery": {
+        "type": "object",
+        "required": [
+          "id",
+          "eventId",
+          "type",
+          "entity",
+          "status",
+          "attempts",
+          "nextAttemptAt",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "eventId": {
+            "type": "string"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "const": "task.created",
+                "type": "string"
+              },
+              {
+                "const": "task.updated",
+                "type": "string"
+              },
+              {
+                "const": "task.completed",
+                "type": "string"
+              },
+              {
+                "const": "task.reopened",
+                "type": "string"
+              },
+              {
+                "const": "task.rolled",
+                "type": "string"
+              },
+              {
+                "const": "task.moved",
+                "type": "string"
+              },
+              {
+                "const": "task.assigned",
+                "type": "string"
+              },
+              {
+                "const": "task.unassigned",
+                "type": "string"
+              },
+              {
+                "const": "task.deleted",
+                "type": "string"
+              },
+              {
+                "const": "task.restored",
+                "type": "string"
+              },
+              {
+                "const": "task.purged",
+                "type": "string"
+              },
+              {
+                "const": "task.merged",
+                "type": "string"
+              },
+              {
+                "const": "task.unmerged",
+                "type": "string"
+              },
+              {
+                "const": "task.merged_here",
+                "type": "string"
+              },
+              {
+                "const": "task.unmerged_here",
+                "type": "string"
+              },
+              {
+                "const": "task.attachment_added",
+                "type": "string"
+              },
+              {
+                "const": "task.attachment_removed",
+                "type": "string"
+              },
+              {
+                "const": "task.attachment_restored",
+                "type": "string"
+              },
+              {
+                "const": "recurrence.set",
+                "type": "string"
+              },
+              {
+                "const": "recurrence.removed",
+                "type": "string"
+              },
+              {
+                "const": "comment.created",
+                "type": "string"
+              },
+              {
+                "const": "comment.updated",
+                "type": "string"
+              },
+              {
+                "const": "comment.deleted",
+                "type": "string"
+              },
+              {
+                "const": "comment.reacted",
+                "type": "string"
+              },
+              {
+                "const": "comment.unreacted",
+                "type": "string"
+              },
+              {
+                "const": "review.requested",
+                "type": "string"
+              },
+              {
+                "const": "review.approved",
+                "type": "string"
+              },
+              {
+                "const": "review.changes_requested",
+                "type": "string"
+              },
+              {
+                "const": "review.canceled",
+                "type": "string"
+              },
+              {
+                "const": "review.cleared",
+                "type": "string"
+              },
+              {
+                "const": "project.created",
+                "type": "string"
+              },
+              {
+                "const": "project.updated",
+                "type": "string"
+              },
+              {
+                "const": "project.moved",
+                "type": "string"
+              },
+              {
+                "const": "project.merged",
+                "type": "string"
+              },
+              {
+                "const": "project.deleted",
+                "type": "string"
+              },
+              {
+                "const": "project.archived",
+                "type": "string"
+              },
+              {
+                "const": "project.unarchived",
+                "type": "string"
+              },
+              {
+                "const": "project.member_added",
+                "type": "string"
+              },
+              {
+                "const": "project.member_removed",
+                "type": "string"
+              },
+              {
+                "const": "project.access_changed",
+                "type": "string"
+              },
+              {
+                "const": "webhook.test",
+                "type": "string"
+              }
+            ]
+          },
+          "entity": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "id"
+                ],
+                "properties": {
+                  "type": {
+                    "anyOf": [
+                      {
+                        "const": "TASK",
+                        "type": "string"
+                      },
+                      {
+                        "const": "PROJECT",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "anyOf": [
+              {
+                "const": "pending",
+                "type": "string"
+              },
+              {
+                "const": "delivered",
+                "type": "string"
+              },
+              {
+                "const": "failed",
+                "type": "string"
+              }
+            ]
+          },
+          "attempts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "at",
+                "status",
+                "error",
+                "ms"
+              ],
+              "properties": {
+                "at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "status": {
+                  "anyOf": [
+                    {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "error": {
+                  "anyOf": [
+                    {
+                      "anyOf": [
+                        {
+                          "const": "status",
+                          "type": "string"
+                        },
+                        {
+                          "const": "redirect",
+                          "type": "string"
+                        },
+                        {
+                          "const": "timeout",
+                          "type": "string"
+                        },
+                        {
+                          "const": "network",
+                          "type": "string"
+                        },
+                        {
+                          "const": "certificate",
+                          "type": "string"
+                        },
+                        {
+                          "const": "address_refused",
+                          "type": "string"
+                        },
+                        {
+                          "const": "address_unknown",
+                          "type": "string"
+                        },
+                        {
+                          "const": "not_visible",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "ms": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "nextAttemptAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        }
+      },
       "Comment": {
         "type": "object",
         "required": [
@@ -9080,6 +9705,36 @@
       }
     },
     "responses": {
+      "AFieldWasRefused_deada50be7": {
+        "description": "Um campo foi recusado. `code` vem quando é o endereço, dizendo o que há de errado com ele, ou um projeto que você não pode ver.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "description": "Um campo foi recusado. `code` vem quando é o endereço, dizendo o que há de errado com ele, ou um projeto que você não pode ver.",
+              "type": "object",
+              "required": [
+                "error"
+              ],
+              "properties": {
+                "error": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "webhook_url_invalid",
+                    "webhook_url_scheme",
+                    "webhook_url_credentials",
+                    "webhook_url_private_address",
+                    "webhook_url_unresolvable",
+                    "webhook_project"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
       "APageOfPeople_9468e78295": {
         "description": "Uma página de pessoas.",
         "content": {
@@ -10109,6 +10764,16 @@
           }
         }
       },
+      "TheDelivery_e65b5eb9f7": {
+        "description": "A entrega, com todas as tentativas: quando cada uma foi feita, o status que o recebedor respondeu ou o que deu errado, e quanto tempo levou.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/WebhookDelivery"
+            }
+          }
+        }
+      },
       "TheImage_3e07f082e0": {
         "description": "A imagem, no tipo dela.",
         "content": {
@@ -10253,6 +10918,34 @@
                 "dueAt": {
                   "format": "date-time",
                   "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "TheWebhookCannotDo_96198c4e11": {
+        "description": "O webhook não pode fazer isto agora, e `code` diz por quê: a pessoa já tem 10, ele está desligado, ele parou ou a entrega não falhou. Sem `code`, a primeira chamada com a mesma `Idempotency-Key` ainda está em andamento.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "description": "O webhook não pode fazer isto agora, e `code` diz por quê: a pessoa já tem 10, ele está desligado, ele parou ou a entrega não falhou. Sem `code`, a primeira chamada com a mesma `Idempotency-Key` ainda está em andamento.",
+              "type": "object",
+              "required": [
+                "error"
+              ],
+              "properties": {
+                "error": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "webhook_limit",
+                    "webhook_off",
+                    "webhook_stopped",
+                    "webhook_not_failed"
+                  ]
                 }
               }
             }
@@ -10683,6 +11376,10 @@
     {
       "name": "Search",
       "description": "Busca de tarefas com a DSL de filtros, visões Minhas tarefas, Hoje e Próximos, seus contadores e visões salvas."
+    },
+    {
+      "name": "Webhooks",
+      "description": "Endereços avisados do que acontece com tarefas e projetos, com o histórico do que foi enviado."
     },
     {
       "name": "Recurrence",
@@ -39106,6 +39803,1362 @@
           }
         },
         "operationId": "getV1Saved-viewsByIdTasks"
+      }
+    },
+    "/v1/webhooks": {
+      "get": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Listar webhooks",
+        "description": "Lista os webhooks da pessoa por trás da requisição nesta organização, inclusive os que os agentes dela criaram. Ninguém vê os de outra pessoa.",
+        "responses": {
+          "200": {
+            "description": "Retorna `{ data }`, do mais antigo para o mais novo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Webhook"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized_be7914904c"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_d7c52c5358"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests_7cb1f5aa2f"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable_252856e767"
+          }
+        },
+        "operationId": "getV1Webhooks"
+      },
+      "post": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Criar um webhook",
+        "description": "Envia os eventos escolhidos de tarefas e projetos para um endereço, até onde você pode vê-los. Cada pessoa tem no máximo 10 em cada organização. Um webhook criado com uma chave de API ou pela conexão de um app para quando essa credencial deixa de valer.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "url",
+                  "events"
+                ],
+                "properties": {
+                  "url": {
+                    "minLength": 1,
+                    "maxLength": 2000,
+                    "description": "Para onde os eventos vão: `https`, sem usuário nem senha, num endereço da internet pública.",
+                    "type": "string"
+                  },
+                  "events": {
+                    "minItems": 1,
+                    "maxItems": 40,
+                    "description": "As ações que serão avisadas, pelos nomes que `GET /v1/changes` dá a elas.",
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "task.created",
+                        "task.updated",
+                        "task.completed",
+                        "task.reopened",
+                        "task.rolled",
+                        "task.moved",
+                        "task.assigned",
+                        "task.unassigned",
+                        "task.deleted",
+                        "task.restored",
+                        "task.purged",
+                        "task.merged",
+                        "task.unmerged",
+                        "task.merged_here",
+                        "task.unmerged_here",
+                        "task.attachment_added",
+                        "task.attachment_removed",
+                        "task.attachment_restored",
+                        "recurrence.set",
+                        "recurrence.removed",
+                        "comment.created",
+                        "comment.updated",
+                        "comment.deleted",
+                        "comment.reacted",
+                        "comment.unreacted",
+                        "review.requested",
+                        "review.approved",
+                        "review.changes_requested",
+                        "review.canceled",
+                        "review.cleared",
+                        "project.created",
+                        "project.updated",
+                        "project.moved",
+                        "project.merged",
+                        "project.deleted",
+                        "project.archived",
+                        "project.unarchived",
+                        "project.member_added",
+                        "project.member_removed",
+                        "project.access_changed"
+                      ]
+                    }
+                  },
+                  "projectId": {
+                    "pattern": "^[0-9]{1,40}$",
+                    "description": "Só o que acontece neste projeto e nos que estão dentro dele. Null para todos os projetos que você pode ver.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "url",
+                  "events"
+                ],
+                "properties": {
+                  "url": {
+                    "minLength": 1,
+                    "maxLength": 2000,
+                    "description": "Para onde os eventos vão: `https`, sem usuário nem senha, num endereço da internet pública.",
+                    "type": "string"
+                  },
+                  "events": {
+                    "minItems": 1,
+                    "maxItems": 40,
+                    "description": "As ações que serão avisadas, pelos nomes que `GET /v1/changes` dá a elas.",
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "task.created",
+                        "task.updated",
+                        "task.completed",
+                        "task.reopened",
+                        "task.rolled",
+                        "task.moved",
+                        "task.assigned",
+                        "task.unassigned",
+                        "task.deleted",
+                        "task.restored",
+                        "task.purged",
+                        "task.merged",
+                        "task.unmerged",
+                        "task.merged_here",
+                        "task.unmerged_here",
+                        "task.attachment_added",
+                        "task.attachment_removed",
+                        "task.attachment_restored",
+                        "recurrence.set",
+                        "recurrence.removed",
+                        "comment.created",
+                        "comment.updated",
+                        "comment.deleted",
+                        "comment.reacted",
+                        "comment.unreacted",
+                        "review.requested",
+                        "review.approved",
+                        "review.changes_requested",
+                        "review.canceled",
+                        "review.cleared",
+                        "project.created",
+                        "project.updated",
+                        "project.moved",
+                        "project.merged",
+                        "project.deleted",
+                        "project.archived",
+                        "project.unarchived",
+                        "project.member_added",
+                        "project.member_removed",
+                        "project.access_changed"
+                      ]
+                    }
+                  },
+                  "projectId": {
+                    "pattern": "^[0-9]{1,40}$",
+                    "description": "Só o que acontece neste projeto e nos que estão dentro dele. Null para todos os projetos que você pode ver.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "url",
+                  "events"
+                ],
+                "properties": {
+                  "url": {
+                    "minLength": 1,
+                    "maxLength": 2000,
+                    "description": "Para onde os eventos vão: `https`, sem usuário nem senha, num endereço da internet pública.",
+                    "type": "string"
+                  },
+                  "events": {
+                    "minItems": 1,
+                    "maxItems": 40,
+                    "description": "As ações que serão avisadas, pelos nomes que `GET /v1/changes` dá a elas.",
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "task.created",
+                        "task.updated",
+                        "task.completed",
+                        "task.reopened",
+                        "task.rolled",
+                        "task.moved",
+                        "task.assigned",
+                        "task.unassigned",
+                        "task.deleted",
+                        "task.restored",
+                        "task.purged",
+                        "task.merged",
+                        "task.unmerged",
+                        "task.merged_here",
+                        "task.unmerged_here",
+                        "task.attachment_added",
+                        "task.attachment_removed",
+                        "task.attachment_restored",
+                        "recurrence.set",
+                        "recurrence.removed",
+                        "comment.created",
+                        "comment.updated",
+                        "comment.deleted",
+                        "comment.reacted",
+                        "comment.unreacted",
+                        "review.requested",
+                        "review.approved",
+                        "review.changes_requested",
+                        "review.canceled",
+                        "review.cleared",
+                        "project.created",
+                        "project.updated",
+                        "project.moved",
+                        "project.merged",
+                        "project.deleted",
+                        "project.archived",
+                        "project.unarchived",
+                        "project.member_added",
+                        "project.member_removed",
+                        "project.access_changed"
+                      ]
+                    }
+                  },
+                  "projectId": {
+                    "pattern": "^[0-9]{1,40}$",
+                    "description": "Só o que acontece neste projeto e nos que estão dentro dele. Null para todos os projetos que você pode ver.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "O webhook e o `secret` dele, que assina cada entrega. A API só o mostra aqui e quando ele é trocado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "url",
+                    "events",
+                    "project",
+                    "enabled",
+                    "stopped",
+                    "createdBy",
+                    "createdAt",
+                    "updatedAt",
+                    "secret"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "const": "task.created",
+                            "type": "string"
+                          },
+                          {
+                            "const": "task.updated",
+                            "type": "string"
+                          },
+                          {
+                            "const": "task.completed",
+                            "type": "string"
+                          },
+                          {
+                            "const": "task.reopened",
+                            "type": "string"
+                          },
+                          {
+                            "const": "task.rolled",
+                            "type": "string"
+                          },
+                          {
+                            "const": "task.moved",
+                            "type": "string"
+                          },
+                          {
+                            "const": "task.assigned",
+                            "type": "string"
+                          },
+                          {
+                            "const": "task.unassigned",
+                            "type": "string"
+                          },
+                          {
+                            "const": "task.deleted",
+                            "type": "string"
+                          },
+                          {
+                            "const": "task.restored",
+                            "type": "string"
+                          },
+                          {
+                            "const": "task.purged",
+                            "type": "string"
+                          },
+                          {
+                            "const": "task.merged",
+                            "type": "string"
+                          },
+                          {
+                            "const": "task.unmerged",
+                            "type": "string"
+                          },
+                          {
+                            "const": "task.merged_here",
+                            "type": "string"
+                          },
+                          {
+                            "const": "task.unmerged_here",
+                            "type": "string"
+                          },
+                          {
+                            "const": "task.attachment_added",
+                            "type": "string"
+                          },
+                          {
+                            "const": "task.attachment_removed",
+                            "type": "string"
+                          },
+                          {
+                            "const": "task.attachment_restored",
+                            "type": "string"
+                          },
+                          {
+                            "const": "recurrence.set",
+                            "type": "string"
+                          },
+                          {
+                            "const": "recurrence.removed",
+                            "type": "string"
+                          },
+                          {
+                            "const": "comment.created",
+                            "type": "string"
+                          },
+                          {
+                            "const": "comment.updated",
+                            "type": "string"
+                          },
+                          {
+                            "const": "comment.deleted",
+                            "type": "string"
+                          },
+                          {
+                            "const": "comment.reacted",
+                            "type": "string"
+                          },
+                          {
+                            "const": "comment.unreacted",
+                            "type": "string"
+                          },
+                          {
+                            "const": "review.requested",
+                            "type": "string"
+                          },
+                          {
+                            "const": "review.approved",
+                            "type": "string"
+                          },
+                          {
+                            "const": "review.changes_requested",
+                            "type": "string"
+                          },
+                          {
+                            "const": "review.canceled",
+                            "type": "string"
+                          },
+                          {
+                            "const": "review.cleared",
+                            "type": "string"
+                          },
+                          {
+                            "const": "project.created",
+                            "type": "string"
+                          },
+                          {
+                            "const": "project.updated",
+                            "type": "string"
+                          },
+                          {
+                            "const": "project.moved",
+                            "type": "string"
+                          },
+                          {
+                            "const": "project.merged",
+                            "type": "string"
+                          },
+                          {
+                            "const": "project.deleted",
+                            "type": "string"
+                          },
+                          {
+                            "const": "project.archived",
+                            "type": "string"
+                          },
+                          {
+                            "const": "project.unarchived",
+                            "type": "string"
+                          },
+                          {
+                            "const": "project.member_added",
+                            "type": "string"
+                          },
+                          {
+                            "const": "project.member_removed",
+                            "type": "string"
+                          },
+                          {
+                            "const": "project.access_changed",
+                            "type": "string"
+                          }
+                        ]
+                      }
+                    },
+                    "project": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "id",
+                            "title"
+                          ],
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Null quando quem pede não pode mais ver o projeto."
+                            }
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "stopped": {
+                      "anyOf": [
+                        {
+                          "anyOf": [
+                            {
+                              "const": "api_key_ended",
+                              "type": "string"
+                            },
+                            {
+                              "const": "connection_ended",
+                              "type": "string"
+                            },
+                            {
+                              "const": "agent_deactivated",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "createdBy": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "id",
+                            "handle",
+                            "name",
+                            "app"
+                          ],
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "handle": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "app": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "O nome do app pelo qual o agente foi conectado, ou null para uma chave de API."
+                            }
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "createdAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "secret": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest_d9031d07d4"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized_be7914904c"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_d7c52c5358"
+          },
+          "409": {
+            "$ref": "#/components/responses/TheWebhookCannotDo_96198c4e11"
+          },
+          "422": {
+            "$ref": "#/components/responses/AFieldWasRefused_deada50be7"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests_7cb1f5aa2f"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable_252856e767"
+          }
+        },
+        "operationId": "postV1Webhooks",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Opcional, de 1 a 128 caracteres. Torna seguro repetir o pedido: a mesma chave com o mesmo pedido devolve a resposta registrada, com `Idempotent-Replayed: true`, em vez de gravar de novo. A mesma chave com outro pedido responde 422, e uma enviada enquanto a primeira chamada ainda roda responde 409. A chave pertence a quem chama: por 24 horas ela nunca executa a gravação duas vezes, embora a resposta possa ser lida de novo, atualizada. Depois disso, nem a repetição da resposta nem uma nova gravação são garantidas, então concilie um resultado incerto mais antigo em vez de repetir o pedido.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ]
+      }
+    },
+    "/v1/webhooks/{id}": {
+      "patch": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Alterar um webhook",
+        "description": "Muda só os campos enviados. Desligar um webhook descarta o que não tinha sido enviado, e nada do que acontece nesse meio tempo fica guardado para depois. Um agente que muda o endereço fica com o webhook, que passa a enviar só o que esse agente pode ler.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Opcional, de 1 a 128 caracteres. Torna seguro repetir o pedido: a mesma chave com o mesmo pedido devolve a resposta registrada, com `Idempotent-Replayed: true`, em vez de gravar de novo. A mesma chave com outro pedido responde 422, e uma enviada enquanto a primeira chamada ainda roda responde 409. A chave pertence a quem chama: por 24 horas ela nunca executa a gravação duas vezes, embora a resposta possa ser lida de novo, atualizada. Depois disso, nem a repetição da resposta nem uma nova gravação são garantidas, então concilie um resultado incerto mais antigo em vez de repetir o pedido.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "minLength": 1,
+                    "maxLength": 2000,
+                    "description": "Para onde os eventos vão: `https`, sem usuário nem senha, num endereço da internet pública.",
+                    "type": "string"
+                  },
+                  "events": {
+                    "minItems": 1,
+                    "maxItems": 40,
+                    "description": "As ações que serão avisadas, pelos nomes que `GET /v1/changes` dá a elas.",
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "task.created",
+                        "task.updated",
+                        "task.completed",
+                        "task.reopened",
+                        "task.rolled",
+                        "task.moved",
+                        "task.assigned",
+                        "task.unassigned",
+                        "task.deleted",
+                        "task.restored",
+                        "task.purged",
+                        "task.merged",
+                        "task.unmerged",
+                        "task.merged_here",
+                        "task.unmerged_here",
+                        "task.attachment_added",
+                        "task.attachment_removed",
+                        "task.attachment_restored",
+                        "recurrence.set",
+                        "recurrence.removed",
+                        "comment.created",
+                        "comment.updated",
+                        "comment.deleted",
+                        "comment.reacted",
+                        "comment.unreacted",
+                        "review.requested",
+                        "review.approved",
+                        "review.changes_requested",
+                        "review.canceled",
+                        "review.cleared",
+                        "project.created",
+                        "project.updated",
+                        "project.moved",
+                        "project.merged",
+                        "project.deleted",
+                        "project.archived",
+                        "project.unarchived",
+                        "project.member_added",
+                        "project.member_removed",
+                        "project.access_changed"
+                      ]
+                    }
+                  },
+                  "projectId": {
+                    "pattern": "^[0-9]{1,40}$",
+                    "description": "Só o que acontece neste projeto e nos que estão dentro dele. Null para todos os projetos que você pode ver.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "minLength": 1,
+                    "maxLength": 2000,
+                    "description": "Para onde os eventos vão: `https`, sem usuário nem senha, num endereço da internet pública.",
+                    "type": "string"
+                  },
+                  "events": {
+                    "minItems": 1,
+                    "maxItems": 40,
+                    "description": "As ações que serão avisadas, pelos nomes que `GET /v1/changes` dá a elas.",
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "task.created",
+                        "task.updated",
+                        "task.completed",
+                        "task.reopened",
+                        "task.rolled",
+                        "task.moved",
+                        "task.assigned",
+                        "task.unassigned",
+                        "task.deleted",
+                        "task.restored",
+                        "task.purged",
+                        "task.merged",
+                        "task.unmerged",
+                        "task.merged_here",
+                        "task.unmerged_here",
+                        "task.attachment_added",
+                        "task.attachment_removed",
+                        "task.attachment_restored",
+                        "recurrence.set",
+                        "recurrence.removed",
+                        "comment.created",
+                        "comment.updated",
+                        "comment.deleted",
+                        "comment.reacted",
+                        "comment.unreacted",
+                        "review.requested",
+                        "review.approved",
+                        "review.changes_requested",
+                        "review.canceled",
+                        "review.cleared",
+                        "project.created",
+                        "project.updated",
+                        "project.moved",
+                        "project.merged",
+                        "project.deleted",
+                        "project.archived",
+                        "project.unarchived",
+                        "project.member_added",
+                        "project.member_removed",
+                        "project.access_changed"
+                      ]
+                    }
+                  },
+                  "projectId": {
+                    "pattern": "^[0-9]{1,40}$",
+                    "description": "Só o que acontece neste projeto e nos que estão dentro dele. Null para todos os projetos que você pode ver.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "minLength": 1,
+                    "maxLength": 2000,
+                    "description": "Para onde os eventos vão: `https`, sem usuário nem senha, num endereço da internet pública.",
+                    "type": "string"
+                  },
+                  "events": {
+                    "minItems": 1,
+                    "maxItems": 40,
+                    "description": "As ações que serão avisadas, pelos nomes que `GET /v1/changes` dá a elas.",
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "task.created",
+                        "task.updated",
+                        "task.completed",
+                        "task.reopened",
+                        "task.rolled",
+                        "task.moved",
+                        "task.assigned",
+                        "task.unassigned",
+                        "task.deleted",
+                        "task.restored",
+                        "task.purged",
+                        "task.merged",
+                        "task.unmerged",
+                        "task.merged_here",
+                        "task.unmerged_here",
+                        "task.attachment_added",
+                        "task.attachment_removed",
+                        "task.attachment_restored",
+                        "recurrence.set",
+                        "recurrence.removed",
+                        "comment.created",
+                        "comment.updated",
+                        "comment.deleted",
+                        "comment.reacted",
+                        "comment.unreacted",
+                        "review.requested",
+                        "review.approved",
+                        "review.changes_requested",
+                        "review.canceled",
+                        "review.cleared",
+                        "project.created",
+                        "project.updated",
+                        "project.moved",
+                        "project.merged",
+                        "project.deleted",
+                        "project.archived",
+                        "project.unarchived",
+                        "project.member_added",
+                        "project.member_removed",
+                        "project.access_changed"
+                      ]
+                    }
+                  },
+                  "projectId": {
+                    "pattern": "^[0-9]{1,40}$",
+                    "description": "Só o que acontece neste projeto e nos que estão dentro dele. Null para todos os projetos que você pode ver.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "O webhook. `stopped` diz por que um webhook criado por um agente não envia mais: a chave deixou de valer, a conexão foi removida ou venceu, ou o agente foi desativado. Ligar de novo passa o webhook para quem o ligou.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Webhook"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest_d9031d07d4"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized_be7914904c"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_d7c52c5358"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound_4ffb1c93d3"
+          },
+          "422": {
+            "$ref": "#/components/responses/AFieldWasRefused_deada50be7"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests_7cb1f5aa2f"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable_252856e767"
+          }
+        },
+        "operationId": "patchV1WebhooksById"
+      },
+      "delete": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Excluir um webhook",
+        "description": "Exclui o webhook, o que ele ainda tinha para enviar e o histórico.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Opcional, de 1 a 128 caracteres. Torna seguro repetir o pedido: a mesma chave com o mesmo pedido devolve a resposta registrada, com `Idempotent-Replayed: true`, em vez de gravar de novo. A mesma chave com outro pedido responde 422, e uma enviada enquanto a primeira chamada ainda roda responde 409. A chave pertence a quem chama: por 24 horas ela nunca executa a gravação duas vezes, embora a resposta possa ser lida de novo, atualizada. Depois disso, nem a repetição da resposta nem uma nova gravação são garantidas, então concilie um resultado incerto mais antigo em vez de repetir o pedido.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "O webhook foi excluído.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success"
+                  ],
+                  "properties": {
+                    "success": {
+                      "const": true,
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized_be7914904c"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_d7c52c5358"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound_4ffb1c93d3"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable_652de66abb"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests_7cb1f5aa2f"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable_252856e767"
+          }
+        },
+        "operationId": "deleteV1WebhooksById"
+      }
+    },
+    "/v1/webhooks/{id}/secret": {
+      "get": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Mostrar o segredo de um webhook",
+        "description": "Mostra o segredo de novo, para a pessoa dona do webhook, no app web.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "O segredo em uso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "secret"
+                  ],
+                  "properties": {
+                    "secret": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized_be7914904c"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_d7c52c5358"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound_4ffb1c93d3"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable_439b941d01"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests_7cb1f5aa2f"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable_252856e767"
+          }
+        },
+        "operationId": "getV1WebhooksByIdSecret"
+      },
+      "post": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Trocar o segredo de um webhook",
+        "description": "Assina toda tentativa a partir de agora com um segredo novo, inclusive as repetições de eventos anteriores. O antigo deixa de ser usado na hora. Um agente que pede isso fica com o webhook, como ao mudar o endereço.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Opcional, de 1 a 128 caracteres. Torna seguro repetir o pedido: a mesma chave com o mesmo pedido devolve a resposta registrada, com `Idempotent-Replayed: true`, em vez de gravar de novo. A mesma chave com outro pedido responde 422, e uma enviada enquanto a primeira chamada ainda roda responde 409. A chave pertence a quem chama: por 24 horas ela nunca executa a gravação duas vezes, embora a resposta possa ser lida de novo, atualizada. Depois disso, nem a repetição da resposta nem uma nova gravação são garantidas, então concilie um resultado incerto mais antigo em vez de repetir o pedido.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "O segredo novo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "secret"
+                  ],
+                  "properties": {
+                    "secret": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized_be7914904c"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_d7c52c5358"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound_4ffb1c93d3"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable_652de66abb"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests_7cb1f5aa2f"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable_252856e767"
+          }
+        },
+        "operationId": "postV1WebhooksByIdSecret"
+      }
+    },
+    "/v1/webhooks/{id}/test": {
+      "post": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Enviar um teste",
+        "description": "Envia um evento `webhook.test` na hora, uma vez, e espera a resposta. Funciona também com o webhook desligado e fica no histórico.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/TheDelivery_e65b5eb9f7"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized_be7914904c"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_d7c52c5358"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound_4ffb1c93d3"
+          },
+          "409": {
+            "$ref": "#/components/responses/TheWebhookCannotDo_96198c4e11"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable_439b941d01"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests_7cb1f5aa2f"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable_252856e767"
+          }
+        },
+        "operationId": "postV1WebhooksByIdTest"
+      }
+    },
+    "/v1/webhooks/{id}/deliveries": {
+      "get": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Listar entregas",
+        "description": "O que o webhook enviou nos últimos 30 dias, do mais novo para o mais antigo, e como foi cada tentativa.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "minimum": 1,
+              "maximum": 200,
+              "multipleOf": 1,
+              "anyOf": [
+                {
+                  "format": "numeric",
+                  "default": 0,
+                  "type": "string"
+                },
+                {
+                  "minimum": 1,
+                  "maximum": 200,
+                  "multipleOf": 1,
+                  "type": "number"
+                }
+              ]
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "multipleOf": 1,
+              "anyOf": [
+                {
+                  "format": "numeric",
+                  "default": 0,
+                  "type": "string"
+                },
+                {
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "multipleOf": 1,
+                  "type": "number"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Retorna `{ data, total, limit, offset }`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "total",
+                    "limit",
+                    "offset"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/WebhookDelivery"
+                      }
+                    },
+                    "total": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "limit": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "offset": {
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized_be7914904c"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_d7c52c5358"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound_4ffb1c93d3"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable_652de66abb"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests_7cb1f5aa2f"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable_252856e767"
+          }
+        },
+        "operationId": "getV1WebhooksByIdDeliveries"
+      }
+    },
+    "/v1/webhooks/{id}/deliveries/{deliveryId}/redeliver": {
+      "post": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Enviar de novo uma entrega que falhou",
+        "description": "Coloca na fila uma entrega que falhou, com o mesmo `webhook-id`, o mesmo corpo e até 8 tentativas. Ela só é enviada se você ainda puder ver do que ela trata.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "deliveryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Opcional, de 1 a 128 caracteres. Torna seguro repetir o pedido: a mesma chave com o mesmo pedido devolve a resposta registrada, com `Idempotent-Replayed: true`, em vez de gravar de novo. A mesma chave com outro pedido responde 422, e uma enviada enquanto a primeira chamada ainda roda responde 409. A chave pertence a quem chama: por 24 horas ela nunca executa a gravação duas vezes, embora a resposta possa ser lida de novo, atualizada. Depois disso, nem a repetição da resposta nem uma nova gravação são garantidas, então concilie um resultado incerto mais antigo em vez de repetir o pedido.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/TheDelivery_e65b5eb9f7"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized_be7914904c"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_d7c52c5358"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound_4ffb1c93d3"
+          },
+          "409": {
+            "$ref": "#/components/responses/TheWebhookCannotDo_96198c4e11"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable_652de66abb"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests_7cb1f5aa2f"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable_252856e767"
+          }
+        },
+        "operationId": "postV1WebhooksByIdDeliveriesByDeliveryIdRedeliver"
       }
     },
     "/v1/notifications": {

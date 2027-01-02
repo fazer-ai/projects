@@ -225,6 +225,14 @@ fazer-ai/projects#1345. An organization writes rules for every agent that works 
 | `saved_view_create` | write | save a filter and sort as a view of mine, or a shared one with `admin` | `POST /saved-views` |
 | `saved_view_update` | write | change a saved view, partially | `PATCH /saved-views/:id` |
 | `saved_view_delete` | write, confirm | delete a saved view; the tasks it showed are untouched | `DELETE /saved-views/:id` |
+| `webhooks_list` | read | the webhooks of the person behind the key, their agents' included | `GET /webhooks` |
+| `webhook_create` | write | send chosen events to an address; its secret is copied on the screen | `POST /webhooks` |
+| `webhook_update` | write | change its address, events or project, or turn it on or off | `PATCH /webhooks/:id` |
+| `webhook_secret_replace` | write, confirm | replace the secret that signs its deliveries, without answering it | `POST /webhooks/:id/secret` |
+| `webhook_delete` | write, confirm | delete it with what it had to send and its history | `DELETE /webhooks/:id` |
+| `webhook_test` | write | send a test event now and wait for the answer | `POST /webhooks/:id/test` |
+| `webhook_deliveries` | read | what it sent in the last 30 days, with every attempt | `GET /webhooks/:id/deliveries` |
+| `webhook_redeliver` | write | send a failed delivery again | `POST /webhooks/:id/deliveries/:deliveryId/redeliver` |
 | `person_tasks` | read | what a person is working on, by handle, as far as the key can see | `GET /people/:handle/tasks...` |
 | `people_today` | read | Today of up to 50 people at once: the counts and the first tasks of each | `POST /people/tasks/today` |
 | `labels_list` | read | every label | `GET /labels` |
@@ -1580,6 +1588,102 @@ A project's tasks take the statuses of its workflow (docs/data-model.md), and `t
 ```
 
 Only a workflow no project uses, and never the default one (`unprocessable`; `project_set_workflow` moves a project off it first), by whoever may change it (`canEdit`, `forbidden` otherwise). Its statuses go with it, and `statuses.changed` is published once it commits. Nothing undoes it.
+
+### `webhooks_list`
+
+```json
+{ "name": "webhooks_list", "arguments": {} }
+```
+
+```json
+{ "data": [{ "id": "3", "url": "https://hooks.example.com/projects", "events": ["task.completed"], "project": { "id": "12", "title": "Site" }, "enabled": true, "stopped": null, "createdBy": { "handle": "ana-bot", "app": null }, "createdAt": "...", "updatedAt": "..." }] }
+```
+
+The person's in this organization, never another's ([`webhooks.md`](webhooks.md)). `stopped` says why one an agent created no longer sends.
+
+### `webhook_create`
+
+```json
+{ "name": "webhook_create", "arguments": { "url": "https://hooks.example.com/projects", "events": ["task.completed"], "projectId": "12", "idempotencyKey": "hook-site" } }
+```
+
+```json
+{ "created": { "id": "3", "url": "https://hooks.example.com/projects", "events": ["task.completed"], "project": { "id": "12", "title": "Site" }, "enabled": true, "stopped": null, "createdBy": { "handle": "ana-bot", "app": null }, "createdAt": "...", "updatedAt": "..." } }
+```
+
+Needs `read` besides `write`, since it goes on reading for the key. It stops when the key or the connection ends. The answer has no secret: the person copies it in Settings → Webhooks.
+
+### `webhook_update`
+
+```json
+{ "name": "webhook_update", "arguments": { "webhookId": "3", "enabled": false } }
+```
+
+```json
+{ "before": { "...": "..." }, "after": { "id": "3", "enabled": false, "...": "..." } }
+```
+
+Partial. Turning it off drops what had not been sent. `projectId: null` is every project.
+
+### `webhook_secret_replace`
+
+```json
+{ "name": "webhook_secret_replace", "arguments": { "webhookId": "3", "confirm": true } }
+```
+
+```json
+{ "before": { "id": "3", "...": "..." }, "after": { "id": "3", "...": "..." } }
+```
+
+Needs `confirm: true`. The new secret is never in the answer: the person copies it in Settings → Webhooks.
+
+### `webhook_delete`
+
+```json
+{ "name": "webhook_delete", "arguments": { "webhookId": "3", "confirm": true } }
+```
+
+```json
+{ "before": { "id": "3", "url": "https://hooks.example.com/projects", "events": ["task.completed"], "project": { "id": "12", "title": "Site" }, "enabled": true, "stopped": null, "createdBy": { "handle": "ana-bot", "app": null }, "createdAt": "...", "updatedAt": "..." }, "after": null }
+```
+
+Needs `confirm: true`.
+
+### `webhook_test`
+
+```json
+{ "name": "webhook_test", "arguments": { "webhookId": "3" } }
+```
+
+```json
+{ "delivery": { "id": "80", "type": "webhook.test", "entity": null, "status": "delivered", "attempts": [{ "at": "...", "status": 200, "error": null, "ms": 84 }], "...": "..." } }
+```
+
+One attempt, made while the call waits, at most 10 seconds.
+
+### `webhook_deliveries`
+
+```json
+{ "name": "webhook_deliveries", "arguments": { "webhookId": "3", "limit": 20 } }
+```
+
+```json
+{ "data": [{ "id": "81", "eventId": "evt_26fb…", "type": "task.completed", "entity": { "type": "TASK", "id": "1" }, "status": "failed", "attempts": [{ "at": "...", "status": 500, "error": "status", "ms": 90 }], "nextAttemptAt": null, "createdAt": "..." }], "total": 1, "limit": 20, "offset": 0 }
+```
+
+Newest first. `error` is null when the receiver answered 2xx.
+
+### `webhook_redeliver`
+
+```json
+{ "name": "webhook_redeliver", "arguments": { "webhookId": "3", "deliveryId": "81" } }
+```
+
+```json
+{ "delivery": { "id": "81", "eventId": "evt_26fb…", "type": "task.completed", "entity": { "type": "TASK", "id": "1" }, "status": "pending", "attempts": [{ "at": "...", "status": 500, "error": "status", "ms": 90 }], "nextAttemptAt": "...", "createdAt": "..." } }
+```
+
+Only a `failed` one: any other is a `conflict`.
 
 ### `notifications_list`
 

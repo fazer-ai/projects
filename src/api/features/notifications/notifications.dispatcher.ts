@@ -26,6 +26,7 @@ import {
 import { visibleWhere } from "@/api/features/tasks/projects/projects.service";
 import { sweepReviews } from "@/api/features/tasks/reviews/reviews.service";
 import { taskVisibleWhere } from "@/api/features/tasks/tasks/tasks.service";
+import { queueWebhookDeliveries } from "@/api/features/webhooks/webhooks.delivery";
 // NOTE: fazer-ai/projects#648 (docs/organizations.md, section 7.3). A batch claims the pending
 // activities of every organization under one lock held to its commit (the comment retractions depend
 // on it, Codex r5 on #429), so it runs on the system client; every row it writes names the
@@ -904,6 +905,14 @@ export async function dispatchBatch(
         for (const entry of out.retracted)
           retracted.set(`${entry.orgId}:${entry.userId}`, entry);
       }
+      // NOTE: fazer-ai/projects#684. In this transaction, so an activity is told to a webhook exactly when
+      // it is dispatched, and once: the same ones a notification comes from, never an import's nor a
+      // replay's.
+      await queueWebhookDeliveries(
+        tx,
+        fresh.map((activity) => activity.id),
+        now,
+      );
       await tx.$executeRaw`
       UPDATE activities
       SET dispatched_at = ${now}, fanned_out_at = COALESCE(fanned_out_at, ${now})

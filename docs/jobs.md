@@ -108,6 +108,8 @@ Exactly-once is not on offer, and the design says where it breaks. A handler per
 | kind | key | scheduled by | what it does |
 | --- | --- | --- | --- |
 | `notifications_dispatch` | `dispatch` | its planner (`createJobIfAbsent`), then itself | drains the activity outbox into notifications, rescheduling itself a second later |
+| `webhooks_send` | `send` | its planner (`createJobIfAbsent`), then itself | starts a lane for each webhook with something due and returns without waiting for it, rescheduling itself a second later ([`webhooks.md`](webhooks.md)) |
+| `webhooks_purge` | `purge:<day>` | its planner | deletes the deliveries older than 30 days |
 | `reminder_fire` | `reminder:<reminderId>:<anchorMs>` | every task write (`syncTaskReminders`) | one reminder for one occurrence |
 | `attachments_sweep` | `sweep` | its planner (`createJobIfAbsent`, only while attachments are configured), then itself | deletes the objects of abandoned uploads, removals past the 7-day retention and purged tasks and deleted projects, keeping a tombstone row that it deletes the key of once more a day later before dropping it, rescheduling itself five minutes later ([`attachments.md`](attachments.md#the-sweep)) |
 | `request_usage_fold` | `fold` | its planner (`createJobIfAbsent`), then itself | folds the request budget's windows a minute closed into each person's days in `request_usage_daily` and deletes them, in one statement, rescheduling itself a minute later (`saas.md` section 4.5) |

@@ -97,6 +97,7 @@ export function SettingsRow({
   children,
   stacked = false,
   pageRow = false,
+  alignStart = false,
 }: {
   label: ReactNode;
   labelId?: string;
@@ -105,12 +106,16 @@ export function SettingsRow({
   stacked?: boolean;
   // NOTE: a row of a table paged by number, which `useFitPageSize` measures.
   pageRow?: boolean;
+  // NOTE: what is on the right stays beside the label when the description grows long.
+  alignStart?: boolean;
 }) {
   return (
     <div
       data-page-row={pageRow || undefined}
       className={cn("flex flex-col gap-3 px-4 py-3.5", {
-        "@lg:flex-row @lg:items-center @lg:justify-between @lg:gap-6": !stacked,
+        "@lg:flex-row @lg:justify-between @lg:gap-6": !stacked,
+        "@lg:items-center": !stacked && !alignStart,
+        "@lg:items-start": !stacked && alignStart,
       })}
     >
       <div className="min-w-0">

@@ -80,6 +80,7 @@ interface Fixture {
   bugReportImage: string;
   webhookDestination: string;
   trackerDestination: string;
+  webhook: string;
   forge: string;
 }
 
@@ -113,6 +114,7 @@ const FILL: Record<string, keyof Fixture> = {
   "imports/:id": "import",
   "organizations/:slug": "organization",
   "bug-reports/:id": "bugReport",
+  "webhooks/:id": "webhook",
   "attachments/:attachmentId": "bugReportImage",
 };
 
@@ -340,6 +342,19 @@ async function fixtureFor(cookie: string): Promise<Fixture> {
     ),
     201,
   );
+  const allowed = config.webhookAllowedHosts;
+  config.webhookAllowedHosts = [{ host: "127.0.0.1", port: "9" }];
+  const outgoing = await okJson<{ id: string }>(
+    await json(
+      "/api/v1/webhooks",
+      "POST",
+      { url: "http://127.0.0.1:9/in", events: ["task.created"] },
+      headers,
+    ),
+    201,
+  ).finally(() => {
+    config.webhookAllowedHosts = allowed;
+  });
   return {
     handle: "gabriel",
     agent,
@@ -362,6 +377,7 @@ async function fixtureFor(cookie: string): Promise<Fixture> {
     bugReportImage: filed.report.attachments[0]?.id ?? "",
     webhookDestination: webhook.destination.id,
     trackerDestination: tracker.destination.id,
+    webhook: outgoing.id,
     forge: "github",
   };
 }
@@ -391,6 +407,7 @@ test("a GET parameter the fixture cannot fill is named, with its route", () => {
     bugReportImage: "15",
     webhookDestination: "16",
     trackerDestination: "17",
+    webhook: "18",
     forge: "github",
   };
   expect(

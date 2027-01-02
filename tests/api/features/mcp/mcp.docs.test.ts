@@ -119,6 +119,15 @@ const ISSUE_TOOLS = [
   "saved_view_create",
   "saved_view_update",
   "saved_view_delete",
+  // NOTE: fazer-ai/projects#684.
+  "webhooks_list",
+  "webhook_create",
+  "webhook_update",
+  "webhook_secret_replace",
+  "webhook_delete",
+  "webhook_test",
+  "webhook_deliveries",
+  "webhook_redeliver",
   // NOTE: fazer-ai/projects#248: a person's page.
   "person_tasks",
   "people_today",

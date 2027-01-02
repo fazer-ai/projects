@@ -41,6 +41,8 @@ const PICKER =
 // file read with it: an agent gets only the link, by decision, and these routes refuse its key.
 const FORGE_FILES =
   "a person's own forge account and the file read with it, from the web session only: an agent receives only the link (docs/forge-files.md)";
+const WEBHOOK_SECRET =
+  "a webhook's secret, which a model has no use for and would leave in the conversation; the person copies it in Settings (docs/webhooks.md)";
 const INFRA =
   "infrastructure of the web app (health check, translations, realtime socket)";
 
@@ -451,6 +453,18 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   "PATCH /api/v1/saved-views/:id": { tool: "saved_view_update" },
   "DELETE /api/v1/saved-views/:id": { tool: "saved_view_delete" },
   "GET /api/v1/saved-views/:id/tasks": { tool: "saved_view_tasks" },
+
+  "GET /api/v1/webhooks/": { tool: "webhooks_list" },
+  "POST /api/v1/webhooks/": { tool: "webhook_create" },
+  "PATCH /api/v1/webhooks/:id": { tool: "webhook_update" },
+  "DELETE /api/v1/webhooks/:id": { tool: "webhook_delete" },
+  "GET /api/v1/webhooks/:id/secret": { none: WEBHOOK_SECRET },
+  "POST /api/v1/webhooks/:id/secret": { tool: "webhook_secret_replace" },
+  "POST /api/v1/webhooks/:id/test": { tool: "webhook_test" },
+  "GET /api/v1/webhooks/:id/deliveries": { tool: "webhook_deliveries" },
+  "POST /api/v1/webhooks/:id/deliveries/:deliveryId/redeliver": {
+    tool: "webhook_redeliver",
+  },
 
   "GET /api/v1/notifications": { tool: "notifications_list" },
   "GET /api/v1/notifications/counts": { tool: "notifications_list" },

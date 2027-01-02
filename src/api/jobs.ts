@@ -15,6 +15,7 @@ import { registerReminderJobs } from "@/api/features/tasks/reminders/reminders.j
 import { registerReviewJobs } from "@/api/features/tasks/reviews/reviews.jobs";
 import { registerTaskJobs } from "@/api/features/tasks/tasks/tasks.jobs";
 import { registerUsageJobs } from "@/api/features/usage/usage.jobs";
+import { registerWebhookJobs } from "@/api/features/webhooks/webhooks.jobs";
 
 // NOTE: Every job kind and planner the application has, registered in one call. The runtime
 // (`startJobs`, from the listen callback, right after this), `bun jobs tick` and the tests all call
@@ -35,6 +36,7 @@ export function registerAppJobs(): void {
   registerPhotoJobs();
   registerAccessRecordJobs();
   registerUsageJobs();
+  registerWebhookJobs();
   registerOrganizationDeletionJobs();
   registerAccountDeletionJobs();
   registerBugReportJobs();

@@ -41,6 +41,8 @@ import { SettingsPreferencesPage } from "@/client/pages/settings/SettingsPrefere
 import { SettingsProfilePage } from "@/client/pages/settings/SettingsProfilePage";
 import { SettingsSecurityPage } from "@/client/pages/settings/SettingsSecurityPage";
 import { SettingsUsagePage } from "@/client/pages/settings/SettingsUsagePage";
+import { SettingsWebhookPage } from "@/client/pages/settings/SettingsWebhookPage";
+import { SettingsWebhooksPage } from "@/client/pages/settings/SettingsWebhooksPage";
 import { TRASH_PATH, TrashPage } from "@/client/pages/TrashPage";
 
 // NOTE: fazer-ai/projects#777. The Admin's sections, registered under `/admin` both inside an
@@ -205,6 +207,9 @@ export const appRoutes = (
       <Route path="security" element={<SettingsSecurityPage />} />
       <Route path="preferences" element={<SettingsPreferencesPage />} />
       <Route path="agents" element={<SettingsAgentsPage />} />
+      {/* NOTE: fazer-ai/projects#684. */}
+      <Route path="webhooks" element={<SettingsWebhooksPage />} />
+      <Route path="webhooks/:webhookId" element={<SettingsWebhookPage />} />
       {/* NOTE: fazer-ai/projects#649. The organization the page is in and its members. */}
       <Route path="organization" element={<SettingsOrganizationPage />} />
       <Route path="usage" element={<SettingsUsagePage />} />

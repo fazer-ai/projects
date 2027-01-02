@@ -643,6 +643,19 @@
     "twoFactorNotEnabled": "A verificação em duas etapas não está ativa.",
     "unauthorized": "Não autorizado",
     "userNotFound": "Usuário não encontrado",
+    "webhookDeliveryNotFailed": "Só uma entrega que falhou pode ser enviada de novo",
+    "webhookDeliveryNotFound": "Entrega do webhook não encontrada",
+    "webhookLimit": "Você já tem {{max}} webhooks nesta organização. Exclua um para criar outro",
+    "webhookNotFound": "Webhook não encontrado",
+    "webhookOff": "Este webhook está desligado. Ligue antes de enviar de novo",
+    "webhookProject": "Projeto não encontrado",
+    "webhookReadScope": "Um webhook recebe o que quem o criou pode ler, então esta chave também precisa do escopo de leitura",
+    "webhookStopped": "Este webhook parou porque a chave, a conexão ou o agente que o criou deixou de valer. Ligue de novo primeiro",
+    "webhookUrlCredentials": "O endereço não pode ter usuário nem senha",
+    "webhookUrlInvalid": "Este endereço não é válido",
+    "webhookUrlPrivate": "Este endereço não está na internet pública. Quem administra este servidor pode liberar na configuração WEBHOOK_ALLOWED_HOSTS",
+    "webhookUrlScheme": "O endereço precisa começar com https://",
+    "webhookUrlUnresolvable": "Este endereço não existe. Confira o nome",
     "workflowDefault": "O fluxo padrão não pode ser excluído",
     "workflowForbidden": "Só um admin, ou quem é dono de todos os projetos que usam este fluxo, pode alterá-lo; trocar o fluxo de um projeto é do dono do projeto ou de um admin",
     "workflowInUse": "Um fluxo que projetos usam não pode ser excluído",
@@ -790,6 +803,7 @@
       "theOrganizationSUsageAgainst": "Uso da organização em relação aos limites de assentos, armazenamento, agentes e requisições à API, com a contagem de requisições por dia.",
       "theProjectTreeCreateMove": "Árvore de projetos, com operações para criar, mover, fundir e arquivar, além da privacidade por projeto e do projeto pessoal.",
       "userAdministrationOversightOfEvery": "Administração de usuários, supervisão de todos os agentes e chaves e fila de jobs.",
+      "webhooks": "Endereços avisados do que acontece com tarefas e projetos, com o histórico do que foi enviado.",
       "whoIsCallingTheCurrent": "Identidade de quem chama, busca de pessoas e a própria chave usada na chamada."
     },
     "apiKeys": {
@@ -2527,6 +2541,65 @@
         "description": "Retorna as contagens de tarefas das visões de quem chama com base no mesmo estado dos dados e nos mesmos filtros das listas. Use `todayTotal` diretamente para a contagem de Hoje.",
         "response": "Retorna `overdue`, `today`, `todayTotal`, `inProgress`, `upcoming`, `mine`, `noDate`, `awaitingReview` e `waitingOnOthers`. O valor de `todayTotal` é a soma de `overdue`, `today` e `awaitingReview`. O grupo `noDate` conta tarefas sem prazo e sem início antes do fim da janela padrão de Próximas tarefas. Se o filtro não encontrar tarefas, todos os totais são zero.",
         "summary": "Consultar os contadores das visões"
+      }
+    },
+    "webhooks": {
+      "create": {
+        "description": "Envia os eventos escolhidos de tarefas e projetos para um endereço, até onde você pode vê-los. Cada pessoa tem no máximo {{max}} em cada organização. Um webhook criado com uma chave de API ou pela conexão de um app para quando essa credencial deixa de valer.",
+        "success": "O webhook e o `secret` dele, que assina cada entrega. A API só o mostra aqui e quando ele é trocado.",
+        "summary": "Criar um webhook"
+      },
+      "delete": {
+        "description": "Exclui o webhook, o que ele ainda tinha para enviar e o histórico.",
+        "success": "O webhook foi excluído.",
+        "summary": "Excluir um webhook"
+      },
+      "deliveries": {
+        "description": "O que o webhook enviou nos últimos {{days}} dias, do mais novo para o mais antigo, e como foi cada tentativa.",
+        "success": "Retorna `{ data, total, limit, offset }`.",
+        "summary": "Listar entregas"
+      },
+      "fields": {
+        "app": "O nome do app pelo qual o agente foi conectado, ou null para uma chave de API.",
+        "events": "As ações que serão avisadas, pelos nomes que `GET /v1/changes` dá a elas.",
+        "projectId": "Só o que acontece neste projeto e nos que estão dentro dele. Null para todos os projetos que você pode ver.",
+        "projectTitle": "Null quando quem pede não pode mais ver o projeto.",
+        "url": "Para onde os eventos vão: `https`, sem usuário nem senha, num endereço da internet pública."
+      },
+      "list": {
+        "description": "Lista os webhooks da pessoa por trás da requisição nesta organização, inclusive os que os agentes dela criaram. Ninguém vê os de outra pessoa.",
+        "success": "Retorna `{ data }`, do mais antigo para o mais novo.",
+        "summary": "Listar webhooks"
+      },
+      "redeliver": {
+        "description": "Coloca na fila uma entrega que falhou, com o mesmo `webhook-id`, o mesmo corpo e até {{attempts}} tentativas. Ela só é enviada se você ainda puder ver do que ela trata.",
+        "summary": "Enviar de novo uma entrega que falhou"
+      },
+      "refusal": {
+        "conflict": "O webhook não pode fazer isto agora, e `code` diz por quê: a pessoa já tem {{max}}, ele está desligado, ele parou ou a entrega não falhou. Sem `code`, a primeira chamada com a mesma `Idempotency-Key` ainda está em andamento.",
+        "unprocessable": "Um campo foi recusado. `code` vem quando é o endereço, dizendo o que há de errado com ele, ou um projeto que você não pode ver."
+      },
+      "rotate": {
+        "description": "Assina toda tentativa a partir de agora com um segredo novo, inclusive as repetições de eventos anteriores. O antigo deixa de ser usado na hora. Um agente que pede isso fica com o webhook, como ao mudar o endereço.",
+        "success": "O segredo novo.",
+        "summary": "Trocar o segredo de um webhook"
+      },
+      "secret": {
+        "description": "Mostra o segredo de novo, para a pessoa dona do webhook, no app web.",
+        "success": "O segredo em uso.",
+        "summary": "Mostrar o segredo de um webhook"
+      },
+      "success": {
+        "delivery": "A entrega, com todas as tentativas: quando cada uma foi feita, o status que o recebedor respondeu ou o que deu errado, e quanto tempo levou.",
+        "webhook": "O webhook. `stopped` diz por que um webhook criado por um agente não envia mais: a chave deixou de valer, a conexão foi removida ou venceu, ou o agente foi desativado. Ligar de novo passa o webhook para quem o ligou."
+      },
+      "test": {
+        "description": "Envia um evento `webhook.test` na hora, uma vez, e espera a resposta. Funciona também com o webhook desligado e fica no histórico.",
+        "summary": "Enviar um teste"
+      },
+      "update": {
+        "description": "Muda só os campos enviados. Desligar um webhook descarta o que não tinha sido enviado, e nada do que acontece nesse meio tempo fica guardado para depois. Um agente que muda o endereço fica com o webhook, que passa a enviar só o que esse agente pode ler.",
+        "summary": "Alterar um webhook"
       }
     },
     "workflows": {

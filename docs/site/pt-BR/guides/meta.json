@@ -3,6 +3,7 @@
   "pages": [
     "agents-and-mcp",
     "api-and-keys",
+    "webhooks",
     "export",
     "recurrence-and-reminders",
     "bug-reports"

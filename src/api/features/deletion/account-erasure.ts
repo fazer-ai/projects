@@ -116,6 +116,8 @@ export const ACCOUNT_ERASURE: Record<string, ErasureFate> = {
   "resume_command_templates.user_id": "deleted",
   "saved_views.owner_id": "deleted",
   "signup_codes.email": "deleted",
+  "webhooks.agent_id": "deleted",
+  "webhooks.owner_id": "deleted",
   "task_assignees.assigned_by_id": "anonymized",
   "task_assignees.user_id": "deleted",
   "task_completions.completed_by_id": "anonymized",
@@ -854,6 +856,7 @@ export async function eraseAccount(
   await tx.agentSession.deleteMany({ where: { agentId: everyone } });
   await tx.resumeCommandTemplate.deleteMany({ where: { userId: everyone } });
   await tx.savedView.deleteMany({ where: { ownerId: everyone } });
+  await tx.webhook.deleteMany({ where: { ownerId: personId } });
   await tx.entitySubscription.deleteMany({ where: { userId: everyone } });
   // NOTE: an import's record of the subscriptions it wrote names the subscriber in the item's kind
   // (`task_subscription:<user>`): it goes with the follows (Codex r13 on #977).
@@ -1207,6 +1210,13 @@ export async function eraseAccount(
     for (const pattern of patterns)
       await redactRows(tx, table, column, pattern, redaction, seen);
   }
+  // NOTE: fazer-ai/projects#684. What was written to someone else's webhook and did not arrive may name
+  // them: it goes, and the sender writes it again from what is left if the delivery is tried once more.
+  for (const pattern of patterns)
+    await tx.$executeRawUnsafe(
+      `UPDATE webhook_deliveries SET body = NULL WHERE activity_id IS NOT NULL AND body ~* $1`,
+      pattern,
+    );
   await redactImportPlans(
     tx,
     [

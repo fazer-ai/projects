@@ -9,7 +9,9 @@ import { sessionPasswordMatches } from "@/api/lib/password-fingerprint";
 // rows at once and by id, before any other lock: the removal of a member takes them in that order.
 export async function holdIssuingSession(
   tx: Prisma.TransactionClient,
-  params: { ownerId: bigint; agentId: bigint; sessionPwd: string | null },
+  // NOTE: `sessionPwd` absent is a request that came with the agent's own credential: the rows are held, and
+  // there is no session to read again.
+  params: { ownerId: bigint; agentId: bigint; sessionPwd?: string | null },
 ): Promise<void> {
   const rows = await tx.$queryRaw<
     { id: bigint; passwordHash: string | null }[]
@@ -19,7 +21,11 @@ export async function holdIssuingSession(
   const owner = rows.find((row) => row.id === params.ownerId);
   if (
     !owner ||
-    !sessionPasswordMatches(params.sessionPwd ?? undefined, owner.passwordHash)
+    (params.sessionPwd !== undefined &&
+      !sessionPasswordMatches(
+        params.sessionPwd ?? undefined,
+        owner.passwordHash,
+      ))
   )
     throw new SessionEndedError();
 }

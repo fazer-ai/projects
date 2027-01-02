@@ -2161,6 +2161,47 @@ describeIntegration("account erasure at the due date", () => {
   });
 
   // NOTE: fazer-ai/projects#1591. The retry's line in the history keeps the key of the job it retried.
+  test("what was written to someone else's webhook and did not arrive goes when it may name them", async () => {
+    const { user: ana } = await signUp("ana@example.com", "ana-org");
+    const { user: bruno, orgId } = await signUp("bruno@example.com", "time-b");
+    const hook = await prisma.webhook.create({
+      data: {
+        orgId,
+        ownerId: bruno.id,
+        url: "https://example.com/hook",
+        secret: "{}",
+        events: ["task.created"],
+      },
+    });
+    const write = async (n: bigint, body: object) =>
+      (
+        await prisma.webhookDelivery.create({
+          data: {
+            orgId,
+            webhookId: hook.id,
+            activityId: 9_000_000n + n,
+            eventId: `evt_${n}`,
+            type: "task.created",
+            status: "FAILED",
+            body: JSON.stringify(body),
+          },
+        })
+      ).id;
+    const naming = [
+      await write(1n, { data: { actor: { id: ana.id.toString() } } }),
+      await write(2n, { data: { actor: { handle: ana.handle } } }),
+    ];
+    const other = await write(3n, { data: { actor: { name: "Caio" } } });
+    await instanceTransaction((tx) => eraseAccount(tx, ana.id, new Date()));
+    const rows = await prisma.webhookDelivery.findMany({
+      orderBy: { id: "asc" },
+    });
+    expect(rows.map((r) => [r.id, r.body === null])).toEqual([
+      ...naming.map((id) => [id, true]),
+      [other, false],
+    ]);
+  });
+
   test("a retried job keyed by them keeps no id of theirs in the history, and the other owner's line stays", async () => {
     await prisma.$executeRaw`SELECT setval(pg_get_serial_sequence('users', 'id'), GREATEST(7370000000, (SELECT max(id) FROM users)))`;
     const { user: ana } = await signUp("ana@example.com", "time-a");

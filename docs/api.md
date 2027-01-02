@@ -117,7 +117,7 @@ The rate limits and the request budget are unchanged: a call from the playground
 
 ## `Idempotency-Key`
 
-Accepted on writes under `/api/v1`, 1 to 128 characters. Implemented today on `POST /agents`, `POST /agents/:id/api-keys`, `PATCH /me`, `PATCH /me/notification-preferences`, `POST /notifications/read`, `POST /notifications/unread`, `POST /notifications/archive` and every write under `/projects`, `/tasks`, `/comments`, `/labels`, `/statuses` and `/saved-views`; a route without the wrapper ignores the header rather than failing on it. Every MCP write tool takes the same key as its `idempotencyKey` argument and goes through the same wrapper and the same ledger (see [`mcp.md`](mcp.md)).
+Accepted on writes under `/api/v1`, 1 to 128 characters. Implemented today on `POST /agents`, `POST /agents/:id/api-keys`, `PATCH /me`, `PATCH /me/notification-preferences`, `POST /notifications/read`, `POST /notifications/unread`, `POST /notifications/archive` and every write under `/projects`, `/tasks`, `/comments`, `/labels`, `/statuses`, `/saved-views` and `/webhooks` (its test left out); a route without the wrapper ignores the header rather than failing on it. Every MCP write tool takes the same key as its `idempotencyKey` argument and goes through the same wrapper and the same ledger (see [`mcp.md`](mcp.md)).
 
 | Case | Answer |
 | --- | --- |
@@ -191,6 +191,7 @@ One filter language serves the task search, the My tasks/Today/Upcoming views, t
 | `GET /people/:handle/tasks/completed?agents=&limit=&offset=&tz=` | read | a search page of what they delivered in the last 7 days, newest first: tasks closed for good and each completion of a recurring task, each row with `completedAt` and `completionId` |
 | `GET /people/:handle/tasks/counts?agents=&tz=` | read | `{ person, includeAgents, assigneeIds, counts: { overdue, today, todayTotal, upcoming, all, completed } }` |
 | `GET/POST /saved-views`, `GET/PATCH/DELETE /saved-views/:id`, `GET /saved-views/:id/tasks` | read / write | [below](#saved-views) |
+| `GET/POST /webhooks`, `PATCH/DELETE /webhooks/:id` and the routes under it | read / write | [`webhooks.md`](webhooks.md) |
 
 `limit` is 1 to 200 (default 50), and a `limit` of 201 is Elysia's own 422. Without a `filter` the search lists every task the caller can see.
 

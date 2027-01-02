@@ -21,6 +21,7 @@ A doc that was summarized here before opens with an "In short" carrying its load
 - [`docs/self-hosting.md`](docs/self-hosting.md): running the app yourself, the graceful shutdown, `background(...)` and the migration rule for zero-downtime swaps. Read before touching shutdown, readiness or a migration a running version still reads.
 - [`docs/error-reporting.md`](docs/error-reporting.md): Sentry protocol reports, on only with `SENTRY_DSN`, scrubbed by allowlist. Read before calling `reportError`.
 - [`docs/notifications.md`](docs/notifications.md): the outbox dispatcher, the Inbox, preferences, reminders and Web Push. Read before adding a notification kind or scheduling anything per person.
+- [`docs/webhooks.md`](docs/webhooks.md): a person's outgoing webhooks, never more than they can read, sent outside the job round. Read before adding an activity action or calling an address a user typed.
 - [`docs/attachments.md`](docs/attachments.md): files in a private bucket, visible exactly when the task is, our own SigV4 presign, no bucket I/O in a transaction. Read before touching attachments or the bucket.
 - [`docs/forge-files.md`](docs/forge-files.md): a GitHub or Forgejo file link opens inside the task, read with the viewer's own connected account; agents get only the link. Read before touching the card, `/api/forges` or `forge_connections`.
 - [`docs/email.md`](docs/email.md): transactional mail providers, boot checks by variable name, `renderEmail`, and the signup and reset codes. Read before sending a message.

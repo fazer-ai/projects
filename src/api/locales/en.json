@@ -643,6 +643,19 @@
     "twoFactorNotEnabled": "Two-step verification is not on.",
     "unauthorized": "Unauthorized",
     "userNotFound": "User not found",
+    "webhookDeliveryNotFailed": "Only a failed delivery can be sent again",
+    "webhookDeliveryNotFound": "Webhook delivery not found",
+    "webhookLimit": "You already have {{max}} webhooks in this organization. Delete one to create another",
+    "webhookNotFound": "Webhook not found",
+    "webhookOff": "This webhook is off. Turn it on before sending again",
+    "webhookProject": "Project not found",
+    "webhookReadScope": "A webhook receives what its creator can read, so this key needs the read scope too",
+    "webhookStopped": "This webhook stopped because the key, connection or agent that created it ended. Turn it on again first",
+    "webhookUrlCredentials": "The address cannot carry a user or a password",
+    "webhookUrlInvalid": "This is not a valid address",
+    "webhookUrlPrivate": "This address is not on the public internet. Whoever runs this server can allow it in the WEBHOOK_ALLOWED_HOSTS setting",
+    "webhookUrlScheme": "The address must start with https://",
+    "webhookUrlUnresolvable": "This address does not exist. Check the name",
     "workflowDefault": "The default workflow cannot be deleted",
     "workflowForbidden": "Only an admin, or the owner of every project using this workflow, can change it; putting a project on a workflow is for its owner or an admin",
     "workflowInUse": "A workflow that projects use cannot be deleted",
@@ -790,6 +803,7 @@
       "theOrganizationSUsageAgainst": "The organization's usage against its limits: seats, storage, agents and the API requests of each day.",
       "theProjectTreeCreateMove": "The project tree: create, move, merge, archive, per-project privacy and the personal project.",
       "userAdministrationOversightOfEvery": "User administration, oversight of every agent and key, job queue.",
+      "webhooks": "Addresses that are told about what happens to tasks and projects, with the history of what was sent.",
       "whoIsCallingTheCurrent": "Who is calling: the current principal, people search, the calling key itself."
     },
     "apiKeys": {
@@ -2527,6 +2541,65 @@
         "description": "Returns task counts for the caller's views from the same snapshot, using the same filters as the lists. Use `todayTotal` directly for the Today count.",
         "response": "Returns `overdue`, `today`, `todayTotal`, `inProgress`, `upcoming`, `mine`, `noDate`, `awaitingReview` and `waitingOnOthers`. The `todayTotal` count is the sum of `overdue`, `today` and `awaitingReview`. The `noDate` group counts tasks with no due date and no start before the end of the default Upcoming window. If the filter matches nothing, all counts are zero.",
         "summary": "View counters"
+      }
+    },
+    "webhooks": {
+      "create": {
+        "description": "Sends the chosen events of tasks and projects to an address, as far as you can see them. A person has at most {{max}} in each organization. One created with an API key or an app connection stops when that credential ends.",
+        "success": "The webhook and its `secret`, which signs every delivery. The API shows it only here and when it is replaced.",
+        "summary": "Create a webhook"
+      },
+      "delete": {
+        "description": "Deletes the webhook, what it had still to send and its history.",
+        "success": "The webhook is gone.",
+        "summary": "Delete a webhook"
+      },
+      "deliveries": {
+        "description": "What the webhook sent in the last {{days}} days, newest first, and how each attempt went.",
+        "success": "Returns `{ data, total, limit, offset }`.",
+        "summary": "List deliveries"
+      },
+      "fields": {
+        "app": "The name of the app the agent was connected through, or null for an API key.",
+        "events": "The actions to be told about, by the names `GET /v1/changes` gives them.",
+        "projectId": "Only what happens in this project and the ones inside it. Null for every project you can see.",
+        "projectTitle": "Null when the caller can no longer see the project.",
+        "url": "Where the events go: `https`, with no user or password, at an address of the public internet."
+      },
+      "list": {
+        "description": "Lists the webhooks of the person behind the request in this organization, the ones their agents created included. Nobody sees another person’s.",
+        "success": "Returns `{ data }`, oldest first.",
+        "summary": "List webhooks"
+      },
+      "redeliver": {
+        "description": "Queues a failed delivery to be sent again, with the same `webhook-id` and body and up to {{attempts}} attempts. It is sent only if you can still see what it tells.",
+        "summary": "Send a failed delivery again"
+      },
+      "refusal": {
+        "conflict": "The webhook cannot do this now, and `code` says why: the person has {{max}} already, it is off, it stopped, or the delivery did not fail. Without `code`, the first call with the same `Idempotency-Key` is still running.",
+        "unprocessable": "A field was refused. `code` comes when it is the address, saying what is wrong with it, or a project you cannot see."
+      },
+      "rotate": {
+        "description": "Signs every attempt from now on with a new secret, the retries of earlier events included. The old one stops being used at once. An agent that asks for it takes the webhook, as when it changes the address.",
+        "success": "The new secret.",
+        "summary": "Replace a webhook’s secret"
+      },
+      "secret": {
+        "description": "Shows the secret again, to the person the webhook belongs to, in the web app.",
+        "success": "The secret in use.",
+        "summary": "Show a webhook’s secret"
+      },
+      "success": {
+        "delivery": "The delivery, with every attempt: when it was made, the status the receiver answered or what went wrong, and how long it took.",
+        "webhook": "The webhook. `stopped` says why one created by an agent no longer sends: its key ended, its connection was removed or expired, or the agent was deactivated. Turning it on again gives it to whoever does."
+      },
+      "test": {
+        "description": "Sends a `webhook.test` event right away, once, and waits for the answer. It works with the webhook off too, and stays in the history.",
+        "summary": "Send a test"
+      },
+      "update": {
+        "description": "Changes only the fields sent. Turning a webhook off drops what had not been sent, and nothing that happens meanwhile is kept for later. An agent that changes the address takes the webhook, which from then on sends only what that agent can read.",
+        "summary": "Change a webhook"
       }
     },
     "workflows": {

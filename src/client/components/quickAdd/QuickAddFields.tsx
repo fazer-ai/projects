@@ -558,7 +558,7 @@ export function ProjectField({
   projectId: string | null;
   // NOTE: the title to show while the tree has not loaded (or failed to): the page's project.
   fallbackTitle?: string;
-  sources: QuickAddSources;
+  sources: Pick<QuickAddSources, "projectOptions" | "personalId">;
   onPick: (projectId: string) => void;
   onClear?: () => void;
   clearLabel?: string;

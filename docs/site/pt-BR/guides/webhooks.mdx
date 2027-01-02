@@ -1,0 +1,64 @@
+---
+title: Webhooks
+editions: [Free, Pro, Cloud]
+---
+
+Use um webhook para avisar um fluxo do n8n ou seu próprio back-end quando algo mudar no fazer.ai projects. Cada evento que você escolher vai como uma requisição `POST` para um endereço seu. O webhook manda só o que você pode ver.
+
+## Criar um webhook
+
+1. Em **Configurações**, abra **Webhooks**.
+2. Clique em **Adicionar webhook**.
+3. Em **Endereço**, cole a URL que vai receber os eventos, com `https`.
+4. Em **Eventos**, marque o que você quer receber. Em **Onde**, escolha **Todos os projetos** ou **Um projeto**. Se escolher um só, você recebe também os eventos dos projetos dentro dele.
+5. Clique em **Adicionar webhook**. Na página que abre, clique em **Mostrar segredo** e copie o segredo para conferir a assinatura das entregas.
+
+![A janela Adicionar webhook, com o endereço, os eventos por grupo e a escolha entre todos os projetos e um só](./webhook-pt.png)
+
+Você pode ter até 10 webhooks em cada organização, contando os que seus agentes criaram. Ninguém mais vê os seus, nem quem é admin da organização.
+
+## O que chega
+
+O corpo do `POST` vem em JSON. Este é um exemplo abreviado do que chega quando alguém conclui uma tarefa.
+
+```json
+{
+  "version": 1,
+  "id": "evt_26fb2429778c40dab19d51368053a34c",
+  "type": "task.completed",
+  "occurredAt": "2027-01-02T02:01:38.291Z",
+  "organization": { "slug": "acme", "name": "Acme" },
+  "entity": { "type": "TASK", "id": "1", "title": "Trocar o banner" },
+  "data": { "id": "3", "at": "2027-01-02T02:01:38.291Z", "action": "task.completed", "...": "..." }
+}
+```
+
+O campo `type` diz o que aconteceu e `entity` identifica a tarefa ou o projeto a que o evento se refere. O campo `data` traz o mesmo item que você receberia em `GET /api/v1/changes`.
+
+## Conferir a assinatura
+
+O fazer.ai projects segue o padrão [Standard Webhooks](https://www.standardwebhooks.com) e envia os cabeçalhos `webhook-id`, `webhook-timestamp` e `webhook-signature`. Para conferir a assinatura com a biblioteca `standardwebhooks` do npm, guarde o segredo em `WEBHOOK_SECRET` e passe o corpo e os cabeçalhos da requisição para `verify`.
+
+```js
+import { Webhook } from "standardwebhooks"
+
+const evento = new Webhook(process.env.WEBHOOK_SECRET).verify(corpoCru, cabecalhos)
+```
+
+Use o corpo cru da requisição, antes de fazer qualquer parse do JSON. Depois de conferir a assinatura, responda com um status `2xx` em até 10 segundos e deixe o trabalho para depois da resposta.
+
+## Quando a entrega falha
+
+O fazer.ai projects faz até 8 tentativas, com intervalos que crescem de 30 segundos a 12 horas. Um redirecionamento conta como falha. Como o mesmo evento pode chegar mais de uma vez e a ordem de entrega não é garantida, ignore os eventos com `webhook-id` repetido e ordene os demais por `occurredAt`.
+
+Na página do webhook, a seção **Entregas** guarda o histórico de cada tentativa por 30 dias. Clique em **Enviar de novo** para reenviar uma entrega que falhou ou em **Enviar um teste** para mandar um evento `webhook.test`.
+
+## Agentes e API
+
+Um agente com chave de escopos `read` e `write` cria webhooks pela API ou pelo MCP. Eles aparecem na sua lista e param se a chave expirar ou for revogada, a conexão for removida ou vencer, ou se o agente for desativado. Se você ligar um webhook de novo pela tela, ele fica com você.
+
+A API só devolve o segredo na criação do webhook e na troca do segredo. O MCP nunca devolve o segredo.
+
+## Rede interna
+
+Por padrão, o webhook só aceita endereços públicos. Numa instalação self-hosted, quem opera o servidor pode liberar hosts da rede interna na variável `WEBHOOK_ALLOWED_HOSTS`, separados por vírgula e com a porta quando ela fugir do padrão, como em `n8n.lan, 10.0.0.5:5678`.

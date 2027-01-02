@@ -18,6 +18,7 @@ import {
   parseOriginList,
   refuseOwnOrigins,
 } from "@/api/lib/origins";
+import { parseAllowedHosts } from "@/api/lib/outbound-url";
 import { isPluginSlug, pluginSlugFromUrl } from "@/shared/agent-plugin";
 import { UPDATE_CHECK_DEFAULT_URL } from "@/shared/edition";
 import { isLocale, LOCALES, type Locale } from "@/shared/locales";
@@ -39,6 +40,7 @@ const {
   ENCRYPTION_KEY,
   CORS_ORIGIN,
   API_CORS_ORIGINS,
+  WEBHOOK_ALLOWED_HOSTS,
   DATABASE_URL,
   MIGRATION_DATABASE_URL,
   RLS_BYPASS_ACCEPTED,
@@ -533,6 +535,9 @@ const config = {
   // `/api/v1` from a browser with a key: unset is the docs playground, empty is none. Mutable on
   // purpose, for the tests.
   apiCorsOrigins: parseApiCorsOrigins(API_CORS_ORIGINS),
+  // NOTE: fazer-ai/projects#684 (docs/webhooks.md, "Addresses"). The receivers outside the public
+  // internet the operator lets webhooks reach. Mutable on purpose, for the tests.
+  webhookAllowedHosts: parseAllowedHosts(WEBHOOK_ALLOWED_HOSTS),
   databaseUrl: DATABASE_URL,
   // NOTE: fazer-ai/projects#648 (docs/organizations.md, section 7). The owner role's connection, which
   // runs the migrations and the system client (`systemPrisma`): it bypasses row-level security, so it

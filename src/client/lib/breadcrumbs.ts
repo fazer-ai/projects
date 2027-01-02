@@ -37,6 +37,7 @@ interface DynamicRoute {
 // t('settings.security', 'Security')
 // t('settings.preferences', 'Preferences')
 // t('settings.agents', 'Agents')
+// t('settings.webhooks', 'Webhooks')
 // t('settings.usageTab', 'Usage')
 // t('settings.exportImport', 'Export and import')
 // t('settings.notifications', 'Notifications')
@@ -102,6 +103,11 @@ const STATIC_ROUTES: StaticRoute[] = [
     path: "/settings/agents",
     labelKey: "settings.agents",
     defaultLabel: "Agents",
+  },
+  {
+    path: "/settings/webhooks",
+    labelKey: "settings.webhooks",
+    defaultLabel: "Webhooks",
   },
   {
     path: "/settings/organization",

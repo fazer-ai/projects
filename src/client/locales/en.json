@@ -911,6 +911,7 @@
     "copyByHandText": "Text to copy",
     "copyByHandTitle": "Copy the text below",
     "copyFailed": "Could not copy",
+    "delete": "Delete",
     "discardChanges": "Discard changes?",
     "discardChangesBody": "You have unsaved changes. If you leave now, they will be lost.",
     "discardChangesConfirm": "Discard",
@@ -2653,7 +2654,8 @@
       "usedNoLimit": "{{used}}, no limit",
       "usedOf": "{{used}} of {{allowed}}"
     },
-    "usageTab": "Usage"
+    "usageTab": "Usage",
+    "webhooks": "Webhooks"
   },
   "setup": {
     "createWithPassword": "Create admin account",
@@ -3510,5 +3512,160 @@
       "title": "Next 7 days",
       "tomorrow": "Tomorrow"
     }
+  },
+  "webhooks": {
+    "add": "Add webhook",
+    "added": "Webhook added",
+    "addTitle": "Add webhook",
+    "allOf": "All of {{group}}",
+    "answered": "Answered {{status}}",
+    "byApp": "@{{handle}}, through {{app}}",
+    "chooseProject": "Choose the project",
+    "chosenOf": "{{chosen}} of {{total}}",
+    "copySecret": "Copy secret",
+    "createdBy": "created by @{{handle}}",
+    "createdByLabel": "Created by",
+    "deleted": "Webhook deleted",
+    "deleteFailed": "Could not delete the webhook.",
+    "deleteMessage": "Nothing more goes to {{url}}, and its history is deleted too.",
+    "deleteTitle": "Delete this webhook?",
+    "deliveries": "Deliveries",
+    "deliveriesHelp": "What was sent in the last {{days}} days.",
+    "description": "Let another system know when something happens to tasks and projects you can see.",
+    "editTitle": "Edit webhook",
+    "enable": "Send events to {{url}}",
+    "errors": {
+      "address_refused": "The address leads to a private network",
+      "address_unknown": "The name of the address does not exist",
+      "certificate": "The certificate of the address is not valid",
+      "network": "Could not connect",
+      "not_visible": "Not sent: you can no longer see what it is about",
+      "redirect": "The address answered with a redirect, which is not followed",
+      "timeout": "No answer in 10 seconds"
+    },
+    "events": {
+      "comment": {
+        "created": "Written",
+        "deleted": "Deleted",
+        "reacted": "Reaction added",
+        "unreacted": "Reaction removed",
+        "updated": "Edited"
+      },
+      "project": {
+        "access_changed": "Who can see it changed",
+        "archived": "Archived",
+        "created": "Created",
+        "deleted": "Deleted",
+        "member_added": "Member added",
+        "member_removed": "Member removed",
+        "merged": "Merged into another",
+        "moved": "Moved in the tree",
+        "unarchived": "Unarchived",
+        "updated": "Changed"
+      },
+      "recurrence": {
+        "removed": "Recurrence removed",
+        "set": "Recurrence set"
+      },
+      "review": {
+        "approved": "Approved",
+        "canceled": "Canceled",
+        "changes_requested": "Changes requested",
+        "cleared": "Closed with the task",
+        "requested": "Requested"
+      },
+      "task": {
+        "assigned": "Assigned to someone",
+        "attachment_added": "File attached",
+        "attachment_removed": "File removed",
+        "attachment_restored": "File restored",
+        "completed": "Completed",
+        "created": "Created",
+        "deleted": "Moved to the trash",
+        "merged": "Merged into another",
+        "merged_here": "Received another task",
+        "moved": "Moved to another project",
+        "purged": "Deleted for good",
+        "reopened": "Reopened",
+        "restored": "Restored from the trash",
+        "rolled": "Repeated, with new dates",
+        "unassigned": "Someone unassigned",
+        "unmerged": "Merge undone",
+        "unmerged_here": "Gave back a merged task",
+        "updated": "Changed"
+      }
+    },
+    "eventsLabel": "Events",
+    "eventsRequired": "Choose at least one event.",
+    "everyProject": "All projects",
+    "everyProjectHelp": "What happens in every project you can see, today and later.",
+    "full": "You have {{max}} webhooks, the most one person can have here.",
+    "fullEvent": "{{subject}}: {{event}}",
+    "groups": {
+      "comment": "Comments",
+      "project": "Projects",
+      "review": "Reviews",
+      "task": "Tasks"
+    },
+    "hiddenProject": "A project you can no longer see",
+    "hideAttempts": "Hide earlier attempts",
+    "hideSecret": "Hide secret",
+    "nextAttempt": "tries again on {{date}}",
+    "noDeliveries": "Nothing was sent yet.",
+    "notFound": "This webhook no longer exists",
+    "noun_one": "delivery",
+    "noun_other": "deliveries",
+    "offHelp": "What happens while it is off is not sent later.",
+    "oneProject": "One project",
+    "oneProjectHelp": "What happens in it and in the projects inside it.",
+    "pages": "Pages of deliveries",
+    "projectRequired": "Choose the project.",
+    "replaceFailed": "Could not generate another secret.",
+    "replaceMessage": "The current one stops being used right away. Until you put the new one in the system that receives the events, it will refuse them.",
+    "replaceSecret": "Generate another",
+    "replaceTitle": "Generate another secret?",
+    "resend": "Send again",
+    "resendFailed": "Could not send it again.",
+    "saved": "Webhook saved",
+    "saveFailed": "Could not save the webhook.",
+    "secret": "Secret",
+    "secretFailed": "Could not read the secret.",
+    "secretHelp": "Signs each delivery, so the system that receives it knows it came from here.",
+    "sending": "Send events",
+    "sendTest": "Send a test",
+    "showAttempts_one": "See {{count}} earlier attempt",
+    "showAttempts_other": "See {{count}} earlier attempts",
+    "showSecret": "Show secret",
+    "status": {
+      "delivered": "Delivered",
+      "failed": "Failed",
+      "pending": "Waiting",
+      "retrying": "Trying again"
+    },
+    "stoppedHelp": "Turn it on and it goes on in your name, without the agent.",
+    "stops": {
+      "agent_deactivated": "It stopped because the agent that created it was deactivated.",
+      "api_key_ended": "It stopped because the key that created it was revoked or expired.",
+      "connection_ended": "It stopped because the connection of the app that created it was removed or expired."
+    },
+    "subjects": {
+      "comment": "Comment",
+      "project": "Project",
+      "review": "Review",
+      "task": "Task"
+    },
+    "summary_one": "{{count}} event · {{where}}",
+    "summary_other": "{{count}} events · {{where}}",
+    "testDelivered": "Test delivered",
+    "testEvent": "Test",
+    "testFailed": "Could not send the test.",
+    "testRefused": "The test failed. {{reason}}.",
+    "title": "Webhooks",
+    "turnOffFailed": "Could not turn the webhook off.",
+    "turnOnFailed": "Could not turn the webhook on.",
+    "url": "Address",
+    "urlHelp": "Each event goes as a POST to this address.",
+    "urlRequired": "Type the address.",
+    "where": "Where"
   }
 }

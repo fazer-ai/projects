@@ -1280,6 +1280,14 @@ export const EXCLUDED_MODELS: Readonly<
     excluded: "secret",
     why: "a browser's Web Push subscription: its endpoint and keys address that browser (#705)",
   },
+  Webhook: {
+    excluded: "secret",
+    why: "a person's integration: the address and the secret that signs for it (#684)",
+  },
+  WebhookDelivery: {
+    excluded: "operational",
+    why: "what a webhook sent, kept for 30 days",
+  },
   AttachmentAttempt: {
     excluded: "operational",
     why: "an upload's attempts; the READY file travels in the zip",

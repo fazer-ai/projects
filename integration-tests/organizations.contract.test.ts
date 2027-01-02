@@ -72,8 +72,8 @@ describeIntegration("the contract step of the organizations", () => {
       JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE n.nspname = current_schema() AND a.attname = 'org_id'
       ORDER BY 1`;
-    // NOTE: 40 since `task_merges` (fazer-ai/projects#1317).
-    expect(defaults.length).toBe(40);
+    // NOTE: 42 since `webhooks` and `webhook_deliveries` (fazer-ai/projects#684).
+    expect(defaults.length).toBe(42);
     expect(defaults.filter(({ expr }) => expr !== "app_org_id()")).toEqual([]);
   });
 

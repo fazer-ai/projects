@@ -174,6 +174,8 @@ describe("OpenAPI docs", () => {
       "patch /v1/me/resume-command-templates",
       "get /auth/passkeys",
       "get /auth/identity-proof",
+      // NOTE: fazer-ai/projects#684: the secret is shown again only to the person, in the app.
+      "get /v1/webhooks/{id}/secret",
       // NOTE: fazer-ai/projects#649: changing the organization and its members, the person's alone.
       "patch /v1/organization",
       "post /v1/organization/naming-offer",

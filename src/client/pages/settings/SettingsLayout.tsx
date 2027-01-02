@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   UserRound,
+  Webhook,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Outlet, useLocation } from "react-router";
@@ -30,6 +31,7 @@ import { useMyBugReportUpdates } from "@/client/lib/myBugReportUpdates";
 // t('settings.security', 'Security')
 // t('settings.preferences', 'Preferences')
 // t('settings.agents', 'Agents')
+// t('settings.webhooks', 'Webhooks')
 // t('settings.organization', 'Organization')
 // t('settings.usageTab', 'Usage')
 // t('settings.exportImport', 'Export and import')
@@ -128,6 +130,14 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     labelKey: "settings.agents",
     defaultLabel: "Agents",
     icon: Bot,
+    group: "tools",
+  },
+  // NOTE: fazer-ai/projects#684. The person's own, in this organization.
+  {
+    to: "/settings/webhooks",
+    labelKey: "settings.webhooks",
+    defaultLabel: "Webhooks",
+    icon: Webhook,
     group: "tools",
   },
   // NOTE: fazer-ai/projects#654. The person's reports to the instance operator, filed in this

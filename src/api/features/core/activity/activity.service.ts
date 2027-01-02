@@ -377,6 +377,33 @@ async function hydratePage(ids: readonly bigint[]): Promise<ActivityRow[]> {
   return rows;
 }
 
+// NOTE: fazer-ai/projects#684. One activity as the feed answers it to this reader, redacted for a former
+// viewer, or null when it would leave it out. No visibility window: the caller names a row it read
+// after its commit.
+export async function readChange(
+  id: bigint,
+  viewer: Principal,
+): Promise<ActivityView | null> {
+  const [seen] = await prisma.$queryRaw<Array<{ full: boolean }>>(Prisma.sql`
+    SELECT COALESCE((${visibleClause(viewer)}), false) AS "full"
+    FROM activities a
+    WHERE a.id = ${id} AND a.org_id = ${viewer.orgId}
+      AND (COALESCE((${visibleClause(viewer)}), false)
+        OR COALESCE((${formerViewerClause(viewer)}), false))
+  `);
+  if (!seen) return null;
+  const rows = await hydratePage([id]);
+  const [view] = await activitiesOnWire(
+    prisma,
+    rows,
+    await filterPayloads(
+      viewer,
+      rows.map(seen.full ? serializeActivity : serializeInvalidation),
+    ),
+  );
+  return view ?? null;
+}
+
 export async function listChanges(params: {
   since: bigint;
   limit: number;

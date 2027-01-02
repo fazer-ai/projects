@@ -81,6 +81,7 @@ const EVERY_SECTION = [
   "/settings/usage",
   "/settings/export-import",
   "/settings/agents",
+  "/settings/webhooks",
   "/settings/bug-reports",
   "/settings/about",
 ];

@@ -29,6 +29,7 @@ import {
   TWO_FACTOR_CODE_MAX_LENGTH,
   WORKFLOW_NAME_MAX_LENGTH,
 } from "@/shared/text-limits";
+import { WEBHOOK_URL_MAX_LENGTH } from "@/shared/webhooks";
 import { setupPrismaMock } from "@/tests/utils/prisma-mock";
 
 await setupPrismaMock();
@@ -273,6 +274,12 @@ const LIMITS: Record<string, Limit> = {
     client: { "src/client/components/admin/AdminOrganizations.tsx": 1 },
     enforcedBy:
       "the query schema of GET /api/admin/organizations (src/api/features/admin/admin.controller.ts), which reads the same constant",
+  },
+  WEBHOOK_URL_MAX_LENGTH: {
+    value: WEBHOOK_URL_MAX_LENGTH,
+    rest: ["POST /api/v1/webhooks/ url", "PATCH /api/v1/webhooks/:id url"],
+    mcp: ["webhook_create url", "webhook_update url"],
+    client: { "src/client/pages/settings/WebhookFormModal.tsx": 1 },
   },
   WORKFLOW_NAME_MAX_LENGTH: {
     value: WORKFLOW_NAME_MAX_LENGTH,

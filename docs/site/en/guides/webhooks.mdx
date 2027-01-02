@@ -1,0 +1,64 @@
+---
+title: Webhooks
+editions: [Free, Pro, Cloud]
+---
+
+Use a webhook to notify an n8n workflow or your own backend when something changes in fazer.ai projects. Each event you select goes to an address you provide as a `POST` request. The webhook sends only what you can see.
+
+## Create a webhook
+
+1. In **Settings**, open **Webhooks**.
+2. Click **Add webhook**.
+3. In **Address**, paste the URL that will receive the events, starting with `https`.
+4. In **Events**, select the events you want to receive. In **Where**, choose **All projects** or **One project**. If you choose one project, you also receive events from the projects inside it.
+5. Click **Add webhook**. On the page that opens, click **Show secret** and copy the secret to verify the signature of each delivery.
+
+![The Add webhook window, with the address, the events by group and the choice between all projects and one](./webhook-en.png)
+
+You can have up to 10 webhooks in each organization, including those your agents create. No one else can see your webhooks, including organization admins.
+
+## What you receive
+
+The `POST` body is JSON. Here's a shortened example of what you receive when someone completes a task.
+
+```json
+{
+  "version": 1,
+  "id": "evt_26fb2429778c40dab19d51368053a34c",
+  "type": "task.completed",
+  "occurredAt": "2027-01-02T02:01:38.291Z",
+  "organization": { "slug": "acme", "name": "Acme" },
+  "entity": { "type": "TASK", "id": "1", "title": "Trocar o banner" },
+  "data": { "id": "3", "at": "2027-01-02T02:01:38.291Z", "action": "task.completed", "...": "..." }
+}
+```
+
+The `type` field tells you what happened and `entity` identifies the task or project the event refers to. The `data` field contains the same item you would receive from `GET /api/v1/changes`.
+
+## Verify the signature
+
+fazer.ai projects follows the [Standard Webhooks](https://www.standardwebhooks.com) specification and sends the `webhook-id`, `webhook-timestamp`, and `webhook-signature` headers. To verify the signature with the `standardwebhooks` npm package, store the secret in `WEBHOOK_SECRET` and pass the request body and headers to `verify`.
+
+```js
+import { Webhook } from "standardwebhooks"
+
+const event = new Webhook(process.env.WEBHOOK_SECRET).verify(rawBody, headers)
+```
+
+Use the raw request body before parsing the JSON. Once you've verified the signature, respond with a `2xx` status within 10 seconds and do the work after sending the response.
+
+## When delivery fails
+
+fazer.ai projects makes up to 8 attempts, with intervals increasing from 30 seconds to 12 hours. A redirect counts as a failure. Since the same event can arrive more than once and delivery order isn't guaranteed, ignore events with a duplicate `webhook-id` and sort the rest by `occurredAt`.
+
+On the webhook's page, the **Deliveries** section keeps a record of each attempt for 30 days. Click **Send again** to retry a failed delivery or **Send a test** to send a `webhook.test` event.
+
+## Agents and the API
+
+An agent with an API key that has both the `read` and `write` scopes can create webhooks over the API or MCP. They appear in your list and stop if the key expires or is revoked, the connection is removed or expires, or the agent is deactivated. If you re-enable a webhook in the app, it becomes yours.
+
+The API returns the secret only when you create the webhook or rotate the secret. MCP never returns the secret.
+
+## Internal network
+
+By default, a webhook accepts only public addresses. On a self-hosted installation, the server operator can allow internal hosts by listing them in `WEBHOOK_ALLOWED_HOSTS`, separated by commas and including the port when it differs from the default, as in `n8n.lan, 10.0.0.5:5678`.

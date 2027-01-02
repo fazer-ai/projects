@@ -64,6 +64,7 @@ import { searchController } from "@/api/features/tasks/views/views.controller";
 import { workflowsController } from "@/api/features/tasks/workflows/workflows.controller";
 import { updatesController } from "@/api/features/updates/updates.controller";
 import { usageController } from "@/api/features/usage/usage.controller";
+import { webhooksController } from "@/api/features/webhooks/webhooks.controller";
 import { HOST_COOKIE_NAME } from "@/api/lib/auth";
 import {
   docText,
@@ -263,6 +264,13 @@ const api = new Elysia()
             ),
           },
           {
+            name: "Webhooks",
+            description: docText(
+              "openapi.api.webhooks",
+              "Addresses that are told about what happens to tasks and projects, with the history of what was sent.",
+            ),
+          },
+          {
             name: "Recurrence",
             description: docText(
               "openapi.api.aTaskSRecurrenceRule",
@@ -338,6 +346,7 @@ const api = new Elysia()
   .use(searchController)
   .use(personViewsController)
   .use(savedViewsController)
+  .use(webhooksController)
   .use(notificationsController)
   .use(bugReportsController)
   .use(pushController)

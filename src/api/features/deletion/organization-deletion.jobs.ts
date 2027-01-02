@@ -123,6 +123,9 @@ const SELF_REFERENCING: Partial<
 // behind by a deletion.
 export const PURGED_TABLES = [
   "jobs",
+  // NOTE: fazer-ai/projects#684. Before the keys, the projects and the people they name.
+  "webhook_deliveries",
+  "webhooks",
   "exports",
   "personal_export_requests",
   "import_items",

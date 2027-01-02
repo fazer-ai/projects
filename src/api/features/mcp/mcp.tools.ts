@@ -36,6 +36,7 @@ import {
   SEARCH_TOOLS,
   VIEW_TOOLS,
 } from "@/api/features/mcp/tools/views";
+import { WEBHOOK_TOOLS } from "@/api/features/mcp/tools/webhooks";
 import { WORKFLOW_TOOLS } from "@/api/features/mcp/tools/workflows";
 import { agentInstructionsRefusal } from "@/api/features/organizations/agent-instructions.service";
 import { exportRefusal } from "@/api/features/portability/exports.controller";
@@ -44,6 +45,7 @@ import { projectError } from "@/api/features/tasks/projects/projects.controller"
 import { tasksRefusal } from "@/api/features/tasks/tasks/tasks.http";
 import { savedViewRefusal } from "@/api/features/tasks/views/saved-views.controller";
 import { searchRefusal } from "@/api/features/tasks/views/views.http";
+import { webhookRefusal } from "@/api/features/webhooks/webhooks.controller";
 import { pageSizeRefusal } from "@/api/lib/error-handler";
 
 // NOTE: Every tool the server offers, in the order a client lists them, which is the order of issue
@@ -65,6 +67,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
   ...REVIEW_TOOLS,
   ...VIEW_TOOLS,
   ...SAVED_VIEW_TOOLS,
+  ...WEBHOOK_TOOLS,
   ...PERSON_TOOLS,
   ...LABEL_TOOLS,
   ...WORKFLOW_TOOLS,
@@ -96,7 +99,7 @@ export const MCP_REFUSALS: readonly McpRefusal[] = [
     return refusal && { status: refusal.status, error: refusal.body.error };
   },
   (error) => {
-    const refusal = savedViewRefusal(error);
+    const refusal = savedViewRefusal(error) ?? webhookRefusal(error);
     if (!refusal) return null;
     const { error: message, code } = refusal.body;
     return {

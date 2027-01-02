@@ -8,7 +8,7 @@ import { agentIdsOf, revokeAgentsAccess } from "@/shared/unproven-credentials";
 
 // NOTE: fazer-ai/projects#1053. Whoever held an invite's link with no code may have connected an agent or
 // kept a tab open on the password it set, and neither depends on that password: when the address's owner
-// proves it (`dropUnprovenCredentials`), the person's agents lose their keys and grants in every
+// proves it (`dropUnprovenCredentials`), the person's agents lose their keys and grants, and their webhooks go, in every
 // organization the person is in (one they left already took them, `removeMember`), and the sockets close.
 // Each organization is its own transaction (row-level security binds one organization per transaction),
 // so they cannot share the proof's: the keys go BEFORE it (`revokeBeforeProof`), while the account still
@@ -18,9 +18,11 @@ async function revokeAgentsEverywhere(userId: bigint): Promise<void> {
   for (const organization of await organizationsOf(userId)) {
     const orgId = BigInt(organization.id);
     await runInOrganization(orgId, null, () =>
-      prisma.$transaction(async (tx) =>
-        revokeAgentsAccess(tx, await agentIdsOf(tx, userId), orgId),
-      ),
+      prisma.$transaction(async (tx) => {
+        await revokeAgentsAccess(tx, await agentIdsOf(tx, userId), orgId);
+        // NOTE: fazer-ai/projects#684. An address that hears what the person can read, whoever set it.
+        await tx.webhook.deleteMany({ where: { orgId, ownerId: userId } });
+      }),
     );
   }
 }

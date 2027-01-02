@@ -344,6 +344,8 @@ export async function removeOrganizationMember(
       await tx.entitySubscription.deleteMany({
         where: { orgId, userId: { in: parties } },
       });
+      // NOTE: fazer-ai/projects#684. Theirs and their agents', so none wakes up if they come back.
+      await tx.webhook.deleteMany({ where: { orgId, ownerId: userId } });
       const reminders = await tx.reminder.findMany({
         where: { orgId, userId: { in: parties } },
         select: { id: true },

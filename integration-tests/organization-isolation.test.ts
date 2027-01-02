@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createGoogleUser } from "@/api/features/auth/auth.service";
 import type { ImportPlan } from "@/api/features/portability/imports.plan";
+import { encryptJson } from "@/api/lib/crypto";
 import config from "@/config";
 import { describeIntegration, prisma } from "@/tests/utils/integration-db";
 import { ageChanges } from "./helpers/changes";
@@ -237,7 +238,9 @@ type IdKind =
   | "invite"
   | "export"
   | "import"
-  | "agentSession";
+  | "agentSession"
+  | "webhook"
+  | "webhookDelivery";
 const PARAM_KIND: Record<string, IdKind> = {
   "tasks.id": "task",
   "tasks.linkId": "link",
@@ -263,6 +266,9 @@ const PARAM_KIND: Record<string, IdKind> = {
   "imports.id": "import",
   // NOTE: fazer-ai/projects#1033. B's agent session link, removed from A.
   "agent-sessions.id": "agentSession",
+  // NOTE: fazer-ai/projects#684. B's webhook and one of its deliveries, read, changed or sent from A.
+  "webhooks.id": "webhook",
+  "webhooks.deliveryId": "webhookDelivery",
 };
 
 // NOTE: the operations the sweep does not drive, each with why. A new operation is driven or listed
@@ -582,6 +588,28 @@ describeIntegration("an organization never reaches another's data", () => {
       },
       select: { id: true },
     });
+    const webhook = await prisma.webhook.create({
+      data: {
+        orgId: B,
+        ownerId: beto.id,
+        url: `https://example.com/${MARKER}`,
+        secret: encryptJson(MARKER),
+        events: ["task.created"],
+      },
+      select: { id: true },
+    });
+    const delivery = await prisma.webhookDelivery.create({
+      data: {
+        orgId: B,
+        webhookId: webhook.id,
+        eventId: `evt_${MARKER}`,
+        type: "task.created",
+        body: MARKER,
+        preparedAt: new Date(),
+        status: "FAILED",
+      },
+      select: { id: true },
+    });
     const ids: Record<IdKind, string> = {
       task: task.id,
       project: project.id,
@@ -600,6 +628,8 @@ describeIntegration("an organization never reaches another's data", () => {
       export: exported.id.toString(),
       import: imported.id.toString(),
       agentSession: session.id.toString(),
+      webhook: webhook.id.toString(),
+      webhookDelivery: delivery.id.toString(),
     };
     // NOTE: a mention of B's owner by B's agent, so B's inbox has a notification to read.
     await write(`/api/v1/tasks/${task.id}/comments`, "POST", {
@@ -788,6 +818,10 @@ describeIntegration("an organization never reaches another's data", () => {
         // admin of A revoking B's is the 404 (integration-tests/organizations.invites.test.ts).
         const expected =
           (who === "key" && path.startsWith("/v1/agents/")) ||
+          // NOTE: fazer-ai/projects#684: a webhook's secret is read in a session only.
+          (who === "key" &&
+            method === "get" &&
+            path === "/v1/webhooks/{id}/secret") ||
           path.startsWith("/v1/organization/members/") ||
           path.startsWith("/v1/organization/invites/")
             ? [403]
@@ -940,6 +974,7 @@ describeIntegration("an organization never reaches another's data", () => {
       // NOTE: B's run is in review, which has nothing to undo (fazer-ai/projects#949).
       "GET /v1/imports/{id}/undo: 409",
       "GET /v1/tasks/{id}/recurrence/preview: 404",
+      "GET /v1/webhooks/{id}/secret: 403",
     ]);
     // NOTE: one test over every operation, past the suite's 30 s with several worktrees testing at once
     // (the MCP one below too).

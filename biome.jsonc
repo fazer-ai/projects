@@ -107,7 +107,8 @@
         "!src/api/features/mcp/oauth/grant.ts",
         "!src/api/features/mcp/oauth/tokens.ts",
         "!src/api/features/notifications/notifications.dispatcher.ts",
-        "!src/api/features/usage/request-budget.ts"
+        "!src/api/features/usage/request-budget.ts",
+        "!src/api/features/webhooks/webhooks.delivery.ts"
       ],
       "linter": {
         "rules": {
