@@ -152,7 +152,9 @@ Check the running version in **Settings**, under **About**, and choose the tag f
    docker exec "$APP" printenv EXPORTS_DIR
    ```
 
-   If it prints `/app/storage/exports`, go on. If it prints another folder or nothing, the new installation won't find those files. In **Settings**, under **Export and import**, finish the imports in progress and download the exports you still need before going on.
+   If it prints `/app/storage/exports`, go on. If it prints another folder or nothing, the new installation won't find those files. In **Settings**, under **Export and import**, finish the imports in progress before going on.
+
+   With no S3 bucket, also download the exports you still need. With a bucket (`ATTACHMENTS_S3_BUCKET` has a value in Coolify), the ones that are ready stay available in the new installation.
 
 2. Download the script on Free or clone the repository on Pro as shown in [Install](./docker-compose.mdx), then use the command below with your current domain and the tag you chose to write the files without starting any services. The command is for Pro. On Free, replace the script path with `~/projects.sh`.
 

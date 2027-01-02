@@ -84,6 +84,7 @@ export interface SpecPaths {
 interface MdNode {
   type: string;
   value?: string;
+  identifier?: string;
   meta?: string | null;
   url?: string;
   alt?: string | null;
@@ -324,8 +325,16 @@ export function resolveImage(
     return { ok: false, reason: `image ${url} has a malformed percent escape` };
   }
   const target = posix.normalize(posix.join(posix.dirname(pageFile), path));
-  if (images.has(target)) return { ok: true };
-  return { ok: false, reason: `image ${url} is no image of this locale` };
+  if (!images.has(target)) {
+    return { ok: false, reason: `image ${url} is no image of this locale` };
+  }
+  if (posix.dirname(target) !== posix.dirname(pageFile)) {
+    return {
+      ok: false,
+      reason: `image ${url} is in another folder; put it beside the guide`,
+    };
+  }
+  return { ok: true };
 }
 
 function escapeRegExp(text: string): string {
@@ -534,6 +543,7 @@ const LINK_NODES = new Set(["link", "definition", "image"]);
 // NOTE: a reference image keeps its alt on its own node and its URL on the definition, so its alt is
 // scanned here (fazer-ai/projects#891 r2).
 const ALT_ONLY_NODES = new Set(["imageReference"]);
+const REFERENCE_NODES = new Set(["imageReference", "linkReference"]);
 const JSX_NODES = new Set(["mdxJsxFlowElement", "mdxJsxTextElement"]);
 // NOTE: what MDX evaluates as JavaScript (`{...}`, `import`/`export`) can render a link or a route the
 // check cannot read, so a guide may not use it: what cannot be checked is refused.
@@ -579,7 +589,7 @@ export async function pageProblems(
             if (
               (TEXT_NODES.has(node.type) && !inBlock) ||
               LINK_NODES.has(node.type) ||
-              ALT_ONLY_NODES.has(node.type) ||
+              REFERENCE_NODES.has(node.type) ||
               JSX_NODES.has(node.type) ||
               CODE_NODES.has(node.type)
             ) {
@@ -620,6 +630,11 @@ export async function pageProblems(
       if (typeof value === "string") checkText({ type: "frontmatter" }, value);
     }
   }
+  // NOTE: a definition (`[x]: ./x.mdx`) does not say what it points to: the references that use it do.
+  const referenced = (type: string) =>
+    new Set(nodes.filter((n) => n.type === type).map((n) => n.identifier));
+  const asImage = referenced("imageReference");
+  const asLink = referenced("linkReference");
   for (const node of nodes) {
     if (CODE_NODES.has(node.type)) {
       problems.push(
@@ -721,11 +736,18 @@ export async function pageProblems(
       continue;
     }
     if (LINK_NODES.has(node.type) && typeof node.url === "string") {
-      const link =
-        node.type === "image"
-          ? resolveImage(node.url, page.file, images)
-          : resolveInternalLink(node.url, page.file, pages);
-      if (!link.ok) problems.push(`${at(node)} ${link.reason}`);
+      const imageUrl =
+        node.type === "image" ||
+        (node.type === "definition" && asImage.has(node.identifier));
+      const linkUrl = !imageUrl || asLink.has(node.identifier);
+      if (imageUrl) {
+        const image = resolveImage(node.url, page.file, images);
+        if (!image.ok) problems.push(`${at(node)} ${image.reason}`);
+      }
+      if (linkUrl) {
+        const link = resolveInternalLink(node.url, page.file, pages);
+        if (!link.ok) problems.push(`${at(node)} ${link.reason}`);
+      }
       for (const text of [node.url, node.alt, node.title]) {
         if (typeof text === "string") checkText(node, text);
       }

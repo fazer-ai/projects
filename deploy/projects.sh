@@ -72,7 +72,7 @@ finish() {
     if dc up -d --wait --remove-orphans >/dev/null 2>&1; then
       printf 'error: stopped before Caddy was on: .env is back as it was and the services of before are running\n' >&2 || true
     else
-      printf 'error: stopped before Caddy was on: .env is back as it was. Bring the services of before back with: cd %s && docker compose up -d --wait --remove-orphans\n' "$DIR" >&2 || true
+      printf 'error: stopped before Caddy was on: .env is back as it was. Bring the services of before back with: cd %s && docker compose up -d --wait --remove-orphans\n' "$(quoted_dir)" >&2 || true
     fi
   fi
   stopped "$1"
@@ -98,6 +98,9 @@ has_line() {
 # NOTE: stdin is never handed to docker. Piped from curl, this script IS stdin, and a
 # `docker compose exec` that read it would swallow the rest of the script.
 dc() { docker compose "$@" </dev/null; }
+
+# NOTE: the installation's folder as a command to paste takes it, a space in its name included.
+quoted_dir() { printf '%q' "$DIR"; }
 
 # NOTE: the app log holds the one-time /setup token until the first account exists, and an agent's
 # output is a log of its own, so every hint that sends someone to the log hides the token.
@@ -412,11 +415,16 @@ check_override_listed() {
 # use before it, with that release's Compose files. Empty everywhere else.
 GO_BACK=""
 go_back_hint() {
-  local base=$1 current=$2 image=$3 script cmd
-  script=${SCRIPT_PATH:-projects.sh}
+  local base=$1 current=$2 image=$3 script cmd first=""
+  script=$SCRIPT_PATH
   # NOTE: an update on the release's own copy of this script (run_pinned) runs from a file already gone by then.
   test -z "$REPO" || script=$REPO/deploy/projects.sh
-  cmd="bash $(printf '%q' "$script") update --version $base"
+  # NOTE: piped from curl, this script has no file to run again.
+  if test -z "$script"; then
+    script=$HOME/projects.sh
+    first="curl -fsSL $RAW_URL/$VERSION/deploy/projects.sh -o $(printf '%q' "$script") && "
+  fi
+  cmd="${first}bash $(printf '%q' "$script") update --version $base"
   test "$current" = "$base" || cmd="$cmd --tag $current"
   if test "$current" != "$base" || test "$image" != "$(default_image)" || { test -n "$IMAGE" && test "$IMAGE" != "$image"; }; then
     cmd="$cmd --image $(printf '%q' "$image")"
@@ -424,19 +432,20 @@ go_back_hint() {
   cmd="$cmd --dir $(printf '%q' "$DIR")"
   test -z "$BACKUP_DIR" || cmd="$cmd --backup-dir $(printf '%q' "$BACKUP_DIR")"
   test -z "$NO_BACKUP" || cmd="$cmd --no-backup"
-  printf '\nTo go back to %s, which was in use before this update (the database keeps the migrations already applied):\n  %s' "$current" "$cmd"
+  printf '\nTo go back to %s, which was in use before this update (the database keeps the migrations already applied)%s:\n  %s' "$current" "${first:+, download this script and run it}" "$cmd"
 }
 
-# NOTE: an app that is there and not healthy: .env names a version that did not start, like the one of an update
-# that failed before this one. One that was stopped, or whose state cannot be read, tells nothing.
-app_is_failing() {
-  local id state
+# NOTE: whether the version in .env is known to have run here: the app's container was made from that image and
+# works, or worked before it was stopped. Docker marks a stopped one unhealthy, and the app answers 503 while
+# it ends, so any of the checks Docker keeps (the last five) that passed tells. An update cut before it
+# replaced the app, or that did not start, leaves in .env a version that never ran.
+env_version_ran() {
+  local image=$1 id state
   id=$(dc ps -a -q app 2>/dev/null) && test -n "$id" || return 1
-  state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' "$id" </dev/null 2>/dev/null) ||
+  state=$(docker inspect --format '{{.Config.Image}} {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{range .State.Health.Log}} {{.ExitCode}}{{end}}{{end}}' "$id" </dev/null 2>/dev/null) ||
     return 1
   case $state in
-    "running healthy" | "running ") return 1 ;;
-    created* | restarting* | running*) return 0 ;;
+    "$image running healthy"* | "$image running " | "$image exited "*" 0"*) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -497,7 +506,7 @@ start() {
   pull_missing
   step "starting"
   dc up -d --wait --remove-orphans ||
-    die "the services did not become healthy${START_HINT-" (docker compose ps, $LOGS_HINT). After fixing the cause, ${unset_first}finish with: cd $DIR && docker compose up -d --wait"}$GO_BACK"
+    die "the services did not become healthy${START_HINT-" (docker compose ps, $LOGS_HINT). After fixing the cause, ${unset_first}finish with: cd $(quoted_dir) && docker compose up -d --wait"}$GO_BACK"
   health
   warn_shell
 }
@@ -582,7 +591,7 @@ cmd_install() {
 
   if test -n "$NO_START"; then
     (cd "$DIR" && warn_shell)
-    say "not started (--no-start): cd $DIR && docker compose up -d --wait"
+    say "not started (--no-start): cd $(quoted_dir) && docker compose up -d --wait"
     return 0
   fi
   cd "$DIR"
@@ -611,7 +620,7 @@ setup_hint() {
     say "  $url"
   else
     say "Get the link that creates the administrator account with:"
-    say "  cd $DIR && docker compose logs app | grep -o 'setup?token=[A-Za-z0-9_-]*' | tail -1"
+    say "  cd $(quoted_dir) && docker compose logs app | grep -o 'setup?token=[A-Za-z0-9_-]*' | tail -1"
     say "and open https://$domain/ followed by what it prints."
   fi
 }
@@ -733,6 +742,8 @@ cmd_https() {
   fi
   env_set COMPOSE_FILE "$files"
   say "COMPOSE_FILE=$files"
+  # NOTE: `start` names its steps in a subshell, which this shell does not see when it is stopped there.
+  STEP=starting
   # NOTE: every failure inside `start` is a `die`, since `set -e` is off in a command before `||`.
   if ! { (start) && caddy_stays; }; then
     test -n "$SWITCHING" ||
@@ -945,11 +956,11 @@ cmd_update() {
   local image_before
   image_before=$(env_get PROJECTS_IMAGE)
   say "in use before this update: $current ($image_before)"
-  if app_is_failing; then
-    GO_BACK="
-$current was not running as healthy before this update either, so it is not one to go back to. Find the last version that worked in the output of the earlier update, and pass it to projects.sh update --version."
-  else
+  if env_version_ran "$image_before:$current"; then
     GO_BACK=$(go_back_hint "$base" "$current" "$image_before")
+  else
+    GO_BACK="
+$current was in .env before this update, but it is not known to have run here, so it is not one to go back to. Find the last version that worked in the output of the earlier update, and pass it to projects.sh update --version."
   fi
   step "applying $target"
   test -e Caddyfile || cp "$r/Caddyfile" .

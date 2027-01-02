@@ -128,6 +128,52 @@ describe("checkDocsSite", () => {
     ]);
   });
 
+  test("an image by reference is checked as an image, and a page by reference as a link", async () => {
+    const tree = (body: string) =>
+      check(
+        withChange((f) => {
+          f["en/guides/hub-en.png"] = "png";
+          f["en/guides/other.mdx"] = page(body);
+        }),
+      );
+    expect(
+      await tree(
+        "![The hub][Hub] [the page][p]\n\n[hub]: ./hub-en.png\n[p]: ./mcp.mdx",
+      ),
+    ).toEqual([]);
+    expect(
+      await tree(
+        "![The hub][hub] [the page][p]\n\n[hub]: ./gone-en.png\n[p]: ./hub-en.png",
+      ),
+    ).toEqual([
+      expect.stringMatching(
+        /image \.\/gone-en\.png is no image of this locale/,
+      ),
+      expect.stringMatching(/link \.\/hub-en\.png points to no page/),
+    ]);
+    expect(await tree("![The hub][x] [hub][x]\n\n[x]: ./hub-en.png")).toEqual([
+      expect.stringMatching(/link \.\/hub-en\.png points to no page/),
+    ]);
+  });
+
+  test("an image in another folder of the same locale is refused", async () => {
+    const problems = await check(
+      withChange((f) => {
+        f["en/hub-en.png"] = "png";
+        f["en/guides/other.mdx"] = page(
+          '![a](../hub-en.png)\n\n<img src="../hub-en.png" alt="b" />',
+        );
+      }),
+    );
+    expect(problems).toEqual(
+      Array(2).fill(
+        expect.stringMatching(
+          /^en\/guides\/other\.mdx: .*image \.\.\/hub-en\.png is in another folder/,
+        ),
+      ),
+    );
+  });
+
   test("MDX that does not compile is refused with its line", async () => {
     const problems = await check(
       withChange((f) => {

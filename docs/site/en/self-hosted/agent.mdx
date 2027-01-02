@@ -251,7 +251,9 @@ An installation made before the script (no `PROJECTS_IMAGE` in `.env`) refuses t
 
 See [Update](./updates.mdx).
 
-**Going back.** Use the same `update`, with the previous version. When the new version does not start, its error ends with the full command.
+**Going back.** Use the same `update`, with the previous version. When the new version does not start, its error ends with the full command, or says that the version before is not known to have run.
+
+In that second case, take the last version that worked from the output of the earlier update.
 
 Get the person's agreement before any step. Say which version you are going back to, that the app is down during the change, and that the database keeps the newer version's migrations.
 

@@ -13,6 +13,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -65,7 +66,8 @@ case "$1" in
           *Status*) echo "$status $n" ;;
           *) echo "$n" ;;
         esac ;;
-      *Health*) cat "$F/app-state" 2>/dev/null || echo "running healthy" ;;
+      *Health*) cat "$F/app-state" 2>/dev/null ||
+        echo "$(sed -n 's/^PROJECTS_IMAGE=//p' .env):$(sed -n 's/^PROJECTS_VERSION=//p' .env) running healthy 0 0" ;;
       *Labels*) cat "$F/label" ;;
       *Mounts*) cat "$F/mount" ;;
       *Config.Image*) cat "$F/app-image" ;;
@@ -203,6 +205,14 @@ function makeSource() {
   );
 }
 
+const scriptEnv = () => ({
+  PATH: `${join(root, "bin")}:${process.env.PATH}`,
+  HOME: home,
+  FAKE: fake,
+  GIT_TERMINAL_PROMPT: "0",
+  PROJECTS_RAW_URL: "https://raw.example.test/fazer-ai/projects",
+});
+
 function run(
   args: string[],
   opts: { script?: string; stdin?: string; env?: Record<string, string> } = {},
@@ -213,14 +223,7 @@ function run(
       cwd: root,
       stdout: "pipe",
       stderr: "pipe",
-      env: {
-        PATH: `${join(root, "bin")}:${process.env.PATH}`,
-        HOME: home,
-        FAKE: fake,
-        GIT_TERMINAL_PROMPT: "0",
-        PROJECTS_RAW_URL: "https://raw.example.test/fazer-ai/projects",
-        ...opts.env,
-      },
+      env: { ...scriptEnv(), ...opts.env },
     },
   );
   return {
@@ -246,12 +249,12 @@ exit 7
 // command fail or sends a signal: SIGHUP (a closed terminal) and SIGINT (Ctrl+C) reach every process in
 // it, SIGTERM (a `kill`) reaches the script alone, whose command goes on.
 type Cut = "closed output" | "SIGHUP" | "SIGINT" | "SIGTERM";
-async function cutOff(args: string[], how: Cut) {
+async function cutOff(args: string[], how: Cut, errors?: string) {
   writeFileSync(join(fake, "hold"), HOLD);
   const child = spawn("bash", [join(src, "deploy", "projects.sh"), ...args], {
     cwd: root,
     detached: true,
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: ["ignore", "pipe", errors ? openSync(errors, "w") : "pipe"],
     env: {
       PATH: `${join(root, "bin")}:${process.env.PATH}`,
       HOME: home,
@@ -264,12 +267,12 @@ async function cutOff(args: string[], how: Cut) {
     child.on("exit", (code, signal) => done(signal ?? code)),
   );
   // NOTE: read, so the script never waits on a full pipe before it gets there.
-  child.stdout.resume();
-  child.stderr.resume();
+  child.stdout?.resume();
+  child.stderr?.resume();
   while (!existsSync(join(fake, "held")) && child.exitCode === null)
     await Bun.sleep(20);
-  child.stdout.destroy();
-  child.stderr.destroy();
+  child.stdout?.destroy();
+  child.stderr?.destroy();
   if (how === "SIGHUP" || how === "SIGINT")
     process.kill(-(child.pid as number), how);
   if (how === "SIGTERM") {
@@ -971,6 +974,19 @@ describe("projects.sh https, when it cannot turn Caddy on", () => {
         );
     });
 
+  test("stopped with Ctrl+C while the services start, it does not say it was before the first step", async () => {
+    const errors = join(root, "errors");
+    writeFileSync(join(fake, "hold-up"), "");
+    const args = ["https", "--dir", dir()];
+    expect(await cutOff(args, "SIGINT", errors)).not.toBe(0);
+    const said = readFileSync(errors, "utf8");
+    expect(said).toContain("the services of before are running");
+    // NOTE: bash 5 may leave out the line that says where it stopped, and then there is nothing to name.
+    expect(said).not.toContain("before the first step");
+    if (said.includes("error: stopped at"))
+      expect(said).toContain('stopped at "starting"');
+  });
+
   test("when the services of before do not start either, it does not say they run", () => {
     writeFileSync(join(fake, "up-fails"), "");
     const r = https();
@@ -1606,25 +1622,35 @@ describe("projects.sh update", () => {
       }
     });
 
-    test("never to a version that was not running as healthy, like the one of an update that failed before", () => {
+    test("never to a version that is not known to have run, like the one of an update that failed or was cut before", () => {
       nextRelease();
       writeFileSync(join(fake, "up-fails"), "");
       expect(shown(update(["--no-backup"]).err)).toContain("v1.25.0");
+      const image = "harbor.fazer.ai/projects-pro/projects";
       for (const [state, offered] of [
-        ["restarting unhealthy", false],
-        ["running starting", false],
-        ["running unhealthy", false],
-        ["created ", false],
-        ["exited unhealthy", true],
-        ["running ", true],
+        [`${image}:v1.26.0 restarting unhealthy 1 1`, false],
+        [`${image}:v1.26.0 running starting 0`, false],
+        [`${image}:v1.26.0 running unhealthy 0 1`, false],
+        [`${image}:v1.26.0 created `, false],
+        [`${image}:v1.26.0 exited unhealthy 1 1`, false],
+        [`${image}:v1.26.0 exited `, false],
+        [`${image}:v1.25.0 running healthy 0 0`, false],
+        [`registry.example.com/mine:v1.26.0 running healthy 0 0`, false],
+        [`${image}:v1.26.0 running healthy 1 0`, true],
+        [`${image}:v1.26.0 exited unhealthy 1 0`, true],
+        // NOTE: healthy until it was stopped: it answers 503 while it ends.
+        [`${image}:v1.26.0 exited unhealthy 0 0 1`, true],
+        [`${image}:v1.26.0 running `, true],
       ] as const) {
         writeFileSync(join(fake, "app-state"), `${state}\n`);
         const { err } = next(["--no-backup"]);
         expect(err).toContain("the services did not become healthy");
         expect([state, shown(err) !== undefined]).toEqual([state, offered]);
-        expect(err.includes("v1.26.0 was not running as healthy")).toBe(
-          !offered,
-        );
+        expect(
+          err.includes(
+            "v1.26.0 was in .env before this update, but it is not known to have run here",
+          ),
+        ).toBe(!offered);
         const file = join(dir(), ".env");
         writeFileSync(
           file,
@@ -1670,7 +1696,42 @@ describe("projects.sh update", () => {
       rmSync(join(fake, "up-fails"));
       expect(paste(shown(failed.err)).code).toBe(0);
       expect(env(folder).PROJECTS_VERSION).toBe("v1.25.0");
+
+      // NOTE: piped from curl, the script has no file to run again, so the command downloads it first.
+      writeFileSync(join(fake, "raw", "projects.sh"), readFileSync(SCRIPT));
+      writeFileSync(join(fake, "up-fails"), "");
+      const piped = Bun.spawnSync(
+        ["bash", "-s", "--", "update", ...args("v1.26.0"), "--no-backup"],
+        { cwd: root, env: scriptEnv(), stdin: readFileSync(SCRIPT) },
+      );
+      const command = piped.stderr.toString().match(/^ {2}(curl .*)$/m)?.[1];
+      expect(command).toBe(
+        `curl -fsSL https://raw.example.test/fazer-ai/projects/v1.26.0/deploy/projects.sh -o ${home}/projects.sh && bash ${home}/projects.sh update --version v1.25.0 --dir ${folder.replace(" ", "\\ ")} --no-backup`,
+      );
+      rmSync(join(fake, "up-fails"));
+      expect(paste(command).code).toBe(0);
+      expect(env(folder).PROJECTS_VERSION).toBe("v1.25.0");
     });
+  });
+
+  test("the folder of a hint is quoted, so a name with a space pastes", () => {
+    const folder = join(home, "my projects");
+    const quoted = `cd ${folder.replace(" ", "\\ ")} && docker compose`;
+    expect(install(folder).out).toContain(`  ${quoted} logs app | grep -o`);
+    writeFileSync(join(fake, "up-fails"), "");
+    const failed = run([
+      "update",
+      "--version",
+      "v1.26.0",
+      "--dir",
+      folder,
+      "--no-backup",
+    ]);
+    expect(failed.err).toContain(`finish with: ${quoted} up -d --wait`);
+    const later = join(home, "for later");
+    expect(install(later, ["--no-start"]).out).toContain(
+      `cd ${later.replace(" ", "\\ ")} && docker compose up -d --wait`,
+    );
   });
 
   test("an update already written to .env is finished by running it again, not reported as done", () => {
