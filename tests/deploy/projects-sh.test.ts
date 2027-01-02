@@ -137,6 +137,7 @@ case "$url" in https://projects.example.com/*)
   exit 0 ;;
 esac
 if test -e "$F/curl-fails" && test "$(cat "$F/curl-fails")" = "$name"; then exit 22; fi
+if test -e "$F/curl-cut"; then head -c 99 "$F/raw/$name" > "$out"; exit 18; fi
 cp "$F/raw/$name" "$out"
 `;
 
@@ -1706,11 +1707,23 @@ describe("projects.sh update", () => {
       );
       const command = piped.stderr.toString().match(/^ {2}(curl .*)$/m)?.[1];
       expect(command).toBe(
-        `curl -fsSL https://raw.example.test/fazer-ai/projects/v1.26.0/deploy/projects.sh -o ${home}/projects.sh && bash ${home}/projects.sh update --version v1.25.0 --dir ${folder.replace(" ", "\\ ")} --no-backup`,
+        `curl -fsSL https://raw.example.test/fazer-ai/projects/v1.26.0/deploy/projects.sh -o ${home}/projects.sh.new && chmod +x ${home}/projects.sh.new && mv ${home}/projects.sh.new ${home}/projects.sh && bash ${home}/projects.sh update --version v1.25.0 --dir ${folder.replace(" ", "\\ ")} --no-backup`,
       );
       rmSync(join(fake, "up-fails"));
+      // NOTE: the script of the backup cron, in use: a download cut partway leaves it as it is.
+      const inUse = join(home, "projects.sh");
+      writeFileSync(inUse, "in use");
+      writeFileSync(join(fake, "curl-cut"), "");
+      expect(paste(command).code).toBe(18);
+      expect(readFileSync(inUse, "utf8")).toBe("in use");
+      expect(env(folder).PROJECTS_VERSION).toBe("v1.26.0");
+      rmSync(join(fake, "curl-cut"));
+      rmSync(inUse);
       expect(paste(command).code).toBe(0);
       expect(env(folder).PROJECTS_VERSION).toBe("v1.25.0");
+      expect(readFileSync(inUse, "utf8")).toBe(readFileSync(SCRIPT, "utf8"));
+      expect(statSync(inUse).mode & 0o111).toBe(0o111);
+      expect(existsSync(`${inUse}.new`)).toBe(false);
     });
   });
 
@@ -1946,6 +1959,12 @@ describe("projects.sh update", () => {
     const r = update();
     expect(r.code).toBe(1);
     expect(r.err).toContain("not the postgres service of this folder");
+    expect(r.err).toContain("run again with --no-backup");
+    // NOTE: `backup` itself has nothing to do without the backup.
+    const alone = run(["backup", "--dir", dir()]);
+    expect(alone.code).toBe(1);
+    expect(alone.err).toContain("not the postgres service of this folder");
+    expect(alone.err).not.toContain("--no-backup");
     expect(r.err).not.toContain("pw@");
     expect(r.calls.some((c) => c.includes("pg_dump"))).toBe(false);
     expect(env(dir()).PROJECTS_VERSION).toBe("v1.25.0");

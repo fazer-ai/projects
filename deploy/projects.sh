@@ -415,14 +415,16 @@ check_override_listed() {
 # use before it, with that release's Compose files. Empty everywhere else.
 GO_BACK=""
 go_back_hint() {
-  local base=$1 current=$2 image=$3 script cmd first=""
+  local base=$1 current=$2 image=$3 script cmd new first=""
   script=$SCRIPT_PATH
   # NOTE: an update on the release's own copy of this script (run_pinned) runs from a file already gone by then.
   test -z "$REPO" || script=$REPO/deploy/projects.sh
-  # NOTE: piped from curl, this script has no file to run again.
+  # NOTE: piped from curl, this script has no file to run again. The one in the home folder may be there and in
+  # use by the backup cron, so it is replaced only after a complete download, as the guides do.
   if test -z "$script"; then
     script=$HOME/projects.sh
-    first="curl -fsSL $RAW_URL/$VERSION/deploy/projects.sh -o $(printf '%q' "$script") && "
+    new=$(printf '%q' "$script.new")
+    first="curl -fsSL $RAW_URL/$VERSION/deploy/projects.sh -o $new && chmod +x $new && mv $new $(printf '%q' "$script") && "
   fi
   cmd="${first}bash $(printf '%q' "$script") update --version $base"
   test "$current" = "$base" || cmd="$cmd --tag $current"
@@ -780,12 +782,14 @@ backup_dir() { say "${BACKUP_DIR:-$HOME/projects-backups}"; }
 # NOTE: refuses a DATABASE_URL that is not the postgres service of this folder; only its host, port and
 # database are compared (no port is PostgreSQL's 5432), and nothing of it is printed.
 check_bundled_db() {
-  local url=${1%\"}
+  local url=${1%\"} hint=""
   url=${url#\"}
+  # NOTE: only the update goes on without a backup.
+  test "$CMD" != update || hint=": back that database up, then run again with --no-backup"
   case $url in
     *@postgres:5432/projects | *@postgres:5432/projects\?* | *@postgres/projects | *@postgres/projects\?*) ;;
     "") die "could not read the DATABASE_URL $2 runs with" ;;
-    *) die "the DATABASE_URL $2 runs with is not the postgres service of this folder (database projects), whose backup this is not: back that database up, then run again with --no-backup" ;;
+    *) die "the DATABASE_URL $2 runs with is not the postgres service of this folder (database projects), whose backup this is not$hint" ;;
   esac
 }
 
